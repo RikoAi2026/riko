@@ -894,6 +894,410 @@ export const THIS_WEEK_ACTIONS = [
 ];
 
 /* ============================================================
+   AGENT PROPOSALS — the four-agent architecture made concrete
+
+   Riko ships four agents that share a tool layer and a context
+   kernel (Supabase materialised views). Each agent emits proposals,
+   never actions. A proposal is an audit-logged row in this array
+   in the prototype; in production it lives in agent_proposals.
+
+   Why typed: the LLM's job is intent → tool selection → synthesis,
+   not arithmetic. Every number on a card traces to evidence rows
+   from a deterministic SQL tool — not a token prediction.
+   ============================================================ */
+
+/** Which agent produced this proposal. Drives the badge + the
+ *  default action affordance set. */
+export type AgentKind = "triage" | "chat" | "writeback" | "monitor";
+
+/** State machine. proposed → shown → (approved | dismissed |
+ *  corrected | expired) → (executed | rolled_back). */
+export type AgentProposalState =
+  | "proposed"      // Just emitted, hasn't been shown to user yet
+  | "shown"         // User has seen the card in their feed
+  | "approved"      // User tapped Approve, awaiting executor pickup
+  | "executed"      // Executor (Riko-Agent / WA sender) completed it
+  | "dismissed"     // User explicitly said no
+  | "corrected"     // User edited the proposed action before approving
+  | "expired"       // Crossed expires_at without user action
+  | "superseded"    // A newer proposal replaced this one
+  | "rolled_back";  // Executed but then undone
+
+/** Card kind drives the visual grammar of the payload. Each agent
+ *  can emit any kind, but most have a default. */
+export type AgentProposalKind =
+  | "collect"       // Triage: chase outstanding
+  | "compliance"    // Triage / Monitor: filings, statutory deadlines
+  | "cash"          // Triage: runway, burn, working capital
+  | "operations"    // Triage / Monitor: stock, ops
+  | "review"        // Triage: human-loop ("approve MIS for CA")
+  | "voucher"       // Write-back: voucher draft for Tally
+  | "answer"        // Chat: a follow-up suggested after a chat turn
+  | "alert";        // Monitor: threshold crossed
+
+/** Confidence the agent assigns to its own proposal. Surfaces as
+ *  a small pill so the user can calibrate trust. */
+export type AgentConfidence = "high" | "medium" | "low";
+
+/** Each evidence row points at the rows that produced the numbers
+ *  on the card. tap → opens the underlying voucher list. */
+export interface AgentEvidence {
+  /** Short label shown inline ("298 bills · oldest 2,195d"). */
+  summary: string;
+  /** Reference to the tool that produced it. */
+  tool: string;
+  /** Example row count + sample rows (for the drill-down). */
+  rowCount: number;
+  /** Sample rows the drill-down expands to show. Real implementation
+   *  would lazy-load from the tool; in the prototype this is static. */
+  sampleRows?: Array<{ label: string; value: string }>;
+}
+
+/** The proposed action — what happens when user taps Approve.
+ *  `effect` describes what the executor does; `cta` is the button
+ *  label the user sees. */
+export interface AgentAction {
+  cta: string;
+  effect:
+    | "open_party_ledger"
+    | "open_settings"
+    | "open_chat"
+    | "open_outstanding"
+    | "open_gst"
+    | "open_inventory"
+    | "send_whatsapp"
+    | "write_voucher_to_tally"
+    | "snooze"
+    | "schedule_payment";
+  /** Optional payload — party name, voucher draft, etc. */
+  payload?: Record<string, unknown>;
+}
+
+/** A single proposal row. */
+export interface AgentProposal {
+  id: string;
+  agent: AgentKind;
+  kind: AgentProposalKind;
+  state: AgentProposalState;
+  /** Urgency drives sort order + colour. */
+  urgency: "urgent" | "high" | "medium" | "low";
+  /** ISO timestamp the agent emitted this. */
+  proposedAt: string;
+  /** ISO timestamp this expires if untouched. Triage defaults to
+   *  end-of-day; Monitor alerts decay over 7d. */
+  expiresAt?: string;
+  /** When state moves to executed/dismissed/superseded, this is set. */
+  resolvedAt?: string;
+  /** If this proposal supersedes a previous one, the prior id.
+   *  Drives the "we proposed this yesterday — still relevant" note. */
+  supersedesId?: string;
+  /** If a newer proposal replaced this one, points forward. */
+  supersededById?: string;
+  /** Human-facing card body. */
+  headline: string;
+  subtitle: string;
+  /** Confidence the agent itself assigns. */
+  confidence: AgentConfidence;
+  /** Concrete expected impact in ₹, where calculable.
+   *  Positive = cash in, negative = cash out, null = non-cash. */
+  expectedValue?: number;
+  /** Optional emoji icon for the card. */
+  icon?: string;
+  /** Evidence the LLM was given as context — drives the drill-down. */
+  evidence: AgentEvidence;
+  /** What happens on Approve. */
+  action: AgentAction;
+}
+
+export const AGENT_PROPOSALS: AgentProposal[] = [
+  // ── TRIAGE AGENT · today's batch (ran 06:00 IST) ─────────────
+  {
+    id: "p-tri-001",
+    agent: "triage",
+    kind: "collect",
+    state: "shown",
+    urgency: "urgent",
+    proposedAt: "2026-05-22T06:00:00+05:30",
+    expiresAt: "2026-05-22T20:00:00+05:30",
+    supersedesId: "p-tri-001-y", // proposed yesterday too, user didn't action
+    headline: "Call Nykaa AR team",
+    subtitle: "₹12.6L stuck across 298 bills · oldest 2,195 days overdue",
+    confidence: "high",
+    expectedValue: 1260000,
+    icon: "📞",
+    evidence: {
+      summary: "298 bills · oldest 2,195d · ₹12.6L",
+      tool: "get_outstanding_by_party(party='Nykaa E-Retail')",
+      rowCount: 298,
+      sampleRows: [
+        { label: "INV-1142 · 14 Mar 2024", value: "₹78,400" },
+        { label: "INV-1167 · 27 Mar 2024", value: "₹56,200" },
+        { label: "INV-1198 · 04 Apr 2024", value: "₹1,28,900" },
+        { label: "+ 295 more bills", value: "₹11,96,500" },
+      ],
+    },
+    action: {
+      cta: "Open Nykaa ledger",
+      effect: "open_party_ledger",
+      payload: { partyName: "Nykaa E-Retail" },
+    },
+  },
+  {
+    id: "p-tri-002",
+    agent: "triage",
+    kind: "compliance",
+    state: "shown",
+    urgency: "urgent",
+    proposedAt: "2026-05-22T06:00:00+05:30",
+    expiresAt: "2026-05-22T20:00:00+05:30",
+    headline: "GSTR-3B due 20 May · ₹4.61L ITC refund eligible",
+    subtitle: "Don't leave cash with the government — match 2B first, file second",
+    confidence: "high",
+    expectedValue: 461000,
+    icon: "🏛️",
+    evidence: {
+      summary: "GSTR-2B reconciled · ₹4.61L net ITC available",
+      tool: "compute_gstr3b_position(period='2026-04')",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Output tax (CGST + SGST)", value: "₹2,18,400" },
+        { label: "Input credit (matched 2B)", value: "₹6,79,200" },
+        { label: "Net refund eligible", value: "₹4,60,800" },
+      ],
+    },
+    action: {
+      cta: "Open GST screen",
+      effect: "open_gst",
+    },
+  },
+  {
+    id: "p-tri-003",
+    agent: "triage",
+    kind: "cash",
+    state: "approved",
+    urgency: "high",
+    proposedAt: "2026-05-22T06:00:00+05:30",
+    resolvedAt: "2026-05-22T08:14:00+05:30",
+    headline: "Send WhatsApp reminder batch · 14 parties",
+    subtitle: "Auto-reminder eligible · ₹8.4L outstanding · gentle tone",
+    confidence: "high",
+    expectedValue: 840000,
+    icon: "📲",
+    evidence: {
+      summary: "14 parties · all WABA-approved · gentle tone",
+      tool: "get_reminder_eligible_parties()",
+      rowCount: 14,
+      sampleRows: [
+        { label: "Lakme Cosmetics · ₹84,300", value: "8d overdue" },
+        { label: "Shoppers Stop · ₹2,18,000", value: "12d overdue" },
+        { label: "Health & Glow · ₹47,500", value: "5d overdue" },
+        { label: "+ 11 more parties", value: "₹4,90,200 total" },
+      ],
+    },
+    action: {
+      cta: "Open reminder monitor",
+      effect: "open_settings",
+    },
+  },
+  // ── MONITOR AGENT · threshold crossed overnight ─────────────
+  {
+    id: "p-mon-001",
+    agent: "monitor",
+    kind: "alert",
+    state: "shown",
+    urgency: "high",
+    proposedAt: "2026-05-22T03:42:00+05:30",
+    expiresAt: "2026-05-29T03:42:00+05:30",
+    headline: "Stock cover for Niacinamide Serum dropped to 22d",
+    subtitle: "Reorder lead time is 14d · 8d gap if you don't PO this week",
+    confidence: "high",
+    icon: "📦",
+    evidence: {
+      summary: "22d cover · 14d lead · 8d projected gap",
+      tool: "compute_stock_cover(sku='NIAC-SER-30ML')",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Current stock", value: "412 units" },
+        { label: "30d rolling sell-through", value: "18.7 units/day" },
+        { label: "Days of cover", value: "22d" },
+        { label: "Vendor lead time (Mumbai Pkg Ltd)", value: "14d" },
+      ],
+    },
+    action: {
+      cta: "Open inventory",
+      effect: "open_inventory",
+    },
+  },
+  // ── WRITE-BACK AGENT · voucher draft awaiting approval ──────
+  {
+    id: "p-wb-001",
+    agent: "writeback",
+    kind: "voucher",
+    state: "shown",
+    urgency: "high",
+    proposedAt: "2026-05-22T09:04:00+05:30",
+    expiresAt: "2026-05-23T09:04:00+05:30",
+    headline: "Receipt voucher · Nykaa ₹5.24L",
+    subtitle: "HDFC bank statement matched today · Cr Nykaa · Dr HDFC Bank",
+    confidence: "high",
+    expectedValue: 524000,
+    icon: "✍️",
+    evidence: {
+      summary: "Bank entry matched 1 invoice (INV-2841) on amount + party",
+      tool: "match_bank_entry_to_invoice(entry_id='hdfc-2026-05-22-09:04')",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Bank: HDFC · today 09:04 IST", value: "₹5,24,000" },
+        { label: "Match: INV-2841 · Nykaa", value: "₹5,24,000" },
+        { label: "Match score", value: "98% (party + amount)" },
+        { label: "Proposed Cr ledger", value: "Nykaa E-Retail" },
+        { label: "Proposed Dr ledger", value: "HDFC Bank · 50200012345678" },
+      ],
+    },
+    action: {
+      cta: "Approve & write to Tally",
+      effect: "write_voucher_to_tally",
+      payload: {
+        voucherType: "Receipt",
+        amount: 524000,
+        party: "Nykaa E-Retail",
+        invoiceRef: "INV-2841",
+      },
+    },
+  },
+  // ── CHAT AGENT · follow-up suggested after yesterday's turn ─
+  {
+    id: "p-chat-001",
+    agent: "chat",
+    kind: "answer",
+    state: "shown",
+    urgency: "medium",
+    proposedAt: "2026-05-21T16:32:00+05:30",
+    expiresAt: "2026-05-23T16:32:00+05:30",
+    headline: "Follow up on Nykaa's payment promise",
+    subtitle: 'Yesterday you asked "Did Nykaa pay this month?" · Riko found 1 promise',
+    confidence: "medium",
+    icon: "💬",
+    evidence: {
+      summary: "Last promise · 18 Nov · ₹12.6L · no receipt landed yet",
+      tool: "get_party_promise_log(party='Nykaa E-Retail')",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Promise via WhatsApp", value: "18 Nov 2025 · 14:22 IST" },
+        { label: "Promised amount", value: "₹12,60,000" },
+        { label: "Promised by date", value: "30 Nov 2025" },
+        { label: "Receipt vouchers since", value: "0" },
+      ],
+    },
+    action: {
+      cta: "Set follow-up + WhatsApp Nykaa",
+      effect: "send_whatsapp",
+      payload: { partyName: "Nykaa E-Retail" },
+    },
+  },
+  // ── TRIAGE · dismissed example (yesterday) ──────────────────
+  {
+    id: "p-tri-004",
+    agent: "triage",
+    kind: "review",
+    state: "dismissed",
+    urgency: "medium",
+    proposedAt: "2026-05-21T06:00:00+05:30",
+    resolvedAt: "2026-05-21T11:18:00+05:30",
+    headline: "Approve March MIS for your CA",
+    subtitle: "Rajesh Sharma sent it 2 days ago · still waiting on your sign-off",
+    confidence: "medium",
+    icon: "📊",
+    evidence: {
+      summary: "MIS sent by CA · awaiting client approval",
+      tool: "get_pending_ca_artifacts()",
+      rowCount: 1,
+      sampleRows: [
+        { label: "MIS · March 2026", value: "Sent 19 May 2026" },
+        { label: "From", value: "Rajesh Sharma (CA)" },
+        { label: "Action required", value: "Client approval" },
+      ],
+    },
+    action: {
+      cta: "Open reports",
+      effect: "open_settings",
+    },
+  },
+  // ── MONITOR · executed example (yesterday's promise) ────────
+  {
+    id: "p-mon-002",
+    agent: "monitor",
+    kind: "alert",
+    state: "executed",
+    urgency: "medium",
+    proposedAt: "2026-05-21T03:30:00+05:30",
+    resolvedAt: "2026-05-21T19:00:00+05:30",
+    headline: "Cash position moved >2σ from rolling mean",
+    subtitle: "Receipt of ₹8.4L from marketplace dump — outside normal range",
+    confidence: "high",
+    expectedValue: 840000,
+    icon: "📈",
+    evidence: {
+      summary: "Bank Δ ₹8.4L · 2.3σ above 30d mean",
+      tool: "detect_cash_anomaly()",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Daily mean (30d)", value: "₹1.2L" },
+        { label: "Today's net inflow", value: "₹9.6L" },
+        { label: "σ", value: "₹3.6L" },
+        { label: "z-score", value: "2.3" },
+      ],
+    },
+    action: {
+      cta: "View",
+      effect: "open_outstanding",
+    },
+  },
+];
+
+/** Sort proposals for the Today feed: open states first by urgency,
+ *  then resolved states (collapsed by default). */
+export function sortAgentProposals(proposals: AgentProposal[]): AgentProposal[] {
+  const urgencyRank: Record<AgentProposal["urgency"], number> = {
+    urgent: 0,
+    high: 1,
+    medium: 2,
+    low: 3,
+  };
+  const isOpen = (s: AgentProposalState) =>
+    s === "proposed" || s === "shown" || s === "approved";
+  return [...proposals].sort((a, b) => {
+    const aOpen = isOpen(a.state) ? 0 : 1;
+    const bOpen = isOpen(b.state) ? 0 : 1;
+    if (aOpen !== bOpen) return aOpen - bOpen;
+    if (a.urgency !== b.urgency) return urgencyRank[a.urgency] - urgencyRank[b.urgency];
+    return new Date(b.proposedAt).getTime() - new Date(a.proposedAt).getTime();
+  });
+}
+
+/** Human-readable label + colour for an agent kind. Drives the
+ *  pill in the card header. */
+export const AGENT_BADGES: Record<AgentKind, { label: string; color: string }> = {
+  triage: { label: "Triage", color: "var(--green)" },
+  chat: { label: "Chat", color: "var(--blue)" },
+  writeback: { label: "Write-back", color: "var(--purple)" },
+  monitor: { label: "Monitor", color: "var(--orange)" },
+};
+
+/** Human-readable state label. */
+export const AGENT_STATE_LABELS: Record<AgentProposalState, string> = {
+  proposed: "New",
+  shown: "Open",
+  approved: "Approved",
+  executed: "Done",
+  dismissed: "Dismissed",
+  corrected: "Edited",
+  expired: "Expired",
+  superseded: "Replaced",
+  rolled_back: "Rolled back",
+};
+
+/* ============================================================
    WHATSAPP MESSAGE TEMPLATES
    ============================================================ */
 export const WHATSAPP_TEMPLATES = {

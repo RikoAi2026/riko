@@ -7,6 +7,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { Gauge } from "@/components/ui/gauge";
 import { HealthScore } from "@/components/ui/health-score";
 import { ActionQueue } from "@/components/ui/action-queue";
+import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { RunwayTimeline } from "@/components/ui/runway-timeline";
 import { CausalChain } from "@/components/ui/causal-chain";
 import {
@@ -128,8 +129,18 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
         <RunwayTimeline />
 
         {/* -------------------------------------------------------- */}
-        {/*  This Week Action Queue (founder priority actions)        */}
+        {/*  Riko proposed today — the four-agent feed.               */}
+        {/*  Replaces the older static Action Queue with the typed    */}
+        {/*  proposal grammar: agent attribution, state machine,      */}
+        {/*  evidence drill-down, supersedes semantics. This is the   */}
+        {/*  activation surface — the user sees what to do before     */}
+        {/*  they've typed anything.                                  */}
         {/* -------------------------------------------------------- */}
+        <AgentProposalsSection />
+
+        {/* ActionQueue retained for now as a "Legacy actions" rail
+            below the proposal feed — will retire once the proposal
+            model carries enough variety to fully replace it. */}
         <ActionQueue />
 
         {/* -------------------------------------------------------- */}
