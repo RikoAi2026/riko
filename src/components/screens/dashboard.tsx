@@ -6,7 +6,6 @@ import { ChevronDown } from "lucide-react";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Gauge } from "@/components/ui/gauge";
 import { HealthScore } from "@/components/ui/health-score";
-import { ActionQueue } from "@/components/ui/action-queue";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { RunwayTimeline } from "@/components/ui/runway-timeline";
 import { CausalChain } from "@/components/ui/causal-chain";
@@ -130,18 +129,14 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
 
         {/* -------------------------------------------------------- */}
         {/*  Riko proposed today — the four-agent feed.               */}
-        {/*  Replaces the older static Action Queue with the typed    */}
-        {/*  proposal grammar: agent attribution, state machine,      */}
-        {/*  evidence drill-down, supersedes semantics. This is the   */}
-        {/*  activation surface — the user sees what to do before     */}
-        {/*  they've typed anything.                                  */}
+        {/*  This is the activation surface: the user sees what to    */}
+        {/*  do before they've typed anything. Carries the typed      */}
+        {/*  proposal grammar — agent attribution, state machine,     */}
+        {/*  evidence drill-down, supersedes semantics, confidence.   */}
+        {/*  Retired the old static ActionQueue on 22 May 2026 —      */}
+        {/*  same content, less architectural scaffolding.            */}
         {/* -------------------------------------------------------- */}
         <AgentProposalsSection />
-
-        {/* ActionQueue retained for now as a "Legacy actions" rail
-            below the proposal feed — will retire once the proposal
-            model carries enough variety to fully replace it. */}
-        <ActionQueue />
 
         {/* -------------------------------------------------------- */}
         {/*  Reminders impact (hidden when totals = 0)                */}

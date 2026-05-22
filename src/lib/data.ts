@@ -1223,6 +1223,67 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       effect: "open_settings",
     },
   },
+  // ── TRIAGE · CAC investigation (high urgency) ───────────────
+  {
+    id: "p-tri-005",
+    agent: "triage",
+    kind: "cash",
+    state: "shown",
+    urgency: "high",
+    proposedAt: "2026-05-22T06:00:00+05:30",
+    expiresAt: "2026-05-22T20:00:00+05:30",
+    headline: "Investigate September CAC spike",
+    subtitle: "₹6.8L spent · ₹2.1L revenue · worst ROAS of the year by 3.1x",
+    confidence: "high",
+    icon: "🔥",
+    evidence: {
+      summary: "Sep ROAS 0.31 · 12-mo mean 1.42 · σ 0.28",
+      tool: "compute_channel_roas(period='2025-09', channel='Meta+Google')",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Sep marketing spend", value: "₹6,82,000" },
+        { label: "Sep attributable revenue", value: "₹2,11,400" },
+        { label: "Sep ROAS", value: "0.31x" },
+        { label: "12-mo rolling ROAS", value: "1.42x" },
+        { label: "Deviation from mean", value: "−3.97σ" },
+      ],
+    },
+    action: {
+      cta: "Open investigation",
+      effect: "open_chat",
+    },
+  },
+  // ── TRIAGE · stock reorder (high urgency, hits inventory) ──
+  {
+    id: "p-tri-006",
+    agent: "triage",
+    kind: "operations",
+    state: "shown",
+    urgency: "high",
+    proposedAt: "2026-05-22T06:00:00+05:30",
+    expiresAt: "2026-05-22T20:00:00+05:30",
+    supersedesId: "p-mon-001", // Triage picked this up from Monitor's overnight event
+    headline: "Reorder Niacinamide Serum",
+    subtitle: "Monitor flagged stock cover overnight · 22d left, 14d lead time",
+    confidence: "high",
+    icon: "📦",
+    evidence: {
+      summary: "Bridges Monitor's 03:42 IST alert into a today action",
+      tool: "join(stock_cover, vendor_lead_time, recent_run_rate)",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Triggered by Monitor at", value: "03:42 IST" },
+        { label: "Current stock", value: "412 units" },
+        { label: "30d sell-through", value: "18.7 units/day" },
+        { label: "Vendor lead time", value: "14d (Mumbai Pkg Ltd)" },
+        { label: "Projected gap if no PO", value: "8d" },
+      ],
+    },
+    action: {
+      cta: "Create PO",
+      effect: "open_inventory",
+    },
+  },
   // ── MONITOR · executed example (yesterday's promise) ────────
   {
     id: "p-mon-002",
