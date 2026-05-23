@@ -5,10 +5,7 @@ import { Sidebar, type TabId } from "@/components/layout/sidebar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { MoreDrawer } from "@/components/layout/more-drawer";
 import Dashboard from "@/components/screens/dashboard";
-// Chat is now the Ledger variant from the design handoff (riko-chat-ux,
-// 18 Apr 2026 exploration). The legacy ChatScreen lives at chat.tsx
-// in the tree as a fallback while we shake out the new grammar.
-import { ChatLedger as Chat } from "@/components/screens/chat-ledger";
+import { ChatScreen as Chat } from "@/components/screens/chat";
 import Outstandings from "@/components/screens/outstandings";
 import { DaybookScreen as DayBook } from "@/components/screens/daybook";
 import { SalesScreen as Sales } from "@/components/screens/sales";
@@ -142,7 +139,11 @@ export default function Home() {
         <div className="p-4 md:p-6">
           {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}
           {tab === "chat" && (
-            <Chat initialQuestion={pendingChatQuestion ?? undefined} />
+            <Chat
+              initialQuestion={pendingChatQuestion}
+              onQuestionConsumed={() => setPendingChatQuestion(null)}
+              onOpenTab={(id) => setTab(id as TabId)}
+            />
           )}
           {tab === "clients" && <Clients />}
           {tab === "gst" && <Gst />}
