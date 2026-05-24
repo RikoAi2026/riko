@@ -51,6 +51,7 @@ import {
   fL,
 } from "@/lib/data";
 import { Pill } from "@/components/ui/pill";
+import { RikoMark } from "@/components/ui/riko-mark";
 import { ExportBar } from "@/components/ui/export-bar";
 import {
   ChatBarChart,
@@ -373,11 +374,8 @@ function RikoMsg({ children }: { children: React.ReactNode }) {
       transition={{ duration: 0.25 }}
       className="flex gap-2 mb-5"
     >
-      <div
-        className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
-        style={{ background: "linear-gradient(135deg, var(--green), var(--green-dark))" }}
-      >
-        <span className="text-white text-[10px] font-bold">R</span>
+      <div className="flex-shrink-0 mt-0.5">
+        <RikoMark size={28} mode="idle" />
       </div>
       <div className="flex-1 min-w-0">{children}</div>
     </motion.div>
@@ -4635,13 +4633,8 @@ export function ChatScreen({
           <div className="max-w-2xl mx-auto w-full px-4 py-8 md:py-10">
             {/* Avatar */}
             <div className="flex flex-col items-center text-center mb-8">
-              <div
-                className="w-16 h-16 rounded-full flex items-center justify-center mb-4"
-                style={{
-                  background: "linear-gradient(135deg, var(--green), var(--green-dark))",
-                }}
-              >
-                <span className="text-white text-2xl font-bold">R</span>
+              <div className="mb-4">
+                <RikoMark size={72} mode="idle" />
               </div>
               <h2
                 className="text-xl md:text-2xl font-bold mb-1"

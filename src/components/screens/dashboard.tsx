@@ -8,6 +8,7 @@ import { Gauge } from "@/components/ui/gauge";
 import { HealthScore } from "@/components/ui/health-score";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { RunwayTimeline } from "@/components/ui/runway-timeline";
+import { RikoMark } from "@/components/ui/riko-mark";
 import { CausalChain } from "@/components/ui/causal-chain";
 import {
   R,
@@ -93,6 +94,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           <div className="flex flex-col sm:flex-row gap-1.5 sm:whitespace-nowrap pb-1">
             {ALERTS.map((a, i) => {
               const c = alertColorMap[a.type] ?? "var(--text-3)";
+              const isUrgent = a.type === "danger" || a.type === "warning";
               return (
                 <span
                   key={i}
@@ -103,16 +105,29 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
                     color: "var(--text-2)",
                   }}
                 >
-                  <span
-                    className="inline-block flex-shrink-0"
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 999,
-                      background: c,
-                    }}
-                    aria-hidden
-                  />
+                  {/* Per the Emotional Design Roadmap (Phase 2): swap
+                      the colored dot for a worried RikoMark on
+                      warning/danger alerts. Color-paired with text +
+                      icon so it's never color-alone. Idle for info/
+                      success keeps the dot. */}
+                  {isUrgent ? (
+                    <RikoMark
+                      size={14}
+                      mode="worried"
+                      ariaLabel="Riko concerned"
+                    />
+                  ) : (
+                    <span
+                      className="inline-block flex-shrink-0"
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 999,
+                        background: c,
+                      }}
+                      aria-hidden
+                    />
+                  )}
                   {a.message}
                 </span>
               );
