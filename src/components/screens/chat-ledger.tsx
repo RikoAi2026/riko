@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import { R, K, COMPANY, formatINR } from "@/lib/data";
 import { useRbac } from "@/lib/rbac-context";
+import { RikoMark } from "@/components/ui/riko-mark";
 
 /** Runway (months) — derived, since data.ts K doesn't carry it as a field. */
 const RUNWAY_MONTHS = R.cash / K.burn;
@@ -394,18 +395,8 @@ function UserLine({ text }: { text: string }) {
 
 function RikoAvatar() {
   return (
-    <span
-      className="grid place-items-center text-[11px] font-bold text-white flex-shrink-0"
-      style={{
-        width: 26,
-        height: 26,
-        borderRadius: 999,
-        background:
-          "linear-gradient(135deg, var(--green), var(--green-dark))",
-        boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.18)",
-      }}
-    >
-      R
+    <span className="flex-shrink-0">
+      <RikoMark size={26} mode="idle" />
     </span>
   );
 }
