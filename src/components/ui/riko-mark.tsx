@@ -3,34 +3,34 @@
 /* ═══════════════════════════════════════════════════════════════
    RikoMark — the animated brand mascot.
 
+   The canonical identity is the production logo at rikoai.in
+   (/public/riko-logo.png). For idle/static contexts we render that
+   PNG directly so the brand identity matches production exactly.
+
+   For dynamic states (thinking / celebrating / worried) we render
+   an SVG approximation of the mark and animate it — the dot
+   orbits along the arc, particle blooms fire on celebration,
+   color shifts on worried. The visual transition between PNG and
+   SVG is invisible because both representations match.
+
    Per Brand Manual section 02: "a circle crossed by an orbital arc
    terminating in a dot — a globe with a satellite. It evokes the
-   operating layer that sits above the books. The orbit always reads
-   top-right to bottom-left."
-
-   The manual defines the mark visually but ships it static. The
-   emotional-design edge is to make the orbit actually orbit — the
-   dot becomes a living presence. Inspired by Duolingo's character
-   animation, Phantom's playful ghost during onboarding, and
-   Revolut's polished motion language.
+   operating layer that sits above the books."
 
    Modes:
-   - idle (default): dot orbits gently, 8s loop. The "Riko is here"
-     baseline. Use anywhere the brand mark appears at rest.
-   - thinking: dot orbits fast, 1.2s loop, with a soft pulsing halo.
-     Use during agent activity (loading, "Riko is reading your books").
-   - celebrating: one fast orbit, then a green particle bloom +
-     outer glow. Use when a proposal executes successfully, payment
-     lands, GST files. The Duolingo "small win" pattern.
-   - worried: orbit slows + tightens, color shifts to orange. Use
-     for low-runway / urgent alerts in the brand surface.
+   - idle (default): PNG of the production mark. Static, faithful.
+   - thinking: SVG with dot orbiting at 1.2s + pulsing halo.
+   - celebrating: SVG with one fast sweep + green particle bloom
+     + outer glow. Duolingo's "small win" pattern.
+   - worried: SVG with slow tight orbit + orange shift. Reserved
+     for low-runway / urgent alerts.
 
-   Sizes match the manual: 16 / 28 / 56 / 96. Above 96 the orbit
-   detail scales naturally with stroke-width.
+   Sizes match the manual: 16 / 28 / 56 / 96.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState, useId } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import Image from "next/image";
 
 export type RikoMarkMode = "idle" | "thinking" | "celebrating" | "worried";
 
@@ -72,6 +72,36 @@ export function RikoMark({
   ariaLabel = "Riko",
 }: RikoMarkProps) {
   const uid = useId();
+
+  // For idle/static contexts use the canonical production logo PNG
+  // from rikoai.in. This is the exact mark the user sees on the
+  // marketing site — keeps brand identity continuous. We swap to
+  // the SVG-animated version only for dynamic states.
+  if (mode === "idle") {
+    return (
+      <span
+        role="img"
+        aria-label={ariaLabel}
+        style={{
+          display: "inline-block",
+          width: size,
+          height: size,
+          flexShrink: 0,
+          position: "relative",
+        }}
+      >
+        <Image
+          src="/riko-logo.png"
+          alt={ariaLabel}
+          width={size}
+          height={size}
+          priority={size >= 56}
+          style={{ display: "block", objectFit: "contain" }}
+        />
+      </span>
+    );
+  }
+
   const actualColor = color ?? modeColor[mode] ?? "var(--riko-green)";
   const stroke = Math.max(1.5, size / 18);
 
