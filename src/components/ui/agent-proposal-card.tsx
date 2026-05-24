@@ -20,7 +20,7 @@
    the eye lands on.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronRight, ChevronDown, Database } from "lucide-react";
 import {
@@ -29,6 +29,7 @@ import {
   formatINR,
   type AgentProposal,
 } from "@/lib/data";
+import { RikoMark, type RikoMarkMode } from "@/components/ui/riko-mark";
 
 const urgencyColor: Record<AgentProposal["urgency"], string> = {
   urgent: "var(--red)",
@@ -94,6 +95,41 @@ export function AgentProposalCard({
     proposal.state === "superseded" ||
     proposal.state === "rolled_back";
 
+  /* ── Emotional design: "money landed" celebration ──
+     When the proposal transitions to "executed", briefly switch the
+     RikoMark to celebrating mode and flash a sparkle behind the
+     expected-value chip. Duolingo's celebrate-small-wins pattern,
+     scoped tightly so it never gets old on repeat. */
+  const prevState = useRef(proposal.state);
+  const [markMode, setMarkMode] = useState<RikoMarkMode>(
+    isApproved ? "thinking" : "idle",
+  );
+  const [valueBloom, setValueBloom] = useState(false);
+
+  useEffect(() => {
+    const wasApproved = prevState.current === "approved";
+    const nowExecuted = proposal.state === "executed";
+    if (wasApproved && nowExecuted) {
+      setMarkMode("celebrating");
+      setValueBloom(true);
+      const t1 = window.setTimeout(() => setMarkMode("idle"), 1400);
+      const t2 = window.setTimeout(() => setValueBloom(false), 1100);
+      prevState.current = proposal.state;
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+      };
+    }
+    // Mirror the approved → thinking state so the mark spins while
+    // queued for the executor.
+    if (isApproved) {
+      setMarkMode("thinking");
+    } else if (!isResolved) {
+      setMarkMode("idle");
+    }
+    prevState.current = proposal.state;
+  }, [proposal.state, isApproved, isResolved]);
+
   return (
     <motion.div
       layout
@@ -149,18 +185,51 @@ export function AgentProposalCard({
             {proposal.subtitle}
           </p>
 
-          {/* Line 3: green impact (only when expectedValue is set) */}
+          {/* Line 3: green impact — with a brief sparkle bloom on the
+              moment the proposal transitions to executed (money
+              landed). Tight scope: 1.1s, then back to baseline. */}
           {proposal.expectedValue != null && (
-            <p
-              className="text-[11px] mt-1 tabular-nums font-medium"
-              style={{
-                color:
-                  proposal.expectedValue >= 0 ? "var(--green)" : "var(--red)",
-              }}
-            >
-              {proposal.expectedValue >= 0 ? "+" : "−"}
-              {formatINR(Math.abs(proposal.expectedValue))}
-            </p>
+            <div className="relative inline-block mt-1">
+              <motion.p
+                className="text-[11px] tabular-nums font-medium relative z-10"
+                animate={
+                  valueBloom
+                    ? {
+                        scale: [1, 1.15, 1],
+                        color: ["var(--green)", "var(--green-dark)", "var(--green)"],
+                      }
+                    : {}
+                }
+                transition={{ duration: 0.9, ease: "easeOut" }}
+                style={{
+                  color:
+                    proposal.expectedValue >= 0
+                      ? "var(--green)"
+                      : "var(--red)",
+                  display: "inline-block",
+                }}
+              >
+                {proposal.expectedValue >= 0 ? "+" : "−"}
+                {formatINR(Math.abs(proposal.expectedValue))}
+              </motion.p>
+              <AnimatePresence>
+                {valueBloom && (
+                  <motion.span
+                    initial={{ opacity: 0, scale: 0.6 }}
+                    animate={{ opacity: [0, 1, 0], scale: [0.6, 1.8, 2.4] }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 1.1, ease: "easeOut" }}
+                    className="absolute inset-0 rounded-full"
+                    style={{
+                      background:
+                        "radial-gradient(circle, color-mix(in srgb, var(--green) 50%, transparent) 0%, transparent 70%)",
+                      pointerEvents: "none",
+                      zIndex: 0,
+                    }}
+                  />
+                )}
+              </AnimatePresence>
+            </div>
           )}
 
           {/* Line 4: meta — agent · state (when not default) · supersedes · confidence (when not high) · evidence link · dismiss */}
@@ -168,6 +237,11 @@ export function AgentProposalCard({
             className="text-[10.5px] mt-1.5 flex items-center gap-1.5 flex-wrap"
             style={{ color: "var(--text-4)" }}
           >
+            {/* Animated brand mark — present at every Riko-attributed
+                action so the brand has a living signature, not just a
+                colored label. Mode mirrors the proposal's lifecycle
+                (idle / thinking when queued / celebrating on landing). */}
+            <RikoMark size={12} mode={markMode} ariaLabel={`${agentBadge.label} agent`} />
             <span style={{ color: agentBadge.color, fontWeight: 600 }}>
               {agentBadge.label}
             </span>

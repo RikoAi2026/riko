@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
+import { RikoMark } from "@/components/ui/riko-mark";
 import { useRbac } from "@/lib/rbac-context";
 import { ENTRIES } from "@/lib/data";
 import { canApproveAmount, canEntryAction } from "@/lib/rbac";
@@ -95,14 +96,11 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
         borderRight: "1px solid var(--border)",
       }}
     >
-      {/* Logo */}
-      <div
-        className="w-9 h-9 rounded-lg flex items-center justify-center mb-5 flex-shrink-0"
-        style={{
-          background: "linear-gradient(135deg, var(--green), var(--green-dark))",
-        }}
-      >
-        <span className="text-white text-base font-extrabold">R</span>
+      {/* Brand mark — animated orbital mascot per Brand Manual section
+          02. Replaces the previous "R" letter so the brand has a
+          living presence in the chrome, not just a gradient square. */}
+      <div className="mb-5 flex-shrink-0">
+        <RikoMark size={36} mode="idle" />
       </div>
 
       {/* Nav items */}
