@@ -77,7 +77,13 @@ export function RoleSwitcher() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={{ duration: 0.16, ease: "easeOut" }}
-            className="absolute right-0 mt-2 w-80 rounded-md overflow-hidden"
+            // Mobile: fixed to top-right of the viewport (below the
+            // sticky header) so the panel never anchors to the small
+            // role-switcher button — which sits mid-header on mobile
+            // (LanguageToggle + ThemeToggle live to its right) and
+            // caused the panel to clip ~60px past the left edge.
+            // Desktop (sm+): standard absolute right-0 below the button.
+            className="fixed top-[56px] right-2 w-[calc(100vw-1rem)] max-w-[20rem] sm:absolute sm:top-auto sm:right-0 sm:mt-2 sm:w-80 rounded-md overflow-hidden"
             style={{
               background: "var(--bg-surface)",
               border: "1px solid var(--border)",

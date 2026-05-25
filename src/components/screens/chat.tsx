@@ -4198,7 +4198,11 @@ function InputBar({
 
   return (
     <div
-      className="sticky bottom-[calc(60px+env(safe-area-inset-bottom,0px))] md:bottom-0 px-4 py-3"
+      // Mobile: pinned above the bottom-nav via fixed positioning so it
+      // never floats inside the message column when the scroll context
+      // gets confused by nested flex layouts (Mobile Safari especially).
+      // Desktop (md+): inside the two-pane column, sticky to its bottom.
+      className="fixed bottom-[calc(60px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-30 md:static md:bottom-auto md:left-auto md:right-auto md:z-auto px-4 py-3"
       style={{
         background: "var(--bg-primary)",
         borderTop: "1px solid var(--border)",
@@ -4808,7 +4812,10 @@ export function ChatScreen({
         transition={{ duration: 0.4 }}
         className="flex flex-col flex-1 w-full"
       >
-        <div className="flex-1 overflow-y-auto">
+        {/* pb-[140px] on mobile leaves room for the fixed InputBar
+            (~70px) sitting above the 60px bottom-nav. Desktop keeps
+            zero bottom padding since InputBar sits inside the column. */}
+        <div className="flex-1 overflow-y-auto pb-[140px] md:pb-0">
           <div className="max-w-2xl mx-auto w-full px-4 py-8 md:py-10">
             {/* Avatar */}
             <div className="flex flex-col items-center text-center mb-8">
@@ -4931,7 +4938,9 @@ export function ChatScreen({
           role="log"
           aria-live="polite"
           aria-label="Chat conversation with Riko"
-          className="flex-1 overflow-y-auto px-4 py-4"
+          // pb-[140px] on mobile so the last message doesn't render
+          // underneath the fixed InputBar (see InputBar comment).
+          className="flex-1 overflow-y-auto px-4 pt-4 pb-[140px] md:pb-4"
         >
           {messages.map((m) => {
             if (m.role === "user") {
