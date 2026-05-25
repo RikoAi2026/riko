@@ -38,8 +38,8 @@ export function WorkScreen() {
   const [previewJobId, setPreviewJobId] = useState<string | null>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
 
-  const activeJob = activeJobId ? getJob(activeJobId) : null;
-  const intakeProcedure = intakeSlug ? getProcedure(intakeSlug) : null;
+  const activeJob = activeJobId ? (getJob(activeJobId) ?? null) : null;
+  const intakeProcedure = intakeSlug ? (getProcedure(intakeSlug) ?? null) : null;
 
   // When a procedure starts from the Library, drop the user into the Jobs tab
   // and simulate a new in-progress job by pinning job-001 (the live MIS run).
