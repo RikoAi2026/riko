@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Sidebar, type TabId } from "@/components/layout/sidebar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { MoreDrawer } from "@/components/layout/more-drawer";
+import { RikoMark } from "@/components/ui/riko-mark";
 import Dashboard from "@/components/screens/dashboard";
 import { ChatScreen as Chat } from "@/components/screens/chat";
 import Outstandings from "@/components/screens/outstandings";
@@ -100,8 +101,8 @@ export default function Home() {
                 Portfolio
               </button>
             )}
-            <div className="flex md:hidden h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#22C55E] to-[#15803D] text-xs font-extrabold text-white">
-              R
+            <div className="flex md:hidden items-center justify-center" style={{ color: "var(--text-1)" }}>
+              <RikoMark size={28} mode="idle" />
             </div>
             <div>
               <h1

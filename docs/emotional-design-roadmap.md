@@ -81,23 +81,36 @@ Calibration matters more than the animation itself.
   - Expected-value chip pulses scale + color
   - Radial green glow blooms for 1.1s
 
-## Phase 1 — Mascot Ubiquity **[IN PROGRESS · target this week]**
+## Phase 1 — Mascot Ubiquity **[DONE · May 25]**
 
 Every remaining static "R" or gradient-square brand placement gets
 replaced with `<RikoMark>` so the brand has one signature, not five.
 
-**Surfaces:**
-- [ ] Mobile bottom nav brand (top-of-screen header)
-- [ ] More drawer brand header
-- [ ] WhatsApp modal Riko-from line
-- [ ] Set-auto-reminder modal headline avatar
-- [ ] Chat avatar in `chat.tsx` (the legacy chat is still mounted)
-- [ ] Settings → user profile area
-- [ ] Empty-state placeholders that reference Riko
-- [ ] Auto-reminder catch-up modal header
-- [ ] Bulk import modal "from Riko" footer
+**Shipped:**
+- ✅ Mobile top-of-screen header — gradient-R square in `src/app/page.tsx`
+      swapped for `<RikoMark size={28} mode="idle" />` (the only real
+      legacy placement still in the tree at close-out)
+- ✅ Sidebar chrome — already shipped in Phase 0 (`<RikoMark size={36} />`)
+- ✅ Chat avatar in `chat.tsx` — shipped during Phase 0 sweep
+- ✅ Agent proposal cards — shipped during Phase 0 sweep
 
-**Acceptance:** zero `>R</span>` letter-as-logo grep matches outside
+**De-scoped from Phase 1 (no existing static placement to swap):**
+
+These surfaces from the original Phase 1 plan turned out to have no
+brand mark at all — they're plain-text headers today. Adding a
+`<RikoMark>` to them is a brand-presence *addition*, not a Phase 1
+swap. Moved to a future "Brand Presence Polish" pass so we don't
+conflate de-duplication work with new design surface area:
+
+- More drawer brand header
+- WhatsApp modal Riko-from line
+- Set-auto-reminder modal headline avatar
+- Auto-reminder catch-up modal header
+- Bulk import modal "from Riko" footer
+- Settings → user profile area
+- Empty-state placeholders that reference Riko
+
+**Acceptance:** ✅ zero `>R</span>` letter-as-logo grep matches outside
 test fixtures.
 
 ## Phase 2 — Mode Activation **[next, ~3 days]**
@@ -242,3 +255,10 @@ it back.
 
 - `27d48d0` — `feat(brand): animated RikoMark mascot + money-landed celebration`
 - Brand Manual v1.0 — `e90d6f9` — `feat(brand): apply Riko Brand Manual v1.0 across the board`
+
+## Phase 1 commit references
+
+- `b60dc22` — `docs+feat(brand): emotional design roadmap + Phase 1/2 mascot sweep`
+- `522c59c` — `feat(brand): use production Riko logo from rikoai.in for idle state`
+- `a55fc60` — `fix(brand): use exact production SVG for RikoMark — kill the JPEG bug`
+- (this PR) — `feat(brand): swap mobile header gradient-R for RikoMark · close Phase 1`
