@@ -13,6 +13,11 @@
 
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { useCompany } from "@/lib/company-context";
+import {
+  ChatProcedureLaunch,
+  type ChatProcedureSpec,
+} from "@/components/ui/chat-procedure-launch";
 import {
   Send,
   ChevronRight,
@@ -156,6 +161,9 @@ type Intent =
   | "upload-batch-receipt"
   | "upload-batch-expense"
   | "upload-batch-inventory"
+  // Procedure invocation — kicks off a Job in the Work surface.
+  // Always carries a `procedureSpec` on the message (slug + period).
+  | "run-procedure"
   | "unknown";
 
 type ChatMessage =
@@ -167,6 +175,10 @@ type ChatMessage =
       /** Set when this user message represents a file attachment.
        *  The text becomes the Riko-generated "Uploaded ..." summary. */
       attachment?: { fileName: string; kind: UploadKind };
+      /** Set when this user message is a procedure invocation
+       *  ("run MIS for May"). The assistant's reply will render a
+       *  ChatProcedureLaunch widget keyed by this spec. */
+      procedureSpec?: ChatProcedureSpec;
     }
   | {
       id: string;
@@ -176,6 +188,9 @@ type ChatMessage =
       /** How long Riko "thought" (fake but feels real — used to render
        *  the "Analyzed in X.Xs ▸" chip at the top of the response). */
       thinkingDurationMs?: number;
+      /** Mirrors the upstream user message's procedure spec so the
+       *  ChatProcedureLaunch widget renders the right run. */
+      procedureSpec?: ChatProcedureSpec;
       /** Mirrors the upstream user message's attachment so the
        *  Exchange renderer + desktop result panel can read it. */
       attachment?: { fileName: string; kind: UploadKind };
@@ -193,6 +208,75 @@ function intentForUploadKind(kind: UploadKind): Intent {
     case "batch-expense": return "upload-batch-expense";
     case "batch-inventory": return "upload-batch-inventory";
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Procedure-invocation classifier — runs BEFORE classifyIntent.
+
+   "run MIS for May" / "start dunning" / "kick off bank recon" →
+   { slug, period } that launches a ChatProcedureLaunch widget.
+   Strict imperative gate keeps "how is MIS looking" routing to
+   the existing analytical chart intent (no launch).
+   ═══════════════════════════════════════════════════════════════ */
+
+const IMPERATIVE_RX =
+  /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare)\b/i;
+
+const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
+  { slug: "monthly-mis", rx: /\bmis\b|monthly.*report|board.*deck|month.?end/i },
+  { slug: "gstr-2b-recon", rx: /gstr.?2b|2b\b|gst.*recon|gst.*reconcil/i },
+  { slug: "monthly-receivables-dunning", rx: /receivab|dunning|overdue|chase|remind/i },
+  { slug: "monthly-payables", rx: /payab|vendor.*pay|payables/i },
+  { slug: "bank-recon", rx: /bank.*recon|bank.*reconcil|bank.*match/i },
+  { slug: "cash-flow-13w", rx: /13.?week|cash.*flow.*projection|rolling.*cash/i },
+  { slug: "voucher-proposal", rx: /voucher.*propos|read.*invoice|extract.*voucher/i },
+  { slug: "year-end-audit-pack", rx: /year.?end|audit.*pack|anomaly.*scan/i },
+  { slug: "tds-working", rx: /\btds\b.*(working|return|filing)/i },
+  { slug: "three-way-match", rx: /three.?way|3.?way.*match/i },
+  { slug: "rev-rec-memo", rx: /(rev|revenue).*rec|ind.?as.?115|asc.?606/i },
+  { slug: "payroll-je", rx: /payroll.*(je|journal|entry)/i },
+];
+
+function extractPeriod(text: string): string {
+  // "May 2026" / "May" / "for May"
+  const monthRx =
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?:\s+(\d{4}))?/i;
+  const m = text.match(monthRx);
+  if (m) {
+    const monthShort = m[1].slice(0, 3).toLowerCase();
+    const fullMonth =
+      ({ jan: "January", feb: "February", mar: "March", apr: "April", may: "May", jun: "June",
+         jul: "July", aug: "August", sep: "September", oct: "October", nov: "November", dec: "December" } as Record<string, string>)[monthShort];
+    const year = m[2] ?? "2026"; // Demo's "today" = 2026-05-26
+    return `${fullMonth} ${year}`;
+  }
+  if (/last\s+month/i.test(text)) return "April 2026";
+  if (/this\s+month/i.test(text)) return "May 2026";
+  // Quarter
+  const qm = text.match(/\bQ([1-4])(?:\s+(\d{4}))?/i);
+  if (qm) {
+    const y = qm[2] ?? "2026";
+    return `Q${qm[1]} ${y}`;
+  }
+  // Default: this month
+  return "May 2026";
+}
+
+function classifyProcedureIntent(
+  text: string,
+): { slug: string; period: string } | null {
+  const q = text.trim();
+  if (!q) return null;
+  // Require either an imperative verb at the start OR a trailing "for <period>"
+  const hasImperative = IMPERATIVE_RX.test(q);
+  const hasForPeriod = /\bfor\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next)/i.test(q);
+  if (!hasImperative && !hasForPeriod) return null;
+  for (const p of PROCEDURE_PATTERNS) {
+    if (p.rx.test(q)) {
+      return { slug: p.slug, period: extractPeriod(q) };
+    }
+  }
+  return null;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2678,9 +2762,37 @@ function ExchangeUnknown({ onFollowup }: { onFollowup: (q: string) => void }) {
           I didn&apos;t quite catch that.
         </p>
         <p className="text-xs mb-3" style={{ color: "var(--text-3)" }}>
-          Try one of these — I can answer financial, compliance, or operational questions
-          about Bandra Soap.
+          Try one of these — I can answer questions or kick off a Procedure.
         </p>
+
+        {/* Action chip — runs a Procedure end-to-end. Visually
+            distinguished from the analytical chips below so users
+            learn "chat starts work, not just answers questions." */}
+        <button
+          onClick={() => onFollowup("Run Monthly MIS for May")}
+          className="w-full flex items-center gap-2 px-3 py-2.5 mb-2 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
+          style={{
+            background: "color-mix(in srgb, var(--green) 12%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--green) 35%, transparent)",
+          }}
+        >
+          <span
+            className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold"
+            style={{ background: "var(--green)", color: "white" }}
+          >
+            ▶
+          </span>
+          <span
+            className="text-[11.5px] font-semibold flex-1 text-left"
+            style={{ color: "var(--text-1)" }}
+          >
+            Run Monthly MIS for May
+          </span>
+          <span className="text-[9.5px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
+            Procedure
+          </span>
+        </button>
+
         <div className="grid grid-cols-2 gap-2">
           {[
             { icon: "💰", q: "What's my cash runway?" },
@@ -2759,6 +2871,9 @@ const EXCHANGE_RENDERERS: Record<
   "upload-batch-inventory": ({ onFollowup }) => (
     <ExchangeUploadBatch kind="batch-inventory" onFollowup={onFollowup} />
   ),
+  // Special-cased in the render loop (consumes assistant message's
+  // procedureSpec); this entry exists only to satisfy the Record type.
+  "run-procedure": () => null as unknown as JSX.Element,
   unknown: ExchangeUnknown,
 };
 
@@ -2839,6 +2954,8 @@ const INTENT_REASONING: Record<Intent, string> = {
     "Parsed the expense sheet and grouped by category. Drafted one Payment voucher per line with the matched expense ledger. Flagged rows above ₹10K without bill references.",
   "upload-batch-inventory":
     "Read SKU-level adjustments. Each row becomes a Stock Journal — writeoffs debit Cost of Goods, transfers hit the destination godown, new SKUs require Item Master creation before posting.",
+  "run-procedure":
+    "Matched the request to a Library procedure. Resolving period boundaries, pulling source ledgers from Tally, and queueing the deliverable build.",
   unknown:
     "Couldn't confidently map your query to a known topic. Showing starter questions across cash, compliance, growth, and operations.",
 };
@@ -2867,6 +2984,7 @@ const INTENT_LABELS: Record<Intent, string> = {
   "upload-batch-receipt": "Receipts batch drafted",
   "upload-batch-expense": "Expense batch drafted",
   "upload-batch-inventory": "Inventory batch drafted",
+  "run-procedure": "Procedure run",
   "cash-flow": "Cash flow forecast",
   runway: "Runway",
   "expense-breakdown": "Expense breakdown",
@@ -3571,6 +3689,27 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
   "upload-batch-receipt": () => <UploadBatchResult kind="batch-receipt" />,
   "upload-batch-expense": () => <UploadBatchResult kind="batch-expense" />,
   "upload-batch-inventory": () => <UploadBatchResult kind="batch-inventory" />,
+  // Procedure launches render their full UX in the chat thread itself
+  // (the ChatProcedureLaunch widget). The right-side result panel
+  // shows a stand-in pointer instead of duplicating the working state.
+  "run-procedure": () => (
+    <div
+      className="rounded-md p-5 text-center"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      <Sparkles
+        size={20}
+        className="mx-auto mb-2"
+        style={{ color: "var(--green)" }}
+      />
+      <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
+        Procedure running in the conversation
+      </p>
+      <p className="text-xs mt-1" style={{ color: "var(--text-3)" }}>
+        Watch the step list in the chat thread. Or open the Job to see it in Work.
+      </p>
+    </div>
+  ),
   unknown: () => (
     <div
       className="rounded-md p-5 text-center"
@@ -4402,6 +4541,7 @@ export function ChatScreen({
   onQuestionConsumed,
   onOpenTab,
 }: ChatScreenProps = {}) {
+  const { current: COMPANY } = useCompany();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   // Track WHEN thinking started so we can show a live timer AND compute
@@ -4464,6 +4604,10 @@ export function ChatScreen({
       case "cyclic-transactions":
       case "related-party":
         return 900;
+      // Procedure launch — chat handoff is fast; the widget itself
+      // animates the long-running step list.
+      case "run-procedure":
+        return 500;
       default:
         return 700;
     }
@@ -4512,6 +4656,41 @@ export function ChatScreen({
       }, 400);
       return;
     }
+    // Procedure-invocation gate runs first — "run MIS for May" → launch.
+    // Falls through to the analytical classifier if no procedure matches.
+    const procedureMatch = classifyProcedureIntent(text);
+    if (procedureMatch) {
+      const procedureSpec: ChatProcedureSpec = {
+        slug: procedureMatch.slug,
+        period: procedureMatch.period,
+        company: COMPANY.shortName,
+      };
+      const uId = nextId("u");
+      const aId = nextId("a");
+      setMessages((prev) => [
+        ...prev,
+        { id: uId, role: "user", text, intent: "run-procedure", procedureSpec },
+      ]);
+      setInput("");
+      const startedAt = performance.now();
+      setThinkingStartedAt(Date.now());
+      window.setTimeout(() => {
+        const elapsed = Math.round(performance.now() - startedAt);
+        setThinkingStartedAt(null);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: aId,
+            role: "assistant",
+            intent: "run-procedure",
+            thinkingDurationMs: elapsed,
+            procedureSpec,
+          },
+        ]);
+      }, delayFor("run-procedure"));
+      return;
+    }
+
     const intent = classifyIntent(text);
     const uId = nextId("u");
     const aId = nextId("a");
@@ -4757,6 +4936,16 @@ export function ChatScreen({
           {messages.map((m) => {
             if (m.role === "user") {
               return <UserBubble key={m.id} text={m.text} attachment={m.attachment} />;
+            }
+            // Procedure runs render their own widget. Skip the thinking
+            // chip + analytical exchange renderer — the widget is the
+            // whole response.
+            if (m.intent === "run-procedure" && m.procedureSpec) {
+              return (
+                <RikoMsg key={m.id}>
+                  <ChatProcedureLaunch spec={m.procedureSpec} />
+                </RikoMsg>
+              );
             }
             const Renderer = EXCHANGE_RENDERERS[m.intent];
             return (

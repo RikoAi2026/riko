@@ -8,7 +8,7 @@
    port of Basis's job card.
    ═══════════════════════════════════════════════════════════════ */
 
-import { Lock, Unlock, MoreHorizontal, FileSpreadsheet, FileText, FileType } from "lucide-react";
+import { Lock, Unlock, MoreHorizontal, FileSpreadsheet, FileText, FileType, Clock, MessageCircle } from "lucide-react";
 import { motion } from "framer-motion";
 import { type Job, DELIVERABLE_COLORS } from "@/lib/procedures";
 
@@ -43,15 +43,31 @@ export function JobCard({ job, onClick }: JobCardProps) {
           <span className="text-[9.5px]" style={{ color: "var(--text-4)" }}>
             {job.age}
           </span>
-          {job.triggered_by !== "user" && (
+          {job.triggered_by === "schedule" && (
             <span
-              className="text-[8.5px] uppercase tracking-wider font-semibold px-1 py-0.5 rounded"
+              className="text-[8.5px] uppercase tracking-wider font-semibold px-1 py-0.5 rounded inline-flex items-center gap-0.5"
               style={{
                 color: "var(--text-3)",
                 background: "var(--bg-primary)",
               }}
+              title="Started by a scheduled cron run"
             >
-              {job.triggered_by === "schedule" ? "Cron" : "WhatsApp"}
+              <Clock size={8} />
+              Cron
+            </span>
+          )}
+          {job.triggered_by === "whatsapp" && (
+            <span
+              className="text-[8.5px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5"
+              style={{
+                color: "#075E54",
+                background: "color-mix(in srgb, #25D366 18%, transparent)",
+                border: "1px solid color-mix(in srgb, #25D366 32%, transparent)",
+              }}
+              title="Started from a WhatsApp message"
+            >
+              <MessageCircle size={8} />
+              WhatsApp
             </span>
           )}
         </div>

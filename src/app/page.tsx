@@ -19,6 +19,7 @@ import { BankReconScreen as BankRecon } from "@/components/screens/bank-recon";
 import { SettingsScreen as Settings } from "@/components/screens/settings";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
+import { TodayScreen as Today } from "@/components/screens/today";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
@@ -27,7 +28,7 @@ import { useCompany } from "@/lib/company-context";
 import { ArrowLeft } from "lucide-react";
 
 export default function Home() {
-  const [tab, setTab] = useState<TabId>("dashboard");
+  const [tab, setTab] = useState<TabId>("today");
   const [moreOpen, setMoreOpen] = useState(false);
   // Cross-tab chat handoff: any screen can dispatch a question into Chat.
   // Example: clicking a Causal Chain node on Dashboard opens Chat with
@@ -65,6 +66,21 @@ export default function Home() {
     };
     window.addEventListener("riko:navigate", handler as EventListener);
     return () => window.removeEventListener("riko:navigate", handler as EventListener);
+  }, []);
+
+  /* riko:ask-riko — any screen can fire this with a question string;
+     we push it into chat and switch tabs. Mirrors askRiko() but works
+     across the global event bus for components that don't have the
+     callback wired through props (e.g. JobDetail's Re-run button). */
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const q = (e as CustomEvent<string>).detail;
+      if (typeof q === "string") {
+        askRiko(q);
+      }
+    };
+    window.addEventListener("riko:ask-riko", handler as EventListener);
+    return () => window.removeEventListener("riko:ask-riko", handler as EventListener);
   }, []);
 
   /* BottomNav owns its own role-aware tab picking (via pickBottomTabs).
@@ -139,6 +155,7 @@ export default function Home() {
         </header>
 
         <div className="p-4 md:p-6">
+          {tab === "today" && <Today onAskRiko={askRiko} />}
           {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}
           {tab === "chat" && (
             <Chat

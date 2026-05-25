@@ -151,7 +151,14 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
         {/*  Retired the old static ActionQueue on 22 May 2026 —      */}
         {/*  same content, less architectural scaffolding.            */}
         {/* -------------------------------------------------------- */}
-        <AgentProposalsSection />
+        <AgentProposalsSection
+          onRunProcedure={(slug, period) => {
+            // Synthesise a chat command and dispatch it via askRiko —
+            // routes through the same ChatProcedureLaunch flow as a
+            // user-typed "run MIS for May".
+            onAskRiko?.(`Run ${slug.replace(/-/g, " ")} for ${period}`);
+          }}
+        />
 
         {/* -------------------------------------------------------- */}
         {/*  Reminders impact (hidden when totals = 0)                */}

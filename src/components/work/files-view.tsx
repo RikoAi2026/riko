@@ -16,11 +16,11 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
-  JOBS,
   DELIVERABLE_COLORS,
   type JobDeliverable,
   type Job,
 } from "@/lib/procedures";
+import { useAllJobs } from "@/lib/use-chat-procedure-job";
 
 interface FilesViewProps {
   onOpenDeliverable: (jobId: string, deliverableKey: string) => void;
@@ -33,10 +33,11 @@ interface FileRow {
 
 export function FilesView({ onOpenDeliverable }: FilesViewProps) {
   const [query, setQuery] = useState("");
+  const allJobs = useAllJobs();
 
   const rows: FileRow[] = useMemo(() => {
     const all: FileRow[] = [];
-    for (const j of JOBS) {
+    for (const j of allJobs) {
       for (const d of j.deliverables) {
         all.push({ job: j, deliverable: d });
       }
@@ -50,7 +51,7 @@ export function FilesView({ onOpenDeliverable }: FilesViewProps) {
         r.job.procedure_name.toLowerCase().includes(q)
       );
     });
-  }, [query]);
+  }, [query, allJobs]);
 
   return (
     <div className="flex flex-col gap-4">

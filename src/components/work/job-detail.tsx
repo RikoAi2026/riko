@@ -31,6 +31,7 @@ import {
   Loader2,
   MessageCircle,
   PanelRightOpen,
+  RotateCw,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -102,6 +103,27 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
         <div className="flex items-center gap-1.5 flex-shrink-0">
           {!isWorking && (
             <>
+              <button
+                onClick={() => {
+                  // Synthesise "run <procedure name> for next period" and
+                  // dispatch into chat via the global event bus.
+                  window.dispatchEvent(
+                    new CustomEvent("riko:ask-riko", {
+                      detail: `Run ${job.procedure_slug.replace(/-/g, " ")} for June 2026`,
+                    }),
+                  );
+                }}
+                className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
+                style={{
+                  background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                  color: "var(--green)",
+                  border: "1px solid color-mix(in srgb, var(--green) 32%, transparent)",
+                }}
+                title="Launch this procedure again for the next period via chat"
+              >
+                <RotateCw size={11} />
+                Re-run for next period
+              </button>
               <button
                 className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{

@@ -14,14 +14,18 @@
    inside this component and slot into the existing tab system.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LibraryView } from "../work/library-view";
 import { JobsKanban } from "../work/jobs-kanban";
 import { FilesView } from "../work/files-view";
 import { JobDetail } from "../work/job-detail";
 import { ProcedureIntakeModal } from "../work/procedure-intake-modal";
 import { DeliverablePreviewPane } from "../work/deliverable-preview-pane";
-import { getProcedure, getJob } from "@/lib/procedures";
+import { getProcedure } from "@/lib/procedures";
+import {
+  findJobAcrossSources,
+  useChatJobsList,
+} from "@/lib/use-chat-procedure-job";
 
 type SubTab = "library" | "jobs" | "files";
 
@@ -38,7 +42,25 @@ export function WorkScreen() {
   const [previewJobId, setPreviewJobId] = useState<string | null>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
 
-  const activeJob = activeJobId ? (getJob(activeJobId) ?? null) : null;
+  // Subscribe to chat-spawned jobs so the kanban / detail re-render
+  // when a new job lands from chat.
+  useChatJobsList();
+
+  // riko:open-job — fired from ChatProcedureLaunch's "Open Job ▸" chip
+  // and from JobDetail's "Re-run" CTA. Lands us on the kanban with the
+  // specific Job opened.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (typeof id !== "string") return;
+      setActiveJobId(id);
+      setSub("jobs");
+    };
+    window.addEventListener("riko:open-job", handler as EventListener);
+    return () => window.removeEventListener("riko:open-job", handler as EventListener);
+  }, []);
+
+  const activeJob = activeJobId ? (findJobAcrossSources(activeJobId) ?? null) : null;
   const intakeProcedure = intakeSlug ? (getProcedure(intakeSlug) ?? null) : null;
 
   // When a procedure starts from the Library, drop the user into the Jobs tab

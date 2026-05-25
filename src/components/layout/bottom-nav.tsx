@@ -14,6 +14,7 @@ import {
   Building,
   Users,
   Workflow,
+  Sun,
   type LucideIcon,
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
@@ -25,7 +26,8 @@ const MORE_TAB_ID = "__more__";
  *  labels work better in the 60px-tall nav — "Home" reads cleaner than
  *  "Dashboard", "AR/AP" cleaner than "Outstanding". */
 const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
-  dashboard: { label: "Home", icon: LayoutDashboard },
+  today: { label: "Today", icon: Sun },
+  dashboard: { label: "Dashboard", icon: LayoutDashboard },
   chat: { label: "Chat", icon: MessageSquare },
   work: { label: "Work", icon: Workflow },
   outstanding: { label: "AR/AP", icon: ArrowDownToLine },
@@ -43,14 +45,14 @@ const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
  *  homeTab always comes first so it's always one tap away; remaining
  *  slots pull from the fallback list (most-used workflows by role). */
 const FALLBACK_ORDER: Record<string, string[]> = {
-  admin:            ["chat", "work", "outstanding", "entries"],
-  "accounts-head":  ["chat", "work", "outstanding", "reports"],
-  accounts:         ["chat", "work", "outstanding", "reports"],
-  "junior-accounts":["chat", "work", "outstanding", "dashboard"],
-  manager:          ["chat", "work", "outstanding", "sales"],
-  sales:            ["chat", "outstanding", "dashboard", "reports"],
-  "field-sales":    ["chat", "outstanding", "sales", "dashboard"],
-  viewer:           ["chat", "work", "outstanding", "reports"],
+  admin:            ["today", "chat", "work", "outstanding"],
+  "accounts-head":  ["today", "chat", "work", "outstanding"],
+  accounts:         ["today", "chat", "work", "outstanding"],
+  "junior-accounts":["today", "chat", "work", "outstanding"],
+  manager:          ["today", "chat", "work", "outstanding"],
+  sales:            ["today", "chat", "outstanding", "sales"],
+  "field-sales":    ["today", "chat", "outstanding", "sales"],
+  viewer:           ["today", "chat", "work", "outstanding"],
 };
 
 /** Pick 4 quick tabs for a role — homeTab first, then fill from the

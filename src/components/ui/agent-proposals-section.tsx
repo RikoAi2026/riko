@@ -44,10 +44,12 @@ export function AgentProposalsSection({
   onApprove,
   onDismiss,
   onEdit,
+  onRunProcedure,
 }: {
   onApprove?: (p: AgentProposal) => void;
   onDismiss?: (p: AgentProposal) => void;
   onEdit?: (p: AgentProposal) => void;
+  onRunProcedure?: (slug: string, period: string) => void;
 }) {
   const [filter, setFilter] = useState<FilterId>("open");
   const [localState, setLocalState] = useState<Record<string, AgentProposalState>>({});
@@ -187,6 +189,11 @@ export function AgentProposalsSection({
               onApprove={handleApprove}
               onDismiss={handleDismiss}
               onEdit={onEdit}
+              onRunProcedure={(slug, period) => {
+                // Mark the proposal as superseded by the chat-launched Job.
+                setLocalState((prev) => ({ ...prev, [p.id]: "superseded" }));
+                onRunProcedure?.(slug, period);
+              }}
             />
           ))
         )}

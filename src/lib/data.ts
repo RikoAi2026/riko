@@ -1007,6 +1007,15 @@ export interface AgentProposal {
   evidence: AgentEvidence;
   /** What happens on Approve. */
   action: AgentAction;
+  /** When set, the proposal card surfaces a secondary "Run full
+   *  Procedure ▸" CTA that launches the named Procedure via chat
+   *  (using the askRiko() handoff). The primary one-shot action stays
+   *  available — the Procedure path is the "full workpaper, not just
+   *  the one action" alternative. */
+  procedure_slug?: string;
+  /** Optional period hint passed to the chat command synthesis.
+   *  Defaults to current month if absent. */
+  procedure_period?: string;
 }
 
 export const AGENT_PROPOSALS: AgentProposal[] = [
@@ -1041,6 +1050,8 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       effect: "open_party_ledger",
       payload: { partyName: "Nykaa E-Retail" },
     },
+    procedure_slug: "monthly-receivables-dunning",
+    procedure_period: "May 2026",
   },
   {
     id: "p-tri-002",
@@ -1069,6 +1080,8 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       cta: "Open GST screen",
       effect: "open_gst",
     },
+    procedure_slug: "gstr-2b-recon",
+    procedure_period: "May 2026",
   },
   {
     id: "p-tri-003",

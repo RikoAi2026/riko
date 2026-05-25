@@ -22,6 +22,8 @@ import {
   CheckCircle2,
   Edit2,
   Plus,
+  CalendarClock,
+  ChevronDown as ChevronDownIcon,
 } from "lucide-react";
 import {
   type Procedure,
@@ -137,8 +139,9 @@ export function ProcedureIntakeModal({
                 </button>
               </div>
 
-              {/* Body — Required | Value table */}
+              {/* Body — Required | Value table + Schedule picker */}
               <div className="flex-1 overflow-y-auto px-6 py-4">
+                <SchedulePicker />
                 {procedure.input_schema.length === 0 ? (
                   <div className="py-8 text-center">
                     <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
@@ -213,6 +216,119 @@ export function ProcedureIntakeModal({
         </>
       )}
     </AnimatePresence>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SchedulePicker — mock-only "Run on a schedule" affordance.
+   Lets the user pick Daily / Weekly / Monthly but does not
+   persist anything in v1. Per PRD §2.18 step 10.
+   ─────────────────────────────────────────────────────────── */
+
+function SchedulePicker() {
+  const [open, setOpen] = useState(false);
+  const [cadence, setCadence] = useState<"none" | "daily" | "weekly" | "monthly">("none");
+  const [dayOfMonth, setDayOfMonth] = useState(1);
+
+  return (
+    <div
+      className="rounded-md mb-4"
+      style={{
+        background: "var(--bg-primary)",
+        border: "1px solid var(--border)",
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="w-full flex items-center justify-between gap-2 px-3 py-2.5 cursor-pointer text-left"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <CalendarClock size={12} style={{ color: "var(--text-3)" }} />
+          <span
+            className="text-[11.5px] font-semibold"
+            style={{ color: "var(--text-1)" }}
+          >
+            Run on a schedule
+          </span>
+          {cadence !== "none" && (
+            <span
+              className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+              style={{
+                background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                color: "var(--green)",
+                border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
+              }}
+            >
+              {cadence === "monthly" ? `Monthly · day ${dayOfMonth}` : cadence}
+            </span>
+          )}
+        </div>
+        <span
+          className="text-[10px] flex items-center gap-1"
+          style={{ color: "var(--text-4)" }}
+        >
+          {open ? "Hide" : "Set up"}
+          <ChevronDownIcon
+            size={11}
+            style={{
+              transform: open ? "rotate(0deg)" : "rotate(-90deg)",
+              transition: "transform 150ms",
+            }}
+          />
+        </span>
+      </button>
+
+      {open && (
+        <div
+          className="px-3 pb-3 flex flex-col gap-2"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          <p
+            className="text-[10.5px] mt-2.5 leading-relaxed"
+            style={{ color: "var(--text-3)" }}
+          >
+            Set-and-forget. Riko runs this on cadence and notifies you when each
+            run is ready for review.
+          </p>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(["none", "daily", "weekly", "monthly"] as const).map((c) => (
+              <button
+                key={c}
+                onClick={() => setCadence(c)}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer capitalize"
+                style={{
+                  background: cadence === c ? "var(--text-1)" : "var(--bg-surface)",
+                  color: cadence === c ? "var(--bg-surface)" : "var(--text-2)",
+                  border: `1px solid ${cadence === c ? "var(--text-1)" : "var(--border)"}`,
+                }}
+              >
+                {c === "none" ? "Off" : c}
+              </button>
+            ))}
+          </div>
+          {cadence === "monthly" && (
+            <div className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-3)" }}>
+              <span>on day</span>
+              <input
+                type="number"
+                min={1}
+                max={28}
+                value={dayOfMonth}
+                onChange={(e) => setDayOfMonth(parseInt(e.target.value || "1", 10))}
+                className="w-12 px-1.5 py-0.5 rounded text-center tabular-nums"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border)",
+                  color: "var(--text-1)",
+                }}
+              />
+              <span>of each month</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

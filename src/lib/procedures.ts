@@ -767,6 +767,23 @@ export const JOBS: Job[] = [
     locked: false,
     steps: [],
   },
+  {
+    id: "job-010",
+    procedure_slug: "monthly-mis",
+    procedure_name: "Monthly MIS Pack",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "6h ago",
+    triggered_by: "whatsapp",
+    preview: "Yogesh asked over WhatsApp at 8:14 AM — Net Revenue ₹56.4L, GM 71.8%, EBITDA −₹18.6L for partial-month May.",
+    deliverables: [
+      { key: "mis_workbook", label: "Mid-Month MIS", filename: "Bandra-Soap-Mid-MIS-May-2026.xlsx", type: "xlsx", size_kb: 218 },
+    ],
+    summary_paragraph:
+      "Mid-month snapshot Yogesh asked for over WhatsApp. Partial-month numbers — should not be used for board reporting. Trends consistent with the full May projection.",
+    locked: false,
+    steps: [],
+  },
 ];
 
 /* ─────────────────────────────────────────────────────────────

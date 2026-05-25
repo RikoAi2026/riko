@@ -59,6 +59,24 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
         >
           Reusable templates that produce real workpapers — live-formula workbooks, memos, voucher proposals — auditable end-to-end.
         </p>
+        <p
+          className="text-[10.5px] mt-2 italic"
+          style={{ color: "var(--text-4)" }}
+        >
+          Tip — you can also just type{" "}
+          <code
+            style={{
+              background: "var(--bg-surface)",
+              padding: "1px 5px",
+              borderRadius: 4,
+              fontFamily: "monospace",
+              color: "var(--text-2)",
+            }}
+          >
+            run MIS for May
+          </code>{" "}
+          (or any procedure name) into chat and Riko will kick it off.
+        </p>
       </div>
 
       {/* Filter chips + search */}

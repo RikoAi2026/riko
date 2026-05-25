@@ -22,7 +22,8 @@ import {
   FileSpreadsheet,
   FileText,
 } from "lucide-react";
-import { type JobDeliverable, type Job, getJob } from "@/lib/procedures";
+import { type JobDeliverable, type Job } from "@/lib/procedures";
+import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
 
 interface DeliverablePreviewPaneProps {
   jobId: string | null;
@@ -35,7 +36,7 @@ export function DeliverablePreviewPane({
   deliverableKey,
   onClose,
 }: DeliverablePreviewPaneProps) {
-  const job = jobId ? getJob(jobId) : null;
+  const job = jobId ? findJobAcrossSources(jobId) ?? null : null;
   const deliverable = job?.deliverables.find((d) => d.key === deliverableKey) ?? null;
   const open = !!(job && deliverable);
 

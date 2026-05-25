@@ -219,7 +219,7 @@ export const ROLES: Record<Role, {
       "entries.view", "entries.draft", "entries.approve", "entries.post",
       "entries.override", "entries.approve.high", "entries.upload",
     ],
-    homeTab: "dashboard",
+    homeTab: "today",
   },
   "accounts-head": {
     name: "Accounts Head",
@@ -289,7 +289,7 @@ export const ROLES: Record<Role, {
       "settings.view",
       "entries.view", "entries.draft", "entries.approve", "entries.post",
     ],
-    homeTab: "dashboard",
+    homeTab: "today",
   },
   sales: {
     name: "Sales Lead",
@@ -339,7 +339,7 @@ export const ROLES: Record<Role, {
       "gst.view",
       "entries.view",
     ],
-    homeTab: "dashboard",
+    homeTab: "today",
   },
 };
 

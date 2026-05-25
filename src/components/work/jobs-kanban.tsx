@@ -10,11 +10,11 @@
 
 import { JobCard } from "./job-card";
 import {
-  JOBS,
   STATUS_LABELS,
   STATUS_COLORS,
   type JobStatus,
 } from "@/lib/procedures";
+import { useAllJobs } from "@/lib/use-chat-procedure-job";
 
 interface JobsKanbanProps {
   onOpenJob: (jobId: string) => void;
@@ -23,9 +23,11 @@ interface JobsKanbanProps {
 const COLUMNS: JobStatus[] = ["in_progress", "needs_attention", "ready_for_review", "viewed"];
 
 export function JobsKanban({ onOpenJob }: JobsKanbanProps) {
+  // Merged list — seed JOBS + chat-spawned runs (newest first)
+  const allJobs = useAllJobs();
   const byStatus = COLUMNS.map((s) => ({
     status: s,
-    jobs: JOBS.filter((j) => j.status === s),
+    jobs: allJobs.filter((j) => j.status === s),
   }));
 
   return (
@@ -45,7 +47,7 @@ export function JobsKanban({ onOpenJob }: JobsKanbanProps) {
         </div>
         <div className="hidden sm:flex items-center gap-1.5 text-[10.5px]" style={{ color: "var(--text-4)" }}>
           {COLUMNS.map((s) => {
-            const count = JOBS.filter((j) => j.status === s).length;
+            const count = allJobs.filter((j) => j.status === s).length;
             return (
               <span
                 key={s}

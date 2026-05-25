@@ -52,6 +52,10 @@ interface AgentProposalCardProps {
   onApprove?: (proposal: AgentProposal) => void;
   onDismiss?: (proposal: AgentProposal) => void;
   onEdit?: (proposal: AgentProposal) => void;
+  /** When set + the proposal has procedure_slug, the card shows a
+   *  secondary "Run full Procedure ▸" link that handoffs to chat
+   *  with a synthesised command. */
+  onRunProcedure?: (slug: string, period: string) => void;
 }
 
 /** Pretty-print "today 06:00 IST" / "yesterday 4:32pm" anchored
@@ -79,6 +83,7 @@ export function AgentProposalCard({
   onApprove,
   onDismiss,
   onEdit,
+  onRunProcedure,
 }: AgentProposalCardProps) {
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [hover, setHover] = useState(false);
@@ -327,6 +332,31 @@ export function AgentProposalCard({
                   style={{ color: "var(--text-3)" }}
                 >
                   Edit mapping
+                </button>
+              </>
+            )}
+
+            {/* Run full Procedure — secondary launcher when the proposal
+                maps to a Library Procedure. The primary CTA above is the
+                one-shot action (post voucher / send reminder); this link
+                opens the equivalent full workpaper Procedure via chat. */}
+            {isOpen && proposal.procedure_slug && (
+              <>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRunProcedure?.(
+                      proposal.procedure_slug!,
+                      proposal.procedure_period ?? "May 2026",
+                    );
+                  }}
+                  className="inline-flex items-center gap-0.5 cursor-pointer hover:underline font-semibold"
+                  style={{ color: "var(--green)" }}
+                  title="Launch the full Procedure via chat"
+                >
+                  ▶ Run full Procedure
                 </button>
               </>
             )}
