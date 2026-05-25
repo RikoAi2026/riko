@@ -15,6 +15,7 @@ import {
   FileText,
   FileSpreadsheet,
   Settings,
+  Workflow,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { LanguageToggle } from "../language-toggle";
 const allSections: { id: string; label: string; icon: LucideIcon; description: string }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, description: "KPIs, health score, this week" },
   { id: "chat", label: "Chat", icon: MessageSquare, description: "Ask Riko anything" },
+  { id: "work", label: "Work", icon: Workflow, description: "Procedures · Jobs · Files" },
   { id: "clients", label: "Clients", icon: Users, description: "Multi-client portfolio" },
   { id: "entries", label: "Entries", icon: FileSpreadsheet, description: "Tally entries · draft, approve, post" },
   { id: "outstanding", label: "Outstanding", icon: ArrowDownToLine, description: "Receivables & payables" },

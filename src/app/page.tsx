@@ -18,6 +18,7 @@ import { TdsScreen as Tds } from "@/components/screens/tds";
 import { BankReconScreen as BankRecon } from "@/components/screens/bank-recon";
 import { SettingsScreen as Settings } from "@/components/screens/settings";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
+import { WorkScreen as Work } from "@/components/screens/work";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
@@ -146,6 +147,7 @@ export default function Home() {
               onOpenTab={(id) => setTab(id as TabId)}
             />
           )}
+          {tab === "work" && <Work />}
           {tab === "clients" && <Clients />}
           {tab === "gst" && <Gst />}
           {tab === "tds" && <Tds />}

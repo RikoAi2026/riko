@@ -13,6 +13,7 @@ import {
   Landmark,
   Building,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
@@ -26,6 +27,7 @@ const MORE_TAB_ID = "__more__";
 const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
   dashboard: { label: "Home", icon: LayoutDashboard },
   chat: { label: "Chat", icon: MessageSquare },
+  work: { label: "Work", icon: Workflow },
   outstanding: { label: "AR/AP", icon: ArrowDownToLine },
   reports: { label: "Reports", icon: FileText },
   entries: { label: "Entries", icon: FileSpreadsheet },
@@ -41,14 +43,14 @@ const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
  *  homeTab always comes first so it's always one tap away; remaining
  *  slots pull from the fallback list (most-used workflows by role). */
 const FALLBACK_ORDER: Record<string, string[]> = {
-  admin:            ["chat", "outstanding", "entries", "reports"],
-  "accounts-head":  ["chat", "outstanding", "reports", "dashboard"],
-  accounts:         ["chat", "outstanding", "reports", "dashboard"],
-  "junior-accounts":["chat", "outstanding", "dashboard", "reports"],
-  manager:          ["chat", "outstanding", "sales", "reports"],
+  admin:            ["chat", "work", "outstanding", "entries"],
+  "accounts-head":  ["chat", "work", "outstanding", "reports"],
+  accounts:         ["chat", "work", "outstanding", "reports"],
+  "junior-accounts":["chat", "work", "outstanding", "dashboard"],
+  manager:          ["chat", "work", "outstanding", "sales"],
   sales:            ["chat", "outstanding", "dashboard", "reports"],
   "field-sales":    ["chat", "outstanding", "sales", "dashboard"],
-  viewer:           ["chat", "outstanding", "reports", "dashboard"],
+  viewer:           ["chat", "work", "outstanding", "reports"],
 };
 
 /** Pick 4 quick tabs for a role — homeTab first, then fill from the

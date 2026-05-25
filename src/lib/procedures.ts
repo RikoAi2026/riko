@@ -1,0 +1,829 @@
+/* ═══════════════════════════════════════════════════════════════
+   Riko Procedures — mock catalog + sample jobs
+
+   This is the UX-mockup data layer for the Basis-style Library /
+   Jobs / Files surface (see docs/basis-ai-clone-prd-v3.md). Pure
+   mock data. No database, no runtime, no real deliverables.
+
+   When the real backend lands, the shape of `Procedure` and `Job`
+   here mirrors the planned Supabase rows so the UI can swap from
+   mock data to live data with minimal refactor.
+   ═══════════════════════════════════════════════════════════════ */
+
+export type Practice = "cas" | "tax" | "audit" | "compliance" | "fpa" | "other";
+
+export type JobStatus =
+  | "in_progress"
+  | "needs_attention"
+  | "ready_for_review"
+  | "viewed"
+  | "failed"
+  | "cancelled";
+
+export type DeliverableType = "xlsx" | "docx" | "pdf";
+
+export type InputAccepts = "file" | "tally" | "value";
+
+export interface ProcedureInputSlot {
+  slot_key: string;
+  label: string;
+  required: boolean;
+  accepts: InputAccepts;
+  /** Hint shown beneath the label, e.g. "Auto-pulled from Tally". */
+  hint?: string;
+  /** For accepts:'file' — allowed extensions, lowercase, no dot. */
+  file_types?: ("pdf" | "xlsx" | "docx" | "csv")[];
+  /** Can this slot hold more than one file? */
+  multiple?: boolean;
+  /** For accepts:'tally' — the resolved display value (mock). */
+  tally_resolved?: string;
+}
+
+export interface ProcedureXlsxTab {
+  name: string;
+  /** Tabs are color-grouped — neutral / teal / green / amber / purple. */
+  color_group: "neutral" | "teal" | "green" | "amber" | "purple";
+  order: number;
+  sheet_purpose:
+    | "table_of_contents"
+    | "overview"
+    | "primary_statement"
+    | "supporting"
+    | "review_only";
+}
+
+export interface ProcedureOutput {
+  key: string;
+  label: string;
+  type: DeliverableType;
+  xlsx_template?: { tabs: ProcedureXlsxTab[] };
+}
+
+export interface ProcedureStep {
+  step_key: string;
+  title: string;
+  order: number;
+  kind: "tally_pull" | "compute" | "compose" | "render";
+}
+
+export interface Procedure {
+  slug: string;
+  name: string;
+  description: string;
+  tags: string[];
+  practice: Practice;
+  tier: 1 | 2;
+  /** Human readable last-run hint for the Library card. */
+  last_run?: string;
+  input_schema: ProcedureInputSlot[];
+  output_schema: ProcedureOutput[];
+  step_plan: ProcedureStep[];
+}
+
+export interface JobDeliverable {
+  key: string;
+  label: string;
+  filename: string;
+  type: DeliverableType;
+  size_kb: number;
+}
+
+export interface JobStepTrace {
+  step_key: string;
+  title: string;
+  state: "done" | "in_flight" | "pending";
+  reasoning?: string;
+}
+
+export interface JobKeyResult {
+  label: string;
+  value: string;
+}
+
+export interface Job {
+  id: string;
+  procedure_slug: string;
+  procedure_name: string;
+  client_name: string;
+  status: JobStatus;
+  age: string;
+  triggered_by: "user" | "schedule" | "whatsapp";
+  preview: string;
+  deliverables: JobDeliverable[];
+  /** Narrative summary shown in Job detail body. */
+  summary_paragraph?: string;
+  key_results?: JobKeyResult[];
+  findings_paragraphs?: string[];
+  assumptions?: string[];
+  /** Steps for the right drawer (in detail view) and Working… checklist. */
+  steps: JobStepTrace[];
+  /** If status === 'needs_attention'. */
+  pending_question?: string;
+  /** Lock icon state. */
+  locked: boolean;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   The 14 Procedures (Tier 1 = ships first, Tier 2 = follow-up)
+   ─────────────────────────────────────────────────────────── */
+
+export const PROCEDURES: Procedure[] = [
+  // ───── TIER 1 ─────
+  {
+    slug: "monthly-receivables-dunning",
+    name: "Monthly Receivables & Dunning Pack",
+    description:
+      "Ages receivables, identifies overdue parties by bucket, and drafts WhatsApp/email reminders per party — ready to review and dispatch.",
+    tags: ["Receivables", "Dunning", "CAS", "Monthly"],
+    practice: "cas",
+    tier: 1,
+    last_run: "3d ago",
+    input_schema: [
+      {
+        slot_key: "period",
+        label: "Period",
+        required: true,
+        accepts: "value",
+        tally_resolved: "May 2026",
+        hint: "As-of date for ageing buckets",
+      },
+      {
+        slot_key: "company",
+        label: "Company",
+        required: true,
+        accepts: "tally",
+        tally_resolved: "Bandra Soap Pvt Ltd",
+      },
+      {
+        slot_key: "dunning_tone",
+        label: "Dunning tone",
+        required: false,
+        accepts: "value",
+        tally_resolved: "Friendly (default)",
+        hint: "Friendly / Firm / Final",
+      },
+    ],
+    output_schema: [
+      {
+        key: "ar_workbook",
+        label: "Aged Debtors Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "AGED DEBTORS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "0-30 DAYS", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "31-60 DAYS", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "61-90 DAYS", color_group: "green", order: 6, sheet_purpose: "supporting" },
+            { name: "90+ DAYS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+            { name: "DUNNING DRAFTS", color_group: "purple", order: 8, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "dunning_summary", label: "Dunning Summary Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", order: 1, kind: "compute" },
+      { step_key: "pull_open_invoices", title: "Pulling open sales invoices", order: 2, kind: "tally_pull" },
+      { step_key: "pull_receipts", title: "Pulling unallocated receipts", order: 3, kind: "tally_pull" },
+      { step_key: "compute_ageing", title: "Computing ageing buckets", order: 4, kind: "compute" },
+      { step_key: "score_overdue", title: "Scoring overdue severity by party", order: 5, kind: "compute" },
+      { step_key: "draft_dunning", title: "Drafting per-party reminder copy", order: 6, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering aged debtors workbook", order: 7, kind: "render" },
+      { step_key: "render_docx", title: "Rendering dunning summary memo", order: 8, kind: "render" },
+    ],
+  },
+  {
+    slug: "monthly-payables",
+    name: "Monthly Payables Prioritisation",
+    description:
+      "Builds a payables priority list with cash-on-hand context and suggests a dispatch batch sized to your bank balance.",
+    tags: ["Payables", "Cash", "CAS", "Monthly"],
+    practice: "cas",
+    tier: 1,
+    last_run: "5d ago",
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "bank_ledger", label: "Primary bank ledger", required: true, accepts: "tally", tally_resolved: "HDFC Current 4521" },
+      { slot_key: "cash_floor", label: "Minimum bank balance to retain", required: false, accepts: "value", tally_resolved: "₹10L (default)" },
+    ],
+    output_schema: [
+      {
+        key: "ap_workbook",
+        label: "Payables Priority Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "PAYABLE PICKS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "ALL PAYABLES", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "BANK BALANCES", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", order: 1, kind: "compute" },
+      { step_key: "pull_payables", title: "Pulling open purchase bills", order: 2, kind: "tally_pull" },
+      { step_key: "pull_bank", title: "Pulling bank balances", order: 3, kind: "tally_pull" },
+      { step_key: "score_priority", title: "Scoring payment priority", order: 4, kind: "compute" },
+      { step_key: "pick_batch", title: "Selecting payable batch under cash floor", order: 5, kind: "compute" },
+      { step_key: "render_xlsx", title: "Rendering payables workbook", order: 6, kind: "render" },
+    ],
+  },
+  {
+    slug: "gstr-2b-recon",
+    name: "GSTR-2B Reconciliation",
+    description:
+      "Pulls 2B via INFINI, reconciles it against book GST entries, and produces a match report with filing draft.",
+    tags: ["GST", "2B", "Compliance", "Monthly"],
+    practice: "compliance",
+    tier: 1,
+    last_run: "7d ago",
+    input_schema: [
+      { slot_key: "gstin", label: "GSTIN", required: true, accepts: "tally", tally_resolved: "27AABCS1234L1Z5" },
+      { slot_key: "period", label: "Return period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "supporting", label: "Supplier statements (optional)", required: false, accepts: "file", multiple: true, file_types: ["pdf", "xlsx"] },
+    ],
+    output_schema: [
+      {
+        key: "recon_workbook",
+        label: "GSTR-2B Match Report",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "MATCHED", color_group: "green", order: 3, sheet_purpose: "supporting" },
+            { name: "PARTIAL MATCH", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "UNMATCHED", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+            { name: "FILING DRAFT", color_group: "purple", order: 6, sheet_purpose: "primary_statement" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull_2b", title: "Pulling GSTR-2B via INFINI", order: 1, kind: "tally_pull" },
+      { step_key: "pull_book", title: "Pulling book GST entries", order: 2, kind: "tally_pull" },
+      { step_key: "match", title: "Matching invoice-by-invoice", order: 3, kind: "compute" },
+      { step_key: "score_partials", title: "Flagging partial matches", order: 4, kind: "compute" },
+      { step_key: "draft_filing", title: "Drafting filing entries", order: 5, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering match report", order: 6, kind: "render" },
+    ],
+  },
+  {
+    slug: "monthly-mis",
+    name: "Monthly MIS Pack",
+    description:
+      "Builds a monthly P&L with Gross Margin, CM1, CM2, and EBITDA bridges, plus a chart pack — live-formula workbook and a Word memo summarising findings.",
+    tags: ["MIS", "P&L", "Monthly Close", "CAS"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "2h ago",
+    input_schema: [
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "supporting_docs", label: "Supporting documents", required: false, accepts: "file", multiple: true, file_types: ["pdf", "xlsx", "docx"], hint: "Optional — reclassification memos, etc." },
+    ],
+    output_schema: [
+      {
+        key: "mis_workbook",
+        label: "Monthly MIS Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "P&L", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "GROSS MARGIN", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "CM1 BRIDGE", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "CM2 BRIDGE", color_group: "green", order: 6, sheet_purpose: "supporting" },
+            { name: "EBITDA BRIDGE", color_group: "green", order: 7, sheet_purpose: "supporting" },
+            { name: "TIE-OUTS", color_group: "amber", order: 8, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 9, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "mis_memo", label: "Monthly MIS Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", order: 1, kind: "compute" },
+      { step_key: "pull_revenue", title: "Pulling sales revenue ledgers", order: 2, kind: "tally_pull" },
+      { step_key: "compute_gm", title: "Computing gross margin by SKU and overall", order: 3, kind: "compute" },
+      { step_key: "pull_variable_costs", title: "Pulling variable cost ledgers", order: 4, kind: "tally_pull" },
+      { step_key: "build_cm1", title: "Building CM1 bridge", order: 5, kind: "compute" },
+      { step_key: "pull_marketing", title: "Pulling marketing and S&D spend", order: 6, kind: "tally_pull" },
+      { step_key: "build_cm2", title: "Computing CM2 contribution", order: 7, kind: "compute" },
+      { step_key: "pull_overheads", title: "Pulling fixed overhead ledgers", order: 8, kind: "tally_pull" },
+      { step_key: "build_ebitda", title: "Building EBITDA bridge", order: 9, kind: "compute" },
+      { step_key: "tie_out_pnl", title: "Tying P&L back to trial balance", order: 10, kind: "compute" },
+      { step_key: "spot_variances", title: "Spotting MoM variances >15%", order: 11, kind: "compute" },
+      { step_key: "write_summary", title: "Drafting executive summary", order: 12, kind: "compose" },
+      { step_key: "write_findings", title: "Drafting notable findings", order: 13, kind: "compose" },
+      { step_key: "write_assumptions", title: "Documenting assumptions made", order: 14, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering MIS workbook", order: 15, kind: "render" },
+      { step_key: "render_docx", title: "Rendering MIS memo", order: 16, kind: "render" },
+    ],
+  },
+  {
+    slug: "bank-recon",
+    name: "Bank Reconciliation",
+    description:
+      "Reconciles bank statement against Tally bank ledger, proposes corrective vouchers, and writes an exception narrative.",
+    tags: ["Bank", "Recon", "CAS", "Monthly"],
+    practice: "cas",
+    tier: 1,
+    last_run: "1d ago",
+    input_schema: [
+      { slot_key: "bank_ledger", label: "Bank ledger", required: true, accepts: "tally", tally_resolved: "HDFC Current 4521" },
+      { slot_key: "statement", label: "Bank statement", required: true, accepts: "file", file_types: ["pdf", "xlsx", "csv"], hint: "PDF or CSV from net-banking" },
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+    ],
+    output_schema: [
+      {
+        key: "recon_workbook",
+        label: "Bank Recon Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "MATCHED", color_group: "green", order: 3, sheet_purpose: "supporting" },
+            { name: "EXCEPTIONS", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "PROPOSED VOUCHERS", color_group: "purple", order: 5, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "exception_memo", label: "Exception Narrative", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "parse_statement", title: "Parsing bank statement", order: 1, kind: "compute" },
+      { step_key: "pull_book", title: "Pulling book bank ledger", order: 2, kind: "tally_pull" },
+      { step_key: "match", title: "Matching transactions", order: 3, kind: "compute" },
+      { step_key: "classify_exceptions", title: "Classifying exceptions", order: 4, kind: "compute" },
+      { step_key: "propose_vouchers", title: "Proposing corrective vouchers", order: 5, kind: "compose" },
+      { step_key: "render", title: "Rendering deliverables", order: 6, kind: "render" },
+    ],
+  },
+  {
+    slug: "voucher-proposal",
+    name: "Voucher Proposal from Documents",
+    description:
+      "Reads supplier invoices and bank statements, proposes Tally vouchers — Sales Invoice, Receipt, Credit Note in v1. Review-only; nothing posts to Tally without you.",
+    tags: ["Vouchers", "OCR", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "Never run",
+    input_schema: [
+      { slot_key: "documents", label: "Source documents", required: true, accepts: "file", multiple: true, file_types: ["pdf", "xlsx"], hint: "Invoices, receipts, bank statements" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "proposal_batch", label: "Voucher Proposal Batch", type: "xlsx" },
+    ],
+    step_plan: [
+      { step_key: "ocr", title: "OCR + structured field extraction", order: 1, kind: "compute" },
+      { step_key: "classify", title: "Classifying voucher type", order: 2, kind: "compute" },
+      { step_key: "match_party", title: "Matching party ledger", order: 3, kind: "tally_pull" },
+      { step_key: "draft", title: "Drafting voucher proposals", order: 4, kind: "compose" },
+      { step_key: "render", title: "Rendering review batch", order: 5, kind: "render" },
+    ],
+  },
+
+  // ───── TIER 2 ─────
+  {
+    slug: "year-end-audit-pack",
+    name: "Year-End Audit Pack",
+    description:
+      "Anomaly scan across the books — duplicate vouchers, suspicious round-trips, missing approvals, ledger discontinuities — with evidence links.",
+    tags: ["Audit", "Annual"],
+    practice: "audit",
+    tier: 2,
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "fy", label: "Financial year", required: true, accepts: "value", tally_resolved: "FY 2024-25" },
+    ],
+    output_schema: [
+      { key: "findings_report", label: "Audit Findings Report", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "duplicates", title: "Scanning for duplicate vouchers", order: 1, kind: "compute" },
+      { step_key: "round_trips", title: "Detecting round-trip patterns", order: 2, kind: "compute" },
+      { step_key: "missing_approval", title: "Finding entries without approval trail", order: 3, kind: "compute" },
+      { step_key: "discontinuities", title: "Checking ledger discontinuities", order: 4, kind: "compute" },
+      { step_key: "compose", title: "Composing findings with evidence", order: 5, kind: "compose" },
+      { step_key: "render", title: "Rendering report", order: 6, kind: "render" },
+    ],
+  },
+  {
+    slug: "receivables-risk-scoring",
+    name: "Receivables Risk Scoring Refresh",
+    description:
+      "Re-runs the Cox PH + GBM survival model against the live ledger. Outputs per-debtor risk scores with explainers.",
+    tags: ["Receivables", "ML", "Quarterly"],
+    practice: "cas",
+    tier: 2,
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "as_of", label: "As-of date", required: true, accepts: "value", tally_resolved: "26 May 2026" },
+    ],
+    output_schema: [
+      { key: "risk_workbook", label: "Risk Scoring Workbook", type: "xlsx" },
+    ],
+    step_plan: [],
+  },
+  {
+    slug: "tds-working",
+    name: "TDS Working & Return Draft",
+    description:
+      "Compiles TDS deductions across the period and prepares the filing working with section-wise summary.",
+    tags: ["TDS", "Compliance", "Quarterly"],
+    practice: "compliance",
+    tier: 2,
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "period", label: "Quarter", required: true, accepts: "value", tally_resolved: "Q4 FY 2024-25" },
+    ],
+    output_schema: [
+      { key: "tds_workbook", label: "TDS Working Workbook", type: "xlsx" },
+    ],
+    step_plan: [],
+  },
+  {
+    slug: "cash-flow-13w",
+    name: "13-Week Cash Flow Projection",
+    description:
+      "Rolling 13-week cash forecast from receivables ageing, payables, recurring items, and current bank balance.",
+    tags: ["Cash", "FP&A", "Weekly"],
+    practice: "fpa",
+    tier: 2,
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "start_week", label: "Starting week", required: true, accepts: "value", tally_resolved: "Week of 26 May 2026" },
+    ],
+    output_schema: [
+      { key: "cashflow_workbook", label: "13-Week Cash Flow", type: "xlsx" },
+    ],
+    step_plan: [],
+  },
+  {
+    slug: "three-way-match",
+    name: "Three-Way Match",
+    description:
+      "Reconciles purchase order, GRN/receipt, and supplier invoice; flags exceptions where any leg disagrees.",
+    tags: ["Procurement", "CAS"],
+    practice: "cas",
+    tier: 2,
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+    ],
+    output_schema: [
+      { key: "exception_workbook", label: "Three-Way Exceptions", type: "xlsx" },
+    ],
+    step_plan: [],
+  },
+  {
+    slug: "rev-rec-memo",
+    name: "Revenue Recognition Memo (Ind AS 115)",
+    description:
+      "Per-contract analysis of performance obligations, transaction price allocation, and recognition timing under Ind AS 115.",
+    tags: ["Audit", "Ind AS 115"],
+    practice: "audit",
+    tier: 2,
+    input_schema: [
+      { slot_key: "contracts", label: "Contract files", required: true, accepts: "file", multiple: true, file_types: ["pdf", "docx"] },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "memo", label: "Rev-Rec Memo", type: "docx" },
+      { key: "workings", label: "Allocation Workings", type: "xlsx" },
+    ],
+    step_plan: [],
+  },
+  {
+    slug: "payroll-je",
+    name: "Payroll Journal Entry",
+    description:
+      "Imports payroll register from your payroll system or upload, proposes the payroll JE batch — review only.",
+    tags: ["Payroll", "CAS", "Monthly"],
+    practice: "cas",
+    tier: 2,
+    input_schema: [
+      { slot_key: "payroll_register", label: "Payroll register", required: true, accepts: "file", file_types: ["xlsx", "csv"] },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "je_batch", label: "Payroll JE Batch", type: "xlsx" },
+    ],
+    step_plan: [],
+  },
+  {
+    slug: "custom",
+    name: "Custom Procedure",
+    description:
+      "Empty template you fill in. Use the 'Create Procedure from Job' button on any job to seed one from an existing run.",
+    tags: ["Custom"],
+    practice: "other",
+    tier: 2,
+    input_schema: [],
+    output_schema: [],
+    step_plan: [],
+  },
+];
+
+/* ─────────────────────────────────────────────────────────────
+   Sample Jobs across all 4 lifecycle states
+   ─────────────────────────────────────────────────────────── */
+
+export const JOBS: Job[] = [
+  // ─── IN PROGRESS ───
+  {
+    id: "job-001",
+    procedure_slug: "monthly-mis",
+    procedure_name: "Monthly MIS Pack",
+    client_name: "Bandra Soap",
+    status: "in_progress",
+    age: "2m ago",
+    triggered_by: "user",
+    preview: "Computing CM1 against May 2026 sales data…",
+    deliverables: [],
+    locked: false,
+    steps: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", state: "done" },
+      { step_key: "pull_revenue", title: "Pulling sales revenue ledgers", state: "done" },
+      { step_key: "compute_gm", title: "Computing gross margin by SKU and overall", state: "done" },
+      { step_key: "pull_variable_costs", title: "Pulling variable cost ledgers", state: "done" },
+      { step_key: "build_cm1", title: "Building CM1 bridge", state: "in_flight" },
+      { step_key: "pull_marketing", title: "Pulling marketing and S&D spend", state: "pending" },
+      { step_key: "build_cm2", title: "Computing CM2 contribution", state: "pending" },
+      { step_key: "build_ebitda", title: "Building EBITDA bridge", state: "pending" },
+    ],
+  },
+  {
+    id: "job-002",
+    procedure_slug: "gstr-2b-recon",
+    procedure_name: "GSTR-2B Reconciliation",
+    client_name: "Vile Parle Electronics",
+    status: "in_progress",
+    age: "12m ago",
+    triggered_by: "schedule",
+    preview: "Matching invoice 247 of 482…",
+    deliverables: [],
+    locked: false,
+    steps: [
+      { step_key: "pull_2b", title: "Pulling GSTR-2B via INFINI", state: "done" },
+      { step_key: "pull_book", title: "Pulling book GST entries", state: "done" },
+      { step_key: "match", title: "Matching invoice-by-invoice", state: "in_flight" },
+    ],
+  },
+  {
+    id: "job-003",
+    procedure_slug: "monthly-receivables-dunning",
+    procedure_name: "Monthly Receivables & Dunning Pack",
+    client_name: "Sable Creek Properties",
+    status: "in_progress",
+    age: "30s ago",
+    triggered_by: "whatsapp",
+    preview: "Scoring overdue severity for 41 parties…",
+    deliverables: [],
+    locked: true,
+    steps: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", state: "done" },
+      { step_key: "pull_open_invoices", title: "Pulling open sales invoices", state: "done" },
+      { step_key: "pull_receipts", title: "Pulling unallocated receipts", state: "done" },
+      { step_key: "compute_ageing", title: "Computing ageing buckets", state: "done" },
+      { step_key: "score_overdue", title: "Scoring overdue severity by party", state: "in_flight" },
+    ],
+  },
+
+  // ─── NEEDS ATTENTION ───
+  {
+    id: "job-004",
+    procedure_slug: "bank-recon",
+    procedure_name: "Bank Reconciliation",
+    client_name: "Caraway Health Group",
+    status: "needs_attention",
+    age: "45m ago",
+    triggered_by: "user",
+    preview: "Found a ₹12.4L credit on 22-May that doesn't match any book entry. Is this a customer receipt, a refund, or an interest credit?",
+    pending_question: "Found a ₹12.4L credit on 22-May that doesn't match any book entry. Is this a customer receipt, a refund, or an interest credit?",
+    deliverables: [],
+    locked: false,
+    steps: [
+      { step_key: "parse_statement", title: "Parsing bank statement", state: "done" },
+      { step_key: "pull_book", title: "Pulling book bank ledger", state: "done" },
+      { step_key: "match", title: "Matching transactions", state: "in_flight", reasoning: "Paused — 1 unexplained credit requires clarification before I can classify the remaining exceptions." },
+    ],
+  },
+
+  // ─── READY FOR REVIEW ───
+  {
+    id: "job-005",
+    procedure_slug: "monthly-mis",
+    procedure_name: "Monthly MIS Pack",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "34m ago",
+    triggered_by: "user",
+    preview: "Delivered the May 2026 MIS pack for Bandra Soap. Net revenue ₹59.08L, GM 73.5%, EBITDA negative ₹20.40L.",
+    deliverables: [
+      { key: "mis_workbook", label: "Monthly MIS Workbook", filename: "Bandra-Soap-MIS-May-2026.xlsx", type: "xlsx", size_kb: 248 },
+      { key: "mis_memo", label: "Monthly MIS Memo", filename: "Bandra-Soap-MIS-Memo.docx", type: "docx", size_kb: 64 },
+    ],
+    summary_paragraph:
+      "Delivered the May 2026 MIS pack for Bandra Soap (Bandra Soap Pvt Ltd, GSTIN 27AABCS1234L1Z5). Net revenue is up 8% MoM but EBITDA swung negative this month — marketing spend grew 41% while contribution stayed flat, dragging CM2 down 220 bps. Foreign-tax and other M-1 items are nil this month; no Schedule K-equivalent adjustments needed.",
+    key_results: [
+      { label: "Net Revenue", value: "₹59,08,142" },
+      { label: "Gross Margin", value: "73.5% (₹43,40,438)" },
+      { label: "CM1", value: "44.0% (₹25,99,582)" },
+      { label: "CM2", value: "15.4% (₹9,09,854)" },
+      { label: "EBITDA", value: "₹(20,40,212)" },
+    ],
+    findings_paragraphs: [
+      "Marketing spend grew 41% MoM while revenue grew 8%. CM2 compression of 220 bps is fully attributable to the Meta / Amazon ads push for the Holi Edition launch. Worth a separate review on payback period.",
+      "Three new D2C SKUs (Holi Edition · Rose Attar · Vetiver) added in May contributed ₹4.2L revenue but ₹6.8L COGS — first-batch yield was low. Expect this to normalise from June; flag for re-review next month.",
+      "Foreign-tax overlap handling: no K-1 box 21 equivalent in May. M-1 delta = 0. No double-counting risk.",
+    ],
+    assumptions: [
+      "Direct expenses identified by ledger_group primary_group = 'Direct Expenses' in Tally.",
+      "Cancelled vouchers excluded (is_cancelled = true filter).",
+      "Marketing classified by ledger name match against MARKETING_LEDGER_PATTERNS list (see ASSUMPTIONS tab in workbook).",
+      "Holi Edition SKUs assigned to D2C channel for CM2 split.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", state: "done" },
+      { step_key: "pull_revenue", title: "Pulling sales revenue ledgers", state: "done", reasoning: "Pulled 482 sales voucher rows for period 2026-05-01 to 2026-05-31, grouped by SKU and channel. Excluded 7 cancelled vouchers (is_cancelled=true)." },
+      { step_key: "compute_gm", title: "Computing gross margin by SKU and overall", state: "done", reasoning: "Used SKU-level COGS from inventory_valuation table. Overall GM 73.5% — within ±2% of last 3 months trend." },
+      { step_key: "pull_variable_costs", title: "Pulling variable cost ledgers", state: "done" },
+      { step_key: "build_cm1", title: "Building CM1 bridge", state: "done" },
+      { step_key: "pull_marketing", title: "Pulling marketing and S&D spend", state: "done", reasoning: "Marketing identified via ledger name pattern match. ₹17.4L Meta ads + ₹6.8L Amazon ads + ₹2.1L influencer payouts = ₹26.3L total marketing (41% MoM growth)." },
+      { step_key: "build_cm2", title: "Computing CM2 contribution", state: "done" },
+      { step_key: "pull_overheads", title: "Pulling fixed overhead ledgers", state: "done" },
+      { step_key: "build_ebitda", title: "Building EBITDA bridge", state: "done" },
+      { step_key: "tie_out_pnl", title: "Tying P&L back to trial balance", state: "done", reasoning: "Tie-out delta ₹0. All TIE-OUTS tab rows evaluate to OK." },
+      { step_key: "spot_variances", title: "Spotting MoM variances >15%", state: "done" },
+      { step_key: "write_summary", title: "Drafting executive summary", state: "done" },
+      { step_key: "write_findings", title: "Drafting notable findings", state: "done" },
+      { step_key: "write_assumptions", title: "Documenting assumptions made", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering MIS workbook", state: "done" },
+      { step_key: "render_docx", title: "Rendering MIS memo", state: "done" },
+    ],
+  },
+  {
+    id: "job-006",
+    procedure_slug: "monthly-receivables-dunning",
+    procedure_name: "Monthly Receivables & Dunning Pack",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "1h ago",
+    triggered_by: "schedule",
+    preview: "₹2.4Cr outstanding across 47 parties. Drafted reminders for 23 overdue parties (>30d).",
+    deliverables: [
+      { key: "ar_workbook", label: "Aged Debtors Workbook", filename: "Bandra-Soap-Aged-Debtors-May-2026.xlsx", type: "xlsx", size_kb: 142 },
+      { key: "dunning_summary", label: "Dunning Summary", filename: "Dunning-Summary-May-2026.docx", type: "docx", size_kb: 48 },
+    ],
+    summary_paragraph:
+      "₹2.4Cr total outstanding across 47 parties as of 26 May 2026. 0-30 days: ₹1.6Cr (35 parties, healthy). 31-60 days: ₹54L (8 parties — Nykaa, Amazon Marketplace, and 6 D2C distributors). 61-90 days: ₹18L (3 parties). 90+ days: ₹12L (1 party — Pune-based distributor, 4-month delay, recommend escalation).",
+    key_results: [
+      { label: "Total outstanding", value: "₹2,40,18,500" },
+      { label: "Parties overdue", value: "12 of 47" },
+      { label: "Reminders drafted", value: "23" },
+      { label: "Suggested escalations", value: "1" },
+    ],
+    findings_paragraphs: [
+      "One distributor (Maharashtra-Pune-Premium) has rolled into the 90+ bucket for the first time. ₹12L outstanding, oldest invoice 124 days. Recommend a direct call before sending a written reminder.",
+      "Nykaa is consistently paying at day 45-50 vs their 30-day contract. Pattern across last 4 months — worth raising at the next QBR.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", state: "done" },
+      { step_key: "pull_open_invoices", title: "Pulling open sales invoices", state: "done" },
+      { step_key: "pull_receipts", title: "Pulling unallocated receipts", state: "done" },
+      { step_key: "compute_ageing", title: "Computing ageing buckets", state: "done" },
+      { step_key: "score_overdue", title: "Scoring overdue severity by party", state: "done" },
+      { step_key: "draft_dunning", title: "Drafting per-party reminder copy", state: "done", reasoning: "Generated 23 personalized reminders in the configured Friendly tone. Tone escalates to Firm for 31-60 day bucket, Final for 90+." },
+      { step_key: "render_xlsx", title: "Rendering aged debtors workbook", state: "done" },
+      { step_key: "render_docx", title: "Rendering dunning summary memo", state: "done" },
+    ],
+  },
+  {
+    id: "job-007",
+    procedure_slug: "monthly-payables",
+    procedure_name: "Monthly Payables Prioritisation",
+    client_name: "Pinehill Construction Co.",
+    status: "ready_for_review",
+    age: "3h ago",
+    triggered_by: "user",
+    preview: "Suggested batch: 14 payables totalling ₹38.5L. Bank balance after batch: ₹11.2L (above ₹10L floor).",
+    deliverables: [
+      { key: "ap_workbook", label: "Payables Priority Workbook", filename: "Pinehill-Payables-May-2026.xlsx", type: "xlsx", size_kb: 96 },
+    ],
+    locked: false,
+    steps: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", state: "done" },
+      { step_key: "pull_payables", title: "Pulling open purchase bills", state: "done" },
+      { step_key: "pull_bank", title: "Pulling bank balances", state: "done" },
+      { step_key: "score_priority", title: "Scoring payment priority", state: "done" },
+      { step_key: "pick_batch", title: "Selecting payable batch under cash floor", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering payables workbook", state: "done" },
+    ],
+  },
+
+  // ─── VIEWED ───
+  {
+    id: "job-008",
+    procedure_slug: "monthly-mis",
+    procedure_name: "Monthly MIS Pack",
+    client_name: "Alder River Growth Partners",
+    status: "viewed",
+    age: "2d ago",
+    triggered_by: "schedule",
+    preview: "Net Revenue ₹3.2Cr, GM 41.8%, EBITDA ₹46L. Strong April. Reviewed by Priya 22h ago.",
+    deliverables: [
+      { key: "mis_workbook", label: "April MIS Workbook", filename: "Alder-River-MIS-Apr-2026.xlsx", type: "xlsx", size_kb: 312 },
+      { key: "mis_memo", label: "April MIS Memo", filename: "Alder-River-MIS-Memo-Apr-2026.docx", type: "docx", size_kb: 72 },
+    ],
+    locked: false,
+    steps: [],
+  },
+  {
+    id: "job-009",
+    procedure_slug: "gstr-2b-recon",
+    procedure_name: "GSTR-2B Reconciliation",
+    client_name: "Brevard Logistics",
+    status: "viewed",
+    age: "5d ago",
+    triggered_by: "user",
+    preview: "248 invoices matched, 12 partial, 3 unmatched. ITC claimed: ₹14.2L. Reviewed by Harsh.",
+    deliverables: [
+      { key: "recon_workbook", label: "GSTR-2B Match Report", filename: "Brevard-2B-Recon-Apr-2026.xlsx", type: "xlsx", size_kb: 188 },
+    ],
+    locked: false,
+    steps: [],
+  },
+];
+
+/* ─────────────────────────────────────────────────────────────
+   Helpers
+   ─────────────────────────────────────────────────────────── */
+
+export const PRACTICE_LABELS: Record<Practice, string> = {
+  cas: "CAS",
+  tax: "Tax",
+  audit: "Audit",
+  compliance: "Compliance",
+  fpa: "FP&A",
+  other: "Other",
+};
+
+export const PRACTICE_COLORS: Record<Practice, string> = {
+  cas: "var(--green)",
+  tax: "var(--purple)",
+  audit: "var(--blue)",
+  compliance: "var(--orange)",
+  fpa: "var(--yellow)",
+  other: "var(--text-3)",
+};
+
+export const STATUS_LABELS: Record<JobStatus, string> = {
+  in_progress: "In Progress",
+  needs_attention: "Needs Attention",
+  ready_for_review: "Ready for Review",
+  viewed: "Viewed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+export const STATUS_COLORS: Record<JobStatus, string> = {
+  in_progress: "var(--text-3)",
+  needs_attention: "var(--orange)",
+  ready_for_review: "var(--green)",
+  viewed: "var(--text-4)",
+  failed: "var(--red)",
+  cancelled: "var(--text-4)",
+};
+
+/** Deliverable type → chip color (matches Basis convention). */
+export const DELIVERABLE_COLORS: Record<DeliverableType, string> = {
+  xlsx: "var(--green)",
+  docx: "var(--blue)",
+  pdf: "var(--red)",
+};
+
+export function getProcedure(slug: string): Procedure | undefined {
+  return PROCEDURES.find((p) => p.slug === slug);
+}
+
+export function getJob(id: string): Job | undefined {
+  return JOBS.find((j) => j.id === id);
+}
+
+export function getJobsByStatus(status: JobStatus): Job[] {
+  return JOBS.filter((j) => j.status === status);
+}
