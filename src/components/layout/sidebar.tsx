@@ -91,7 +91,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
 
   return (
     <aside
-      className="hidden md:flex flex-col items-center py-4 fixed left-0 top-0 h-full z-40"
+      className="hidden md:flex flex-col items-center pt-3 pb-2 fixed left-0 top-0 h-full z-40 min-h-0"
       style={{
         width: 72,
         background: "var(--bg-secondary)",
@@ -101,12 +101,21 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
       {/* Brand mark — animated orbital mascot per Brand Manual section
           02. Replaces the previous "R" letter so the brand has a
           living presence in the chrome, not just a gradient square. */}
-      <div className="mb-5 flex-shrink-0">
-        <RikoMark size={36} mode="idle" />
+      <div className="mb-3 flex-shrink-0">
+        <RikoMark size={32} mode="idle" />
       </div>
 
-      {/* Nav items */}
-      <nav className="flex-1 flex flex-col items-center gap-0.5 w-full px-2">
+      {/* Nav items — scrollable when the list outgrows the viewport
+          (iPad landscape ~768px, 13" laptops, browser zoom > 100%).
+          Hidden scrollbar so the 72px rail stays visually clean. */}
+      <nav
+        className="flex-1 min-h-0 flex flex-col items-center gap-0.5 w-full px-2 overflow-y-auto"
+        style={{
+          scrollbarWidth: "none",
+          msOverflowStyle: "none",
+        }}
+      >
+        <style>{`nav::-webkit-scrollbar { display: none; }`}</style>
         {visibleGroups.map((group, gi) => (
           <div key={gi} className="w-full flex flex-col items-center gap-0.5">
             {group.map(({ id, label, icon: Icon }) => {
@@ -115,7 +124,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
                 <button
                   key={id}
                   onClick={() => onTabChange(id)}
-                  className="relative flex flex-col items-center justify-center w-full py-2.5 rounded-lg transition-colors cursor-pointer"
+                  className="relative flex flex-col items-center justify-center w-full py-1.5 rounded-lg transition-colors cursor-pointer"
                   style={{
                     background: active
                       ? "color-mix(in srgb, var(--green) 15%, transparent)"
@@ -159,7 +168,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
                     )}
                   </div>
                   <span
-                    className="text-[10px] mt-1 leading-none font-medium"
+                    className="text-[9.5px] mt-0.5 leading-none font-medium"
                     style={{ color: active ? "var(--green)" : "var(--text-4)" }}
                   >
                     {label}
@@ -169,7 +178,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
             })}
             {gi < visibleGroups.length - 1 && (
               <div
-                className="my-1.5"
+                className="my-1"
                 style={{
                   width: "70%",
                   height: 1,
@@ -182,8 +191,8 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
         ))}
       </nav>
 
-      {/* Role badge */}
-      <div className="mt-auto flex flex-col items-center gap-2">
+      {/* Role badge — anchored at bottom, never scrolls with the nav */}
+      <div className="flex flex-col items-center gap-1.5 flex-shrink-0 pt-2">
         <span
           className="flex items-center justify-center rounded-full text-[12px] leading-none cursor-help transition-transform hover:scale-110"
           style={{
