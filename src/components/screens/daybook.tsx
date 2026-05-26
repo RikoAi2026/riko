@@ -122,7 +122,7 @@ export function DaybookScreen() {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.1 }}
       transition={{ duration: 0.4 }}
-      className="px-4 py-4 max-w-4xl md:max-w-5xl mx-auto w-full"
+      className="px-4 py-4 max-w-6xl w-full"
     >
       {/* Header with New entry + Upload actions */}
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-4">

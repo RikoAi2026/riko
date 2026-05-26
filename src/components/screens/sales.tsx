@@ -264,7 +264,7 @@ export function SalesScreen() {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.1 }}
       transition={{ duration: 0.4 }}
-      className="px-4 py-4 max-w-4xl mx-auto w-full"
+      className="px-4 py-4 max-w-6xl w-full"
     >
       <h2 className="text-lg font-bold mb-4" style={{ color: "var(--text-1)" }}>
         Sales

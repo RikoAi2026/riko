@@ -647,7 +647,7 @@ export function ReportsScreen() {
   const selectedTemplate = REPORT_TEMPLATES.find((r) => r.id === selectedReport);
 
   return (
-    <div className="max-w-5xl mx-auto">
+    <div className="max-w-6xl">
       {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}

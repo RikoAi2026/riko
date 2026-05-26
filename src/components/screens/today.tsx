@@ -131,7 +131,7 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.2 }}
-      className="flex flex-col gap-6 max-w-5xl"
+      className="flex flex-col gap-6 max-w-6xl"
     >
       {/* ─── 1. Morning greeting + cash position ─── */}
       <header className="flex items-start justify-between gap-3">

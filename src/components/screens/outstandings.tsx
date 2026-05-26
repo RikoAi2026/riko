@@ -1009,7 +1009,7 @@ export default function OutstandingsScreen() {
       className="min-h-screen pb-24"
       style={{ background: "var(--bg-primary)" }}
     >
-      <div className="max-w-3xl md:max-w-5xl mx-auto px-4 py-6 flex flex-col gap-5">
+      <div className="max-w-6xl px-4 py-6 flex flex-col gap-5">
         {/* -------------------------------------------------------- */}
         {/*  1. Tab Bar                                              */}
         {/* -------------------------------------------------------- */}

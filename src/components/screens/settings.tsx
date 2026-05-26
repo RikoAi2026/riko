@@ -161,7 +161,7 @@ export function SettingsScreen() {
 
   return (
     <div className="min-h-screen pb-24" style={{ background: "var(--bg-primary)" }}>
-      <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col gap-5">
+      <div className="max-w-6xl px-4 py-6 flex flex-col gap-5">
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: 10 }}

@@ -541,7 +541,7 @@ export function GstScreen() {
   ];
 
   return (
-    <div className="max-w-6xl mx-auto pb-10">
+    <div className="max-w-6xl pb-10">
       {/* ================================================== */}
       {/*  1. Header                                         */}
       {/* ================================================== */}

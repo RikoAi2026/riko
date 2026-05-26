@@ -130,7 +130,7 @@ export function InventoryScreen() {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.1 }}
       transition={{ duration: 0.4 }}
-      className="px-4 py-4 max-w-5xl mx-auto w-full"
+      className="px-4 py-4 max-w-6xl w-full"
     >
       {/* Header row */}
       <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
