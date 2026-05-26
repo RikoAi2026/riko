@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import {
   R,
   K,
@@ -268,6 +269,33 @@ export function SalesScreen() {
       <h2 className="text-lg font-bold mb-4" style={{ color: "var(--text-1)" }}>
         Sales
       </h2>
+
+      {/* Sales agent strip — unified pattern with Inventory + AR/AP.
+          Header + 5 in-scope proposals + 4 procedure quick-launchers
+          (Top Customer Health Scan ships first per the plan). */}
+      <AgentInResidence
+        config={{
+          header: {
+            icon: "📈",
+            title: "Sales agent",
+            subtitle:
+              "₹59.08L revenue MTD · GM 73.5% · 8% MoM growth · 3 anomalies flagged this week",
+          },
+          proposalIds: [
+            "p-sal-001",
+            "p-sal-002",
+            "p-sal-003",
+            "p-sal-004",
+            "p-sal-005",
+          ],
+          procedureSlugs: [
+            "top-customer-health-scan",
+            "weekly-sales-pulse",
+            "channel-performance-memo",
+            "sales-forecast-update",
+          ],
+        }}
+      />
 
       {/* Tab bar */}
       <div

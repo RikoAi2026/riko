@@ -182,6 +182,26 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
     "Bundle recommendations matched dead-stock SKUs to top-sellers by customer-segment overlap and complementary use-case.",
     "Donation route considered for every dead-stock SKU — recommended only when the 30% tax benefit beats expected liquidation cash.",
   ],
+  "top-customer-health-scan": [
+    "I ranked customers by revenue over the 90d lookback, not all-time LTV — short cadence shifts show up faster this way.",
+    "Churn risk uses last-purchase-date relative to each customer's own median order cadence, not a survival model. Good enough for the top-20; would change for the full book.",
+    "Suggested actions are heuristic, not optimised. I draft them assuming you'll review and override anything that feels off.",
+  ],
+  "weekly-sales-pulse": [
+    "I treated Friday 5 PM IST as the snapshot moment — orders posted after that don't show in this week's pulse.",
+    "Anomalies flagged use a 15% WoW threshold — single-week spikes from things like Holi Edition launches aren't smoothed.",
+    "Top-5-customers ranks by revenue THIS WEEK only, not all-time — so a one-off big order can land a customer in the top 5.",
+  ],
+  "channel-performance-memo": [
+    "I classified channels using the existing CHANNEL_LEDGER_PATTERNS map. Three new ledgers this month I'm flagging in the ASSUMPTIONS tab.",
+    "Marketplace commissions are netted out of revenue (shown gross-to-net), not surfaced as a separate cost line — matches how Nykaa and Amazon settlement statements read.",
+    "CAC payback by channel uses trailing-3-month customer-acquisition cost averaged with the channel's median LTV. Single-month outliers are smoothed.",
+  ],
+  "sales-forecast-update": [
+    "Forecast baseline is the trailing-3-month average plus a 5% growth assumption. Adjust the assumption in the ASSUMPTIONS tab if your plan reads differently.",
+    "Variance attribution is heuristic — I assign the gap to channel / SKU / customer based on which moved most against expectation, not a regression.",
+    "Single-month spikes (Holi Edition, festive bumps) are smoothed by 30% so they don't distort the trailing baseline going forward.",
+  ],
 };
 
 function buildAssumptionsForSlug(slug: string): string[] {

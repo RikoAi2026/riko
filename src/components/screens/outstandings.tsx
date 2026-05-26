@@ -42,6 +42,7 @@ import {
 } from "@/lib/data";
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 
 /* Stable "today" for the demo — keeps filters purity-safe (React 19's
    purity rule forbids Date.now() in useMemo/render). Aligned with the
@@ -180,6 +181,194 @@ const rowVariants = {
 /*  (parties ready, ₹ recoverable) or report impact (sent / paid /    */
 /*  recovered, when reminders are on).                                */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/*  rikoSuggestion — per-row inline chip computed from a party's       */
+/*  aging + contact state + promise history. Returns null for the      */
+/*  "no comment needed" case so most rows stay visually clean and      */
+/*  the chip carries weight only when it appears.                      */
+/* ------------------------------------------------------------------ */
+type RikoRowSuggestion = { icon: string; text: string; color: string };
+
+function rikoSuggestion(party: (typeof RECEIVABLES)[number]): RikoRowSuggestion | null {
+  // 90+ days — recommend a call before the automated reminder fires
+  if (party.days > 90) {
+    return {
+      icon: "📞",
+      text: "call before the next reminder fires",
+      color: "var(--red)",
+    };
+  }
+  // 60-90 days — recommend escalating to Firm tone
+  if (party.days > 60) {
+    return {
+      icon: "⚠️",
+      text: "escalate to Firm tone on the next batch",
+      color: "var(--orange)",
+    };
+  }
+  // No-contact parties — flag for contact-master update
+  const contact = getPartyContact(party.name);
+  if (!contact.phone && !contact.email) {
+    return {
+      icon: "🔍",
+      text: "no contact on file — won't reach via WhatsApp/Email",
+      color: "var(--orange)",
+    };
+  }
+  // Default: clean active relationship, no chip
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/*  AutoReminderBody — the same content as AutoReminderHero but        */
+/*  designed to live INSIDE the <AgentInResidence> shell. Drops the    */
+/*  outer rounded card chrome (AgentInResidence provides it) and the   */
+/*  full-card click target. Keeps the stats line + cadence + CTAs.     */
+/* ------------------------------------------------------------------ */
+function AutoReminderBody({
+  remindersOn,
+  onManage,
+  onPickParties,
+}: {
+  remindersOn: boolean;
+  /** Called when the user clicks "Manage rules" / "Review & turn on". */
+  onManage: () => void;
+  /** Optional — surfaces "Pick parties" sub-action when ON. */
+  onPickParties?: () => void;
+}) {
+  const accent = remindersOn ? "var(--green)" : "var(--orange)";
+  const attribution = remindersOn ? computeReminderAttribution() : null;
+  const buckets = useMemo(
+    () => computeCatchUpBuckets(REMINDER_AUTOMATION_DEFAULTS),
+    [],
+  );
+  const cadenceLabel = (() => {
+    const t = REMINDER_AUTOMATION_DEFAULTS;
+    if (t.triggerType === "n-days-after-due") return `${t.triggerOffsetDays}d after due`;
+    if (t.triggerType === "n-days-before-due") return `${t.triggerOffsetDays}d before due`;
+    if (t.triggerType === "weekly") return "weekly batch";
+    if (t.triggerType === "monthly") {
+      const d = t.triggerDayOfMonth;
+      const s = ["th", "st", "nd", "rd"];
+      const v = d % 100;
+      const ord = d + (s[(v - 20) % 10] ?? s[v] ?? s[0]);
+      return `monthly · ${ord}`;
+    }
+    return "on invoice create";
+  })();
+
+  return (
+    <div
+      className="px-4 py-3"
+      style={{ background: `color-mix(in srgb, ${accent} 4%, transparent)` }}
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <span
+            className="flex items-center justify-center w-8 h-8 rounded-md flex-shrink-0"
+            style={{
+              background: `color-mix(in srgb, ${accent} 16%, transparent)`,
+              color: accent,
+            }}
+            aria-hidden
+          >
+            {remindersOn ? <BellRing size={14} /> : <BellOff size={14} />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 mb-1 flex-wrap">
+              <p className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
+                Auto reminders
+              </p>
+              <span
+                className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                style={{
+                  background: `color-mix(in srgb, ${accent} 18%, transparent)`,
+                  color: accent,
+                }}
+              >
+                {remindersOn ? "On" : "Off"}
+              </span>
+            </div>
+            {remindersOn && attribution ? (
+              <p className="text-[11px]" style={{ color: "var(--text-2)" }}>
+                <strong className="tabular-nums">{attribution.remindersSent}</strong>{" "}
+                <span style={{ color: "var(--text-4)" }}>sent</span>
+                <span style={{ color: "var(--text-4)" }}> · </span>
+                <strong className="tabular-nums">{attribution.paymentsAttributed}</strong>{" "}
+                <span style={{ color: "var(--text-4)" }}>paid</span>
+                {attribution.remindersSent > 0 && (
+                  <span style={{ color: "var(--text-4)" }}>
+                    {" "}({Math.round((attribution.paymentsAttributed / attribution.remindersSent) * 100)}%)
+                  </span>
+                )}
+                <span style={{ color: "var(--text-4)" }}> · </span>
+                <strong className="tabular-nums" style={{ color: "var(--green)" }}>
+                  {formatINR(attribution.amountAttributed)}
+                </strong>{" "}
+                <span style={{ color: "var(--text-4)" }}>recovered</span>
+              </p>
+            ) : (
+              <p className="text-[11px]" style={{ color: "var(--text-2)" }}>
+                <strong className="tabular-nums" style={{ color: "var(--green)" }}>
+                  {buckets.totals.autoEnroll}
+                </strong>{" "}
+                <span style={{ color: "var(--text-4)" }}>ready</span>
+                <span style={{ color: "var(--text-4)" }}> · </span>
+                <strong className="tabular-nums" style={{ color: "var(--yellow)" }}>
+                  {buckets.totals.needsReview}
+                </strong>{" "}
+                <span style={{ color: "var(--text-4)" }}>need review</span>
+                <span style={{ color: "var(--text-4)" }}> · </span>
+                <strong className="tabular-nums" style={{ color: "var(--text-3)" }}>
+                  {buckets.totals.locked}
+                </strong>{" "}
+                <span style={{ color: "var(--text-4)" }}>locked</span>
+              </p>
+            )}
+            <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              {remindersOn
+                ? <>Email + SMS · sends {cadenceLabel}</>
+                : (
+                  <>
+                    {formatINR(buckets.totals.collectibleAmount)} collectible ·
+                    sends Email + SMS {cadenceLabel}
+                  </>
+                )}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 w-full sm:w-auto flex-shrink-0">
+          {remindersOn && onPickParties && (
+            <button
+              type="button"
+              onClick={onPickParties}
+              className="hidden sm:flex items-center gap-1 text-[11px] font-semibold px-2.5 py-2 rounded-md cursor-pointer"
+              style={{
+                background: "transparent",
+                color: "var(--text-2)",
+                border: "1px solid var(--border)",
+              }}
+              title="Adjust which parties are enrolled in auto-reminder"
+            >
+              <BellRing size={10} />
+              Pick parties
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onManage}
+            className="flex items-center justify-center gap-1.5 text-[11.5px] font-semibold px-3 py-2 rounded-md w-full sm:w-auto cursor-pointer"
+            style={{ background: accent, color: "#fff" }}
+          >
+            {remindersOn ? "Manage rules" : "Review & turn on"}
+            <ArrowRight size={11} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AutoReminderHero({
   remindersOn,
   onClick,
@@ -774,10 +963,39 @@ export default function OutstandingsScreen() {
                 "filter the table" with "toggle the whole feature on".
                 OFF state shows the bucket breakdown (X ready, Y review,
                 Z locked) — the headline differentiator vs competitors. */}
-            <AutoReminderHero
-              remindersOn={remindersOn}
-              onClick={handleHeroClick}
-              onPickParties={() => setLedgerPickerOpen(true)}
+            {/* AR / AP agent strip — unified with Inventory's
+                AgentInResidence pattern. AutoReminderBody slots into
+                the strip's bodySlot region so the reminder ON/OFF +
+                bucket-count + cadence grammar lives inside the agent
+                shell, not as a competing surface. */}
+            <AgentInResidence
+              config={{
+                header: {
+                  icon: "📊",
+                  title: "AR / AP agent",
+                  subtitle:
+                    "₹2.4Cr outstanding across 47 parties · ₹38L payable this week · 23 reminders queued · Maharashtra-Pune-Premium tipped 91+ overnight",
+                },
+                bodySlot: (
+                  <AutoReminderBody
+                    remindersOn={remindersOn}
+                    onManage={handleHeroClick}
+                    onPickParties={() => setLedgerPickerOpen(true)}
+                  />
+                ),
+                proposalIds: [
+                  "p-tri-001",  // Call Nykaa AR team
+                  "p-chat-001", // Follow up on Nykaa's payment promise
+                  "p-out-001",  // NEW — Pune-Premium tipped 91+
+                  "p-out-002",  // NEW — Smytten promise broken
+                  "p-out-003",  // NEW — Pinehill payable batch ready
+                ],
+                procedureSlugs: [
+                  "monthly-receivables-dunning",
+                  "monthly-payables",
+                  "top-customer-health-scan",
+                ],
+              }}
             />
 
             {/* Reminder filter chips — slice the table below. */}
@@ -973,6 +1191,23 @@ export default function OutstandingsScreen() {
                           >
                             {r.name}
                           </button>
+                          {/* Per-row Riko suggests — contextual chip
+                              computed from aging + contact + promise
+                              state. Returns null for clean rows so
+                              the table doesn't get visually noisy. */}
+                          {(() => {
+                            const s = rikoSuggestion(r);
+                            if (!s) return null;
+                            return (
+                              <p
+                                className="text-[9.5px] mt-0.5 leading-tight flex items-center gap-1"
+                                style={{ color: s.color }}
+                              >
+                                <span aria-hidden>{s.icon}</span>
+                                <span className="italic">Riko: {s.text}</span>
+                              </p>
+                            );
+                          })()}
                         </td>
 
                         {viewMode === "detailed" ? (

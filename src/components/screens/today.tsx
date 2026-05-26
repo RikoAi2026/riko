@@ -64,6 +64,12 @@ const SUGGESTIONS: { slug: string; reason: string; period: string }[] = [
     period: "May 2026",
   },
   {
+    slug: "top-customer-health-scan",
+    reason:
+      "Your top 20 customers carry 89% of revenue. Six are at-risk (₹80L LTV at stake) and four are opportunity. The 'who do I call this week' workpaper.",
+    period: "May 2026",
+  },
+  {
     slug: "monthly-receivables-dunning",
     reason:
       "₹2.4Cr outstanding, oldest invoice 124 days. 23 reminders queue up automatically.",

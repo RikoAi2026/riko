@@ -39,6 +39,11 @@ import { RikoMark } from "@/components/ui/riko-mark";
 export interface AgentInResidenceConfig {
   /** Generic header — title + subtitle one-liner, no character name. */
   header: { title: string; subtitle: string; icon?: string };
+  /** Optional custom body region rendered between the header and the
+   *  proposals row. Used by Outstanding to host the reminder ON/OFF +
+   *  bucket-count + cadence body that previously lived inside
+   *  AutoReminderHero. Inventory and Sales pass nothing here. */
+  bodySlot?: React.ReactNode;
   /** Explicit list of proposal IDs this screen surfaces. No magic
    *  filtering — honest about which proposals belong where. */
   proposalIds: string[];
@@ -53,7 +58,13 @@ interface AgentInResidenceProps {
 }
 
 export function AgentInResidence({ config }: AgentInResidenceProps) {
-  const { header, proposalIds, procedureSlugs, maxProposals = 4 } = config;
+  const {
+    header,
+    bodySlot,
+    proposalIds,
+    procedureSlugs,
+    maxProposals = 4,
+  } = config;
 
   // Look up proposals by explicit ID list, preserve sort order from
   // sortAgentProposals (open states first, then by urgency).
@@ -86,6 +97,11 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
       }}
     >
       <Header header={header} />
+      {bodySlot && (
+        <div style={{ borderBottom: "1px solid var(--border)" }}>
+          {bodySlot}
+        </div>
+      )}
       {visibleProposals.length > 0 && (
         <ProposalRow proposals={visibleProposals} />
       )}

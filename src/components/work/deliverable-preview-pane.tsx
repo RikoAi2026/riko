@@ -406,6 +406,16 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
     case "PROPOSED VOUCHERS":
       return <ProposedVouchersSheet />;
 
+    // Top Customer Health Scan sheets — sales deliverables
+    case "TOP CUSTOMERS":
+      return <TopCustomersSheet />;
+    case "AT-RISK":
+      return <AtRiskSheet />;
+    case "OPPORTUNITY":
+      return <OpportunitySheet />;
+    case "SUGGESTED ACTIONS":
+      return <SuggestedActionsSheet />;
+
     // Stock procedure sheets — inventory deliverables
     case "REORDER LIST":
       return <ReorderListSheet />;
@@ -1936,6 +1946,248 @@ function WriteOffQueueSheet() {
       />
       <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Requires Stock Journal voucher (Decrease) + write-off ledger debit. Sunil to draft, Yogesh to approve before posting.
+      </p>
+    </div>
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════
+   TOP CUSTOMER HEALTH SCAN SHEETS — sales workpapers
+   ═════════════════════════════════════════════════════════════ */
+
+const TOP_CUSTOMERS = [
+  { rank: 1, name: "Nykaa E-Retail Pvt Ltd", channel: "Marketplace", revenue: "₹84,12,500", aov: "₹52,400", orders: 161, last: "5 days ago", health: "good" },
+  { rank: 2, name: "Amazon Marketplace India", channel: "Marketplace", revenue: "₹42,18,400", aov: "₹38,100", orders: 111, last: "2 days ago", health: "good" },
+  { rank: 3, name: "Reliance Trends Mumbai", channel: "B2B", revenue: "₹28,40,000", aov: "₹4,73,000", orders: 6, last: "12 days ago", health: "warn" },
+  { rank: 4, name: "Myntra Designs", channel: "Marketplace", revenue: "₹22,80,500", aov: "₹28,500", orders: 80, last: "4 days ago", health: "good" },
+  { rank: 5, name: "Tata 1mg", channel: "Marketplace", revenue: "₹18,40,000", aov: "₹31,200", orders: 59, last: "7 days ago", health: "good" },
+  { rank: 6, name: "Smytten Pvt Ltd", channel: "D2C Distributor", revenue: "₹14,68,000", aov: "₹2,44,000", orders: 6, last: "26 days ago", health: "bad" },
+  { rank: 7, name: "Croma Retail", channel: "B2B", revenue: "₹12,84,000", aov: "₹3,21,000", orders: 4, last: "18 days ago", health: "warn" },
+  { rank: 8, name: "Purplle", channel: "Marketplace", revenue: "₹11,20,000", aov: "₹22,400", orders: 50, last: "8 days ago", health: "good" },
+  { rank: 9, name: "Vanity Wagon (Bangalore)", channel: "D2C Distributor", revenue: "₹9,40,000", aov: "₹1,56,700", orders: 6, last: "31 days ago", health: "bad" },
+  { rank: 10, name: "Maharashtra-Pune-Premium", channel: "D2C Distributor", revenue: "₹8,80,000", aov: "₹1,10,000", orders: 8, last: "124 days ago", health: "bad" },
+  { rank: 11, name: "Foxy.in", channel: "D2C Distributor", revenue: "₹7,18,000", aov: "₹89,800", orders: 8, last: "11 days ago", health: "good" },
+  { rank: 12, name: "BeautiBox (Pune)", channel: "D2C Distributor", revenue: "₹6,42,000", aov: "₹91,700", orders: 7, last: "22 days ago", health: "warn" },
+];
+
+function TopCustomersSheet() {
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="Top 20 Customers · Ranked by revenue (90-day lookback)"
+        subtitle="12 of 20 shown · ₹2.66Cr total across top-20 (89% of total revenue)"
+      />
+      <DataTable
+        headers={["#", "Customer", "Channel", "Revenue", "AOV", "Orders", "Last order", "Health"]}
+        rows={TOP_CUSTOMERS.map((c) => [
+          String(c.rank),
+          c.name,
+          c.channel,
+          c.revenue,
+          c.aov,
+          String(c.orders),
+          c.last,
+          {
+            value: c.health === "good" ? "HEALTHY" : c.health === "warn" ? "WATCH" : "AT RISK",
+            tone: c.health,
+          },
+        ])}
+        rightAlign={[0, 3, 4, 5]}
+      />
+      <div className="grid grid-cols-3 gap-2 mt-3">
+        <TotalRow label="Healthy" value="6 customers" tone="good" />
+        <TotalRow label="Watch" value="3 customers" tone="warn" />
+        <TotalRow label="At risk" value="3 customers" tone="bad" />
+      </div>
+    </div>
+  );
+}
+
+function AtRiskSheet() {
+  const rows = [
+    [
+      "Maharashtra-Pune-Premium",
+      "₹8,80,000 LTV",
+      "124d since last order",
+      "Order cadence collapsed (was 14d, now 124d+)",
+      { value: "URGENT", tone: "bad" },
+    ],
+    [
+      "Vanity Wagon (Bangalore)",
+      "₹9,40,000 LTV",
+      "31d since last order",
+      "Skipped May restock for first time in 14 months",
+      { value: "HIGH", tone: "bad" },
+    ],
+    [
+      "Smytten Pvt Ltd",
+      "₹14,68,000 LTV",
+      "26d since last order",
+      "Promise-to-pay broken on 24 May · order pipeline froze",
+      { value: "HIGH", tone: "bad" },
+    ],
+    [
+      "Reliance Trends Mumbai",
+      "₹28,40,000 LTV",
+      "12d since last order",
+      "AOV dropped 32% WoW · still ordering but smaller sets",
+      { value: "WATCH", tone: "warn" },
+    ],
+    [
+      "Croma Retail",
+      "₹12,84,000 LTV",
+      "18d since last order",
+      "Order count steady but margin slipped 5pts on last 3 orders",
+      { value: "WATCH", tone: "warn" },
+    ],
+    [
+      "BeautiBox (Pune)",
+      "₹6,42,000 LTV",
+      "22d since last order",
+      "Was 16d-cadence, slipping to 22d+ over last 3 months",
+      { value: "WATCH", tone: "warn" },
+    ],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="At-Risk Customers · 6 flagged"
+        subtitle="Ranked by LTV at risk · combines recency, cadence shifts, and AOV drops"
+      />
+      <DataTable
+        headers={["Customer", "LTV at risk", "Last order", "Why I flagged this", "Urgency"]}
+        rows={rows}
+      />
+      <TotalRow label="Total LTV at risk" value="₹80,54,000" tone="bad" />
+    </div>
+  );
+}
+
+function OpportunitySheet() {
+  const rows = [
+    [
+      "Tata 1mg",
+      "₹18,40,000 LTV · 59 orders",
+      "Ordering only sandalwood line · never tried fragrance",
+      "Cross-sell Khus Aftershave + Rose Attar — projected ₹4-6L incremental",
+      { value: "HIGH", tone: "good" },
+    ],
+    [
+      "Foxy.in",
+      "₹7,18,000 LTV · 8 orders",
+      "Below tier-2 distributor threshold · could move up if volume grows",
+      "Offer 12% bulk discount on next ₹5L order · payback on margin in 2 months",
+      { value: "MEDIUM", tone: "good" },
+    ],
+    [
+      "Amazon Marketplace India",
+      "₹42,18,400 LTV · 111 orders",
+      "Stock-out on Holi Edition twice this month · lost orders",
+      "Increase Amazon reorder point by 30% for Holi Edition + Rose Attar",
+      { value: "HIGH", tone: "good" },
+    ],
+    [
+      "Nykaa E-Retail",
+      "₹84,12,500 LTV · 161 orders",
+      "Best customer · zero CRM touch in last 90 days",
+      "Schedule a QBR call · understand their roadmap · expand SKU mix",
+      { value: "STRATEGIC", tone: "good" },
+    ],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="Opportunity Customers · 4 surfaced"
+        subtitle="High-LTV customers where there's clear upside left on the table"
+      />
+      <DataTable
+        headers={["Customer", "Current", "Signal", "Suggested move", "Priority"]}
+        rows={rows}
+      />
+      <TotalRow label="Total incremental opportunity (12mo)" value="~₹18-24L" tone="good" />
+    </div>
+  );
+}
+
+function SuggestedActionsSheet() {
+  const rows = [
+    [
+      "Maharashtra-Pune-Premium",
+      "📞 CALL",
+      "Vikram (owner)",
+      "Direct call before tomorrow's auto-reminder · check if relationship is over or just paused",
+      "Yogesh",
+      "Today",
+    ],
+    [
+      "Smytten Pvt Ltd",
+      "📞 CALL",
+      "Riya (procurement)",
+      "Promise-to-pay broken · ask if cash crunch or relationship issue",
+      "Sunil",
+      "Today",
+    ],
+    [
+      "Vanity Wagon",
+      "💌 EMAIL",
+      "Pooja (buying)",
+      "Check on May restock skip · is this seasonal or a deeper signal",
+      "Rahul",
+      "This week",
+    ],
+    [
+      "Nykaa E-Retail",
+      "📅 SCHEDULE QBR",
+      "AR + Buying team",
+      "Quarterly review · expansion conversation · SKU roadmap alignment",
+      "Yogesh",
+      "Next 2 weeks",
+    ],
+    [
+      "Tata 1mg",
+      "💡 CROSS-SELL",
+      "Aditya (buying)",
+      "Pitch Khus Aftershave + Rose Attar · cross-sell into existing channel",
+      "Rahul",
+      "Next 2 weeks",
+    ],
+    [
+      "Amazon Marketplace India",
+      "📦 OPERATIONS",
+      "n/a (system)",
+      "Increase Holi Edition + Rose Attar reorder point by 30% · prevent stockouts",
+      "Sunil",
+      "This week",
+    ],
+    [
+      "Foxy.in",
+      "🎁 OFFER",
+      "Sneha (buying)",
+      "12% bulk discount on next ₹5L order · payback in 2 months on margin",
+      "Rahul",
+      "Next week",
+    ],
+    [
+      "Reliance Trends Mumbai",
+      "💌 EMAIL",
+      "Procurement team",
+      "AOV down 32% WoW · check if mix change or budget pull · ask before assuming",
+      "Rahul",
+      "This week",
+    ],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="Suggested Actions · 8 per-customer next-steps"
+        subtitle="One specific action per customer · owner assigned · ranked by urgency"
+      />
+      <DataTable
+        headers={["Customer", "Action", "Contact", "Why + how", "Owner", "When"]}
+        rows={rows}
+      />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Owner suggestions are derived from your team's existing party-relationship map in Tally. Override on any row.
       </p>
     </div>
   );

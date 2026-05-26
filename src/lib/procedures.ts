@@ -446,6 +446,174 @@ export const PROCEDURES: Procedure[] = [
     ],
   },
 
+  // Top Customer Health Scan — Sketch C ship-first procedure. Monthly
+  // cadence. Ranks the top-N customers by revenue over a lookback
+  // window, computes churn risk + LTV opportunity per customer, and
+  // proposes a next action for each (call / discount / upsell / let go).
+  // Output: XLSX workbook (TOP CUSTOMERS · AT-RISK · OPPORTUNITY ·
+  // SUGGESTED ACTIONS) + DOCX call list.
+  {
+    slug: "top-customer-health-scan",
+    name: "Top Customer Health Scan",
+    description:
+      "Ranks your top 20 customers by revenue, computes churn risk and LTV opportunity per customer, and proposes a next action for each — call, discount, upsell, or let go. The 'who do I call this week' workpaper.",
+    tags: ["Customers", "Health", "FP&A", "Monthly"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "1d ago",
+    input_schema: [
+      {
+        slot_key: "as_of",
+        label: "As-of date",
+        required: true,
+        accepts: "value",
+        tally_resolved: "Today (26 May 2026)",
+      },
+      {
+        slot_key: "company",
+        label: "Company",
+        required: true,
+        accepts: "tally",
+        tally_resolved: "Bandra Soap Pvt Ltd",
+      },
+      {
+        slot_key: "top_n",
+        label: "Top N customers",
+        required: false,
+        accepts: "value",
+        tally_resolved: "20 (default)",
+        hint: "Defaults to top-20 by revenue",
+      },
+      {
+        slot_key: "lookback",
+        label: "Lookback window",
+        required: false,
+        accepts: "value",
+        tally_resolved: "90 days (default)",
+        hint: "Affects revenue ranking + churn-risk signal",
+      },
+    ],
+    output_schema: [
+      {
+        key: "health_workbook",
+        label: "Customer Health Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "TOP CUSTOMERS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "AT-RISK", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "OPPORTUNITY", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "SUGGESTED ACTIONS", color_group: "purple", order: 6, sheet_purpose: "primary_statement" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "call_list_memo", label: "Call List Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "resolve_window", title: "Resolving as-of date + lookback window", order: 1, kind: "compute" },
+      { step_key: "pull_customers", title: "Pulling customer master from Tally", order: 2, kind: "tally_pull" },
+      { step_key: "pull_sales", title: "Pulling sales vouchers for the lookback period", order: 3, kind: "tally_pull" },
+      { step_key: "rank_revenue", title: "Ranking customers by revenue", order: 4, kind: "compute" },
+      { step_key: "compute_ltv", title: "Computing LTV + AOV per customer", order: 5, kind: "compute" },
+      { step_key: "score_churn", title: "Scoring churn risk by recency + cadence shifts", order: 6, kind: "compute" },
+      { step_key: "identify_opportunity", title: "Identifying under-served high-LTV customers", order: 7, kind: "compute" },
+      { step_key: "draft_actions", title: "Drafting suggested next action per customer", order: 8, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering customer health workbook", order: 9, kind: "render" },
+      { step_key: "render_docx", title: "Rendering call list memo", order: 10, kind: "render" },
+    ],
+  },
+
+  // Weekly Sales Pulse — Tier 1, founder-facing. Friday 5 PM cadence.
+  // 5-minute Friday recap: top 5 customers this week, channel mix
+  // delta, anomalies flagged, next week's priority. Output: 1-page
+  // DOCX + WhatsApp summary.
+  {
+    slug: "weekly-sales-pulse",
+    name: "Weekly Sales Pulse",
+    description:
+      "Your 5-minute Friday recap of the week's sales — top 5 customers, channel mix delta, anomalies flagged, next week's priority. Built for the founder, not the workpaper.",
+    tags: ["Sales", "Weekly", "Founder", "FP&A"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "Last Friday",
+    input_schema: [
+      { slot_key: "as_of", label: "Week ending", required: true, accepts: "value", tally_resolved: "Friday 23 May 2026" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "pulse_memo", label: "Weekly Sales Pulse", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_week_sales", title: "Pulling this week's sales vouchers", order: 1, kind: "tally_pull" },
+      { step_key: "rank_top_customers", title: "Ranking top 5 customers this week", order: 2, kind: "compute" },
+      { step_key: "compute_channel_delta", title: "Computing channel-mix delta vs last week", order: 3, kind: "compute" },
+      { step_key: "spot_anomalies", title: "Spotting anomalies (>15% WoW swings)", order: 4, kind: "compute" },
+      { step_key: "draft_pulse", title: "Drafting the pulse in founder voice", order: 5, kind: "compose" },
+      { step_key: "render", title: "Rendering 1-page memo", order: 6, kind: "render" },
+    ],
+  },
+
+  // Channel Performance Memo — Tier 1, monthly per-channel deep dive.
+  // D2C / Marketplace / B2B / Influencer. Margin, returns rate, AOV,
+  // growth, CAC payback. Output: XLSX (channel-tabs) + DOCX memo.
+  {
+    slug: "channel-performance-memo",
+    name: "Channel Performance Memo",
+    description:
+      "Per-channel deep dive — D2C, Marketplace, B2B, Influencer. Margin, returns rate, AOV, growth, CAC payback. The 'where are we putting marketing spend' workpaper.",
+    tags: ["Sales", "Channels", "FP&A", "Monthly"],
+    practice: "fpa",
+    tier: 1,
+    input_schema: [
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "channel_workbook",
+        label: "Channel Performance Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "D2C", color_group: "green", order: 3, sheet_purpose: "supporting" },
+            { name: "MARKETPLACE", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "B2B", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "INFLUENCER", color_group: "green", order: 6, sheet_purpose: "supporting" },
+            { name: "CAC PAYBACK", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "channel_memo", label: "Channel Performance Memo", type: "docx" },
+    ],
+    step_plan: [],
+  },
+
+  // Sales Forecast Update — Tier 2, monthly forecast vs actual.
+  // Variance analysis: what's pulling, what's pushing. Pairs with
+  // 13-week cash flow.
+  {
+    slug: "sales-forecast-update",
+    name: "Sales Forecast Update",
+    description:
+      "Monthly forecast vs actual with variance analysis. What's pulling the numbers up, what's pushing them down, and which levers move them.",
+    tags: ["Sales", "Forecast", "FP&A", "Monthly"],
+    practice: "fpa",
+    tier: 2,
+    input_schema: [
+      { slot_key: "period", label: "Forecast period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "forecast_workbook", label: "Sales Forecast Workbook", type: "xlsx" },
+    ],
+    step_plan: [],
+  },
+
   // Reorder Recommendations — weekly cadence. Reads 90d sales
   // velocity, factors in vendor lead time + safety stock, flags
   // SKUs below reorder point. Output: PO drafts + supplier-option
@@ -1064,6 +1232,57 @@ export const JOBS: Job[] = [
       { step_key: "rank_actions", title: "Ranking options per SKU", state: "done" },
       { step_key: "draft_plan", title: "Drafting liquidation plan + memo", state: "done" },
       { step_key: "render", title: "Rendering deliverables", state: "done" },
+    ],
+  },
+
+  // Top Customer Health Scan — Sketch C ship-first procedure sample.
+  // 20 customers analysed, 6 at-risk, 4 opportunity surfaced, 8
+  // suggested actions ranked by urgency.
+  {
+    id: "job-014",
+    procedure_slug: "top-customer-health-scan",
+    procedure_name: "Top Customer Health Scan",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "1d ago",
+    triggered_by: "schedule",
+    preview:
+      "20 customers analysed · 6 at-risk (₹80.5L LTV at stake) · 4 opportunity (₹18-24L incremental) · 8 actions drafted.",
+    deliverables: [
+      { key: "health_workbook", label: "Customer Health Workbook", filename: "Bandra-Soap-Customer-Health-May-2026.xlsx", type: "xlsx", size_kb: 184 },
+      { key: "call_list_memo", label: "Call List Memo", filename: "Bandra-Soap-Call-List-May-2026.docx", type: "docx", size_kb: 56 },
+    ],
+    summary_paragraph:
+      "Your top 20 customers carry 89% of revenue (₹2.66Cr of ₹2.98Cr). Six are at-risk — most urgently Maharashtra-Pune-Premium (124d silent, ₹8.8L LTV) and Smytten (promise-to-pay broken on 24 May, ₹14.7L LTV). Four customers are opportunity-grade: Tata 1mg is ordering only sandalwood line (cross-sell fragrance, ~₹4-6L incremental), Nykaa hasn't had a QBR in 90 days (schedule strategic conversation), Amazon is stocking out twice this month on Holi Edition (raise reorder point). Eight suggested actions drafted with owner + timing.",
+    key_results: [
+      { label: "Top-20 revenue share", value: "89% (₹2.66Cr / ₹2.98Cr)" },
+      { label: "At-risk customers", value: "6 (₹80.5L LTV)" },
+      { label: "Opportunity customers", value: "4 (₹18-24L incremental)" },
+      { label: "Actions drafted", value: "8 (3 urgent, 3 this week, 2 next 2 weeks)" },
+      { label: "Top urgent action", value: "Call Pune-Premium (Yogesh, today)" },
+    ],
+    findings_paragraphs: [
+      "Maharashtra-Pune-Premium is the highest-urgency at-risk — 124 days silent on what was a 14-day order cadence. This is the first time this customer has gone past 90d in 18 months. Recommend Yogesh calls Vikram (owner) directly before the dunning auto-reminder fires tomorrow.",
+      "Nykaa is the highest-leverage opportunity — biggest customer (₹84L LTV, 161 orders) but zero CRM touch in 90 days. The strategic move is a QBR call: understand their roadmap, expand SKU mix. Not a sales push — a relationship moment.",
+      "Three at-risk patterns are different from each other: Pune-Premium = relationship rupture (silence), Smytten = cash crunch (broken promise), Vanity Wagon = seasonal vs structural (skipped one restock cycle). Different actions for each.",
+    ],
+    assumptions: [
+      "I ranked customers by revenue over the 90d lookback, not all-time LTV — short cadence shifts show up faster this way.",
+      "Churn risk uses last-purchase-date relative to each customer's own median order cadence, not a survival model. Good enough for top-20; would change for the full book.",
+      "Suggested actions are heuristic, not optimised. Override anything that doesn't read right — your relationship knowledge beats the model.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "resolve_window", title: "Resolving as-of date + lookback window", state: "done" },
+      { step_key: "pull_customers", title: "Pulling customer master from Tally", state: "done" },
+      { step_key: "pull_sales", title: "Pulling sales vouchers for the lookback period", state: "done" },
+      { step_key: "rank_revenue", title: "Ranking customers by revenue", state: "done" },
+      { step_key: "compute_ltv", title: "Computing LTV + AOV per customer", state: "done" },
+      { step_key: "score_churn", title: "Scoring churn risk by recency + cadence shifts", state: "done", reasoning: "Pune-Premium scored highest risk: cadence drifted from 14d to 124d, no contact attempts logged. Smytten next: cadence stable but promise-to-pay broken." },
+      { step_key: "identify_opportunity", title: "Identifying under-served high-LTV customers", state: "done" },
+      { step_key: "draft_actions", title: "Drafting suggested next action per customer", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering customer health workbook", state: "done" },
+      { step_key: "render_docx", title: "Rendering call list memo", state: "done" },
     ],
   },
 ];
