@@ -446,10 +446,10 @@ export const PROCEDURES: Procedure[] = [
     ],
   },
 
-  // Reorder Recommendations — Bhandari's flagship. Weekly cadence.
-  // Reads 90d sales velocity, factors in vendor lead time + safety
-  // stock, flags SKUs below reorder point. Output: PO drafts +
-  // supplier-option matrix. Sketch A from the Outstanding+Items addendum.
+  // Reorder Recommendations — weekly cadence. Reads 90d sales
+  // velocity, factors in vendor lead time + safety stock, flags
+  // SKUs below reorder point. Output: PO drafts + supplier-option
+  // matrix. Sketch A from the Outstanding+Items addendum.
   {
     slug: "reorder-recommendations",
     name: "Reorder Recommendations",
@@ -494,7 +494,7 @@ export const PROCEDURES: Procedure[] = [
     ],
   },
 
-  // Dead Stock Liquidation Plan — Bhandari's monthly cleanup.
+  // Dead Stock Liquidation Plan — monthly inventory cleanup.
   // Per dead-stock SKU (90+d no sales): propose liquidate / bundle /
   // donate / write-off with cash recovery estimate.
   {

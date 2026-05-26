@@ -235,7 +235,7 @@ const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   { slug: "three-way-match", rx: /three.?way|3.?way.*match/i },
   { slug: "rev-rec-memo", rx: /(rev|revenue).*rec|ind.?as.?115|asc.?606/i },
   { slug: "payroll-je", rx: /payroll.*(je|journal|entry)/i },
-  // Stock procedures — Bhandari's commands
+  // Stock procedures — reorder + dead-stock commands
   { slug: "reorder-recommendations", rx: /reorder|po.*draft|purchase.*order.*draft|restock/i },
   { slug: "dead-stock-liquidation", rx: /dead.?stock|liquidat|slow.?moving|stock.*clear|stock.*write.?off/i },
 ];

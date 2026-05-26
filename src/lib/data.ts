@@ -910,21 +910,6 @@ export const THIS_WEEK_ACTIONS = [
  *  default action affordance set. */
 export type AgentKind = "triage" | "chat" | "writeback" | "monitor";
 
-/** Named agent personas. The cultural-fit identity layer on top of
- *  AgentKind — Vasool is the receivables collector, Tijori the
- *  payables treasurer, Bhandari the storekeeper, etc. Optional on
- *  AgentProposal so existing proposals stay valid; new ones opt in.
- *  Drives the screen-strip <AgentInResidence> header on operational
- *  surfaces (Outstanding shows Vasool/Tijori; Inventory shows
- *  Bhandari). Per the founder-perspective + outstanding addenda. */
-export type AgentPersona =
-  | "vasool"     // Receivables collector — Outstanding (Receivables tab)
-  | "tijori"     // Payables treasurer — Outstanding (Payables tab)
-  | "bhandari"   // Stock keeper — Inventory (NEW for Sketch A)
-  | "khata"      // Ledger / month-end close — MIS, Dashboard
-  | "kar"        // Tax — GST, TDS (reserved for future)
-  | "hisab";     // Bank-recon (reserved for future)
-
 /** State machine. proposed → shown → (approved | dismissed |
  *  corrected | expired) → (executed | rolled_back). */
 export type AgentProposalState =
@@ -1031,10 +1016,6 @@ export interface AgentProposal {
   /** Optional period hint passed to the chat command synthesis.
    *  Defaults to current month if absent. */
   procedure_period?: string;
-  /** Cultural-fit persona name. When set, the screen-strip
-   *  <AgentInResidence> renders this proposal under the named agent
-   *  (e.g. "Vasool" instead of the generic "Triage" badge). */
-  persona?: AgentPersona;
 }
 
 export const AGENT_PROPOSALS: AgentProposal[] = [
@@ -1159,7 +1140,6 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       cta: "Open inventory",
       effect: "open_inventory",
     },
-    persona: "bhandari",
   },
   // ── WRITE-BACK AGENT · voucher draft awaiting approval ──────
   {
@@ -1318,7 +1298,6 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     },
     procedure_slug: "reorder-recommendations",
     procedure_period: "May 2026",
-    persona: "bhandari",
   },
   // ── MONITOR · executed example (yesterday's promise) ────────
   {
@@ -1389,7 +1368,6 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     },
     procedure_slug: "dead-stock-liquidation",
     procedure_period: "May 2026",
-    persona: "bhandari",
   },
 
   // ── Sandalwood Oil Bar reorder ─────────────────────────────
@@ -1425,7 +1403,6 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     },
     procedure_slug: "reorder-recommendations",
     procedure_period: "May 2026",
-    persona: "bhandari",
   },
 
   // ── Variance investigation ─────────────────────────────────
@@ -1460,7 +1437,6 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     },
     procedure_slug: "physical-stock-variance",
     procedure_period: "May 2026",
-    persona: "bhandari",
   },
 
   // ── Slow-moving SKU watchlist ──────────────────────────────
@@ -1490,7 +1466,6 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       cta: "Open watchlist",
       effect: "open_inventory",
     },
-    persona: "bhandari",
   },
 ];
 
@@ -1521,52 +1496,6 @@ export const AGENT_BADGES: Record<AgentKind, { label: string; color: string }> =
   chat: { label: "Chat", color: "var(--blue)" },
   writeback: { label: "Write-back", color: "var(--purple)" },
   monitor: { label: "Monitor", color: "var(--orange)" },
-};
-
-/** Named-persona display config. Powers the <AgentInResidence>
- *  header strip on operational screens. Each persona has a Hindi /
- *  desi-fit name + one-line role + a colour. Glyph is a single
- *  emoji used as the avatar inside the persona band. */
-export const AGENT_PERSONAS: Record<
-  AgentPersona,
-  { label: string; role: string; color: string; glyph: string }
-> = {
-  vasool: {
-    label: "Vasool",
-    role: "Receivables collector",
-    color: "var(--green)",
-    glyph: "📞",
-  },
-  tijori: {
-    label: "Tijori",
-    role: "Payables treasurer",
-    color: "var(--purple)",
-    glyph: "🏦",
-  },
-  bhandari: {
-    label: "Bhandari",
-    role: "Stock keeper",
-    color: "var(--orange)",
-    glyph: "📦",
-  },
-  khata: {
-    label: "Khata",
-    role: "Ledger & month-end close",
-    color: "var(--blue)",
-    glyph: "📒",
-  },
-  kar: {
-    label: "Kar",
-    role: "Tax & compliance",
-    color: "var(--red)",
-    glyph: "🏛️",
-  },
-  hisab: {
-    label: "Hisab",
-    role: "Bank reconciliation",
-    color: "var(--yellow)",
-    glyph: "🏧",
-  },
 };
 
 /** Human-readable state label. */

@@ -9,23 +9,22 @@
    surface, here's what they're proposing, here's what you can run."
 
    Three regions stacked top-to-bottom:
-     1. Persona band  — avatar + name + role + current state one-liner
-     2. Proposal row  — 2-4 in-scope agent proposals, horizontal scroll
-     3. Procedure row — 2-3 launchable procedures with Run CTA
+     1. Header     — title + subtitle + small Riko mark, generic icon
+     2. Proposals  — 2-4 in-scope agent proposals, horizontal scroll
+     3. Procedures — 2-3 launchable procedures with Run CTA
 
-   Used first by Inventory (Bhandari). Adopted by Outstanding +
-   GST + others later via per-screen config props.
+   Adopted first by Inventory. Other operational screens adopt later
+   via per-screen config props.
 
-   Per the Outstanding+Items addendum in
+   This version uses a generic-header config (no named characters).
+   The persona layer from Addendum 2 was reverted in Addendum 3 — see
    ~/.claude/plans/how-do-you-start-jazzy-diffie.md.
    ═══════════════════════════════════════════════════════════════ */
 
 import { ArrowRight, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
 import {
-  type AgentPersona,
   type AgentProposal,
-  AGENT_PERSONAS,
   AGENT_PROPOSALS,
   sortAgentProposals,
 } from "@/lib/data";
@@ -38,15 +37,14 @@ import {
 import { RikoMark } from "@/components/ui/riko-mark";
 
 export interface AgentInResidenceConfig {
-  /** One or more personas on this surface. First is primary. */
-  personas: AgentPersona[];
-  /** State one-liner per persona — what they're tracking right now. */
-  stateLines: Partial<Record<AgentPersona, string>>;
-  /** Which procedures to feature on this surface. 2-3 recommended. */
+  /** Generic header — title + subtitle one-liner, no character name. */
+  header: { title: string; subtitle: string; icon?: string };
+  /** Explicit list of proposal IDs this screen surfaces. No magic
+   *  filtering — honest about which proposals belong where. */
+  proposalIds: string[];
+  /** Procedure slugs to feature in the quick-launch row. */
   procedureSlugs: string[];
-  /** Optional proposal filter — defaults to "persona ∈ personas" if absent. */
-  proposalFilter?: (proposal: AgentProposal) => boolean;
-  /** Cap the number of proposals shown in the strip. Default 4. */
+  /** Cap proposals shown in the strip. Default 4. */
   maxProposals?: number;
 }
 
@@ -55,26 +53,21 @@ interface AgentInResidenceProps {
 }
 
 export function AgentInResidence({ config }: AgentInResidenceProps) {
-  const {
-    personas,
-    stateLines,
-    procedureSlugs,
-    proposalFilter,
-    maxProposals = 4,
-  } = config;
+  const { header, proposalIds, procedureSlugs, maxProposals = 4 } = config;
 
-  const defaultFilter = (p: AgentProposal) =>
-    !!p.persona && personas.includes(p.persona);
-  const filter = proposalFilter ?? defaultFilter;
+  // Look up proposals by explicit ID list, preserve sort order from
+  // sortAgentProposals (open states first, then by urgency).
+  const idSet = new Set(proposalIds);
   const visibleProposals = sortAgentProposals(
-    AGENT_PROPOSALS.filter(
+    AGENT_PROPOSALS.filter((p) => idSet.has(p.id)),
+  )
+    .filter(
       (p) =>
-        filter(p) &&
-        (p.state === "proposed" ||
-          p.state === "shown" ||
-          p.state === "approved"),
-    ),
-  ).slice(0, maxProposals);
+        p.state === "proposed" ||
+        p.state === "shown" ||
+        p.state === "approved",
+    )
+    .slice(0, maxProposals);
 
   const procedures = procedureSlugs
     .map((s) => getProcedure(s))
@@ -92,7 +85,7 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
         border: "1px solid var(--border)",
       }}
     >
-      <PersonaBand personas={personas} stateLines={stateLines} />
+      <Header header={header} />
       {visibleProposals.length > 0 && (
         <ProposalRow proposals={visibleProposals} />
       )}
@@ -102,85 +95,56 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
 }
 
 /* ─────────────────────────────────────────────────────────────
-   PERSONA BAND — avatar + name + role + state
+   HEADER — generic icon + title + subtitle + Riko mark
    ─────────────────────────────────────────────────────────── */
 
-function PersonaBand({
-  personas,
-  stateLines,
+function Header({
+  header,
 }: {
-  personas: AgentPersona[];
-  stateLines: Partial<Record<AgentPersona, string>>;
+  header: { title: string; subtitle: string; icon?: string };
 }) {
   return (
     <div
-      className="flex items-start gap-3 px-4 py-3"
+      className="flex items-center gap-3 px-4 py-3"
       style={{ borderBottom: "1px solid var(--border)" }}
     >
-      {personas.map((p, i) => {
-        const cfg = AGENT_PERSONAS[p];
-        const isPrimary = i === 0;
-        return (
-          <div
-            key={p}
-            className="flex items-center gap-2.5 min-w-0"
+      {header.icon && (
+        <span
+          className="flex items-center justify-center rounded-full flex-shrink-0"
+          style={{
+            width: 36,
+            height: 36,
+            background: "color-mix(in srgb, var(--text-1) 6%, transparent)",
+            border: "1px solid var(--border)",
+            fontSize: 18,
+          }}
+          aria-hidden
+        >
+          {header.icon}
+        </span>
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5">
+          <h3
+            className="text-[13px] font-bold leading-tight"
             style={{
-              opacity: isPrimary ? 1 : 0.7,
-              paddingRight: i < personas.length - 1 ? 12 : 0,
-              borderRight:
-                i < personas.length - 1 ? "1px solid var(--border)" : "none",
+              color: "var(--text-1)",
+              fontFamily: "'Space Grotesk', sans-serif",
             }}
           >
-            <span
-              className="flex items-center justify-center rounded-full flex-shrink-0"
-              style={{
-                width: isPrimary ? 36 : 28,
-                height: isPrimary ? 36 : 28,
-                background: `color-mix(in srgb, ${cfg.color} 16%, transparent)`,
-                border: `1px solid color-mix(in srgb, ${cfg.color} 32%, transparent)`,
-                fontSize: isPrimary ? 18 : 14,
-              }}
-              aria-hidden
-            >
-              {cfg.glyph}
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="text-[13px] font-bold leading-tight"
-                  style={{
-                    color: "var(--text-1)",
-                    fontFamily: "'Space Grotesk', sans-serif",
-                  }}
-                >
-                  {cfg.label}
-                </span>
-                <span
-                  className="text-[9.5px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0"
-                  style={{
-                    color: cfg.color,
-                    background: `color-mix(in srgb, ${cfg.color} 12%, transparent)`,
-                    border: `1px solid color-mix(in srgb, ${cfg.color} 30%, transparent)`,
-                  }}
-                >
-                  {cfg.role.split(" ")[0]}
-                </span>
-                {isPrimary && (
-                  <span style={{ color: "var(--text-3)" }}>
-                    <RikoMark size={12} mode="idle" />
-                  </span>
-                )}
-              </div>
-              <p
-                className="text-[11px] mt-0.5 leading-snug"
-                style={{ color: "var(--text-3)" }}
-              >
-                {stateLines[p] ?? cfg.role}
-              </p>
-            </div>
-          </div>
-        );
-      })}
+            {header.title}
+          </h3>
+          <span style={{ color: "var(--text-3)" }}>
+            <RikoMark size={12} mode="idle" />
+          </span>
+        </div>
+        <p
+          className="text-[11px] mt-0.5 leading-snug"
+          style={{ color: "var(--text-3)" }}
+        >
+          {header.subtitle}
+        </p>
+      </div>
     </div>
   );
 }

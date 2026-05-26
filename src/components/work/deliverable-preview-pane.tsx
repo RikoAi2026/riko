@@ -406,7 +406,7 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
     case "PROPOSED VOUCHERS":
       return <ProposedVouchersSheet />;
 
-    // Stock procedure sheets — Bhandari's deliverables
+    // Stock procedure sheets — inventory deliverables
     case "REORDER LIST":
       return <ReorderListSheet />;
     case "SUPPLIER OPTIONS":
@@ -1632,8 +1632,8 @@ function ProposedVouchersSheet() {
 }
 
 /* ═════════════════════════════════════════════════════════════
-   STOCK PROCEDURE SHEETS — Bhandari's workpapers
-   Reorder Recommendations + Dead Stock Liquidation Plan
+   STOCK PROCEDURE SHEETS — Reorder Recommendations +
+   Dead Stock Liquidation Plan workpapers
    ═════════════════════════════════════════════════════════════ */
 
 function ReorderListSheet() {

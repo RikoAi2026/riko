@@ -21,15 +21,25 @@ import {
   type AgentInResidenceConfig,
 } from "@/components/screens-shared/agent-in-residence";
 
-// Bhandari's residence on this screen. Tracking 247 SKUs, dead-stock
-// burden, reorder triggers. Reads from the Bhandari-tagged proposals
-// in AGENT_PROPOSALS + features the 2 Tier-1 stock procedures.
-const BHANDARI_CONFIG: AgentInResidenceConfig = {
-  personas: ["bhandari"],
-  stateLines: {
-    bhandari:
+// The inventory agent's residence on this screen. Explicit
+// proposal-ID list (no magic filtering) + the 2 Tier-1 stock
+// procedures. First adoption of the codified <AgentInResidence>
+// pattern from Addendum 2 (persona layer reverted in Addendum 3).
+const INVENTORY_AGENT_CONFIG: AgentInResidenceConfig = {
+  header: {
+    icon: "📦",
+    title: "Inventory agent",
+    subtitle:
       "Tracking 32 SKUs across 2 godowns · 6 dead-stock items (₹34.2L locked) · 3 reorder triggers fired this week",
   },
+  proposalIds: [
+    "p-bhd-001", // Holi Edition liquidation
+    "p-bhd-002", // Sandalwood Oil reorder
+    "p-bhd-003", // SKU-001 variance investigation
+    "p-bhd-004", // Slow-moving SKU watchlist
+    "p-mon-001", // Niacinamide stock cover (existing)
+    "p-tri-006", // Reorder Niacinamide (existing)
+  ],
   procedureSlugs: ["reorder-recommendations", "dead-stock-liquidation"],
 };
 
@@ -146,11 +156,10 @@ export function InventoryScreen() {
         </button>
       </div>
 
-      {/* Bhandari's agent strip — first adoption of the codified
-          <AgentInResidence> pattern from the Outstanding+Items
-          addendum. Sits above the godown filter so agent context
-          is the first thing the team sees on the screen. */}
-      <AgentInResidence config={BHANDARI_CONFIG} />
+      {/* Inventory agent strip — first adoption of the codified
+          <AgentInResidence> pattern. Sits above the godown filter
+          so agent context is the first thing the team sees. */}
+      <AgentInResidence config={INVENTORY_AGENT_CONFIG} />
 
       {/* Godown pills — reuses the Bank-Recon multi-account tab pattern */}
       <div className="flex items-center gap-1.5 mb-4 flex-wrap">
