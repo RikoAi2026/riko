@@ -3,15 +3,17 @@
 /* ═══════════════════════════════════════════════════════════════
    DeliverablePreviewPane — right-side slide-over preview.
 
-   Per PRD §1.9 / §2.8: a reviewer can do most of their first-pass
-   review without leaving Riko. Cells are read-only in v1. Tab strip
-   at the bottom for sheet navigation. Header has download, open in
-   Excel/OneDrive, fullscreen, close.
+   Per PRD §1.9 / §2.8. The pane now reads the deliverable's procedure
+   to render the correct tab structure (GSTR-2B doesn't show P&L tabs,
+   Receivables doesn't show GROSS MARGIN, etc.) and routes each tab
+   to a dedicated sheet renderer with realistic detailed mock data.
 
-   v1 mockup: hardcoded MIS-workbook-style preview table.
+   Tab strip is dynamic from procedure.output_schema[i].xlsx_template
+   .tabs. Sheet renderers are matched by tab.name (with normalisation
+   to handle the "-->" suffix).
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
@@ -22,7 +24,13 @@ import {
   FileSpreadsheet,
   FileText,
 } from "lucide-react";
-import { type JobDeliverable, type Job } from "@/lib/procedures";
+import {
+  type JobDeliverable,
+  type Job,
+  type Procedure,
+  type ProcedureXlsxTab,
+  getProcedure,
+} from "@/lib/procedures";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
 
 interface DeliverablePreviewPaneProps {
@@ -37,7 +45,8 @@ export function DeliverablePreviewPane({
   onClose,
 }: DeliverablePreviewPaneProps) {
   const job = jobId ? findJobAcrossSources(jobId) ?? null : null;
-  const deliverable = job?.deliverables.find((d) => d.key === deliverableKey) ?? null;
+  const deliverable =
+    job?.deliverables.find((d) => d.key === deliverableKey) ?? null;
   const open = !!(job && deliverable);
 
   return (
@@ -80,9 +89,15 @@ export function DeliverablePreviewPane({
             >
               <div className="flex items-center gap-2 min-w-0">
                 {deliverable.type === "xlsx" ? (
-                  <FileSpreadsheet size={16} style={{ color: "var(--green)", flexShrink: 0 }} />
+                  <FileSpreadsheet
+                    size={16}
+                    style={{ color: "var(--green)", flexShrink: 0 }}
+                  />
                 ) : (
-                  <FileText size={16} style={{ color: "var(--blue)", flexShrink: 0 }} />
+                  <FileText
+                    size={16}
+                    style={{ color: "var(--blue)", flexShrink: 0 }}
+                  />
                 )}
                 <div className="min-w-0">
                   <p
@@ -91,8 +106,12 @@ export function DeliverablePreviewPane({
                   >
                     {deliverable.filename}
                   </p>
-                  <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
-                    {deliverable.label} · {deliverable.size_kb} KB · read-only preview
+                  <p
+                    className="text-[10px]"
+                    style={{ color: "var(--text-4)" }}
+                  >
+                    {deliverable.label} · {deliverable.size_kb} KB · read-only
+                    preview
                   </p>
                 </div>
               </div>
@@ -147,72 +166,84 @@ function PreviewIconBtn({
 }
 
 /* ─────────────────────────────────────────────────────────────
-   XLSX preview — MIS-style mockup with INDEX + sheets + tab strip
+   Procedure-aware tab strip + sheet router
    ─────────────────────────────────────────────────────────── */
 
-const TABS = [
-  "INDEX",
-  "SUMMARY -->",
-  "P&L",
-  "GROSS MARGIN",
-  "CM1 BRIDGE",
-  "CM2 BRIDGE",
-  "EBITDA BRIDGE",
-  "TIE-OUTS",
-  "ASSUMPTIONS",
-];
+/** Tabs derived from the procedure's output schema. Falls back to a
+ *  one-tab "SUMMARY" structure when no template is available
+ *  (e.g. chat-spawned jobs whose procedure wasn't a full Procedure). */
+function tabsForDeliverable(
+  procedure: Procedure | null,
+  deliverable: JobDeliverable,
+): ProcedureXlsxTab[] {
+  if (!procedure) return defaultTabs();
+  const output = procedure.output_schema.find((o) => o.key === deliverable.key);
+  const tabs = output?.xlsx_template?.tabs;
+  if (!tabs || tabs.length === 0) return defaultTabs();
+  // Stable sort by order
+  return [...tabs].sort((a, b) => a.order - b.order);
+}
 
-const TAB_COLORS: Record<string, string> = {
-  INDEX: "var(--text-4)",
-  "SUMMARY -->": "var(--blue)",
-  "P&L": "var(--blue)",
-  "GROSS MARGIN": "var(--green)",
-  "CM1 BRIDGE": "var(--green)",
-  "CM2 BRIDGE": "var(--green)",
-  "EBITDA BRIDGE": "var(--green)",
-  "TIE-OUTS": "var(--orange)",
-  ASSUMPTIONS: "var(--orange)",
+function defaultTabs(): ProcedureXlsxTab[] {
+  return [
+    { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+    { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+    { name: "DATA", color_group: "green", order: 3, sheet_purpose: "supporting" },
+    { name: "ASSUMPTIONS", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+  ];
+}
+
+const COLOR_BY_GROUP: Record<ProcedureXlsxTab["color_group"], string> = {
+  neutral: "var(--text-4)",
+  teal: "var(--blue)",
+  green: "var(--green)",
+  amber: "var(--orange)",
+  purple: "var(--purple)",
 };
 
-function XlsxWorkbookPreview({ job, deliverable }: { job: Job; deliverable: JobDeliverable }) {
-  const [activeTab, setActiveTab] = useState("SUMMARY -->");
+/** Normalise a tab name so the router can match cleanly. */
+function tabKey(name: string): string {
+  return name.replace(/\s*-->\s*$/g, "").trim().toUpperCase();
+}
+
+function XlsxWorkbookPreview({
+  job,
+  deliverable,
+}: {
+  job: Job;
+  deliverable: JobDeliverable;
+}) {
+  const procedure = getProcedure(job.procedure_slug) ?? null;
+  const tabs = tabsForDeliverable(procedure, deliverable);
+
+  // Default to SUMMARY if present, otherwise first non-INDEX tab,
+  // otherwise the first tab. Resets when the deliverable changes.
+  const initialTab = (() => {
+    const summary = tabs.find((t) => tabKey(t.name) === "SUMMARY");
+    if (summary) return summary.name;
+    const nonIndex = tabs.find((t) => tabKey(t.name) !== "INDEX");
+    return (nonIndex ?? tabs[0]).name;
+  })();
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliverable.key, job.id]);
 
   return (
     <div className="flex flex-col h-full">
-      {/* Workbook header strip (mimics Excel column header band) */}
-      <div
-        className="grid text-[10px] font-semibold uppercase tracking-wider"
-        style={{
-          gridTemplateColumns: "repeat(9, minmax(0, 1fr))",
-          background: "var(--bg-primary)",
-          borderBottom: "1px solid var(--border)",
-          color: "var(--text-4)",
-        }}
-      >
-        {["TAXPAYER", "GSTIN", "PERIOD", "PREPARER", "REVIEWER", "TYPE", "STATUS", "TAB", "NOTES"].map(
-          (h) => (
-            <div
-              key={h}
-              className="px-2.5 py-2 truncate"
-              style={{ borderRight: "1px solid var(--border)" }}
-            >
-              {h}
-            </div>
-          ),
-        )}
-      </div>
+      {/* Workbook header strip (mimics Excel cell-meta band) */}
+      <WorkbookHeaderStrip job={job} />
 
       {/* Sheet body */}
       <div className="flex-1 overflow-y-auto p-4">
-        {activeTab === "INDEX" && <IndexSheet />}
-        {activeTab === "SUMMARY -->" && <SummarySheet job={job} />}
-        {activeTab === "P&L" && <PnlSheet />}
-        {activeTab === "GROSS MARGIN" && <PlaceholderSheet name="Gross Margin by SKU" />}
-        {activeTab === "CM1 BRIDGE" && <PlaceholderSheet name="CM1 Bridge — Net Revenue → CM1" />}
-        {activeTab === "CM2 BRIDGE" && <PlaceholderSheet name="CM2 Bridge — CM1 → CM2" />}
-        {activeTab === "EBITDA BRIDGE" && <PlaceholderSheet name="EBITDA Bridge — CM2 → EBITDA" />}
-        {activeTab === "TIE-OUTS" && <TieOutsSheet />}
-        {activeTab === "ASSUMPTIONS" && <AssumptionsSheet />}
+        <SheetRouter
+          tabName={activeTab}
+          tabs={tabs}
+          job={job}
+          deliverable={deliverable}
+          onJumpTab={(name) => setActiveTab(name)}
+        />
       </div>
 
       {/* Tab strip (mimics Excel sheet tabs) */}
@@ -223,89 +254,426 @@ function XlsxWorkbookPreview({ job, deliverable }: { job: Job; deliverable: JobD
           borderTop: "1px solid var(--border)",
         }}
       >
-        {TABS.map((t) => (
-          <button
-            key={t}
-            onClick={() => setActiveTab(t)}
-            className="text-[10.5px] font-medium px-3 py-2 whitespace-nowrap cursor-pointer flex items-center gap-1.5"
-            style={{
-              background: activeTab === t ? "var(--bg-surface)" : "transparent",
-              color: activeTab === t ? "var(--text-1)" : "var(--text-3)",
-              borderTop: activeTab === t ? `2px solid ${TAB_COLORS[t] ?? "var(--text-1)"}` : "2px solid transparent",
-              borderRight: "1px solid var(--border)",
-            }}
-          >
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ background: TAB_COLORS[t] ?? "var(--text-4)" }}
-            />
-            {t}
-          </button>
-        ))}
+        {tabs.map((t) => {
+          const isActive = t.name === activeTab;
+          const color = COLOR_BY_GROUP[t.color_group];
+          return (
+            <button
+              key={t.name}
+              onClick={() => setActiveTab(t.name)}
+              className="text-[10.5px] font-medium px-3 py-2 whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+              style={{
+                background: isActive ? "var(--bg-surface)" : "transparent",
+                color: isActive ? "var(--text-1)" : "var(--text-3)",
+                borderTop: isActive ? `2px solid ${color}` : "2px solid transparent",
+                borderRight: "1px solid var(--border)",
+              }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{ background: color }}
+              />
+              {t.name}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-/* ─── Sheet variants ─── */
+function WorkbookHeaderStrip({ job }: { job: Job }) {
+  const cells = [
+    { h: "Taxpayer", v: job.client_name },
+    { h: "GSTIN", v: "27AABCS1234F1Z5" },
+    { h: "Period", v: extractPeriodFromJob(job) },
+    { h: "Preparer", v: "Riko · agent" },
+    { h: "Reviewer", v: "Required" },
+    { h: "Type", v: job.procedure_name },
+    { h: "Status", v: job.status.replace(/_/g, " ") },
+    { h: "Last sync", v: "2h ago" },
+    { h: "Notes", v: `Job ${job.id}` },
+  ];
+  return (
+    <div
+      className="grid text-[10px] font-semibold uppercase tracking-wider"
+      style={{
+        gridTemplateColumns: "repeat(9, minmax(0, 1fr))",
+        background: "var(--bg-primary)",
+        borderBottom: "1px solid var(--border)",
+      }}
+    >
+      {cells.map((c) => (
+        <div
+          key={c.h}
+          className="px-2.5 py-2 truncate flex flex-col"
+          style={{ borderRight: "1px solid var(--border)" }}
+        >
+          <span style={{ color: "var(--text-4)", fontSize: 9 }}>{c.h}</span>
+          <span
+            style={{ color: "var(--text-2)", fontSize: 10, textTransform: "none" }}
+            className="truncate font-medium"
+          >
+            {c.v}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
-function IndexSheet() {
+function extractPeriodFromJob(job: Job): string {
+  // Look in preview/summary for a "May 2026" / "Apr 2026" pattern.
+  const text = `${job.preview} ${job.summary_paragraph ?? ""}`;
+  const m = text.match(
+    /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/i,
+  );
+  if (m) return m[0];
+  return "May 2026";
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Sheet router — matches tab name → renderer.
+   Add new sheet renderers here. Falls through to EnhancedPlaceholder
+   for unknown tab names so demos never hit empty cards.
+   ─────────────────────────────────────────────────────────── */
+
+interface SheetCtx {
+  job: Job;
+  deliverable: JobDeliverable;
+  tabs: ProcedureXlsxTab[];
+  onJumpTab: (name: string) => void;
+  tabName: string;
+}
+
+function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
+  const ctx = { job, deliverable, tabs, onJumpTab, tabName };
+  switch (tabKey(tabName)) {
+    case "INDEX":
+      return <IndexSheet {...ctx} />;
+    case "SUMMARY":
+      return <SummarySheet {...ctx} />;
+
+    // MIS sheets
+    case "P&L":
+      return <PnlSheet />;
+    case "GROSS MARGIN":
+      return <GrossMarginSheet />;
+    case "CM1 BRIDGE":
+      return <Cm1BridgeSheet />;
+    case "CM2 BRIDGE":
+      return <Cm2BridgeSheet />;
+    case "EBITDA BRIDGE":
+      return <EbitdaBridgeSheet />;
+    case "TIE-OUTS":
+      return <TieOutsSheet />;
+
+    // Receivables sheets
+    case "AGED DEBTORS":
+      return <AgedDebtorsSheet />;
+    case "0-30 DAYS":
+      return <AgingBucketSheet bucket="0-30" />;
+    case "31-60 DAYS":
+      return <AgingBucketSheet bucket="31-60" />;
+    case "61-90 DAYS":
+      return <AgingBucketSheet bucket="61-90" />;
+    case "90+ DAYS":
+      return <AgingBucketSheet bucket="90+" />;
+    case "DUNNING DRAFTS":
+      return <DunningDraftsSheet />;
+
+    // Payables sheets
+    case "PAYABLE PICKS":
+      return <PayablePicksSheet />;
+    case "ALL PAYABLES":
+      return <AllPayablesSheet />;
+    case "BANK BALANCES":
+      return <BankBalancesSheet />;
+
+    // GSTR-2B sheets
+    case "MATCHED":
+      return <GstMatchedSheet />;
+    case "PARTIAL MATCH":
+      return <GstPartialSheet />;
+    case "UNMATCHED":
+      return <GstUnmatchedSheet />;
+    case "FILING DRAFT":
+      return <GstFilingDraftSheet />;
+
+    // Bank Recon sheets
+    case "EXCEPTIONS":
+      return <BankExceptionsSheet />;
+    case "PROPOSED VOUCHERS":
+      return <ProposedVouchersSheet />;
+
+    case "ASSUMPTIONS":
+      return <AssumptionsSheet job={job} />;
+
+    default:
+      return (
+        <EnhancedPlaceholder
+          name={tabName}
+          purpose={
+            tabs.find((t) => t.name === tabName)?.sheet_purpose ?? "supporting"
+          }
+        />
+      );
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════
+   Reusable sheet primitives
+   ═════════════════════════════════════════════════════════════ */
+
+function SheetHeader({
+  title,
+  subtitle,
+}: {
+  title: string;
+  subtitle?: string;
+}) {
+  return (
+    <div className="mb-3">
+      <h3
+        className="text-[14px] font-bold leading-tight"
+        style={{
+          color: "var(--text-1)",
+          fontFamily: "'Space Grotesk', sans-serif",
+        }}
+      >
+        {title}
+      </h3>
+      {subtitle && (
+        <p
+          className="text-[10.5px] mt-0.5"
+          style={{ color: "var(--text-4)" }}
+        >
+          {subtitle}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DataTable({
+  headers,
+  rows,
+  rightAlign,
+}: {
+  headers: string[];
+  // tone is widened to string so inline cell objects like
+  // `{ value: "PICK", tone: "good" }` don't trip TS literal-narrowing.
+  // The toneColor switch below has a safe default branch.
+  rows: (string | number | { value: string; tone?: string })[][];
+  /** Column indices that should be right-aligned tabular nums. */
+  rightAlign?: number[];
+}) {
+  const right = new Set(rightAlign ?? []);
+  return (
+    <div
+      className="rounded-md overflow-hidden"
+      style={{ border: "1px solid var(--border)" }}
+    >
+      <table className="w-full text-[11px]">
+        <thead>
+          <tr style={{ background: "var(--bg-primary)" }}>
+            {headers.map((h, i) => (
+              <th
+                key={h}
+                className={`px-3 py-2 font-semibold ${
+                  right.has(i) ? "text-right" : "text-left"
+                }`}
+                style={{ color: "var(--text-4)" }}
+              >
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, ri) => (
+            <tr
+              key={ri}
+              style={{
+                borderTop: "1px solid var(--border)",
+                background: ri % 2 === 0 ? "transparent" : "var(--bg-primary)",
+              }}
+            >
+              {row.map((cell, ci) => {
+                const isObj = typeof cell === "object";
+                const v = isObj ? cell.value : cell;
+                const tone = isObj ? cell.tone : undefined;
+                const toneColor =
+                  tone === "good"
+                    ? "var(--green)"
+                    : tone === "warn"
+                    ? "var(--orange)"
+                    : tone === "bad"
+                    ? "var(--red)"
+                    : "var(--text-2)";
+                return (
+                  <td
+                    key={ci}
+                    className={`px-3 py-1.5 ${
+                      right.has(ci) ? "text-right tabular-nums" : ""
+                    }`}
+                    style={{
+                      color: toneColor,
+                      fontFamily: right.has(ci)
+                        ? "'Space Grotesk', sans-serif"
+                        : undefined,
+                      fontWeight: tone ? 600 : 400,
+                    }}
+                  >
+                    {v}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function TotalRow({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: "good" | "warn" | "bad";
+}) {
+  const color =
+    tone === "good"
+      ? "var(--green)"
+      : tone === "warn"
+      ? "var(--orange)"
+      : tone === "bad"
+      ? "var(--red)"
+      : "var(--text-1)";
+  return (
+    <div
+      className="flex items-center justify-between px-3 py-2 mt-2 rounded-md"
+      style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+    >
+      <span
+        className="text-[12px] font-bold uppercase tracking-wider"
+        style={{ color: "var(--text-3)" }}
+      >
+        {label}
+      </span>
+      <span
+        className="text-[14px] font-bold tabular-nums"
+        style={{ color, fontFamily: "'Space Grotesk', sans-serif" }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════
+   GENERIC SHEETS
+   ═════════════════════════════════════════════════════════════ */
+
+function IndexSheet({ tabs, onJumpTab }: SheetCtx) {
   return (
     <div className="max-w-2xl">
-      <h3
-        className="text-[14px] font-bold mb-1"
-        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
-      >
-        Table of contents
-      </h3>
-      <p className="text-[11px] mb-4" style={{ color: "var(--text-3)" }}>
-        Workbook overview · click a tab below or use the tab strip at the bottom
-      </p>
+      <SheetHeader
+        title="Table of contents"
+        subtitle={`${tabs.length} sheets in this workbook · click any row to jump`}
+      />
       <ol className="flex flex-col gap-1">
-        {TABS.slice(1).map((t, i) => (
-          <li
-            key={t}
-            className="flex items-center justify-between gap-2 px-3 py-2 rounded text-[11.5px]"
-            style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
-          >
-            <span style={{ color: "var(--text-2)" }}>
-              <span style={{ color: "var(--text-4)", marginRight: 8 }}>{i + 1}.</span>
-              {t}
-            </span>
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ background: TAB_COLORS[t] ?? "var(--text-4)" }}
-            />
-          </li>
-        ))}
+        {tabs.slice(1).map((t, i) => {
+          const color = COLOR_BY_GROUP[t.color_group];
+          return (
+            <li key={t.name}>
+              <button
+                onClick={() => onJumpTab(t.name)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded text-[11.5px] cursor-pointer hover:opacity-80"
+                style={{
+                  background: "var(--bg-primary)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                <span style={{ color: "var(--text-2)" }}>
+                  <span style={{ color: "var(--text-4)", marginRight: 8 }}>
+                    {i + 1}.
+                  </span>
+                  {t.name}
+                </span>
+                <span className="flex items-center gap-2">
+                  <span
+                    className="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded"
+                    style={{
+                      color,
+                      background: `color-mix(in srgb, ${color} 10%, transparent)`,
+                    }}
+                  >
+                    {sheetPurposeLabel(t.sheet_purpose)}
+                  </span>
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ background: color }}
+                  />
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );
 }
 
-function SummarySheet({ job }: { job: Job }) {
+function sheetPurposeLabel(p: ProcedureXlsxTab["sheet_purpose"]): string {
+  switch (p) {
+    case "table_of_contents":
+      return "Index";
+    case "overview":
+      return "Overview";
+    case "primary_statement":
+      return "Primary";
+    case "supporting":
+      return "Support";
+    case "review_only":
+      return "Review";
+  }
+}
+
+function SummarySheet({ job }: SheetCtx) {
   return (
     <div className="max-w-2xl">
-      <h3
-        className="text-[14px] font-bold mb-3"
-        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
-      >
-        Summary — {job.client_name}
-      </h3>
-      {job.key_results && (
+      <SheetHeader
+        title={`Summary — ${job.client_name}`}
+        subtitle={`${job.procedure_name} · ${extractPeriodFromJob(job)}`}
+      />
+      {job.key_results && job.key_results.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
           {job.key_results.map((kr) => (
             <div
               key={kr.label}
               className="rounded-md px-3 py-2.5"
-              style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+              style={{
+                background: "var(--bg-primary)",
+                border: "1px solid var(--border)",
+              }}
             >
-              <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+              <p
+                className="text-[9.5px] uppercase tracking-wider font-semibold"
+                style={{ color: "var(--text-4)" }}
+              >
                 {kr.label}
               </p>
               <p
                 className="text-[15px] font-bold tabular-nums mt-0.5"
-                style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                style={{
+                  color: "var(--text-1)",
+                  fontFamily: "'Space Grotesk', sans-serif",
+                }}
               >
                 {kr.value}
               </p>
@@ -313,12 +681,91 @@ function SummarySheet({ job }: { job: Job }) {
           ))}
         </div>
       )}
-      <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-        {job.summary_paragraph}
+      {job.summary_paragraph && (
+        <p
+          className="text-[11.5px] leading-relaxed"
+          style={{ color: "var(--text-2)" }}
+        >
+          {job.summary_paragraph}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AssumptionsSheet({ job }: { job: Job }) {
+  const list = job.assumptions ?? [
+    "I worked from the latest Tally sync; any voucher posted after the sync isn't reflected here.",
+    "I excluded cancelled vouchers (is_cancelled = true) from all calculations.",
+  ];
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="Assumptions"
+        subtitle="What I checked and where the data thinned out · first-person Riko voice"
+      />
+      <ul className="flex flex-col gap-2 text-[11.5px] leading-relaxed">
+        {list.map((a, i) => (
+          <li
+            key={i}
+            className="flex items-start gap-2 px-3 py-2 rounded"
+            style={{
+              background: "color-mix(in srgb, var(--blue) 5%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+              color: "var(--text-2)",
+            }}
+          >
+            <span
+              className="font-semibold tabular-nums flex-shrink-0"
+              style={{ color: "var(--blue)" }}
+            >
+              {i + 1}.
+            </span>
+            <span>{a}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function EnhancedPlaceholder({
+  name,
+  purpose,
+}: {
+  name: string;
+  purpose: ProcedureXlsxTab["sheet_purpose"];
+}) {
+  // A useful placeholder — instead of an empty card, render mock column
+  // headers + a few blank rows so the user feels the structure even
+  // when we haven't written a specific renderer for this sheet.
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title={name}
+        subtitle={`${sheetPurposeLabel(purpose)} sheet · sample structure shown`}
+      />
+      <DataTable
+        headers={["Item", "Value", "Source", "Notes"]}
+        rows={Array.from({ length: 6 }, (_, i) => [
+          `Row ${i + 1}`,
+          `—`,
+          `Pulled from Tally`,
+          `—`,
+        ])}
+        rightAlign={[1]}
+      />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Mockup placeholder. The real {name} sheet renders the corresponding
+        live-formula data from the procedure run.
       </p>
     </div>
   );
 }
+
+/* ═════════════════════════════════════════════════════════════
+   MIS SHEETS
+   ═════════════════════════════════════════════════════════════ */
 
 function PnlSheet() {
   const rows = [
@@ -334,15 +781,10 @@ function PnlSheet() {
   ];
   return (
     <div className="max-w-2xl">
-      <h3
-        className="text-[14px] font-bold mb-1"
-        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
-      >
-        Profit &amp; Loss · May 2026
-      </h3>
-      <p className="text-[10.5px] mb-3" style={{ color: "var(--text-4)" }}>
-        ₹ Indian rupees · live formulas · click a cell to see formula
-      </p>
+      <SheetHeader
+        title="Profit & Loss · May 2026"
+        subtitle="₹ Indian rupees · live formulas · hover a cell to see the formula"
+      />
       <table className="w-full text-[11.5px]">
         <tbody>
           {rows.map((r, i) => (
@@ -382,17 +824,114 @@ function PnlSheet() {
   );
 }
 
-function PlaceholderSheet({ name }: { name: string }) {
+function GrossMarginSheet() {
+  const rows = [
+    ["Sandalwood Oil Bar (100g)", "1,420", "₹450", "₹6,39,000", "₹105", "76.7%"],
+    ["Vetiver Body Wash (250ml)", "2,150", "₹380", "₹8,17,000", "₹112", "70.5%"],
+    ["Rose Attar Roll-On (10ml)", "3,840", "₹220", "₹8,44,800", "₹68", "69.1%"],
+    ["Holi Edition Gift Set", "612", "₹1,200", "₹7,34,400", "₹485", "59.6%"],
+    ["Neem Face Wash (100ml)", "4,210", "₹180", "₹7,57,800", "₹52", "71.1%"],
+    ["Khus Aftershave (50ml)", "880", "₹520", "₹4,57,600", "₹140", "73.1%"],
+    ["Hibiscus Hair Oil (200ml)", "1,920", "₹340", "₹6,52,800", "₹102", "70.0%"],
+    ["Refill Pouches (assorted)", "5,640", "₹95", "₹5,35,800", "₹38", "60.0%"],
+    ["Other SKUs (24 items)", "—", "—", "₹4,69,000", "—", "68.4%"],
+  ];
   return (
-    <div
-      className="rounded-md p-8 text-center max-w-md mx-auto"
-      style={{ background: "var(--bg-primary)", border: "1px dashed var(--border)" }}
-    >
-      <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-2)" }}>
-        {name}
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Gross Margin by SKU · May 2026"
+        subtitle="Top 8 SKUs by revenue · all 32 SKUs in workbook"
+      />
+      <DataTable
+        headers={["SKU", "Units sold", "ASP", "Revenue", "COGS/unit", "GM %"]}
+        rows={rows}
+        rightAlign={[1, 2, 3, 4, 5]}
+      />
+      <TotalRow label="Total revenue" value="₹59,08,142" />
+      <TotalRow label="Weighted GM" value="73.5%" tone="good" />
+    </div>
+  );
+}
+
+function Cm1BridgeSheet() {
+  const rows = [
+    ["Net Revenue (P&L line 1)", "+59,08,142", "Starting point"],
+    ["Less: COGS", "(15,67,704)", "From GROSS MARGIN sheet"],
+    ["Gross Profit", "43,40,438", ""],
+    ["Less: Variable shipping (3PL)", "(8,42,100)", "Shiprocket + DTDC + Delhivery"],
+    ["Less: Variable payment processing", "(2,18,400)", "Razorpay + Stripe MDR"],
+    ["Less: Marketplace fees", "(4,68,200)", "Amazon + Nykaa + Myntra"],
+    ["Less: Sales returns + refunds", "(2,12,156)", "DR Notes May 2026"],
+  ];
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="CM1 Bridge · Net Revenue → Contribution Margin 1"
+        subtitle="Removing all variable transactional costs from revenue"
+      />
+      <DataTable
+        headers={["Line", "₹", "Source"]}
+        rows={rows}
+        rightAlign={[1]}
+      />
+      <TotalRow label="CM1" value="₹25,99,582" tone="good" />
+      <p className="text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+        CM1 margin = 44.0% · Within ±2% of the trailing 3-month band.
       </p>
-      <p className="text-[10.5px] mt-1" style={{ color: "var(--text-4)" }}>
-        Supporting sheet · live formulas · cross-sheet references back to P&amp;L
+    </div>
+  );
+}
+
+function Cm2BridgeSheet() {
+  const rows = [
+    ["CM1 (from CM1 BRIDGE sheet)", "+25,99,582", ""],
+    ["Less: Meta ads (FB + IG)", "(8,42,100)", "32% MoM growth"],
+    ["Less: Amazon Sponsored", "(4,68,000)", "Holi Edition push"],
+    ["Less: Google Ads", "(1,82,400)", "Brand + non-brand"],
+    ["Less: Influencer payouts", "(1,97,228)", "12 creators May"],
+  ];
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="CM2 Bridge · CM1 → Contribution Margin 2"
+        subtitle="Removing brand-level marketing and customer acquisition spend"
+      />
+      <DataTable
+        headers={["Line", "₹", "Source / Notes"]}
+        rows={rows}
+        rightAlign={[1]}
+      />
+      <TotalRow label="CM2" value="₹9,09,854" tone="warn" />
+      <p className="text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+        CM2 margin = 15.4% · Down 220 bps MoM · See FINDINGS for analysis.
+      </p>
+    </div>
+  );
+}
+
+function EbitdaBridgeSheet() {
+  const rows = [
+    ["CM2 (from CM2 BRIDGE sheet)", "+9,09,854", ""],
+    ["Less: Salaries & wages", "(18,40,000)", "11 FTE + 4 contractors"],
+    ["Less: Rent (Bandra office + Bhiwandi WH)", "(4,20,000)", ""],
+    ["Less: Software subscriptions", "(1,46,000)", "Tally, Razorpay, Shopify, Klaviyo"],
+    ["Less: Utilities & misc OPEX", "(2,84,066)", ""],
+    ["Less: Professional fees (CA + legal)", "(2,60,000)", ""],
+  ];
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="EBITDA Bridge · CM2 → EBITDA"
+        subtitle="Removing fixed overheads to reach operating profitability"
+      />
+      <DataTable
+        headers={["Line", "₹", "Source / Notes"]}
+        rows={rows}
+        rightAlign={[1]}
+      />
+      <TotalRow label="EBITDA" value="₹(20,40,212)" tone="bad" />
+      <p className="text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+        EBITDA margin = (34.5%) · Heaviest negative month since November 2025.
       </p>
     </div>
   );
@@ -404,103 +943,679 @@ function TieOutsSheet() {
     { label: "Gross Profit ≡ Trial Balance Group", expected: "43,40,438", actual: "43,40,438", delta: "0", ok: true },
     { label: "EBITDA ≡ P&L Bridge Bottom", expected: "(20,40,212)", actual: "(20,40,212)", delta: "0", ok: true },
     { label: "Marketing ≡ Ledger Pattern Match", expected: "16,89,728", actual: "16,89,728", delta: "0", ok: true },
+    { label: "COGS ≡ Inventory consumption", expected: "15,67,704", actual: "15,67,704", delta: "0", ok: true },
+    { label: "Salaries ≡ Payroll register total", expected: "18,40,000", actual: "18,40,000", delta: "0", ok: true },
   ];
   return (
     <div className="max-w-2xl">
-      <h3
-        className="text-[14px] font-bold mb-3"
-        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
-      >
-        Tie-Outs
-      </h3>
-      <table className="w-full text-[11px]">
-        <thead>
-          <tr style={{ background: "var(--bg-primary)" }}>
-            <th className="px-3 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>
-              Check
-            </th>
-            <th className="px-3 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>
-              Expected
-            </th>
-            <th className="px-3 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>
-              Actual
-            </th>
-            <th className="px-3 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>
-              Δ
-            </th>
-            <th className="px-3 py-1.5 text-center font-semibold" style={{ color: "var(--text-4)" }}>
-              Status
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {ties.map((t, i) => (
-            <tr key={i} style={{ borderBottom: "1px solid var(--border)" }}>
-              <td className="px-3 py-1.5" style={{ color: "var(--text-2)" }}>
-                {t.label}
-              </td>
-              <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>
-                {t.expected}
-              </td>
-              <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>
-                {t.actual}
-              </td>
-              <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: "var(--text-3)" }}>
-                {t.delta}
-              </td>
-              <td className="px-3 py-1.5 text-center">
-                <span
-                  className="text-[9.5px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded"
-                  style={{
-                    background: t.ok
-                      ? "color-mix(in srgb, var(--green) 14%, transparent)"
-                      : "color-mix(in srgb, var(--red) 14%, transparent)",
-                    color: t.ok ? "var(--green)" : "var(--red)",
-                  }}
-                >
-                  {t.ok ? "OK" : "CHECK"}
-                </span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p
-        className="text-[10px] mt-3 italic"
-        style={{ color: "var(--text-4)" }}
-      >
-        Pattern: <code>=IF(ABS(diff)&lt;=1,"OK","CHECK")</code>. Conditional formatting: green fill on OK, red on CHECK.
+      <SheetHeader
+        title="Tie-Outs · Internal consistency checks"
+        subtitle="All checks evaluate to OK or CHECK · pattern =IF(ABS(diff)<=1,&quot;OK&quot;,&quot;CHECK&quot;)"
+      />
+      <DataTable
+        headers={["Check", "Expected", "Actual", "Δ", "Status"]}
+        rows={ties.map((t) => [
+          t.label,
+          t.expected,
+          t.actual,
+          t.delta,
+          { value: t.ok ? "OK" : "CHECK", tone: t.ok ? "good" : "bad" },
+        ])}
+        rightAlign={[1, 2, 3]}
+      />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Conditional formatting in workbook: green fill on OK, red fill on CHECK.
       </p>
     </div>
   );
 }
 
-function AssumptionsSheet() {
+/* ═════════════════════════════════════════════════════════════
+   RECEIVABLES & DUNNING SHEETS
+   ═════════════════════════════════════════════════════════════ */
+
+const AGED_PARTIES = [
+  // 0-30
+  { party: "Nykaa E-Retail Pvt Ltd", channel: "Marketplace", outstanding: "₹84,12,500", b1: "₹62,18,000", b2: "₹21,94,500", b3: "₹0", b4: "₹0", oldest: 28 },
+  { party: "Amazon Marketplace India", channel: "Marketplace", outstanding: "₹42,18,400", b1: "₹38,40,400", b2: "₹3,78,000", b3: "₹0", b4: "₹0", oldest: 24 },
+  { party: "Myntra Designs", channel: "Marketplace", outstanding: "₹18,40,200", b1: "₹14,82,200", b2: "₹3,58,000", b3: "₹0", b4: "₹0", oldest: 18 },
+  { party: "Tata 1mg", channel: "Marketplace", outstanding: "₹12,40,000", b1: "₹12,40,000", b2: "₹0", b3: "₹0", b4: "₹0", oldest: 8 },
+  // 31-60
+  { party: "Reliance Trends Mumbai", channel: "B2B", outstanding: "₹18,42,000", b1: "₹0", b2: "₹18,42,000", b3: "₹0", b4: "₹0", oldest: 52 },
+  { party: "Croma Retail", channel: "B2B", outstanding: "₹14,68,000", b1: "₹2,40,000", b2: "₹12,28,000", b3: "₹0", b4: "₹0", oldest: 47 },
+  { party: "Smytten Pvt Ltd", channel: "D2C Distributor", outstanding: "₹8,84,000", b1: "₹0", b2: "₹8,84,000", b3: "₹0", b4: "₹0", oldest: 41 },
+  { party: "Foxy.in", channel: "D2C Distributor", outstanding: "₹6,12,000", b1: "₹0", b2: "₹6,12,000", b3: "₹0", b4: "₹0", oldest: 38 },
+  { party: "Purplle", channel: "Marketplace", outstanding: "₹4,82,000", b1: "₹0", b2: "₹4,82,000", b3: "₹0", b4: "₹0", oldest: 44 },
+  // 61-90
+  { party: "Vanity Wagon (Bangalore)", channel: "D2C Distributor", outstanding: "₹6,40,000", b1: "₹0", b2: "₹0", b3: "₹6,40,000", b4: "₹0", oldest: 72 },
+  { party: "BeautiBox (Pune)", channel: "D2C Distributor", outstanding: "₹4,18,000", b1: "₹0", b2: "₹0", b3: "₹4,18,000", b4: "₹0", oldest: 81 },
+  { party: "Salons Direct (Hyderabad)", channel: "B2B", outstanding: "₹7,42,000", b1: "₹0", b2: "₹0", b3: "₹7,42,000", b4: "₹0", oldest: 67 },
+  // 90+
+  { party: "Maharashtra-Pune-Premium", channel: "D2C Distributor", outstanding: "₹12,00,000", b1: "₹0", b2: "₹0", b3: "₹0", b4: "₹12,00,000", oldest: 124 },
+];
+
+function AgedDebtorsSheet() {
   return (
-    <div className="max-w-2xl">
-      <h3
-        className="text-[14px] font-bold mb-3"
-        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
-      >
-        Assumptions
-      </h3>
-      <ul className="flex flex-col gap-2 text-[11.5px] leading-relaxed">
-        <li style={{ color: "var(--text-2)" }}>
-          Direct expenses identified by <code>ledger_group.primary_group = &apos;Direct Expenses&apos;</code> in Tally.
-        </li>
-        <li style={{ color: "var(--text-2)" }}>
-          Cancelled vouchers excluded (<code>is_cancelled = true</code> filter).
-        </li>
-        <li style={{ color: "var(--text-2)" }}>
-          Marketing classified by ledger name regex against <code>MARKETING_LEDGER_PATTERNS</code> constant.
-        </li>
-        <li style={{ color: "var(--text-2)" }}>
-          Holi Edition SKUs assigned to D2C channel for CM2 split.
-        </li>
-      </ul>
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="Aged Debtors · 13 parties shown of 47"
+        subtitle="₹ Indian rupees · sorted by outstanding · oldest bill drives bucket placement"
+      />
+      <DataTable
+        headers={[
+          "Party",
+          "Channel",
+          "Outstanding",
+          "0-30",
+          "31-60",
+          "61-90",
+          "90+",
+          "Oldest (d)",
+        ]}
+        rows={AGED_PARTIES.map((p) => [
+          p.party,
+          p.channel,
+          { value: p.outstanding, tone: p.oldest > 90 ? "bad" : p.oldest > 60 ? "warn" : undefined },
+          p.b1,
+          p.b2,
+          p.b3,
+          p.b4,
+          { value: String(p.oldest), tone: p.oldest > 90 ? "bad" : p.oldest > 60 ? "warn" : undefined },
+        ])}
+        rightAlign={[2, 3, 4, 5, 6, 7]}
+      />
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+        <TotalRow label="0-30 days" value="₹1,30,20,600" tone="good" />
+        <TotalRow label="31-60 days" value="₹53,46,000" tone="warn" />
+        <TotalRow label="61-90 days" value="₹18,00,000" tone="warn" />
+        <TotalRow label="90+ days" value="₹12,00,000" tone="bad" />
+      </div>
+      <TotalRow label="Total outstanding" value="₹2,13,66,600" />
     </div>
   );
 }
+
+function AgingBucketSheet({ bucket }: { bucket: "0-30" | "31-60" | "61-90" | "90+" }) {
+  const filtered = AGED_PARTIES.filter((p) => {
+    if (bucket === "0-30") return p.oldest <= 30;
+    if (bucket === "31-60") return p.oldest > 30 && p.oldest <= 60;
+    if (bucket === "61-90") return p.oldest > 60 && p.oldest <= 90;
+    return p.oldest > 90;
+  });
+  const tone = bucket === "0-30" ? "good" : bucket === "90+" ? "bad" : "warn";
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title={`Aging Bucket · ${bucket} days`}
+        subtitle={`${filtered.length} parties in this bucket`}
+      />
+      <DataTable
+        headers={["Party", "Channel", "Outstanding", "Oldest bill", "Days"]}
+        rows={filtered.map((p) => [
+          p.party,
+          p.channel,
+          {
+            value:
+              bucket === "0-30"
+                ? p.b1
+                : bucket === "31-60"
+                ? p.b2
+                : bucket === "61-90"
+                ? p.b3
+                : p.b4,
+            tone,
+          },
+          `INV-${1000 + Math.floor(Math.random() * 1000)}`,
+          { value: String(p.oldest), tone },
+        ])}
+        rightAlign={[2, 4]}
+      />
+    </div>
+  );
+}
+
+function DunningDraftsSheet() {
+  const drafts = [
+    {
+      party: "Reliance Trends Mumbai",
+      amt: "₹18,42,000",
+      tone: "Firm",
+      copy: "Reliance team, friendly reminder — invoices RNS-2018, RNS-2102, and RNS-2147 totalling ₹18.42L are 47-52 days past due. Could we expect settlement by 31 May? Happy to schedule a call if helpful.",
+      via: "Email + WhatsApp",
+    },
+    {
+      party: "Maharashtra-Pune-Premium",
+      amt: "₹12,00,000",
+      tone: "Final",
+      copy: "Vikram bhai, hum 124 days se ₹12L ka payment wait kar rahe hain. Yeh hamare 4-month-end ke pehle aana zaroori hai. Aaj 4 PM tak call ya WhatsApp confirm karein.",
+      via: "WhatsApp + Phone",
+    },
+    {
+      party: "Vanity Wagon (Bangalore)",
+      amt: "₹6,40,000",
+      tone: "Firm",
+      copy: "Pooja, Vanity Wagon team — invoice VW-118 (₹6.40L) is now 72 days past due. As discussed last month, your payment cycle was supposed to be 60d max. Please confirm dispatch by Friday.",
+      via: "Email",
+    },
+    {
+      party: "Smytten Pvt Ltd",
+      amt: "₹8,84,000",
+      tone: "Friendly",
+      copy: "Hi Smytten team, hope you're well. Invoices SMT-242 and SMT-258 totalling ₹8.84L are 38-41 days past due. Could we get an ETA when convenient?",
+      via: "Email",
+    },
+  ];
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="Dunning Drafts · 23 messages queued"
+        subtitle="Showing 4 of 23 · review and approve to dispatch via WhatsApp / Email"
+      />
+      <div className="flex flex-col gap-2">
+        {drafts.map((d, i) => (
+          <div
+            key={i}
+            className="rounded-md p-3"
+            style={{
+              background: "var(--bg-primary)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span
+                className="text-[11.5px] font-bold"
+                style={{ color: "var(--text-1)" }}
+              >
+                {d.party}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                  style={{
+                    background:
+                      d.tone === "Final"
+                        ? "color-mix(in srgb, var(--red) 14%, transparent)"
+                        : d.tone === "Firm"
+                        ? "color-mix(in srgb, var(--orange) 14%, transparent)"
+                        : "color-mix(in srgb, var(--green) 14%, transparent)",
+                    color:
+                      d.tone === "Final"
+                        ? "var(--red)"
+                        : d.tone === "Firm"
+                        ? "var(--orange)"
+                        : "var(--green)",
+                  }}
+                >
+                  {d.tone}
+                </span>
+                <span
+                  className="text-[10.5px] font-bold tabular-nums"
+                  style={{ color: "var(--text-1)" }}
+                >
+                  {d.amt}
+                </span>
+              </div>
+            </div>
+            <p
+              className="text-[10.5px] leading-relaxed mb-1.5 italic"
+              style={{ color: "var(--text-2)" }}
+            >
+              &ldquo;{d.copy}&rdquo;
+            </p>
+            <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+              Channel: {d.via}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════
+   PAYABLES SHEETS
+   ═════════════════════════════════════════════════════════════ */
+
+function PayablePicksSheet() {
+  const rows = [
+    ["Shiprocket Logistics", "April freight + COD remit", "₹4,68,200", "MSME · 45d window", { value: "PICK", tone: "good" }, "Due 28 May"],
+    ["Sandalwood Suppliers Co (Mysuru)", "Raw material PO-1042", "₹6,18,400", "Cash discount 2% if paid by 30 May", { value: "PICK", tone: "good" }, "Due 30 May"],
+    ["Bhiwandi Warehouse Rent", "May rent", "₹2,40,000", "Contractual, no penalty if delayed 7d", { value: "PICK", tone: "good" }, "Due 31 May"],
+    ["Klaviyo Marketing Software", "May subscription", "₹84,000", "Auto-debit attached", { value: "PICK", tone: "good" }, "Due 28 May"],
+    ["Tata Power Mumbai", "April electricity (office)", "₹62,400", "Recurring, late fee 1.5%", { value: "PICK", tone: "good" }, "Due 27 May"],
+    ["Glassware Importers Hyd", "Bottle PO-1038", "₹3,82,000", "Net 60, due Jun 14 — defer", { value: "DEFER", tone: "warn" }, "Due 14 Jun"],
+    ["Adobe Creative Cloud", "Annual renewal", "₹1,26,000", "Auto-debit Jun 12", { value: "DEFER", tone: "warn" }, "Due 12 Jun"],
+    ["Razorpay Payment Gateway", "May MDR settlement", "₹2,18,400", "Net 90, no rush", { value: "DEFER", tone: "warn" }, "Due 28 Aug"],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Payable Picks · Batch sized to ₹15L cap"
+        subtitle="5 of 8 vendors picked for this week · keeps HDFC balance above ₹10L floor"
+      />
+      <DataTable
+        headers={["Vendor", "Description", "Amount", "Terms", "Decision", "Due"]}
+        rows={rows}
+        rightAlign={[2]}
+      />
+      <div className="grid grid-cols-2 gap-2 mt-3">
+        <TotalRow label="This batch" value="₹14,73,000" tone="good" />
+        <TotalRow label="Bank after batch" value="₹11,18,432" />
+      </div>
+    </div>
+  );
+}
+
+function AllPayablesSheet() {
+  const rows = [
+    ["VEND-100", "Shiprocket Logistics", "₹4,68,200", "28 May", "Open"],
+    ["VEND-101", "Sandalwood Suppliers Co", "₹6,18,400", "30 May", "Open"],
+    ["VEND-102", "Bhiwandi Warehouse", "₹2,40,000", "31 May", "Open"],
+    ["VEND-103", "Klaviyo", "₹84,000", "28 May", "Open"],
+    ["VEND-104", "Tata Power", "₹62,400", "27 May", "Open"],
+    ["VEND-105", "Glassware Importers Hyd", "₹3,82,000", "14 Jun", "Open"],
+    ["VEND-106", "Adobe Creative Cloud", "₹1,26,000", "12 Jun", "Auto-debit"],
+    ["VEND-107", "Razorpay MDR", "₹2,18,400", "28 Aug", "Open"],
+    ["VEND-108", "Print Studio Andheri", "₹48,200", "22 Jun", "Open"],
+    ["VEND-109", "Aroma Compounds Mumbai", "₹2,84,000", "4 Jun", "Open"],
+    ["VEND-110", "GST Consultant (Bhatia & Co)", "₹85,000", "10 Jun", "Open"],
+    ["VEND-111", "AWS Hosting", "₹62,800", "1 Jun", "Auto-debit"],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="All Open Payables · 12 of 18 shown"
+        subtitle="Sorted by due date · Auto-debit items flagged"
+      />
+      <DataTable
+        headers={["Vendor ID", "Vendor", "Amount", "Due date", "Status"]}
+        rows={rows}
+        rightAlign={[2]}
+      />
+      <TotalRow label="Total open" value="₹38,78,400" />
+    </div>
+  );
+}
+
+function BankBalancesSheet() {
+  const rows = [
+    ["HDFC Current 4521 (primary)", "₹14,18,432", "Active", "26 May 6:02 AM"],
+    ["ICICI Current 8819 (secondary)", "₹3,82,100", "Active", "26 May 6:02 AM"],
+    ["HDFC FD 6624 (90-day, breakable)", "₹10,00,000", "Locked-in", "Matures 18 Jul"],
+    ["Cash on hand", "₹42,800", "Petty cash", "26 May 9:00 AM"],
+  ];
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="Bank Balances · Snapshot as of 6:02 AM IST today"
+        subtitle="Cash floor is ₹10L on HDFC primary; payable batch sizing respects this"
+      />
+      <DataTable
+        headers={["Account", "Balance", "Status", "Last sync"]}
+        rows={rows}
+        rightAlign={[1]}
+      />
+      <TotalRow label="Total liquid" value="₹28,43,332" tone="good" />
+      <TotalRow label="Available (excl. locked FD)" value="₹18,43,332" />
+    </div>
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════
+   GSTR-2B SHEETS
+   ═════════════════════════════════════════════════════════════ */
+
+function GstMatchedSheet() {
+  const rows = [
+    ["27AAACS1234A1Z5", "Shiprocket Logistics Pvt Ltd", "SR-25-04-1842", "12 Apr 2026", "₹4,68,200", "₹84,276", { value: "MATCHED", tone: "good" }],
+    ["29AAFCN8819P1Z7", "Sandalwood Suppliers Co", "SSC-040426", "04 Apr 2026", "₹6,18,400", "₹1,11,312", { value: "MATCHED", tone: "good" }],
+    ["27AAACB1234L1Z9", "Bhiwandi Warehouse LLP", "BWH-MAR-2026", "01 Apr 2026", "₹2,40,000", "₹43,200", { value: "MATCHED", tone: "good" }],
+    ["29AABCG7755N1Z8", "Glassware Importers", "GLI-1038", "18 Apr 2026", "₹3,82,000", "₹68,760", { value: "MATCHED", tone: "good" }],
+    ["27AAFCT1234M1Z2", "Tata Power Mumbai", "TPM-04-2026", "30 Apr 2026", "₹62,400", "₹11,232", { value: "MATCHED", tone: "good" }],
+    ["29AAJCA4488K1Z4", "Aroma Compounds Mumbai", "ACM-2026-44", "22 Apr 2026", "₹2,84,000", "₹51,120", { value: "MATCHED", tone: "good" }],
+    ["27AABCP6610M1Z3", "Print Studio Andheri", "PSA-1102", "27 Apr 2026", "₹48,200", "₹8,676", { value: "MATCHED", tone: "good" }],
+    ["27AAACK4488K1Z5", "Klaviyo (India entity)", "KLV-MAY-2026", "01 May 2026", "₹84,000", "₹15,120", { value: "MATCHED", tone: "good" }],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="MATCHED · 248 invoices · Total taxable ₹73.24L · ITC ₹13.18L"
+        subtitle="Showing 8 of 248 · matched on GSTIN + invoice number + date + amount within ₹100 tolerance"
+      />
+      <DataTable
+        headers={["Vendor GSTIN", "Vendor Name", "Invoice #", "Date", "Taxable", "ITC", "Status"]}
+        rows={rows}
+        rightAlign={[4, 5]}
+      />
+      <div className="grid grid-cols-3 gap-2 mt-3">
+        <TotalRow label="Invoices matched" value="248" tone="good" />
+        <TotalRow label="Total taxable" value="₹73,24,000" />
+        <TotalRow label="Eligible ITC" value="₹13,18,320" tone="good" />
+      </div>
+    </div>
+  );
+}
+
+function GstPartialSheet() {
+  const rows = [
+    [
+      "29AABCG7755N1Z8",
+      "Glassware Importers",
+      "GLI-1041",
+      "₹2,18,400 (book)",
+      "₹2,17,820 (portal)",
+      "Amount diff ₹580",
+      { value: "TOLERATE", tone: "warn" },
+    ],
+    [
+      "27AAFCT1234M1Z2",
+      "Tata Power Mumbai",
+      "TPM-04A-2026",
+      "₹62,400 (book)",
+      "₹62,400 (portal)",
+      "Date 30 Apr vs 02 May",
+      { value: "TOLERATE", tone: "warn" },
+    ],
+    [
+      "27AAACS1234A1Z5",
+      "Shiprocket Logistics",
+      "SR-25-04-1843",
+      "₹3,84,200 (book)",
+      "₹3,84,200 (portal)",
+      "Book invoice 1843 vs portal 1834 — likely typo",
+      { value: "CONFIRM", tone: "warn" },
+    ],
+    [
+      "29AAJCA4488K1Z4",
+      "Aroma Compounds Mumbai",
+      "ACM-2026-45",
+      "₹2,84,000 (book)",
+      "₹2,68,000 (portal)",
+      "Amount diff ₹16,000 — credit note ACM-CN-2026-12 likely",
+      { value: "INVESTIGATE", tone: "warn" },
+    ],
+    [
+      "27AABCP6610M1Z3",
+      "Print Studio Andheri",
+      "PSA-1103",
+      "₹48,200 (book)",
+      "₹48,200 (portal)",
+      "Reverse charge marker mismatch — portal says RCM",
+      { value: "INVESTIGATE", tone: "warn" },
+    ],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="PARTIAL MATCH · 12 invoices"
+        subtitle="Same GSTIN + invoice # but ≥1 field differs · review and resolve per row"
+      />
+      <DataTable
+        headers={[
+          "Vendor GSTIN",
+          "Vendor Name",
+          "Invoice #",
+          "Book value",
+          "Portal value",
+          "Mismatch reason",
+          "Action",
+        ]}
+        rows={rows}
+      />
+      <p className="text-[10px] mt-3" style={{ color: "var(--text-4)" }}>
+        TOLERATE = within ₹1,000 / 7-day tolerance auto-suggested.{" "}
+        CONFIRM = likely typo, one-click resolve. INVESTIGATE = needs the vendor or your call.
+      </p>
+    </div>
+  );
+}
+
+function GstUnmatchedSheet() {
+  const rows = [
+    [
+      "29AAACR4488L1Z3",
+      "Reliance Trends Mumbai (vendor side)",
+      "RTM-2026-118",
+      "₹1,84,000",
+      "₹33,120",
+      "On portal, missing in book — vendor not in master",
+      { value: "ADD VENDOR", tone: "warn" },
+    ],
+    [
+      "27AABCC5566D1Z7",
+      "Croma Retail (vendor side)",
+      "CR-IN-2026-2244",
+      "₹84,200",
+      "₹15,156",
+      "On portal, missing in book — pending vendor onboarding",
+      { value: "ADD VENDOR", tone: "warn" },
+    ],
+    [
+      "Book-only",
+      "Bombay Couriers Pvt Ltd",
+      "BCP-118",
+      "₹42,000",
+      "₹7,560",
+      "In book, missing in portal — vendor not GST registered?",
+      { value: "FLAG", tone: "bad" },
+    ],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="UNMATCHED · 3 invoices"
+        subtitle="Either portal-only (vendor not in master) or book-only (vendor not on portal)"
+      />
+      <DataTable
+        headers={[
+          "Vendor GSTIN",
+          "Vendor Name",
+          "Invoice #",
+          "Taxable",
+          "ITC at stake",
+          "Reason",
+          "Action",
+        ]}
+        rows={rows}
+        rightAlign={[3, 4]}
+      />
+      <TotalRow label="ITC at stake on unmatched" value="₹55,836" tone="warn" />
+    </div>
+  );
+}
+
+function GstFilingDraftSheet() {
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="Filing Draft · GSTR-3B preview for June filing"
+        subtitle="Numbers ready to file · review and submit via GSTN portal"
+      />
+
+      <p
+        className="text-[10.5px] font-bold uppercase tracking-wider mb-2 mt-1"
+        style={{ color: "var(--text-4)" }}
+      >
+        Outward supplies (Table 3.1)
+      </p>
+      <DataTable
+        headers={["Line", "Taxable value", "IGST", "CGST", "SGST"]}
+        rows={[
+          ["a — Outward taxable (other than zero-rated)", "₹54,82,000", "₹0", "₹4,93,380", "₹4,93,380"],
+          ["b — Outward taxable (zero-rated)", "₹4,26,142", "₹0", "₹0", "₹0"],
+          ["c — Other outward (nil-rated, exempt)", "₹0", "₹0", "₹0", "₹0"],
+          ["d — Inward supplies (reverse charge)", "₹48,200", "₹0", "₹4,338", "₹4,338"],
+        ]}
+        rightAlign={[1, 2, 3, 4]}
+      />
+
+      <p
+        className="text-[10.5px] font-bold uppercase tracking-wider mb-2 mt-4"
+        style={{ color: "var(--text-4)" }}
+      >
+        Eligible ITC (Table 4)
+      </p>
+      <DataTable
+        headers={["Line", "IGST", "CGST", "SGST"]}
+        rows={[
+          ["a — ITC available (full)", "₹0", "₹6,59,160", "₹6,59,160"],
+          ["b — ITC reversed (Rule 42/43)", "₹0", "₹0", "₹0"],
+          ["c — Net ITC available", "₹0", "₹6,59,160", "₹6,59,160"],
+          ["d — Ineligible ITC", "₹0", "₹0", "₹0"],
+        ]}
+        rightAlign={[1, 2, 3]}
+      />
+
+      <p
+        className="text-[10.5px] font-bold uppercase tracking-wider mb-2 mt-4"
+        style={{ color: "var(--text-4)" }}
+      >
+        Net cash position
+      </p>
+      <TotalRow label="Tax payable" value="₹9,86,760" />
+      <TotalRow label="Net ITC available" value="₹13,18,320" tone="good" />
+      <TotalRow label="Net cash refund / carry forward" value="₹3,31,560" tone="good" />
+    </div>
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════
+   BANK RECON SHEETS
+   ═════════════════════════════════════════════════════════════ */
+
+function BankExceptionsSheet() {
+  const rows = [
+    [
+      "22 May 2026",
+      "Credit",
+      "₹12,40,000",
+      "UTR-HDFC8842-552",
+      "On bank, missing in book",
+      { value: "NEEDS YOUR CALL", tone: "bad" },
+    ],
+    [
+      "18 May 2026",
+      "Debit",
+      "₹84,000",
+      "Klaviyo · auto-debit",
+      "On bank, book entry pending",
+      { value: "AUTO-MATCH PROPOSED", tone: "warn" },
+    ],
+    [
+      "14 May 2026",
+      "Debit",
+      "₹620",
+      "HDFC service charge",
+      "Bank charge — book entry missing",
+      { value: "AUTO-POST", tone: "good" },
+    ],
+    [
+      "10 May 2026",
+      "Credit",
+      "₹4,82,000",
+      "UTR-ICICI-9981-118",
+      "Nykaa receipt · invoice INV-1204 matched 99%",
+      { value: "AUTO-MATCH PROPOSED", tone: "warn" },
+    ],
+    [
+      "08 May 2026",
+      "Debit",
+      "₹125",
+      "GST levy on charge",
+      "Bank charge derivative",
+      { value: "AUTO-POST", tone: "good" },
+    ],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Exceptions · 5 entries need review"
+        subtitle="From 124 bank transactions · 119 auto-matched cleanly"
+      />
+      <DataTable
+        headers={["Date", "Type", "Amount", "Reference", "Reason", "Action"]}
+        rows={rows}
+        rightAlign={[2]}
+      />
+      <p className="text-[10px] mt-3" style={{ color: "var(--text-4)" }}>
+        AUTO-POST = under ₹500 bank charges, no approval needed.
+        AUTO-MATCH PROPOSED = high-confidence match suggestion, one-click confirm.
+        NEEDS YOUR CALL = escalated to chat for resolution.
+      </p>
+    </div>
+  );
+}
+
+function ProposedVouchersSheet() {
+  const rows = [
+    [
+      "V-PROP-001",
+      "Receipt voucher · Nykaa E-Retail",
+      "₹4,82,000",
+      "INV-1204 settlement · UTR matched",
+      "Cr Nykaa · Dr HDFC Bank",
+      { value: "READY", tone: "good" },
+    ],
+    [
+      "V-PROP-002",
+      "Payment voucher · Klaviyo",
+      "₹84,000",
+      "May subscription · auto-debit",
+      "Dr Software Subscription · Cr HDFC Bank",
+      { value: "READY", tone: "good" },
+    ],
+    [
+      "V-PROP-003",
+      "Journal voucher · Bank Charges",
+      "₹620",
+      "HDFC service charge for May",
+      "Dr Bank Charges · Cr HDFC Bank",
+      { value: "READY", tone: "good" },
+    ],
+    [
+      "V-PROP-004",
+      "Journal voucher · GST on Bank Charges",
+      "₹125",
+      "GST on HDFC charge",
+      "Dr Bank Charges (GST portion) · Cr HDFC Bank",
+      { value: "READY", tone: "good" },
+    ],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Proposed Vouchers · 4 ready to post"
+        subtitle="Review-only · nothing posts to Tally without your one-click confirm"
+      />
+      <DataTable
+        headers={["Voucher ID", "Type", "Amount", "Description", "Ledger entries", "Status"]}
+        rows={rows}
+        rightAlign={[2]}
+      />
+      <div
+        className="mt-3 rounded-md p-3 flex items-center justify-between gap-2"
+        style={{
+          background: "color-mix(in srgb, var(--green) 6%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--green) 26%, transparent)",
+        }}
+      >
+        <span className="text-[11px]" style={{ color: "var(--text-2)" }}>
+          All 4 vouchers are within your draft-only thresholds. Approve to post to Tally.
+        </span>
+        <button
+          className="text-[11px] font-semibold px-3 py-1.5 rounded cursor-pointer"
+          style={{ background: "var(--green)", color: "white" }}
+        >
+          Post all 4 → Tally
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════
+   DOCX MEMO PREVIEW (used for docx deliverables)
+   ═════════════════════════════════════════════════════════════ */
 
 function DocxMemoPreview({ job }: { job: Job }) {
   return (
@@ -508,18 +1623,51 @@ function DocxMemoPreview({ job }: { job: Job }) {
       className="max-w-2xl mx-auto p-8 my-6 rounded"
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >
-      <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
-        Riko Procedures · Monthly MIS Memo
+      <p
+        className="text-[10px] uppercase tracking-wider font-semibold mb-1"
+        style={{ color: "var(--text-4)" }}
+      >
+        Riko Procedures · {job.procedure_name}
       </p>
       <h1
         className="text-[20px] font-bold leading-tight mb-1"
-        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+        style={{
+          color: "var(--text-1)",
+          fontFamily: "'Space Grotesk', sans-serif",
+        }}
       >
-        {job.client_name} · May 2026
+        {job.client_name} · {extractPeriodFromJob(job)}
       </h1>
       <p className="text-[10.5px] mb-5" style={{ color: "var(--text-3)" }}>
         Prepared by Riko · Reviewer required · {job.age}
       </p>
+
+      {/* Riko-voice assumptions block — promoted to the top of the
+          memo per Rillet output grammar: tell the reader what you
+          assumed before they read the conclusions. */}
+      {job.assumptions && job.assumptions.length > 0 && (
+        <div
+          className="rounded p-3 mb-5"
+          style={{
+            background: "color-mix(in srgb, var(--blue) 6%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+          }}
+        >
+          <p
+            className="text-[10px] uppercase tracking-wider font-bold mb-1.5"
+            style={{ color: "var(--blue)" }}
+          >
+            Here&apos;s what I assumed
+          </p>
+          <ul className="text-[11px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
+            {job.assumptions.map((a, i) => (
+              <li key={i} style={{ listStyle: "disc" }}>
+                {a}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {job.summary_paragraph && (
         <p
@@ -530,38 +1678,41 @@ function DocxMemoPreview({ job }: { job: Job }) {
         </p>
       )}
 
-      <h2 className="text-[14px] font-bold mt-5 mb-2" style={{ color: "var(--text-1)" }}>
-        Key results
-      </h2>
-      <ul className="text-[12px] leading-relaxed pl-4 mb-4" style={{ color: "var(--text-2)" }}>
-        {job.key_results?.map((kr) => (
-          <li key={kr.label} style={{ listStyle: "disc" }}>
-            <strong>{kr.label}:</strong> {kr.value}
-          </li>
-        ))}
-      </ul>
+      {job.key_results && job.key_results.length > 0 && (
+        <>
+          <h2
+            className="text-[14px] font-bold mt-5 mb-2"
+            style={{ color: "var(--text-1)" }}
+          >
+            Highlights
+          </h2>
+          <ul className="text-[12px] leading-relaxed pl-4 mb-4" style={{ color: "var(--text-2)" }}>
+            {job.key_results.map((kr) => (
+              <li key={kr.label} style={{ listStyle: "disc" }}>
+                <strong>{kr.label}:</strong> {kr.value}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
-      <h2 className="text-[14px] font-bold mt-5 mb-2" style={{ color: "var(--text-1)" }}>
-        Notable findings
-      </h2>
-      <div className="flex flex-col gap-3">
-        {job.findings_paragraphs?.map((p, i) => (
-          <p key={i} className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-            {p}
-          </p>
-        ))}
-      </div>
-
-      <h2 className="text-[14px] font-bold mt-5 mb-2" style={{ color: "var(--text-1)" }}>
-        Assumptions
-      </h2>
-      <ul className="text-[12px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
-        {job.assumptions?.map((a, i) => (
-          <li key={i} style={{ listStyle: "disc" }}>
-            {a}
-          </li>
-        ))}
-      </ul>
+      {job.findings_paragraphs && job.findings_paragraphs.length > 0 && (
+        <>
+          <h2
+            className="text-[14px] font-bold mt-5 mb-2"
+            style={{ color: "var(--text-1)" }}
+          >
+            Notable findings
+          </h2>
+          <div className="flex flex-col gap-3">
+            {job.findings_paragraphs.map((p, i) => (
+              <p key={i} className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                {p}
+              </p>
+            ))}
+          </div>
+        </>
+      )}
     </article>
   );
 }
