@@ -837,6 +837,229 @@ export const PROCEDURES: Procedure[] = [
     ],
     step_plan: [],
   },
+  /* ═══════════════════════════════════════════════════════════════
+     Send-pipeline procedures.
+     Addendum D / Phase 3.
+
+     These are template-bound — Riko doesn't draft free text. It
+     picks the best-fitting approved template from the catalog
+     (via template-selector.ts), fills the variables, shows you
+     the choice with reasoning, and dispatches via the provider
+     gateway. The deliverable is a "what I'd send + why I picked
+     this template + the rendered preview" doc, which is also
+     the audit record.
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    slug: "send-single-reminder",
+    name: "Send Single Reminder",
+    description:
+      "Pick the best-fit approved template for one party, fill the variables, and send via the provider gateway. The deliverable is a 'what I sent + why I picked this template' doc.",
+    tags: ["Receivables", "Send", "Light", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "12m ago",
+    input_schema: [
+      { slot_key: "party", label: "Party", required: true, accepts: "tally", tally_resolved: "Smytten Pvt Ltd" },
+      { slot_key: "invoice_no", label: "Invoice", required: false, accepts: "value", tally_resolved: "INV-2026-03-0182 (oldest unpaid)" },
+      { slot_key: "channel", label: "Channel", required: false, accepts: "value", tally_resolved: "WhatsApp (party preference)", hint: "WhatsApp / Email / SMS" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "send_record", label: "Send Record + Reasoning", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "load_party", title: "Loading party context", order: 1, kind: "tally_pull" },
+      { step_key: "detect_modifiers", title: "Detecting context modifiers (festive · promise-broken · tier)", order: 2, kind: "compute" },
+      { step_key: "score_templates", title: "Scoring approved templates against party context", order: 3, kind: "compute" },
+      { step_key: "pick_template", title: "Picking the best-fit template", order: 4, kind: "compute" },
+      { step_key: "fill_variables", title: "Filling template variables from Tally + party master", order: 5, kind: "compute" },
+      { step_key: "preview", title: "Generating rendered preview for your review", order: 6, kind: "compose" },
+      { step_key: "render", title: "Rendering send record + reasoning doc", order: 7, kind: "render" },
+    ],
+  },
+  {
+    slug: "send-bulk-reminders",
+    name: "Send Bulk Reminders",
+    description:
+      "Pick + render the best-fit template per party for a batch of overdue parties. Each party gets its own pick + reasoning; the deliverable is a roll-up with per-party records.",
+    tags: ["Receivables", "Send", "Bulk", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "Yesterday",
+    input_schema: [
+      { slot_key: "filter", label: "Party filter", required: true, accepts: "value", tally_resolved: "All overdue 31-60 days (8 parties)", hint: "Aging bucket / specific list" },
+      { slot_key: "channel", label: "Default channel", required: false, accepts: "value", tally_resolved: "WhatsApp + Email fallback (default)", hint: "Mixed channels supported" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "send_workbook",
+        label: "Bulk Send Record",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "SEND RECORDS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "TEMPLATE PICKS", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "RUNNERS-UP", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "send_memo", label: "Bulk Send Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "load_batch", title: "Loading party batch from filter", order: 1, kind: "tally_pull" },
+      { step_key: "detect_per_party", title: "Detecting per-party context modifiers", order: 2, kind: "compute" },
+      { step_key: "score_per_party", title: "Scoring + picking template per party", order: 3, kind: "compute" },
+      { step_key: "fill_per_party", title: "Filling variables for each party", order: 4, kind: "compute" },
+      { step_key: "draft_memo", title: "Drafting batch memo with reasoning roll-up", order: 5, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering bulk send workbook", order: 6, kind: "render" },
+      { step_key: "render_docx", title: "Rendering bulk send memo", order: 7, kind: "render" },
+    ],
+  },
+  /* ═══════════════════════════════════════════════════════════════
+     Light internal-document procedures.
+     Addendum D / Phase 2.
+
+     These are the "feels agentic in 30 seconds" surfaces. No
+     provider gateways involved — Riko drafts freely. Each is a
+     single-page DOCX scoped to one party / customer.
+
+     They live in the Library so they're discoverable, but the
+     primary entry point is the per-row Run dropdown on Outstanding
+     (Phase 4) and chat ("draft call script for nykaa").
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    slug: "draft-call-script",
+    name: "Draft Call Script",
+    description:
+      "A 1-page call script for one party — talking points based on their payment history, last contact, and current outstanding. Gives the founder or AM a confident opener.",
+    tags: ["Receivables", "Light", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "Yesterday",
+    input_schema: [
+      { slot_key: "party", label: "Party", required: true, accepts: "tally", tally_resolved: "Nykaa E-Retail Ltd" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "call_purpose", label: "Call purpose", required: false, accepts: "value", tally_resolved: "Collection conversation (default)", hint: "Collection / dispute / relationship / commercial" },
+    ],
+    output_schema: [
+      { key: "call_script", label: "Call Script", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_history", title: "Pulling 12-month payment history", order: 1, kind: "tally_pull" },
+      { step_key: "read_last_contact", title: "Reading last contact + reminder thread", order: 2, kind: "tally_pull" },
+      { step_key: "score_relationship", title: "Scoring relationship temperature", order: 3, kind: "compute" },
+      { step_key: "draft_opener", title: "Drafting opener in your voice", order: 4, kind: "compose" },
+      { step_key: "render", title: "Rendering 1-page script", order: 5, kind: "render" },
+    ],
+  },
+  {
+    slug: "meeting-prep-brief",
+    name: "Meeting Prep Brief",
+    description:
+      "A 1-page brief for one upcoming customer / vendor meeting. Account snapshot, recent activity, outstanding items, suggested topics. Shareable with the team before the meeting.",
+    tags: ["Light", "FP&A", "Customers"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "3d ago",
+    input_schema: [
+      { slot_key: "party", label: "Party", required: true, accepts: "tally", tally_resolved: "Amazon India Pvt Ltd" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "meeting_date", label: "Meeting date", required: false, accepts: "value", tally_resolved: "Tomorrow 11 AM (default)" },
+      { slot_key: "meeting_purpose", label: "Meeting purpose", required: false, accepts: "value", tally_resolved: "Quarterly review (default)" },
+    ],
+    output_schema: [
+      { key: "meeting_brief", label: "Meeting Prep Brief", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_snapshot", title: "Pulling account snapshot — revenue, orders, AOV", order: 1, kind: "tally_pull" },
+      { step_key: "read_recent", title: "Reading last 90 days of activity", order: 2, kind: "tally_pull" },
+      { step_key: "pull_open_items", title: "Pulling open invoices + disputes", order: 3, kind: "tally_pull" },
+      { step_key: "draft_topics", title: "Drafting suggested topics + asks", order: 4, kind: "compose" },
+      { step_key: "render", title: "Rendering 1-page brief", order: 5, kind: "render" },
+    ],
+  },
+  {
+    slug: "schedule-follow-up",
+    name: "Schedule Follow-up",
+    description:
+      "Logs a follow-up commitment with one party — date, channel, expected outcome, owner. Produces a short note + calendar-style summary the team can act on.",
+    tags: ["Receivables", "Light", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "2d ago",
+    input_schema: [
+      { slot_key: "party", label: "Party", required: true, accepts: "tally", tally_resolved: "Smytten Pvt Ltd" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "follow_up_date", label: "Follow-up date", required: true, accepts: "value", tally_resolved: "3 days from now (default)" },
+      { slot_key: "channel", label: "Channel", required: false, accepts: "value", tally_resolved: "Phone call (default)", hint: "Call / WhatsApp / Email / In-person" },
+      { slot_key: "owner", label: "Owner", required: false, accepts: "value", tally_resolved: "Bhaskara (you)" },
+    ],
+    output_schema: [
+      { key: "follow_up_note", label: "Follow-up Note", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "lookup_party", title: "Looking up party context", order: 1, kind: "tally_pull" },
+      { step_key: "log_commitment", title: "Logging commitment + deadline", order: 2, kind: "compute" },
+      { step_key: "compose_note", title: "Composing follow-up note", order: 3, kind: "compose" },
+      { step_key: "render", title: "Rendering note + calendar summary", order: 4, kind: "render" },
+    ],
+  },
+  {
+    slug: "customer-health-snapshot",
+    name: "Customer Health Snapshot",
+    description:
+      "A 1-page snapshot of one customer's health — revenue trend, order cadence, last 5 invoices, churn-risk score, suggested next action. The mini version of the full Top-20 Health Scan.",
+    tags: ["Customers", "Light", "FP&A", "Health"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "1d ago",
+    input_schema: [
+      { slot_key: "customer", label: "Customer", required: true, accepts: "tally", tally_resolved: "Maharashtra-Pune-Premium" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "lookback", label: "Lookback window", required: false, accepts: "value", tally_resolved: "90 days (default)" },
+    ],
+    output_schema: [
+      { key: "health_snapshot", label: "Health Snapshot", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_revenue", title: "Pulling 90d revenue + order cadence", order: 1, kind: "tally_pull" },
+      { step_key: "pull_invoices", title: "Pulling last 5 invoices + payment dates", order: 2, kind: "tally_pull" },
+      { step_key: "score_risk", title: "Scoring churn risk vs customer's own median cadence", order: 3, kind: "compute" },
+      { step_key: "draft_action", title: "Drafting suggested next action", order: 4, kind: "compose" },
+      { step_key: "render", title: "Rendering 1-page snapshot", order: 5, kind: "render" },
+    ],
+  },
+  {
+    slug: "account-manager-handover-brief",
+    name: "Account Manager Handover Brief",
+    description:
+      "A 1-page handover doc for transitioning a customer relationship from one AM to another. Captures relationship history, open items, contact preferences, sensitivities the new AM should know.",
+    tags: ["Customers", "Light", "Onboarding"],
+    practice: "cas",
+    tier: 2,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "party", label: "Party", required: true, accepts: "tally", tally_resolved: "Reliance Retail Ltd" },
+      { slot_key: "prior_am", label: "Prior AM", required: true, accepts: "value", tally_resolved: "Sunil Kumar (departing)" },
+      { slot_key: "new_am", label: "New AM", required: true, accepts: "value", tally_resolved: "Priya Sharma (incoming)" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "handover_brief", label: "Handover Brief", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_relationship", title: "Pulling 24-month relationship arc", order: 1, kind: "tally_pull" },
+      { step_key: "read_threads", title: "Reading historical email + WhatsApp threads", order: 2, kind: "tally_pull" },
+      { step_key: "compile_open", title: "Compiling open items + commitments", order: 3, kind: "compute" },
+      { step_key: "infer_preferences", title: "Inferring contact preferences + sensitivities", order: 4, kind: "compute" },
+      { step_key: "draft", title: "Drafting handover in respectful tone", order: 5, kind: "compose" },
+      { step_key: "render", title: "Rendering 1-page brief", order: 6, kind: "render" },
+    ],
+  },
   {
     slug: "custom",
     name: "Custom Procedure",
@@ -1283,6 +1506,89 @@ export const JOBS: Job[] = [
       { step_key: "draft_actions", title: "Drafting suggested next action per customer", state: "done" },
       { step_key: "render_xlsx", title: "Rendering customer health workbook", state: "done" },
       { step_key: "render_docx", title: "Rendering call list memo", state: "done" },
+    ],
+  },
+  /* ─── Light internal-document procedures (Addendum D / Phase 2) ─── */
+  {
+    id: "job-015",
+    procedure_slug: "draft-call-script",
+    procedure_name: "Draft Call Script",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "4h ago",
+    triggered_by: "user",
+    preview:
+      "Call script for Maharashtra-Pune-Premium · 4-month overdue · suggested opener acknowledges the recent silence",
+    deliverables: [
+      {
+        key: "call_script",
+        label: "Call Script — Maharashtra-Pune-Premium",
+        filename: "Call-Script-Pune-Premium-26-May.docx",
+        type: "docx",
+        size_kb: 38,
+      },
+    ],
+    summary_paragraph:
+      "Suggested opener: acknowledge the gap rather than dive into the invoice. Their last on-time payment was in January, and the relationship has been strong since 2023 — the long silence is the unusual part, not the unpaid invoice. The script reads as 'I want to understand what's happening', not 'we want our ₹12L'.",
+    key_results: [
+      { label: "Party", value: "Maharashtra-Pune-Premium" },
+      { label: "Outstanding", value: "₹12,00,000" },
+      { label: "Days silent", value: "94 days" },
+      { label: "Last on-time payment", value: "Jan 2026" },
+    ],
+    assumptions: [
+      "I read the last 90 days of contact history — anything older I weighted lower. The 2023-onward relationship arc still informed the opener tone.",
+      "I drafted in collection-leaning mode. If the call needs to be commercial (re-negotiating terms), hit Edit details and I'll redraft.",
+      "Opener uses your voice based on past threads. Specific, not corporate. Review the first line before dialling.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_history", title: "Pulling 12-month payment history", state: "done" },
+      { step_key: "read_last_contact", title: "Reading last contact + reminder thread", state: "done", reasoning: "Last touch was a Firm-tone WhatsApp on 12 Apr. No reply. Before that, monthly receipt confirmations on time." },
+      { step_key: "score_relationship", title: "Scoring relationship temperature", state: "done", reasoning: "Long-term + recently silent. Cooler-than-normal, but recoverable." },
+      { step_key: "draft_opener", title: "Drafting opener in your voice", state: "done" },
+      { step_key: "render", title: "Rendering 1-page script", state: "done" },
+    ],
+  },
+  {
+    id: "job-016",
+    procedure_slug: "customer-health-snapshot",
+    procedure_name: "Customer Health Snapshot",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "1d ago",
+    triggered_by: "user",
+    preview:
+      "Snapshot for Nykaa E-Retail · revenue stable but order cadence slipped from monthly to every 6 weeks · suggested action: schedule QBR",
+    deliverables: [
+      {
+        key: "health_snapshot",
+        label: "Health Snapshot — Nykaa E-Retail",
+        filename: "Health-Snapshot-Nykaa-25-May.docx",
+        type: "docx",
+        size_kb: 32,
+      },
+    ],
+    summary_paragraph:
+      "Nykaa's revenue is stable (₹4.8L MTD vs ₹4.6L 90d-average), but order cadence shifted from monthly to ~6-week intervals over the last quarter. Not a churn signal yet, but worth surfacing at the next QBR — typically the early indicator before a marketplace partner reduces shelf share. Suggested action: book a 30-min review.",
+    key_results: [
+      { label: "Customer", value: "Nykaa E-Retail" },
+      { label: "MTD Revenue", value: "₹4,80,000" },
+      { label: "Cadence shift", value: "monthly → ~6wk" },
+      { label: "Churn risk", value: "Low-to-moderate" },
+    ],
+    assumptions: [
+      "Churn risk uses last-purchase-date vs Nykaa's own median cadence — not a survival model. Single-customer view, so rougher than the Top-20 Health Scan.",
+      "Suggested next action (book QBR) is heuristic. For top-tier marketplace partners the relationship overrides the math; verify before scheduling.",
+      "90-day lookback by default. Nykaa's pattern is consistent across longer windows too, so the read is solid.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_revenue", title: "Pulling 90d revenue + order cadence", state: "done" },
+      { step_key: "pull_invoices", title: "Pulling last 5 invoices + payment dates", state: "done" },
+      { step_key: "score_risk", title: "Scoring churn risk vs customer's own median cadence", state: "done", reasoning: "Median cadence drifted from 30d to 42d. Below the 'cadence break' threshold (60d) — flagged 'low-to-moderate', not 'high'." },
+      { step_key: "draft_action", title: "Drafting suggested next action", state: "done" },
+      { step_key: "render", title: "Rendering 1-page snapshot", state: "done" },
     ],
   },
 ];

@@ -202,6 +202,45 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
     "Variance attribution is heuristic — I assign the gap to channel / SKU / customer based on which moved most against expectation, not a regression.",
     "Single-month spikes (Holi Edition, festive bumps) are smoothed by 30% so they don't distort the trailing baseline going forward.",
   ],
+  /* ─── Light internal-document procedures (Addendum D / Phase 2) ─── */
+  "draft-call-script": [
+    "I read the last 90 days of contact history — anything older I weighted lower. If the relationship had a big moment 6 months ago, I'd miss the texture of it; flag me to look further back if needed.",
+    "Talking points assume a collection-leaning conversation. If the call is about dispute resolution or commercial terms, hit Edit details and I'll redraft.",
+    "The opener uses your voice based on past WhatsApp threads with this party. Keeps it specific, not corporate. Review the first line before dialling — it's the highest-leverage sentence.",
+  ],
+  "meeting-prep-brief": [
+    "I treated the last 90 days as the relevant window. Quarterly review meetings benefit from the longer arc; switch to 12m lookback in Edit details if you want history.",
+    "I included open invoices + disputes because they're the elephant in the room. If the meeting is purely relationship-building, you may want to omit that section before sharing externally.",
+    "Suggested topics are ordered by likely-strategic-value, not by urgency. The 'asks' section is what I'd raise if I were you — feel free to delete or reorder.",
+  ],
+  "schedule-follow-up": [
+    "Follow-up date defaults to 3 working days out, skipping weekends. Festival dates aren't auto-skipped — verify if you're scheduling around Holi or Diwali.",
+    "Owner defaults to you. If this should land with Sunil or the AM, change the Owner field in Edit details.",
+    "I don't sync to your calendar app yet (no calendar integration in v1). The note + summary are for your records and team alignment; you'll still need to add the calendar block manually.",
+  ],
+  "customer-health-snapshot": [
+    "Churn risk score uses last-purchase-date relative to this customer's median order cadence — not a survival model. Single-customer view, so the score is rougher than the Top-20 Health Scan.",
+    "Suggested next action is one-shot heuristic, not optimised. I draft assuming you'll override anything that feels off — especially for top-tier customers where the relationship overrides the math.",
+    "90-day lookback by default. For seasonal customers (festive-driven, B2B-bulk), the 90d window can miss patterns — bump to 12m in Edit details if relevant.",
+  ],
+  /* ─── Send-pipeline procedures (Addendum D / Phase 3) ─── */
+  "send-single-reminder": [
+    "I picked from approved templates only. WABA / DLT / Resend require provider-approved templates — I cannot draft free text without breaking the gateway.",
+    "I scored against: aging bucket, reminder cycle, party tier, and context modifiers. Modifiers (promise-broken, festive, AM-changed) carry more weight than tone preference because the relationship signal is stronger than the bucket signal.",
+    "If you want a different template, the runner-up is shown in the deliverable. You can also pick any approved template from the chooser before I send.",
+    "Every send writes an audit record (template ID + variables + party + timestamp + delivery status) to satisfy GST / RBI scrutiny defence.",
+  ],
+  "send-bulk-reminders": [
+    "I scored each party independently. Two parties with the same days-overdue can get different templates if their context modifiers differ — that's intentional.",
+    "Channel defaults to WhatsApp with Email fallback if the party has no opted-in WhatsApp number. SMS only used when both fail.",
+    "Parties with 'contractual hold' or 'distress' flags I excluded from the batch — they need handling outside auto-send. Listed separately in the RUNNERS-UP tab.",
+    "The TEMPLATE PICKS tab shows the picked template per party with the score breakdown. RUNNERS-UP shows what I considered but ranked lower, so you can spot-check the logic.",
+  ],
+  "account-manager-handover-brief": [
+    "I read 24 months of relationship history. Anything pre-Tally I can't see — if the relationship pre-dates your accounting system, mention that to the new AM before handing this over.",
+    "Sensitivities I inferred from tone shifts in past threads (e.g. 'firm responses around payment terms'). These are observational, not psychometric — calibrate against your own read of the relationship.",
+    "I kept the tone respectful to both AMs. The departing AM should review before this lands with the incoming AM to ensure I haven't missed nuance you'd add yourself.",
+  ],
 };
 
 function buildAssumptionsForSlug(slug: string): string[] {

@@ -70,6 +70,12 @@ const SUGGESTIONS: { slug: string; reason: string; period: string }[] = [
     period: "May 2026",
   },
   {
+    slug: "meeting-prep-brief",
+    reason:
+      "Tomorrow's QBR with Amazon — a 1-page brief gets you 90 days of activity, open items, and three asks ready before you walk in.",
+    period: "Tomorrow",
+  },
+  {
     slug: "monthly-receivables-dunning",
     reason:
       "₹2.4Cr outstanding, oldest invoice 124 days. 23 reminders queue up automatically.",

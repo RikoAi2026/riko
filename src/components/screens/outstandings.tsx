@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MessageCircle,
@@ -12,6 +12,13 @@ import {
   ArrowRight,
   BellRing,
   BellOff,
+  Sparkles,
+  ChevronDown,
+  FileText,
+  Send,
+  CalendarClock,
+  Activity,
+  Workflow,
 } from "lucide-react";
 import { Pill } from "@/components/ui/pill";
 import { WhatsAppModal } from "@/components/ui/whatsapp-modal";
@@ -43,6 +50,7 @@ import {
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { approvedTemplateCount } from "@/lib/templates";
 
 /* Stable "today" for the demo — keeps filters purity-safe (React 19's
    purity rule forbids Date.now() in useMemo/render). Aligned with the
@@ -181,6 +189,183 @@ const rowVariants = {
 /*  (parties ready, ₹ recoverable) or report impact (sent / paid /    */
 /*  recovered, when reminders are on).                                */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/*  RunDropdown — Addendum D / Phase 4. Per-row Run trigger that       */
+/*  opens a menu of light + heavy procedures Riko can run for this     */
+/*  specific party. Dispatches `riko:ask-riko` with the synthesised    */
+/*  command; chat then routes to the appropriate ChatProcedureLaunch   */
+/*  card. Sits next to Auto + Remind in the action column.             */
+/* ------------------------------------------------------------------ */
+function RunDropdown({ partyName }: { partyName: string }) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  /* Close on outside click + Escape. */
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const dispatch = (question: string) => {
+    window.dispatchEvent(
+      new CustomEvent("riko:ask-riko", { detail: question }),
+    );
+    setOpen(false);
+  };
+
+  const options: {
+    icon: React.ComponentType<{ size?: number; style?: React.CSSProperties }>;
+    label: string;
+    sub: string;
+    onClick: () => void;
+  }[] = [
+    {
+      icon: FileText,
+      label: "Draft call script",
+      sub: "1-page · party history + opener",
+      onClick: () =>
+        dispatch(`Draft call script for ${partyName}`),
+    },
+    {
+      icon: Send,
+      label: "Send reminder",
+      sub: "Picks approved template · shows reasoning",
+      onClick: () =>
+        dispatch(`Send single reminder to ${partyName}`),
+    },
+    {
+      icon: CalendarClock,
+      label: "Schedule follow-up",
+      sub: "Logs a commitment · 3-day default",
+      onClick: () =>
+        dispatch(`Schedule follow-up with ${partyName}`),
+    },
+    {
+      icon: Activity,
+      label: "Health snapshot",
+      sub: "Cadence · risk · suggested action",
+      onClick: () =>
+        dispatch(`Run customer health snapshot for ${partyName}`),
+    },
+    {
+      icon: Workflow,
+      label: "Run full Receivables Procedure",
+      sub: "Heavy · all parties · drafts the batch",
+      onClick: () => dispatch("Run monthly receivables dunning for May 2026"),
+    },
+  ];
+
+  return (
+    <div ref={wrapperRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-md transition-all cursor-pointer"
+        style={{
+          color: "var(--green)",
+          background: "color-mix(in srgb, var(--green) 10%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--green) 28%, transparent)",
+        }}
+        title={`Run a Riko procedure for ${partyName}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <Sparkles size={11} />
+        Run
+        <ChevronDown size={10} />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.12 }}
+            role="menu"
+            className="absolute right-0 mt-1 z-30 rounded-md overflow-hidden"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border)",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+              minWidth: 260,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="px-3 py-2"
+              style={{
+                borderBottom: "1px solid var(--border)",
+                background: "color-mix(in srgb, var(--green) 4%, transparent)",
+              }}
+            >
+              <p
+                className="text-[9.5px] uppercase tracking-wider font-bold"
+                style={{ color: "var(--text-4)" }}
+              >
+                Run for {partyName}
+              </p>
+            </div>
+            {options.map((o, i) => {
+              const Icon = o.icon;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  role="menuitem"
+                  onClick={o.onClick}
+                  className="w-full flex items-start gap-2 px-3 py-2 text-left cursor-pointer transition-colors"
+                  style={{ background: "transparent" }}
+                  onMouseEnter={(e) => {
+                    (e.currentTarget as HTMLElement).style.background =
+                      "var(--bg-hover)";
+                  }}
+                  onMouseLeave={(e) => {
+                    (e.currentTarget as HTMLElement).style.background =
+                      "transparent";
+                  }}
+                >
+                  <Icon
+                    size={13}
+                    style={{ color: "var(--text-3)", marginTop: 2, flexShrink: 0 }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className="text-[11.5px] font-semibold leading-tight"
+                      style={{ color: "var(--text-1)" }}
+                    >
+                      {o.label}
+                    </p>
+                    <p
+                      className="text-[10px] mt-0.5"
+                      style={{ color: "var(--text-4)" }}
+                    >
+                      {o.sub}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /*  rikoSuggestion — per-row inline chip computed from a party's       */
 /*  aging + contact state + promise history. Returns null for the      */
@@ -327,11 +512,44 @@ function AutoReminderBody({
             )}
             <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
               {remindersOn
-                ? <>Email + SMS · sends {cadenceLabel}</>
+                ? (
+                  <>
+                    Picking from{" "}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.dispatchEvent(
+                          new CustomEvent("riko:navigate", { detail: "templates" }),
+                        );
+                      }}
+                      className="cursor-pointer font-semibold hover:underline"
+                      style={{ color: "var(--text-2)" }}
+                      title="Open Templates catalog"
+                    >
+                      {approvedTemplateCount()} approved templates
+                    </button>
+                    {" "}· Email + SMS · sends {cadenceLabel}
+                  </>
+                )
                 : (
                   <>
                     {formatINR(buckets.totals.collectibleAmount)} collectible ·
-                    sends Email + SMS {cadenceLabel}
+                    sends Email + SMS {cadenceLabel} ·{" "}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.dispatchEvent(
+                          new CustomEvent("riko:navigate", { detail: "templates" }),
+                        );
+                      }}
+                      className="cursor-pointer font-semibold hover:underline"
+                      style={{ color: "var(--text-2)" }}
+                      title="Open Templates catalog"
+                    >
+                      {approvedTemplateCount()} approved templates ready
+                    </button>
                   </>
                 )}
             </p>
@@ -1435,6 +1653,11 @@ export default function OutstandingsScreen() {
                               <MessageSquareIcon size={11} />
                               Remind
                             </button>
+                            {/* Run dropdown — Addendum D / Phase 4.
+                                Per-row "what can Riko do for this party"
+                                menu. Opens a list of light + heavy
+                                procedures with party context preloaded. */}
+                            <RunDropdown partyName={r.name} />
                           </div>
                         </td>
                       </motion.tr>
@@ -1732,8 +1955,8 @@ export default function OutstandingsScreen() {
                         )}
                       </div>
 
-                      {/* Row 5: Actions — Auto + Remind */}
-                      <div className="flex items-center justify-end gap-1.5">
+                      {/* Row 5: Actions — Auto + Remind + Run */}
+                      <div className="flex items-center justify-end gap-1.5 flex-wrap">
                         <button
                           className="text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1.5"
                           style={{
@@ -1759,6 +1982,10 @@ export default function OutstandingsScreen() {
                         >
                           📲 Remind
                         </button>
+                        {/* Mobile: same Run dropdown as desktop.
+                            Anchors right; on phones the menu pops
+                            down from the trigger inside the card. */}
+                        <RunDropdown partyName={r.name} />
                       </div>
                     </motion.div>
                   );

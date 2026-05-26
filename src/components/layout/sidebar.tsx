@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   Workflow,
   Sun,
+  Send,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { RikoMark } from "@/components/ui/riko-mark";
@@ -61,6 +62,7 @@ const navGroups: NavItem[][] = [
   ],
   // Admin
   [
+    { id: "templates", label: "Templates", icon: Send },
     { id: "settings", label: "Settings", icon: Settings },
   ],
 ];

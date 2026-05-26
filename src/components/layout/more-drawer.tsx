@@ -17,6 +17,7 @@ import {
   Settings,
   Workflow,
   Sun,
+  Send,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -39,6 +40,7 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "sales", label: "Sales Analytics", icon: TrendingUp, description: "Growth & channel mix" },
   { id: "inventory", label: "Inventory", icon: Package, description: "Stock & reorder alerts" },
   { id: "reports", label: "Reports", icon: FileText, description: "MIS, P&L, exports" },
+  { id: "templates", label: "Templates", icon: Send, description: "Approved send templates · WABA, SMS, Email" },
   { id: "settings", label: "Settings", icon: Settings, description: "Team, profile, billing" },
 ];
 

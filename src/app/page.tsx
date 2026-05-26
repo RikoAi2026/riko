@@ -17,6 +17,7 @@ import { GstScreen as Gst } from "@/components/screens/gst";
 import { TdsScreen as Tds } from "@/components/screens/tds";
 import { BankReconScreen as BankRecon } from "@/components/screens/bank-recon";
 import { SettingsScreen as Settings } from "@/components/screens/settings";
+import { TemplatesScreen as Templates } from "@/components/screens/templates";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
 import { TodayScreen as Today } from "@/components/screens/today";
@@ -201,6 +202,7 @@ export default function Home() {
           {tab === "inventory" && <Inventory />}
           {tab === "reports" && <Reports />}
           {tab === "settings" && <Settings />}
+          {tab === "templates" && <Templates />}
         </div>
       </main>
 

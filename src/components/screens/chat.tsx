@@ -225,7 +225,12 @@ const IMPERATIVE_RX =
 const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   { slug: "monthly-mis", rx: /\bmis\b|monthly.*report|board.*deck|month.?end/i },
   { slug: "gstr-2b-recon", rx: /gstr.?2b|2b\b|gst.*recon|gst.*reconcil/i },
-  { slug: "monthly-receivables-dunning", rx: /receivab|dunning|overdue|chase|remind/i },
+  // Send-pipeline procedures (Addendum D / Phase 3) — MUST run before
+  // monthly-receivables-dunning since "remind" / "reminder" would
+  // otherwise match the broader dunning pattern first.
+  { slug: "send-bulk-reminders", rx: /send.*(bulk|batch).*reminders|reminders.*to all|batch.*reminders/i },
+  { slug: "send-single-reminder", rx: /send (a |single )?reminder|reminder.*to.*[A-Z]\w+/i },
+  { slug: "monthly-receivables-dunning", rx: /receivab|dunning|overdue|chase/i },
   { slug: "monthly-payables", rx: /payab|vendor.*pay|payables/i },
   { slug: "bank-recon", rx: /bank.*recon|bank.*reconcil|bank.*match/i },
   { slug: "cash-flow-13w", rx: /13.?week|cash.*flow.*projection|rolling.*cash/i },
@@ -238,6 +243,12 @@ const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   // Stock procedures — reorder + dead-stock commands
   { slug: "reorder-recommendations", rx: /reorder|po.*draft|purchase.*order.*draft|restock/i },
   { slug: "dead-stock-liquidation", rx: /dead.?stock|liquidat|slow.?moving|stock.*clear|stock.*write.?off/i },
+  // Light internal-document procedures (Addendum D / Phase 2)
+  { slug: "draft-call-script", rx: /(draft|prep).*call.*script|call.*script.*for/i },
+  { slug: "meeting-prep-brief", rx: /meeting.*prep|prep.*for.*meeting|brief.*for.*(meeting|qbr|review)/i },
+  { slug: "schedule-follow-up", rx: /schedule.*follow.?up|log.*follow.?up|follow.?up.*with/i },
+  { slug: "customer-health-snapshot", rx: /(customer|client).*health.*snapshot|snapshot.*(of|for).*(customer|client)|how.*is.*(nykaa|amazon|reliance|smytten)/i },
+  { slug: "account-manager-handover-brief", rx: /handover.*brief|am.*handover|transition.*(account|customer)/i },
 ];
 
 function extractPeriod(text: string): string {

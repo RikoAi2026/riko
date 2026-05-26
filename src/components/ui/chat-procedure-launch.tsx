@@ -45,6 +45,18 @@ import {
 import { useChatProcedureJob } from "@/lib/use-chat-procedure-job";
 import { ProcedureIntakeModal } from "@/components/work/procedure-intake-modal";
 import { RikoMark } from "@/components/ui/riko-mark";
+import {
+  pickTemplate,
+  defaultVariableFill,
+  renderTemplate,
+  type PartyContext,
+} from "@/lib/template-selector";
+import {
+  TONE_LABELS,
+  TONE_COLORS,
+  CHANNEL_LABELS,
+  CHANNEL_ICONS,
+} from "@/lib/templates";
 
 export interface ChatProcedureSpec {
   slug: string;
@@ -132,6 +144,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
           {state === "confirm" && (
             <ConfirmBody
               key="confirm"
+              slug={spec.slug}
               period={spec.period}
               company={spec.company}
               outputs={procedure.output_schema}
@@ -186,6 +199,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
    ─────────────────────────────────────────────────────────── */
 
 function ConfirmBody({
+  slug,
   period,
   company,
   outputs,
@@ -193,6 +207,7 @@ function ConfirmBody({
   onStart,
   onEditDetails,
 }: {
+  slug: string;
   period: string;
   company: string;
   outputs: { key: string; label: string; type: DeliverableType }[];
@@ -200,6 +215,11 @@ function ConfirmBody({
   onStart: () => void;
   onEditDetails: () => void;
 }) {
+  // Template-bound procedure detection. For send-single-reminder
+  // we show the picked template + reasoning + rendered preview
+  // INSIDE the confirm card so the user sees what would go out
+  // before they commit. This is the agentic-feel moment of Addendum D.
+  const isSingleSend = slug === "send-single-reminder";
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -210,7 +230,15 @@ function ConfirmBody({
     >
       {/* Auto-resolved slots */}
       <div className="flex flex-col gap-1.5">
-        <ResolvedRow label="Period" value={period} editable />
+        {isSingleSend ? (
+          <>
+            <ResolvedRow label="Party" value="Smytten Pvt Ltd" pulledFromTally />
+            <ResolvedRow label="Invoice" value="INV-2026-03-0182" pulledFromTally />
+            <ResolvedRow label="Channel" value="WhatsApp" editable />
+          </>
+        ) : (
+          <ResolvedRow label="Period" value={period} editable />
+        )}
         <ResolvedRow label="Company" value={company} pulledFromTally />
         {inputs.some((i) => i.accepts === "file" && i.required) && (
           <div
@@ -222,6 +250,12 @@ function ConfirmBody({
           </div>
         )}
       </div>
+
+      {/* Template pick + reasoning panel — send-single-reminder only.
+         This is what makes the send feel agentic instead of automated.
+         The score reasoning + runner-up panel is the transparency
+         moment of Addendum D. */}
+      {isSingleSend && <TemplatePickPanel />}
 
       {/* Deliverables preview */}
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -682,5 +716,171 @@ function ActionChip({
       <Icon size={11} />
       {label}
     </button>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   TemplatePickPanel — Addendum D / Phase 3.
+
+   Shows Riko's picked template + scoring reasoning + rendered
+   preview inside the confirm card for send-single-reminder. The
+   transparency moment that makes a send feel agentic instead of
+   automated. Mock-mode: uses a hard-coded PartyContext (Smytten
+   with promise-broken modifier) so we can demo the scoring logic
+   with realistic-looking output.
+   ═══════════════════════════════════════════════════════════════ */
+
+function TemplatePickPanel() {
+  // Demo context — wired to match the Smytten / promise-broken
+  // scenario surfaced in Outstanding's per-row dropdown.
+  const ctx: PartyContext = {
+    partyId: "smytten",
+    partyName: "Smytten Pvt Ltd",
+    invoiceNo: "INV-2026-03-0182",
+    amount: "₹8,84,000",
+    daysOverdue: 47,
+    reminderCycle: 3,
+    preferredChannel: "whatsapp",
+    partyTier: "standard",
+    contextModifiers: ["promise-broken"],
+  };
+  const selection = pickTemplate(ctx);
+  if (!selection) {
+    return (
+      <div
+        className="rounded-md px-3 py-2 text-[11px]"
+        style={{
+          background: "color-mix(in srgb, var(--orange) 8%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--orange) 25%, transparent)",
+          color: "var(--text-2)",
+        }}
+      >
+        I couldn&apos;t find an approved template that fits this party + channel
+        combination. Pick a different channel or submit a new template for
+        Meta approval first.
+      </div>
+    );
+  }
+  const { pick, runnerUp } = selection;
+  const rendered = renderTemplate(
+    pick.template,
+    defaultVariableFill(ctx),
+  );
+  const toneColor = TONE_COLORS[pick.template.tone];
+
+  return (
+    <div
+      className="rounded-md overflow-hidden flex flex-col"
+      style={{
+        background: "color-mix(in srgb, var(--green) 4%, transparent)",
+        border: "1px solid color-mix(in srgb, var(--green) 24%, transparent)",
+      }}
+    >
+      {/* Pick header */}
+      <div
+        className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+        style={{
+          borderBottom: "1px solid color-mix(in srgb, var(--green) 18%, transparent)",
+        }}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Sparkles size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
+          <span
+            className="text-[10px] uppercase tracking-wider font-bold"
+            style={{ color: "var(--green)" }}
+          >
+            Riko picked
+          </span>
+          <span style={{ color: "var(--text-4)" }}>·</span>
+          <span className="text-[12px]" aria-hidden>
+            {CHANNEL_ICONS[pick.template.channel]}
+          </span>
+          <span
+            className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+            style={{
+              color: toneColor,
+              background: `color-mix(in srgb, ${toneColor} 12%, transparent)`,
+            }}
+          >
+            {TONE_LABELS[pick.template.tone]}
+          </span>
+        </div>
+        <span
+          className="text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded"
+          style={{
+            color: "var(--green)",
+            background: "color-mix(in srgb, var(--green) 12%, transparent)",
+          }}
+          title="Score / 10"
+        >
+          {pick.score.toFixed(1)}
+        </span>
+      </div>
+
+      {/* Reasoning chips */}
+      <div className="px-2.5 py-1.5 flex flex-wrap gap-1">
+        {pick.reasons.map((r, i) => (
+          <span
+            key={i}
+            className="text-[9.5px] font-medium px-1.5 py-0.5 rounded"
+            style={{
+              background: "var(--bg-surface)",
+              color: "var(--text-3)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            {r.tag} +{r.points.toFixed(1)}
+          </span>
+        ))}
+      </div>
+
+      {/* Rendered preview */}
+      <div
+        className="px-2.5 py-2 text-[11px] leading-relaxed whitespace-pre-line"
+        style={{
+          background: "var(--bg-surface)",
+          color: "var(--text-2)",
+          borderTop: "1px solid color-mix(in srgb, var(--green) 18%, transparent)",
+          borderBottom: "1px solid color-mix(in srgb, var(--green) 18%, transparent)",
+        }}
+      >
+        {rendered.body}
+      </div>
+
+      {/* Runner-up + chooser link */}
+      <div
+        className="px-2.5 py-1.5 flex items-center justify-between gap-2"
+        style={{
+          background: "color-mix(in srgb, var(--green) 4%, transparent)",
+        }}
+      >
+        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+          {runnerUp ? (
+            <>
+              Next best:{" "}
+              <span style={{ color: "var(--text-3)" }}>
+                {TONE_LABELS[runnerUp.template.tone]} · {CHANNEL_LABELS[runnerUp.template.channel]}
+              </span>{" "}
+              ({runnerUp.score.toFixed(1)})
+            </>
+          ) : (
+            <>No close runner-up</>
+          )}
+        </span>
+        <button
+          type="button"
+          className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+          style={{ color: "var(--text-3)" }}
+          title="Open template catalog"
+          onClick={() =>
+            window.dispatchEvent(
+              new CustomEvent("riko:navigate", { detail: "templates" }),
+            )
+          }
+        >
+          Pick different →
+        </button>
+      </div>
+    </div>
   );
 }
