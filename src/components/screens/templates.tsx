@@ -37,9 +37,13 @@ import {
   CHANNEL_ICONS,
   APPROVAL_LABELS,
   APPROVAL_COLORS,
+  CATEGORY_LABELS,
+  CATEGORY_COLORS,
+  CATEGORY_ICONS,
   type TemplateTone,
   type TemplateChannel,
   type ApprovalStatus,
+  type MessageCategory,
 } from "@/lib/templates";
 import { TemplateCard } from "@/components/templates/template-card";
 import { RikoMark } from "@/components/ui/riko-mark";
@@ -47,6 +51,7 @@ import { RikoMark } from "@/components/ui/riko-mark";
 type ToneFilter = TemplateTone | "all";
 type ChannelFilter = TemplateChannel | "all";
 type StatusFilter = ApprovalStatus | "all";
+type CategoryFilter = MessageCategory | "all";
 
 const TONE_ORDER: TemplateTone[] = ["friendly", "neutral", "firm", "final"];
 const CHANNEL_ORDER: TemplateChannel[] = ["whatsapp", "email", "sms"];
@@ -56,8 +61,28 @@ const STATUS_ORDER: ApprovalStatus[] = [
   "draft",
   "rejected",
 ];
+const CATEGORY_ORDER: MessageCategory[] = [
+  "receivables",
+  "payables",
+  "reorder",
+  "inventory",
+  "internal",
+  "customer-service",
+  "compliance",
+  "marketplace",
+];
+
+/** Existing templates created before category was added default to
+ *  "receivables". Keeps filters clean without retrofitting every
+ *  legacy entry. */
+function effectiveCategory(
+  t: (typeof TEMPLATES)[number],
+): MessageCategory {
+  return t.category ?? "receivables";
+}
 
 export function TemplatesScreen() {
+  const [category, setCategory] = useState<CategoryFilter>("all");
   const [tone, setTone] = useState<ToneFilter>("all");
   const [channel, setChannel] = useState<ChannelFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -66,16 +91,18 @@ export function TemplatesScreen() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return TEMPLATES.filter((t) => {
+      if (category !== "all" && effectiveCategory(t) !== category) return false;
       if (tone !== "all" && t.tone !== tone) return false;
       if (channel !== "all" && t.channel !== channel) return false;
       if (status !== "all" && t.approval.status !== status) return false;
       if (q) {
-        const hay = `${t.label} ${t.description ?? ""} ${t.body}`.toLowerCase();
+        const hay =
+          `${t.label} ${t.description ?? ""} ${t.body} ${t.rpc?.function ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [tone, channel, status, query]);
+  }, [category, tone, channel, status, query]);
 
   /* Roll-up counts for the header summary */
   const counts = useMemo(() => {
@@ -178,6 +205,28 @@ export function TemplatesScreen() {
             style={{ color: "var(--text-1)" }}
           />
         </div>
+
+        <FilterRow label="Category">
+          <Chip
+            active={category === "all"}
+            onClick={() => setCategory("all")}
+            label={`All · ${TEMPLATES.length}`}
+          />
+          {CATEGORY_ORDER.map((c) => {
+            const count = TEMPLATES.filter((x) => effectiveCategory(x) === c)
+              .length;
+            if (count === 0) return null;
+            return (
+              <Chip
+                key={c}
+                active={category === c}
+                onClick={() => setCategory(c)}
+                label={`${CATEGORY_ICONS[c]} ${CATEGORY_LABELS[c]} · ${count}`}
+                accentColor={CATEGORY_COLORS[c]}
+              />
+            );
+          })}
+        </FilterRow>
 
         <FilterRow label="Tone">
           <Chip

@@ -32,6 +32,22 @@ export type TemplateChannel = "whatsapp" | "email" | "sms";
 
 export type TemplateTone = "friendly" | "neutral" | "firm" | "final";
 
+/* ─── Categories ──────────────────────────────────────────────
+   The template catalog spans every operational area where Riko
+   sends outbound communication. Each template declares its
+   category so the catalog browser can group them and the agent
+   can scope its picker by domain.
+   ─────────────────────────────────────────────────────────── */
+export type MessageCategory =
+  | "receivables"      // Dunning, follow-ups, payment confirmations
+  | "payables"         // Vendor scheduling, MSME compliance, payments
+  | "reorder"          // PO drafts, supplier asks, lead-time enquiries
+  | "inventory"        // Stock alerts, batch expiry, wholesale offers
+  | "internal"         // MIS ready, approval needed, partner digest
+  | "customer-service" // Onboarding, KYC, refunds, dispute ack
+  | "compliance"       // GST / TDS deadlines, statutory dues
+  | "marketplace";     // Nykaa / Amazon settlement, returns
+
 export type AgingBucket =
   | "0-30"
   | "31-60"
@@ -83,12 +99,83 @@ export interface TemplateApproval {
   rejectedReason?: string;
 }
 
+/* ─── RPC binding ─────────────────────────────────────────────
+   The agent doesn't draft prose — it calls a function with
+   typed parameters. The function name + parameter schema +
+   triggers + preconditions are the contract between the agent
+   loop and the provider gateway.
+
+   This is what makes the system function-call-grade. Riko
+   reasons about "should I send a reminder?" then emits a
+   structured call:
+     send_reminder({ template_id, party_id, invoice_no, ... })
+   The gateway renders the pre-approved template, dispatches
+   via the provider, writes the audit row. The agent never
+   touches the wire format.
+   ─────────────────────────────────────────────────────────── */
+export type TemplateParamType =
+  | "string"
+  | "currency"
+  | "integer"
+  | "date"
+  | "phone"
+  | "email"
+  | "url"
+  | "enum";
+
+export interface TemplateParam {
+  /** Variable name matching {placeholders} in the template body. */
+  name: string;
+  type: TemplateParamType;
+  required: boolean;
+  /** Where the agent pulls this parameter from. */
+  source:
+    | "tally:party_master"
+    | "tally:open_invoices"
+    | "tally:bank_ledger"
+    | "tally:items_master"
+    | "tally:voucher_history"
+    | "computed"
+    | "user_input"
+    | "system"
+    | "config";
+  /** For enum types, the allowed values. */
+  enumValues?: string[];
+  /** Description shown to the HTML template author. */
+  description?: string;
+}
+
+export interface TemplateRpc {
+  /** The function name the agent calls. Stable identifier. */
+  function: string;
+  /** Trigger events that the agent watches for; firing any of
+   *  these makes this template a candidate. */
+  triggers: string[];
+  /** Parameter schema the function accepts. */
+  parameters: TemplateParam[];
+  /** Which provider gateway this routes through. */
+  gateway: TemplateProvider;
+  /** Conditions the agent verifies BEFORE calling. Cheap
+   *  pre-flight checks that prevent wasted gateway calls. */
+  preconditions: string[];
+  /** Rate-limit rules. */
+  rateLimits?: {
+    perParty?: string;
+    perDay?: string;
+    perHour?: string;
+  };
+  /** Audit fields captured on every call. */
+  auditTrail: string[];
+}
+
 export interface ReminderTemplate {
   id: string;
   /** Short, human-readable label for the catalog browser. */
   label: string;
   /** Optional second-line description shown in the catalog card. */
   description?: string;
+  /** Operational category this template belongs to. */
+  category?: MessageCategory;
   channel: TemplateChannel;
   tone: TemplateTone;
   /** Subject line — applies to email templates only. */
@@ -99,6 +186,9 @@ export interface ReminderTemplate {
   variables: string[];
   appliesWhen: TemplateAppliesWhen;
   approval: TemplateApproval;
+  /** RPC binding — the function the agent calls. Optional on
+   *  legacy / draft entries; required for any production send. */
+  rpc?: TemplateRpc;
   /** Optional cadence rule the team set (e.g. "send 3d after due"). */
   cadenceNote?: string;
   /** Fields captured in the audit log on send. */
@@ -125,6 +215,7 @@ export const TEMPLATES: ReminderTemplate[] = [
     id: "tmpl-first-touch-wa-v2",
     label: "First-touch · WhatsApp · Friendly",
     description: "0-30d · first reminder · asks for ETA",
+    category: "receivables",
     channel: "whatsapp",
     tone: "friendly",
     body:
@@ -141,6 +232,29 @@ export const TEMPLATES: ReminderTemplate[] = [
       status: "approved",
       submittedAt: "2026-03-12",
       approvedAt: "2026-03-14",
+    },
+    rpc: {
+      function: "send_reminder_first_touch",
+      triggers: ["invoice_due_passed_3d", "user_explicit_send"],
+      parameters: [
+        { name: "party_id", type: "string", required: true, source: "tally:party_master", description: "Tally party master ID" },
+        { name: "contact_name", type: "string", required: true, source: "tally:party_master" },
+        { name: "invoice_no", type: "string", required: true, source: "tally:open_invoices" },
+        { name: "amount", type: "currency", required: true, source: "tally:open_invoices" },
+        { name: "our_company", type: "string", required: true, source: "config" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "party.opted_in_whatsapp = true",
+        "approval.status = approved",
+        "no send to this party in last 7d",
+        "party.tier != distress",
+      ],
+      rateLimits: {
+        perParty: "1 per 7 days",
+        perDay: "200 per gateway",
+      },
+      auditTrail: ["sent_at", "party_id", "template_id", "invoice_no", "amount", "delivery_status", "user_id"],
     },
     cadenceNote: "Sends 3d after due date",
     auditFields: ["sent_at", "template_id", "party_id", "invoice_no", "amount"],
@@ -1004,6 +1118,755 @@ export const TEMPLATES: ReminderTemplate[] = [
     ],
     stats: { sentLast30d: 0, responseRate: 0 },
   },
+
+  /* ═══════════════════════════════════════════════════════════════
+     PAYABLES — outbound to vendors. Mostly WhatsApp + email.
+     RPC functions are triggered by Tally events (bill posted,
+     payment scheduled, MSME deadline approaching).
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    id: "tmpl-vendor-payment-scheduled-wa-v1",
+    label: "Vendor payment scheduled · WhatsApp · Neutral",
+    description: "Confirms a vendor's bill is scheduled for payment on a specific date",
+    category: "payables",
+    channel: "whatsapp",
+    tone: "neutral",
+    body:
+      "Hi {vendor_contact}, we've scheduled payment of {amount} against your bill {vendor_bill_no} for {scheduled_date}. UTR will be shared within 1 business day of dispatch. Please confirm your bank details on file are unchanged.",
+    variables: ["vendor_contact", "amount", "vendor_bill_no", "scheduled_date"],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_PAY_SCH_V1",
+      status: "approved",
+      submittedAt: "2026-04-02",
+      approvedAt: "2026-04-05",
+    },
+    rpc: {
+      function: "notify_vendor_payment_scheduled",
+      triggers: ["payment_voucher_drafted", "user_explicit_send"],
+      parameters: [
+        { name: "vendor_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "vendor_contact", type: "string", required: true, source: "tally:party_master" },
+        { name: "amount", type: "currency", required: true, source: "tally:open_invoices" },
+        { name: "vendor_bill_no", type: "string", required: true, source: "tally:open_invoices" },
+        { name: "scheduled_date", type: "date", required: true, source: "computed" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "vendor.opted_in_whatsapp = true",
+        "approval.status = approved",
+        "payment_voucher.state in (drafted, approved)",
+      ],
+      rateLimits: { perParty: "5 per day" },
+      auditTrail: ["sent_at", "vendor_id", "template_id", "vendor_bill_no", "amount", "scheduled_date", "user_id"],
+    },
+    cadenceNote: "Auto-fires when payment voucher state moves to 'scheduled'",
+    auditFields: ["sent_at", "template_id", "vendor_id", "vendor_bill_no", "amount"],
+    stats: { sentLast30d: 14, responseRate: 0 },
+  },
+  {
+    id: "tmpl-vendor-payment-processed-em-v1",
+    label: "Vendor payment processed · Email · Neutral",
+    description: "Sent after UTR generation. Includes UTR + invoice ack",
+    category: "payables",
+    channel: "email",
+    tone: "neutral",
+    subject: "Payment processed · Bill {vendor_bill_no} · UTR {utr_number}",
+    body:
+      "Dear {vendor_contact},\n\nWe have processed payment of {amount} against your bill {vendor_bill_no} dated {bill_date}. UTR for your reference: {utr_number}. Please acknowledge receipt and process the invoice ack at your convenience.\n\nThanks for the partnership,\n{our_company} Accounts",
+    variables: [
+      "vendor_contact",
+      "amount",
+      "vendor_bill_no",
+      "bill_date",
+      "utr_number",
+      "our_company",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "resend-email",
+      providerId: "RSD_PAY_PRC_V1",
+      status: "approved",
+      submittedAt: "2026-04-02",
+      approvedAt: "2026-04-03",
+    },
+    rpc: {
+      function: "notify_vendor_payment_processed",
+      triggers: ["payment_voucher_posted", "utr_generated"],
+      parameters: [
+        { name: "vendor_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "vendor_contact", type: "email", required: true, source: "tally:party_master" },
+        { name: "amount", type: "currency", required: true, source: "tally:voucher_history" },
+        { name: "vendor_bill_no", type: "string", required: true, source: "tally:voucher_history" },
+        { name: "bill_date", type: "date", required: true, source: "tally:voucher_history" },
+        { name: "utr_number", type: "string", required: true, source: "system" },
+        { name: "our_company", type: "string", required: true, source: "config" },
+      ],
+      gateway: "resend-email",
+      preconditions: [
+        "payment_voucher.state = posted",
+        "utr.exists = true",
+        "vendor.has_email = true",
+      ],
+      auditTrail: ["sent_at", "vendor_id", "template_id", "vendor_bill_no", "amount", "utr_number", "delivered_status"],
+    },
+    auditFields: ["sent_at", "template_id", "vendor_id", "utr_number"],
+    stats: { sentLast30d: 22, responseRate: 0 },
+  },
+  {
+    id: "tmpl-msme-compliance-wa-v1",
+    label: "MSME 45-day notice · WhatsApp · Neutral",
+    description: "MSMED Act: confirms payment within statutory 45-day window",
+    category: "payables",
+    channel: "whatsapp",
+    tone: "neutral",
+    body:
+      "Hi {vendor_contact}, per the MSMED Act, your bill {vendor_bill_no} ({amount}) dated {bill_date} will be cleared by {msme_deadline} — within the statutory 45-day window. Please confirm bank details are unchanged.",
+    variables: [
+      "vendor_contact",
+      "vendor_bill_no",
+      "amount",
+      "bill_date",
+      "msme_deadline",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_MSME_V1",
+      status: "approved",
+      submittedAt: "2026-04-10",
+      approvedAt: "2026-04-14",
+    },
+    rpc: {
+      function: "notify_msme_compliance",
+      triggers: ["msme_vendor_bill_posted_d40", "msme_quarterly_review"],
+      parameters: [
+        { name: "vendor_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "vendor_contact", type: "string", required: true, source: "tally:party_master" },
+        { name: "vendor_bill_no", type: "string", required: true, source: "tally:open_invoices" },
+        { name: "amount", type: "currency", required: true, source: "tally:open_invoices" },
+        { name: "bill_date", type: "date", required: true, source: "tally:open_invoices" },
+        { name: "msme_deadline", type: "date", required: true, source: "computed" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "vendor.msme_registered = true",
+        "days_since_bill_date >= 35",
+        "days_since_bill_date <= 44",
+      ],
+      auditTrail: ["sent_at", "vendor_id", "template_id", "vendor_bill_no", "msme_deadline", "amount"],
+    },
+    cadenceNote: "Auto-fires 5d before the 45-day deadline for MSME-registered vendors",
+    auditFields: ["sent_at", "template_id", "vendor_id", "msme_deadline"],
+    stats: { sentLast30d: 5, responseRate: 0 },
+  },
+  {
+    id: "tmpl-vendor-bank-verify-em-v1",
+    label: "Vendor bank detail verify · Email · Neutral",
+    description: "Asks vendor to confirm bank details before first large payment",
+    category: "payables",
+    channel: "email",
+    tone: "neutral",
+    subject: "Quick bank detail verification before payment of {amount}",
+    body:
+      "Dear {vendor_contact},\n\nBefore processing your bill {vendor_bill_no} ({amount}), our policy requires we verify bank details for the first transaction or any update.\n\nOn file: {bank_name} A/C ending {account_last4}, IFSC {ifsc_code}.\n\nPlease confirm by replying YES, or share updated details if anything has changed. Payment will be processed once confirmed.\n\nRegards,\n{our_company} Accounts",
+    variables: [
+      "vendor_contact",
+      "amount",
+      "vendor_bill_no",
+      "bank_name",
+      "account_last4",
+      "ifsc_code",
+      "our_company",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "resend-email",
+      providerId: "RSD_VBV_V1",
+      status: "approved",
+      submittedAt: "2026-04-15",
+      approvedAt: "2026-04-16",
+    },
+    rpc: {
+      function: "request_vendor_bank_verification",
+      triggers: ["first_payment_to_vendor", "vendor_bank_changed", "amount_gt_threshold"],
+      parameters: [
+        { name: "vendor_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "vendor_contact", type: "email", required: true, source: "tally:party_master" },
+        { name: "amount", type: "currency", required: true, source: "tally:open_invoices" },
+        { name: "vendor_bill_no", type: "string", required: true, source: "tally:open_invoices" },
+        { name: "bank_name", type: "string", required: true, source: "tally:party_master" },
+        { name: "account_last4", type: "string", required: true, source: "tally:party_master" },
+        { name: "ifsc_code", type: "string", required: true, source: "tally:party_master" },
+        { name: "our_company", type: "string", required: true, source: "config" },
+      ],
+      gateway: "resend-email",
+      preconditions: [
+        "vendor.has_email = true",
+        "(is_first_payment OR amount > 50000 OR vendor.bank_changed_last_30d)",
+      ],
+      auditTrail: ["sent_at", "vendor_id", "template_id", "amount", "bank_last4", "delivered_status", "response_received"],
+    },
+    auditFields: ["sent_at", "template_id", "vendor_id"],
+    stats: { sentLast30d: 3, responseRate: 100 },
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     REORDER / PO — supplier-facing. Drives the purchasing loop.
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    id: "tmpl-po-draft-em-v1",
+    label: "PO draft to supplier · Email · Neutral",
+    description: "Sends a draft purchase order with quantities + expected delivery",
+    category: "reorder",
+    channel: "email",
+    tone: "neutral",
+    subject: "Draft PO {po_number} · {sku_count} SKUs · expected delivery {delivery_eta}",
+    body:
+      "Dear {supplier_contact},\n\nWe'd like to place the following order:\n\n{line_items_block}\n\nTotal: {total_amount}\nExpected delivery: {delivery_eta}\nDelivery address: {delivery_address}\n\nPlease confirm pricing, lead time, and any quantity adjustments by reply. We'll convert to a formal PO once confirmed.\n\nRegards,\n{our_company} Purchasing",
+    variables: [
+      "supplier_contact",
+      "po_number",
+      "sku_count",
+      "line_items_block",
+      "total_amount",
+      "delivery_eta",
+      "delivery_address",
+      "our_company",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "resend-email",
+      providerId: "RSD_PO_DR_V1",
+      status: "approved",
+      submittedAt: "2026-04-20",
+      approvedAt: "2026-04-21",
+    },
+    rpc: {
+      function: "send_purchase_order_draft",
+      triggers: ["reorder_threshold_crossed", "user_explicit_send", "scheduled_po_batch"],
+      parameters: [
+        { name: "supplier_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "supplier_contact", type: "email", required: true, source: "tally:party_master" },
+        { name: "po_number", type: "string", required: true, source: "system" },
+        { name: "sku_count", type: "integer", required: true, source: "computed" },
+        { name: "line_items_block", type: "string", required: true, source: "computed", description: "Pre-formatted multi-line table of SKU + qty + rate" },
+        { name: "total_amount", type: "currency", required: true, source: "computed" },
+        { name: "delivery_eta", type: "date", required: true, source: "computed" },
+        { name: "delivery_address", type: "string", required: true, source: "config" },
+        { name: "our_company", type: "string", required: true, source: "config" },
+      ],
+      gateway: "resend-email",
+      preconditions: [
+        "supplier.has_email = true",
+        "po.state = drafted",
+        "all_skus_have_supplier_rate = true",
+      ],
+      auditTrail: ["sent_at", "supplier_id", "template_id", "po_number", "total_amount", "delivered_status"],
+    },
+    cadenceNote: "Triggered by Bhandari when SKU dips below reorder threshold",
+    auditFields: ["sent_at", "template_id", "supplier_id", "po_number"],
+    stats: { sentLast30d: 6, responseRate: 67 },
+  },
+  {
+    id: "tmpl-supplier-rate-request-em-v1",
+    label: "Supplier rate request · Email · Neutral",
+    description: "Quarterly rate-card refresh request to active suppliers",
+    category: "reorder",
+    channel: "email",
+    tone: "neutral",
+    subject: "Quarterly rate refresh · {quarter} {fy}",
+    body:
+      "Dear {supplier_contact},\n\nWe'd like to refresh your rate card for {quarter} {fy}. Please share updated quotes for the following SKUs:\n\n{sku_list}\n\nIf rates haven't changed, a one-line confirmation works. If they have, please include the effective date.\n\nAppreciate the partnership,\n{our_company} Purchasing",
+    variables: ["supplier_contact", "quarter", "fy", "sku_list", "our_company"],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "resend-email",
+      providerId: "RSD_SUP_RR_V1",
+      status: "approved",
+      submittedAt: "2026-04-25",
+      approvedAt: "2026-04-26",
+    },
+    rpc: {
+      function: "request_supplier_rate_refresh",
+      triggers: ["quarterly_review_due", "user_explicit_send"],
+      parameters: [
+        { name: "supplier_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "supplier_contact", type: "email", required: true, source: "tally:party_master" },
+        { name: "quarter", type: "enum", required: true, source: "computed", enumValues: ["Q1", "Q2", "Q3", "Q4"] },
+        { name: "fy", type: "string", required: true, source: "computed" },
+        { name: "sku_list", type: "string", required: true, source: "tally:items_master" },
+        { name: "our_company", type: "string", required: true, source: "config" },
+      ],
+      gateway: "resend-email",
+      preconditions: [
+        "supplier.has_email = true",
+        "supplier.last_active_within_180d = true",
+      ],
+      rateLimits: { perParty: "1 per quarter" },
+      auditTrail: ["sent_at", "supplier_id", "template_id", "quarter", "fy", "sku_count"],
+    },
+    auditFields: ["sent_at", "template_id", "supplier_id", "quarter"],
+    stats: { sentLast30d: 0, responseRate: 0 },
+  },
+  {
+    id: "tmpl-supplier-lead-time-wa-v1",
+    label: "Lead-time enquiry · WhatsApp · Neutral",
+    description: "Quick lead-time check before placing an urgent PO",
+    category: "reorder",
+    channel: "whatsapp",
+    tone: "neutral",
+    body:
+      "Hi {supplier_contact}, what's your current lead time for {sku_name} ({quantity} units)? Need to dispatch within {our_deadline} — checking if you can meet it before we draft the PO.",
+    variables: ["supplier_contact", "sku_name", "quantity", "our_deadline"],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_LT_V1",
+      status: "approved",
+      submittedAt: "2026-05-01",
+      approvedAt: "2026-05-03",
+    },
+    rpc: {
+      function: "ask_supplier_lead_time",
+      triggers: ["urgent_reorder_flagged", "user_explicit_send"],
+      parameters: [
+        { name: "supplier_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "supplier_contact", type: "string", required: true, source: "tally:party_master" },
+        { name: "sku_name", type: "string", required: true, source: "tally:items_master" },
+        { name: "quantity", type: "integer", required: true, source: "computed" },
+        { name: "our_deadline", type: "date", required: true, source: "computed" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "supplier.opted_in_whatsapp = true",
+        "sku.is_active = true",
+      ],
+      auditTrail: ["sent_at", "supplier_id", "template_id", "sku_id", "quantity"],
+    },
+    auditFields: ["sent_at", "template_id", "supplier_id", "sku_id"],
+    stats: { sentLast30d: 4, responseRate: 100 },
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     INVENTORY — outbound to wholesale buyers + internal stock ops.
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    id: "tmpl-deadstock-offer-em-v1",
+    label: "Deadstock liquidation offer · Email · Friendly",
+    description: "Offers excess inventory to wholesale buyers at a discount",
+    category: "inventory",
+    channel: "email",
+    tone: "friendly",
+    subject: "{discount_pct}% off — special clearance offer · {sku_name}",
+    body:
+      "Hi {buyer_contact},\n\nWe have {quantity} units of {sku_name} available at a special clearance rate of {discount_pct}% off list ({rate_per_unit}/unit). Lot has {months_to_expiry} months of shelf life remaining.\n\nIf you'd like to lift the lot, reply with confirmed quantity and we'll have the lot ready for dispatch within 2 business days.\n\nThanks,\n{our_company} Sales",
+    variables: [
+      "buyer_contact",
+      "quantity",
+      "sku_name",
+      "discount_pct",
+      "rate_per_unit",
+      "months_to_expiry",
+      "our_company",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "resend-email",
+      providerId: "RSD_DS_OFR_V1",
+      status: "approved",
+      submittedAt: "2026-04-28",
+      approvedAt: "2026-04-29",
+    },
+    rpc: {
+      function: "offer_deadstock_to_buyer",
+      triggers: ["deadstock_threshold_crossed", "user_explicit_send"],
+      parameters: [
+        { name: "buyer_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "buyer_contact", type: "email", required: true, source: "tally:party_master" },
+        { name: "sku_id", type: "string", required: true, source: "tally:items_master" },
+        { name: "sku_name", type: "string", required: true, source: "tally:items_master" },
+        { name: "quantity", type: "integer", required: true, source: "tally:items_master" },
+        { name: "discount_pct", type: "integer", required: true, source: "user_input" },
+        { name: "rate_per_unit", type: "currency", required: true, source: "computed" },
+        { name: "months_to_expiry", type: "integer", required: true, source: "tally:items_master" },
+        { name: "our_company", type: "string", required: true, source: "config" },
+      ],
+      gateway: "resend-email",
+      preconditions: [
+        "buyer.is_wholesale = true OR buyer.has_lifted_clearance_before = true",
+        "sku.is_deadstock = true",
+        "months_to_expiry >= 2",
+      ],
+      auditTrail: ["sent_at", "buyer_id", "template_id", "sku_id", "quantity", "discount_pct", "rate_per_unit"],
+    },
+    auditFields: ["sent_at", "template_id", "buyer_id", "sku_id"],
+    stats: { sentLast30d: 2, responseRate: 50 },
+  },
+  {
+    id: "tmpl-stockout-alert-wa-v1",
+    label: "Stock-out alert · WhatsApp · Firm (internal)",
+    description: "Internal alert to ops team when SKU hits zero",
+    category: "inventory",
+    channel: "whatsapp",
+    tone: "firm",
+    body:
+      "🚨 {sku_name} has hit zero stock at {godown}. Last sale was {hours_since_last_sale}h ago. Expected demand next 7d: {demand_forecast} units. Supplier lead time: {lead_time_days}d. Urgent reorder needed.",
+    variables: [
+      "sku_name",
+      "godown",
+      "hours_since_last_sale",
+      "demand_forecast",
+      "lead_time_days",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_SOA_V1",
+      status: "approved",
+      submittedAt: "2026-05-05",
+      approvedAt: "2026-05-08",
+    },
+    rpc: {
+      function: "alert_internal_stockout",
+      triggers: ["sku_stock_hit_zero", "negative_stock_detected"],
+      parameters: [
+        { name: "team_member_id", type: "string", required: true, source: "config" },
+        { name: "sku_id", type: "string", required: true, source: "tally:items_master" },
+        { name: "sku_name", type: "string", required: true, source: "tally:items_master" },
+        { name: "godown", type: "string", required: true, source: "tally:items_master" },
+        { name: "hours_since_last_sale", type: "integer", required: true, source: "computed" },
+        { name: "demand_forecast", type: "integer", required: true, source: "computed" },
+        { name: "lead_time_days", type: "integer", required: true, source: "tally:voucher_history" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "team_member.is_ops_role = true",
+        "team_member.opted_in_internal_alerts = true",
+        "sku.is_active = true",
+      ],
+      rateLimits: { perParty: "1 per SKU per day" },
+      auditTrail: ["sent_at", "team_member_id", "template_id", "sku_id", "godown"],
+    },
+    cadenceNote: "Internal — fires once when stock hits zero, suppresses dup for 24h",
+    auditFields: ["sent_at", "template_id", "sku_id", "godown", "team_member_id"],
+    stats: { sentLast30d: 3, responseRate: 0 },
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     INTERNAL — team notifications. Founder briefings, MIS ready,
+     approval queues, partner digests.
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    id: "tmpl-daily-brief-wa-v1",
+    label: "Daily founder briefing · WhatsApp · Friendly",
+    description: "Morning brief — cash, top 3 actions, what needs approval",
+    category: "internal",
+    channel: "whatsapp",
+    tone: "friendly",
+    body:
+      "Good morning, {founder_first_name}! Cash position: {cash_balance} (Δ {cash_delta_7d} vs 7d ago). Runway: {runway_days}d.\n\nTop 3 today:\n1. {action_1}\n2. {action_2}\n3. {action_3}\n\nWaiting on your yes/no: {pending_count} items. Open Riko to review.",
+    variables: [
+      "founder_first_name",
+      "cash_balance",
+      "cash_delta_7d",
+      "runway_days",
+      "action_1",
+      "action_2",
+      "action_3",
+      "pending_count",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_BR_V1",
+      status: "approved",
+      submittedAt: "2026-03-28",
+      approvedAt: "2026-04-01",
+    },
+    rpc: {
+      function: "send_daily_founder_briefing",
+      triggers: ["cron_daily_0600_ist"],
+      parameters: [
+        { name: "founder_id", type: "string", required: true, source: "config" },
+        { name: "founder_first_name", type: "string", required: true, source: "config" },
+        { name: "cash_balance", type: "currency", required: true, source: "tally:bank_ledger" },
+        { name: "cash_delta_7d", type: "currency", required: true, source: "computed" },
+        { name: "runway_days", type: "integer", required: true, source: "computed" },
+        { name: "action_1", type: "string", required: true, source: "computed" },
+        { name: "action_2", type: "string", required: true, source: "computed" },
+        { name: "action_3", type: "string", required: true, source: "computed" },
+        { name: "pending_count", type: "integer", required: true, source: "computed" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "founder.opted_in_whatsapp = true",
+        "current_time = 06:00 IST",
+        "founder.has_logged_in_within_30d = true",
+      ],
+      rateLimits: { perParty: "1 per day" },
+      auditTrail: ["sent_at", "founder_id", "template_id", "cash_balance", "runway_days"],
+    },
+    cadenceNote: "Auto-fires 6:00 AM IST daily",
+    auditFields: ["sent_at", "template_id", "founder_id"],
+    stats: { sentLast30d: 29, responseRate: 0 },
+  },
+  {
+    id: "tmpl-mis-ready-em-v1",
+    label: "MIS ready · Email · Neutral",
+    description: "Notifies team when a fresh MIS workbook is ready for review",
+    category: "internal",
+    channel: "email",
+    tone: "neutral",
+    subject: "MIS ready · {period} · {company_name}",
+    body:
+      "Hi team,\n\nFresh MIS workbook for {period} is ready in Riko.\n\nKey numbers:\n- Net Revenue: {revenue}\n- GM: {gross_margin}\n- EBITDA: {ebitda}\n- Cash position: {cash_balance}\n\nAssumptions stated upfront — please review the ASSUMPTIONS tab before circulating externally.\n\nDirect link: {riko_job_url}\n\n— Riko",
+    variables: [
+      "period",
+      "company_name",
+      "revenue",
+      "gross_margin",
+      "ebitda",
+      "cash_balance",
+      "riko_job_url",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "resend-email",
+      providerId: "RSD_MIS_RDY_V1",
+      status: "approved",
+      submittedAt: "2026-04-10",
+      approvedAt: "2026-04-11",
+    },
+    rpc: {
+      function: "notify_mis_ready",
+      triggers: ["mis_job_completed"],
+      parameters: [
+        { name: "team_emails", type: "email", required: true, source: "config" },
+        { name: "period", type: "string", required: true, source: "system" },
+        { name: "company_name", type: "string", required: true, source: "config" },
+        { name: "revenue", type: "currency", required: true, source: "computed" },
+        { name: "gross_margin", type: "string", required: true, source: "computed" },
+        { name: "ebitda", type: "currency", required: true, source: "computed" },
+        { name: "cash_balance", type: "currency", required: true, source: "tally:bank_ledger" },
+        { name: "riko_job_url", type: "url", required: true, source: "system" },
+      ],
+      gateway: "resend-email",
+      preconditions: [
+        "mis_job.status = ready_for_review",
+        "team.has_at_least_one_recipient = true",
+      ],
+      auditTrail: ["sent_at", "template_id", "period", "recipient_count", "job_id"],
+    },
+    auditFields: ["sent_at", "template_id", "period"],
+    stats: { sentLast30d: 4, responseRate: 0 },
+  },
+  {
+    id: "tmpl-approval-needed-wa-v1",
+    label: "Approval needed · WhatsApp · Firm (internal)",
+    description: "Pings approver when a voucher/payment crosses their threshold",
+    category: "internal",
+    channel: "whatsapp",
+    tone: "firm",
+    body:
+      "{approver_first_name}, {voucher_type} of {amount} for {party_name} needs your approval. Crossed your {threshold_amount} threshold. Review in Riko: {riko_approval_url}",
+    variables: [
+      "approver_first_name",
+      "voucher_type",
+      "amount",
+      "party_name",
+      "threshold_amount",
+      "riko_approval_url",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_AN_V1",
+      status: "approved",
+      submittedAt: "2026-04-12",
+      approvedAt: "2026-04-15",
+    },
+    rpc: {
+      function: "notify_approver_pending",
+      triggers: ["voucher_drafted_exceeds_threshold", "approval_queue_aged_4h"],
+      parameters: [
+        { name: "approver_id", type: "string", required: true, source: "config" },
+        { name: "approver_first_name", type: "string", required: true, source: "config" },
+        { name: "voucher_id", type: "string", required: true, source: "system" },
+        { name: "voucher_type", type: "enum", required: true, source: "system", enumValues: ["Payment", "Receipt", "Journal", "Sales", "Purchase"] },
+        { name: "amount", type: "currency", required: true, source: "system" },
+        { name: "party_name", type: "string", required: true, source: "tally:party_master" },
+        { name: "threshold_amount", type: "currency", required: true, source: "config" },
+        { name: "riko_approval_url", type: "url", required: true, source: "system" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "approver.opted_in_internal_alerts = true",
+        "voucher.amount > approver.threshold",
+        "no ping for this voucher in last 4h",
+      ],
+      rateLimits: { perParty: "1 per voucher per 4h" },
+      auditTrail: ["sent_at", "approver_id", "template_id", "voucher_id", "amount"],
+    },
+    cadenceNote: "Internal — pings approver when voucher state moves to 'pending'",
+    auditFields: ["sent_at", "template_id", "approver_id", "voucher_id"],
+    stats: { sentLast30d: 11, responseRate: 0 },
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     CUSTOMER SERVICE — outbound to new + existing customers.
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    id: "tmpl-welcome-onboarding-em-v1",
+    label: "Welcome onboarding · Email · Friendly",
+    description: "First touch after a new customer's first order",
+    category: "customer-service",
+    channel: "email",
+    tone: "friendly",
+    subject: "Welcome to {our_company} · order {order_no} confirmed",
+    body:
+      "Hi {customer_first_name},\n\nThank you for choosing {our_company}! Your order {order_no} for {amount} is confirmed.\n\nWhat happens next:\n- Order will be dispatched within {dispatch_eta_days} business days\n- Tracking link will be shared on dispatch\n- Invoice attached for your records\n\nIf you have any questions, just reply to this email or WhatsApp us at {our_phone}.\n\nLooking forward to serving you well!\n\n{our_company} Team",
+    variables: [
+      "customer_first_name",
+      "our_company",
+      "order_no",
+      "amount",
+      "dispatch_eta_days",
+      "our_phone",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "resend-email",
+      providerId: "RSD_WEL_V1",
+      status: "approved",
+      submittedAt: "2026-03-15",
+      approvedAt: "2026-03-16",
+    },
+    rpc: {
+      function: "send_welcome_onboarding",
+      triggers: ["first_sale_voucher_posted"],
+      parameters: [
+        { name: "customer_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "customer_first_name", type: "string", required: true, source: "tally:party_master" },
+        { name: "customer_email", type: "email", required: true, source: "tally:party_master" },
+        { name: "our_company", type: "string", required: true, source: "config" },
+        { name: "order_no", type: "string", required: true, source: "tally:voucher_history" },
+        { name: "amount", type: "currency", required: true, source: "tally:voucher_history" },
+        { name: "dispatch_eta_days", type: "integer", required: true, source: "config" },
+        { name: "our_phone", type: "phone", required: true, source: "config" },
+      ],
+      gateway: "resend-email",
+      preconditions: [
+        "customer.is_new = true",
+        "customer.has_email = true",
+        "sales_voucher.is_first_for_customer = true",
+      ],
+      auditTrail: ["sent_at", "customer_id", "template_id", "order_no", "amount"],
+    },
+    auditFields: ["sent_at", "template_id", "customer_id", "order_no"],
+    stats: { sentLast30d: 18, responseRate: 0 },
+  },
+  {
+    id: "tmpl-refund-processed-wa-v1",
+    label: "Refund processed · WhatsApp · Neutral",
+    description: "Confirms refund has been sent to customer's account",
+    category: "customer-service",
+    channel: "whatsapp",
+    tone: "neutral",
+    body:
+      "Hi {customer_first_name}, your refund of {refund_amount} for order {order_no} has been processed on {processed_date}. UTR: {utr_number}. Funds typically reflect in 2-5 business days. Reply if you have any questions.",
+    variables: [
+      "customer_first_name",
+      "refund_amount",
+      "order_no",
+      "processed_date",
+      "utr_number",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_RFND_V1",
+      status: "approved",
+      submittedAt: "2026-04-18",
+      approvedAt: "2026-04-22",
+    },
+    rpc: {
+      function: "notify_refund_processed",
+      triggers: ["refund_voucher_posted", "utr_generated_for_refund"],
+      parameters: [
+        { name: "customer_id", type: "string", required: true, source: "tally:party_master" },
+        { name: "customer_first_name", type: "string", required: true, source: "tally:party_master" },
+        { name: "refund_amount", type: "currency", required: true, source: "tally:voucher_history" },
+        { name: "order_no", type: "string", required: true, source: "tally:voucher_history" },
+        { name: "processed_date", type: "date", required: true, source: "system" },
+        { name: "utr_number", type: "string", required: true, source: "system" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "customer.opted_in_whatsapp = true",
+        "refund_voucher.state = posted",
+        "utr.exists = true",
+      ],
+      auditTrail: ["sent_at", "customer_id", "template_id", "refund_amount", "utr_number"],
+    },
+    auditFields: ["sent_at", "template_id", "customer_id", "utr_number"],
+    stats: { sentLast30d: 7, responseRate: 0 },
+  },
+
+  /* ═══════════════════════════════════════════════════════════════
+     COMPLIANCE — statutory deadline + filing reminders.
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    id: "tmpl-gst-deadline-internal-wa-v1",
+    label: "GST filing deadline · WhatsApp · Firm (internal)",
+    description: "Internal alert: GSTR-1 / 3B / 9 filing window closing",
+    category: "compliance",
+    channel: "whatsapp",
+    tone: "firm",
+    body:
+      "⏰ {filing_type} filing for {period} is due {days_remaining} days from today ({deadline_date}). Status: {filing_status}. Open Riko to {next_action_text}.",
+    variables: [
+      "filing_type",
+      "period",
+      "days_remaining",
+      "deadline_date",
+      "filing_status",
+      "next_action_text",
+    ],
+    appliesWhen: { reminderCycle: [] },
+    approval: {
+      provider: "msg91-waba",
+      providerId: "WABA_BS_GST_V1",
+      status: "approved",
+      submittedAt: "2026-03-22",
+      approvedAt: "2026-03-26",
+    },
+    rpc: {
+      function: "alert_gst_filing_deadline",
+      triggers: ["gst_deadline_t_minus_7d", "gst_deadline_t_minus_2d", "gst_deadline_t_minus_0d"],
+      parameters: [
+        { name: "team_member_id", type: "string", required: true, source: "config" },
+        { name: "filing_type", type: "enum", required: true, source: "system", enumValues: ["GSTR-1", "GSTR-3B", "GSTR-9", "GSTR-2B-Recon"] },
+        { name: "period", type: "string", required: true, source: "system" },
+        { name: "days_remaining", type: "integer", required: true, source: "computed" },
+        { name: "deadline_date", type: "date", required: true, source: "system" },
+        { name: "filing_status", type: "enum", required: true, source: "system", enumValues: ["not_started", "in_progress", "ready_to_file", "filed"] },
+        { name: "next_action_text", type: "string", required: true, source: "computed" },
+      ],
+      gateway: "msg91-waba",
+      preconditions: [
+        "team_member.is_accounts_or_compliance = true",
+        "filing.status != filed",
+        "no alert sent for this deadline in last 24h",
+      ],
+      rateLimits: { perParty: "3 per filing deadline (T-7, T-2, T-0)" },
+      auditTrail: ["sent_at", "team_member_id", "template_id", "filing_type", "period", "days_remaining"],
+    },
+    cadenceNote: "Fires at T-7d, T-2d, and T-0d for each upcoming filing",
+    auditFields: ["sent_at", "template_id", "filing_type", "period"],
+    stats: { sentLast30d: 9, responseRate: 0 },
+  },
 ];
 
 /* ─── Convenience helpers ──────────────────────────────────── */
@@ -1053,6 +1916,45 @@ export const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
   approved: "Approved",
   rejected: "Rejected",
 };
+
+export const CATEGORY_LABELS: Record<MessageCategory, string> = {
+  receivables: "Receivables",
+  payables: "Payables",
+  reorder: "Reorder / PO",
+  inventory: "Inventory",
+  internal: "Internal",
+  "customer-service": "Customer service",
+  compliance: "Compliance",
+  marketplace: "Marketplace",
+};
+
+export const CATEGORY_COLORS: Record<MessageCategory, string> = {
+  receivables: "var(--green)",
+  payables: "var(--blue)",
+  reorder: "var(--purple)",
+  inventory: "var(--orange)",
+  internal: "var(--text-3)",
+  "customer-service": "var(--green)",
+  compliance: "var(--red)",
+  marketplace: "var(--yellow)",
+};
+
+export const CATEGORY_ICONS: Record<MessageCategory, string> = {
+  receivables: "📥",
+  payables: "📤",
+  reorder: "📦",
+  inventory: "🏭",
+  internal: "🔔",
+  "customer-service": "🤝",
+  compliance: "⚖️",
+  marketplace: "🛒",
+};
+
+export function templatesByCategory(
+  cat: MessageCategory,
+): ReminderTemplate[] {
+  return TEMPLATES.filter((t) => t.category === cat);
+}
 
 /** Count of approved templates — used in AutoReminderBody copy. */
 export function approvedTemplateCount(): number {

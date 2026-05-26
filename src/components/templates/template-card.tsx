@@ -20,6 +20,7 @@ import {
   AlertCircle,
   FileWarning,
   BarChart3,
+  Code2,
 } from "lucide-react";
 import {
   type ReminderTemplate,
@@ -30,6 +31,9 @@ import {
   PROVIDER_LABELS,
   APPROVAL_LABELS,
   APPROVAL_COLORS,
+  CATEGORY_LABELS,
+  CATEGORY_COLORS,
+  CATEGORY_ICONS,
 } from "@/lib/templates";
 
 interface TemplateCardProps {
@@ -112,15 +116,31 @@ export function TemplateCard({ template }: TemplateCardProps) {
         border: "1px solid var(--border)",
       }}
     >
-      {/* Header strip: channel + tone + approval */}
+      {/* Header strip: category + channel + tone + approval */}
       <div
-        className="flex items-center justify-between gap-2 px-3 py-2"
+        className="flex items-center justify-between gap-2 px-3 py-2 flex-wrap"
         style={{
           borderBottom: "1px solid var(--border)",
           background: `color-mix(in srgb, ${toneColor} 4%, transparent)`,
         }}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          {template.category && (
+            <>
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                style={{
+                  background: `color-mix(in srgb, ${CATEGORY_COLORS[template.category]} 12%, transparent)`,
+                  color: CATEGORY_COLORS[template.category],
+                  border: `1px solid color-mix(in srgb, ${CATEGORY_COLORS[template.category]} 28%, transparent)`,
+                }}
+              >
+                <span aria-hidden>{CATEGORY_ICONS[template.category]}</span>
+                {CATEGORY_LABELS[template.category]}
+              </span>
+              <span style={{ color: "var(--text-4)" }}>·</span>
+            </>
+          )}
           <span className="text-[14px]" aria-hidden>
             {CHANNEL_ICONS[template.channel]}
           </span>
@@ -192,6 +212,45 @@ export function TemplateCard({ template }: TemplateCardProps) {
         >
           {renderBodyWithVariables(template.body)}
         </div>
+
+        {/* RPC binding — function name + parameter count + trigger count.
+           This is what the agent actually calls. If absent, the template
+           is descriptive only and not yet hooked into the agent loop. */}
+        {template.rpc && (
+          <div
+            className="rounded-md p-2 flex flex-col gap-1"
+            style={{
+              background: "color-mix(in srgb, var(--purple) 5%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--purple) 22%, transparent)",
+            }}
+          >
+            <div className="flex items-center gap-1.5">
+              <Code2 size={11} style={{ color: "var(--purple)" }} />
+              <code
+                className="text-[10.5px] font-bold"
+                style={{ color: "var(--purple)" }}
+              >
+                {template.rpc.function}()
+              </code>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap text-[9.5px]" style={{ color: "var(--text-4)" }}>
+              <span>
+                {template.rpc.parameters.length} param
+                {template.rpc.parameters.length === 1 ? "" : "s"}
+              </span>
+              <span>·</span>
+              <span>
+                {template.rpc.triggers.length} trigger
+                {template.rpc.triggers.length === 1 ? "" : "s"}
+              </span>
+              <span>·</span>
+              <span>
+                {template.rpc.preconditions.length} precondition
+                {template.rpc.preconditions.length === 1 ? "" : "s"}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Provider + cadence + stats */}
         <div
