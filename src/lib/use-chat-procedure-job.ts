@@ -170,6 +170,18 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
     "Cash position uses the live HDFC + ICICI snapshot from 6 AM IST — does not include intraday inflows after that.",
     "Runway is derived from the trailing-30d burn — single-month spikes (like Holi Edition launch) are smoothed by 30%.",
   ],
+  "reorder-recommendations": [
+    "I used 90-day rolling sell-through, not 30-day. The Holi launch made 30d unrepresentative for SKUs in the same channel.",
+    "Safety stock floor = 7d per your Operations config. Anything ≤ 7d safety margin against the vendor lead time got flagged.",
+    "Vendor lead times come from voucher history — average days from PO creation to receipt voucher for that supplier.",
+    "Supplier ranking weighs price 40% · on-time delivery 35% · payment terms 25%. Premium options win when reliability matters more at current cover.",
+  ],
+  "dead-stock-liquidation": [
+    "Dead-stock threshold = 90 days no movement (your default). 6 SKUs qualified out of 32 active.",
+    "Recovery estimates use marketplace conversion rates from your last Holi campaign (4.2% click-to-buy at 40% off).",
+    "Bundle recommendations matched dead-stock SKUs to top-sellers by customer-segment overlap and complementary use-case.",
+    "Donation route considered for every dead-stock SKU — recommended only when the 30% tax benefit beats expected liquidation cash.",
+  ],
 };
 
 function buildAssumptionsForSlug(slug: string): string[] {

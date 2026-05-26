@@ -16,6 +16,22 @@ import {
 } from "@/lib/data";
 import { Pill } from "@/components/ui/pill";
 import { PhysicalStockModal } from "@/components/ui/physical-stock-modal";
+import {
+  AgentInResidence,
+  type AgentInResidenceConfig,
+} from "@/components/screens-shared/agent-in-residence";
+
+// Bhandari's residence on this screen. Tracking 247 SKUs, dead-stock
+// burden, reorder triggers. Reads from the Bhandari-tagged proposals
+// in AGENT_PROPOSALS + features the 2 Tier-1 stock procedures.
+const BHANDARI_CONFIG: AgentInResidenceConfig = {
+  personas: ["bhandari"],
+  stateLines: {
+    bhandari:
+      "Tracking 32 SKUs across 2 godowns · 6 dead-stock items (₹34.2L locked) · 3 reorder triggers fired this week",
+  },
+  procedureSlugs: ["reorder-recommendations", "dead-stock-liquidation"],
+};
 
 /* ── Dead stock category color map ── */
 const DEAD_STOCK_CAT_COLOR: Record<string, string> = {
@@ -129,6 +145,12 @@ export function InventoryScreen() {
           Reconcile physical stock
         </button>
       </div>
+
+      {/* Bhandari's agent strip — first adoption of the codified
+          <AgentInResidence> pattern from the Outstanding+Items
+          addendum. Sits above the godown filter so agent context
+          is the first thing the team sees on the screen. */}
+      <AgentInResidence config={BHANDARI_CONFIG} />
 
       {/* Godown pills — reuses the Bank-Recon multi-account tab pattern */}
       <div className="flex items-center gap-1.5 mb-4 flex-wrap">

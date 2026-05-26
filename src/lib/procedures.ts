@@ -446,6 +446,101 @@ export const PROCEDURES: Procedure[] = [
     ],
   },
 
+  // Reorder Recommendations — Bhandari's flagship. Weekly cadence.
+  // Reads 90d sales velocity, factors in vendor lead time + safety
+  // stock, flags SKUs below reorder point. Output: PO drafts +
+  // supplier-option matrix. Sketch A from the Outstanding+Items addendum.
+  {
+    slug: "reorder-recommendations",
+    name: "Reorder Recommendations",
+    description:
+      "Looks at 90-day sell-through, vendor lead times, and safety stock floors. Surfaces SKUs that need a PO this week with quantity, supplier, and cash-impact for each.",
+    tags: ["Stock", "Reorder", "CAS", "Weekly"],
+    practice: "cas",
+    tier: 1,
+    last_run: "4d ago",
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "lookback", label: "Sales lookback", required: false, accepts: "value", tally_resolved: "90 days (default)" },
+      { slot_key: "threshold", label: "Reorder threshold", required: false, accepts: "value", tally_resolved: "≤ safety stock + lead-time cover" },
+      { slot_key: "godown", label: "Godown", required: false, accepts: "tally", tally_resolved: "All godowns" },
+    ],
+    output_schema: [
+      {
+        key: "reorder_workbook",
+        label: "Reorder Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "REORDER LIST", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "SUPPLIER OPTIONS", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "VELOCITY ANALYSIS", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "CASH IMPACT", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull_inventory", title: "Pulling current stock + reorder points per SKU", order: 1, kind: "tally_pull" },
+      { step_key: "pull_velocity", title: "Computing 90-day sales velocity per SKU", order: 2, kind: "tally_pull" },
+      { step_key: "pull_leadtimes", title: "Reading vendor lead times + safety stock", order: 3, kind: "tally_pull" },
+      { step_key: "score_reorder", title: "Scoring SKUs by days-of-cover vs lead-time gap", order: 4, kind: "compute" },
+      { step_key: "rank_suppliers", title: "Ranking suppliers by price + reliability + cash-friendly terms", order: 5, kind: "compute" },
+      { step_key: "draft_pos", title: "Drafting PO recommendations", order: 6, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering reorder workbook", order: 7, kind: "render" },
+    ],
+  },
+
+  // Dead Stock Liquidation Plan — Bhandari's monthly cleanup.
+  // Per dead-stock SKU (90+d no sales): propose liquidate / bundle /
+  // donate / write-off with cash recovery estimate.
+  {
+    slug: "dead-stock-liquidation",
+    name: "Dead Stock Liquidation Plan",
+    description:
+      "For every SKU with no sales in 90+ days, proposes the best exit — discount-liquidate, bundle with a top seller, donate for tax write-off, or write off — with cash recovery estimates per option.",
+    tags: ["Stock", "Dead Stock", "CAS", "Monthly"],
+    practice: "cas",
+    tier: 1,
+    last_run: "12d ago",
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "threshold_days", label: "Dead-stock threshold", required: false, accepts: "value", tally_resolved: "90 days (default)" },
+      { slot_key: "discount_band", label: "Acceptable discount band", required: false, accepts: "value", tally_resolved: "Up to 40% off MRP" },
+    ],
+    output_schema: [
+      {
+        key: "liquidation_workbook",
+        label: "Liquidation Plan Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "DEAD STOCK PICKS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "LIQUIDATION PLAN", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "BUNDLE OPPORTUNITIES", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "WRITE-OFF QUEUE", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "liquidation_memo", label: "Liquidation Summary Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_dead", title: "Pulling SKUs with 90+ days no movement", order: 1, kind: "tally_pull" },
+      { step_key: "compute_recovery", title: "Computing recovery estimates per option", order: 2, kind: "compute" },
+      { step_key: "find_bundles", title: "Finding bundle pairs with top-sellers", order: 3, kind: "compute" },
+      { step_key: "score_donate", title: "Scoring donation candidates for tax benefit", order: 4, kind: "compute" },
+      { step_key: "rank_actions", title: "Ranking options per SKU", order: 5, kind: "compute" },
+      { step_key: "draft_plan", title: "Drafting liquidation plan + memo", order: 6, kind: "compose" },
+      { step_key: "render", title: "Rendering deliverables", order: 7, kind: "render" },
+    ],
+  },
+
   // ───── TIER 2 ─────
   {
     slug: "year-end-audit-pack",
@@ -877,6 +972,98 @@ export const JOBS: Job[] = [
       { step_key: "spot_forward", title: "Spotting one forward-looking nudge", state: "done", reasoning: "Maharashtra-Pune-Premium crossed the 91-day threshold at 12:02 AM. This is the first time this account has gone past 90d in 18 months — escalating it before the auto-reminder fires." },
       { step_key: "draft_brief", title: "Drafting your briefing in founder voice", state: "done" },
       { step_key: "render", title: "Rendering 1-page brief", state: "done" },
+    ],
+  },
+
+  // ─── BHANDARI · stock procedures (Sketch A from addendum) ───
+
+  // Reorder Recommendations — most recent run
+  {
+    id: "job-012",
+    procedure_slug: "reorder-recommendations",
+    procedure_name: "Reorder Recommendations",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "Today 4:18 AM",
+    triggered_by: "schedule",
+    preview: "3 SKUs need a PO this week. Sandalwood Oil (urgent, 18d cover), Vetiver Body Wash (28d), Rose Attar (32d). Total cash impact ₹14.8L.",
+    deliverables: [
+      { key: "reorder_workbook", label: "Reorder Workbook", filename: "Bandra-Soap-Reorder-26-May-2026.xlsx", type: "xlsx", size_kb: 96 },
+    ],
+    summary_paragraph:
+      "Three SKUs trip the reorder signal this week — Sandalwood Oil Bar (100g), Vetiver Body Wash (250ml), and Rose Attar Roll-On (10ml). Sandalwood is the urgent one — 18-day cover left and a 14-day vendor lead time leaves only 4 days of safety margin. I've ranked supplier options for each SKU; Mysuru Sandalwood Co. remains the right call for SKU-001 despite the 4% price premium because their on-time-rate is 96% versus Bangalore Aroma's 78%.",
+    key_results: [
+      { label: "SKUs flagged", value: "3 of 32" },
+      { label: "Total cash impact if approved", value: "₹14,82,000" },
+      { label: "Most urgent (Sandalwood Oil)", value: "18d cover · 14d lead" },
+      { label: "Safety margin remaining", value: "4 days" },
+      { label: "Estimated revenue at risk if no PO", value: "₹4,12,000 next 30d" },
+    ],
+    findings_paragraphs: [
+      "Sandalwood Oil Bar (100g) is the urgent one — only 4 days of safety margin between current cover and vendor lead time. Mysuru Sandalwood Co. PO of 2,800 units (~45 days cover) recommended.",
+      "Vetiver Body Wash and Rose Attar both have ~2 weeks of buffer before reorder pressure peaks. Group these with Sandalwood into one batch if cash allows — saves ₹18K in combined freight.",
+      "Holi Edition Gift Set is the OPPOSITE problem — see the dead-stock-liquidation job for that conversation.",
+    ],
+    assumptions: [
+      "I used 90-day sell-through (78.9 units/day for Sandalwood) rather than 30-day. Holi launch noise made 30d unrepresentative.",
+      "Safety stock floor = 7d (your config from the Operations doc). Cover = current_stock / 30d_velocity.",
+      "Vendor lead times come from voucher history: average days from PO creation to receipt voucher for that supplier.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_inventory", title: "Pulling current stock + reorder points per SKU", state: "done" },
+      { step_key: "pull_velocity", title: "Computing 90-day sales velocity per SKU", state: "done", reasoning: "90d window chosen instead of 30d because the Holi Edition launch in March made 30d unrepresentative for SKUs in the same channel." },
+      { step_key: "pull_leadtimes", title: "Reading vendor lead times + safety stock", state: "done" },
+      { step_key: "score_reorder", title: "Scoring SKUs by days-of-cover vs lead-time gap", state: "done" },
+      { step_key: "rank_suppliers", title: "Ranking suppliers by price + reliability + cash-friendly terms", state: "done", reasoning: "Mysuru Sandalwood Co. ranked first for SKU-001 despite a 4% price premium — their 96% on-time rate vs Bangalore Aroma's 78% is the swing factor at the current cover level." },
+      { step_key: "draft_pos", title: "Drafting PO recommendations", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering reorder workbook", state: "done" },
+    ],
+  },
+
+  // Dead Stock Liquidation Plan — last month's run, viewed
+  {
+    id: "job-013",
+    procedure_slug: "dead-stock-liquidation",
+    procedure_name: "Dead Stock Liquidation Plan",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "12d ago",
+    triggered_by: "schedule",
+    preview: "6 dead-stock SKUs · ₹34.2L locked · recommended actions = ₹13.6L net cash recovery in 4-6 weeks.",
+    deliverables: [
+      { key: "liquidation_workbook", label: "Liquidation Plan Workbook", filename: "Bandra-Soap-Liquidation-Plan-May-2026.xlsx", type: "xlsx", size_kb: 132 },
+      { key: "liquidation_memo", label: "Liquidation Summary Memo", filename: "Bandra-Soap-Liquidation-Memo-May-2026.docx", type: "docx", size_kb: 38 },
+    ],
+    summary_paragraph:
+      "Six SKUs have no movement in 90+ days, holding ₹34.2L in inventory at COGS. The recommended actions recover ₹13.6L of cash over 4-6 weeks — Holi Edition Gift Set as the headline (40% discount campaign, ₹3.2L expected). Two SKUs (Khus Aftershave and Hibiscus Hair Oil) are better as bundles with top-sellers rather than standalone discounts. One SKU (4-year-old discontinued Khus After-Bath Powder) should be written off — ₹1.1L hit but cleaner books + tax benefit.",
+    key_results: [
+      { label: "Dead-stock SKUs", value: "6 of 32" },
+      { label: "Total locked at COGS", value: "₹34,18,000" },
+      { label: "Recoverable via plan", value: "₹13,62,000" },
+      { label: "Recommended write-offs", value: "₹1,12,000" },
+      { label: "Plan execution window", value: "4-6 weeks" },
+    ],
+    findings_paragraphs: [
+      "Holi Edition Gift Set is the biggest single opportunity — 612 units at ₹2.96L COGS, recoverable as ~₹3.2L at 40% off MRP via a 4-week marketplace campaign. Net cash positive even after marketing.",
+      "Khus Aftershave and Hibiscus Hair Oil don't liquidate well standalone (low brand awareness) but bundle nicely with Vetiver Body Wash and Rose Attar — recommended as 'Festive Trio' bundles.",
+      "Khus After-Bath Powder (discontinued 14 months ago, 4-year-old stock) should be written off rather than discounted. The discount that would move it is below COGS; better to take the hit, get the tax benefit, and free the warehouse space.",
+    ],
+    assumptions: [
+      "Dead-stock threshold = 90 days no movement, your default. Six SKUs qualified vs 32 total active SKUs.",
+      "Recovery estimates assume marketplace conversion rates from your last Holi campaign (4.2% click-to-buy at 40% off).",
+      "Bundle recommendations matched dead-stock SKUs to top-sellers by complementary use-case + similar customer segment.",
+      "Donation route considered for 1 SKU (Rose Attar 10ml bottle samples) but rejected — tax benefit < liquidation cash recovery.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_dead", title: "Pulling SKUs with 90+ days no movement", state: "done" },
+      { step_key: "compute_recovery", title: "Computing recovery estimates per option", state: "done" },
+      { step_key: "find_bundles", title: "Finding bundle pairs with top-sellers", state: "done", reasoning: "Matched on customer-segment overlap + complementary use-case. Khus Aftershave + Vetiver Body Wash scored highest (both grooming category, masculine skew)." },
+      { step_key: "score_donate", title: "Scoring donation candidates for tax benefit", state: "done" },
+      { step_key: "rank_actions", title: "Ranking options per SKU", state: "done" },
+      { step_key: "draft_plan", title: "Drafting liquidation plan + memo", state: "done" },
+      { step_key: "render", title: "Rendering deliverables", state: "done" },
     ],
   },
 ];

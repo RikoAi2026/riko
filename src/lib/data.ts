@@ -910,6 +910,21 @@ export const THIS_WEEK_ACTIONS = [
  *  default action affordance set. */
 export type AgentKind = "triage" | "chat" | "writeback" | "monitor";
 
+/** Named agent personas. The cultural-fit identity layer on top of
+ *  AgentKind — Vasool is the receivables collector, Tijori the
+ *  payables treasurer, Bhandari the storekeeper, etc. Optional on
+ *  AgentProposal so existing proposals stay valid; new ones opt in.
+ *  Drives the screen-strip <AgentInResidence> header on operational
+ *  surfaces (Outstanding shows Vasool/Tijori; Inventory shows
+ *  Bhandari). Per the founder-perspective + outstanding addenda. */
+export type AgentPersona =
+  | "vasool"     // Receivables collector — Outstanding (Receivables tab)
+  | "tijori"     // Payables treasurer — Outstanding (Payables tab)
+  | "bhandari"   // Stock keeper — Inventory (NEW for Sketch A)
+  | "khata"      // Ledger / month-end close — MIS, Dashboard
+  | "kar"        // Tax — GST, TDS (reserved for future)
+  | "hisab";     // Bank-recon (reserved for future)
+
 /** State machine. proposed → shown → (approved | dismissed |
  *  corrected | expired) → (executed | rolled_back). */
 export type AgentProposalState =
@@ -1016,6 +1031,10 @@ export interface AgentProposal {
   /** Optional period hint passed to the chat command synthesis.
    *  Defaults to current month if absent. */
   procedure_period?: string;
+  /** Cultural-fit persona name. When set, the screen-strip
+   *  <AgentInResidence> renders this proposal under the named agent
+   *  (e.g. "Vasool" instead of the generic "Triage" badge). */
+  persona?: AgentPersona;
 }
 
 export const AGENT_PROPOSALS: AgentProposal[] = [
@@ -1140,6 +1159,7 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       cta: "Open inventory",
       effect: "open_inventory",
     },
+    persona: "bhandari",
   },
   // ── WRITE-BACK AGENT · voucher draft awaiting approval ──────
   {
@@ -1296,6 +1316,9 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       cta: "Create PO",
       effect: "open_inventory",
     },
+    procedure_slug: "reorder-recommendations",
+    procedure_period: "May 2026",
+    persona: "bhandari",
   },
   // ── MONITOR · executed example (yesterday's promise) ────────
   {
@@ -1327,6 +1350,148 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
       effect: "open_outstanding",
     },
   },
+
+  // ═══════════════════════════════════════════════════════════
+  // BHANDARI · stock keeper persona · powers Inventory's
+  // <AgentInResidence> strip. Four new proposals added for
+  // Sketch A from the Outstanding+Items addendum.
+  // ═══════════════════════════════════════════════════════════
+
+  // ── Dead-stock liquidation — top recommendation ────────────
+  {
+    id: "p-bhd-001",
+    agent: "triage",
+    kind: "operations",
+    state: "shown",
+    urgency: "high",
+    proposedAt: "2026-05-26T06:30:00+05:30",
+    expiresAt: "2026-05-30T20:00:00+05:30",
+    headline: "Liquidate 'Holi Edition Gift Set' at 40% off",
+    subtitle: "612 units locked · ₹7.34L tied up · 4-week ROI on cash recovery",
+    confidence: "high",
+    expectedValue: 320000,
+    icon: "🎁",
+    evidence: {
+      summary: "Holi Edition · 4 months since peak velocity · 612 units locked",
+      tool: "score_liquidation_options(sku='HOLI-EDN-2026')",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Current stock", value: "612 units" },
+        { label: "Tied-up cash at COGS", value: "₹2,96,820" },
+        { label: "Projected recovery at 40% off MRP", value: "₹3,20,000" },
+        { label: "Sell-through estimate", value: "~4 weeks" },
+        { label: "Alternative: write-off", value: "−₹2.96L hit + tax benefit" },
+      ],
+    },
+    action: {
+      cta: "Draft liquidation campaign",
+      effect: "open_inventory",
+    },
+    procedure_slug: "dead-stock-liquidation",
+    procedure_period: "May 2026",
+    persona: "bhandari",
+  },
+
+  // ── Sandalwood Oil Bar reorder ─────────────────────────────
+  {
+    id: "p-bhd-002",
+    agent: "monitor",
+    kind: "alert",
+    state: "shown",
+    urgency: "urgent",
+    proposedAt: "2026-05-26T04:18:00+05:30",
+    expiresAt: "2026-05-29T20:00:00+05:30",
+    headline: "Reorder Sandalwood Oil Bar (100g) — 18d cover left",
+    subtitle: "Vendor lead time 14d · Mysuru Sandalwood Co. · cash impact ₹6.18L",
+    confidence: "high",
+    expectedValue: -618400,
+    icon: "🪵",
+    evidence: {
+      summary: "Cover 18d · lead 14d · 4d safety margin (target ≥7d)",
+      tool: "compute_reorder_signal(sku='SAND-OIL-100G')",
+      rowCount: 1,
+      sampleRows: [
+        { label: "Current stock", value: "1,420 units (Bhiwandi)" },
+        { label: "30d sell-through", value: "78.9 units/day" },
+        { label: "Days of cover", value: "18d" },
+        { label: "Vendor lead time", value: "14d (Mysuru Sandalwood Co.)" },
+        { label: "Recommended order qty", value: "2,800 units (45d cover)" },
+        { label: "Cash outflow if approved", value: "₹6,18,400" },
+      ],
+    },
+    action: {
+      cta: "Draft PO to Mysuru Sandalwood Co.",
+      effect: "open_inventory",
+    },
+    procedure_slug: "reorder-recommendations",
+    procedure_period: "May 2026",
+    persona: "bhandari",
+  },
+
+  // ── Variance investigation ─────────────────────────────────
+  {
+    id: "p-bhd-003",
+    agent: "monitor",
+    kind: "alert",
+    state: "shown",
+    urgency: "medium",
+    proposedAt: "2026-05-26T07:42:00+05:30",
+    expiresAt: "2026-05-30T20:00:00+05:30",
+    headline: "Investigate -0.32% MoM variance on Sandalwood Oil Bar",
+    subtitle: "April: -0.18% · May: -0.32% · widening trend across 2 godowns",
+    confidence: "medium",
+    expectedValue: -42400,
+    icon: "🔍",
+    evidence: {
+      summary: "Variance widening 14 bps MoM · ₹42.4K shrinkage equivalent",
+      tool: "compute_variance_trend(sku='SAND-OIL-100G', periods=2)",
+      rowCount: 1,
+      sampleRows: [
+        { label: "April variance", value: "-0.18% (22 units)" },
+        { label: "May variance", value: "-0.32% (38 units)" },
+        { label: "₹ equivalent (May)", value: "₹42,400 at COGS" },
+        { label: "Likely causes", value: "Damage during transit · breakage during packing" },
+        { label: "Bhiwandi vs Chennai", value: "Bhiwandi -0.41% · Chennai -0.08%" },
+      ],
+    },
+    action: {
+      cta: "Investigate",
+      effect: "open_inventory",
+    },
+    procedure_slug: "physical-stock-variance",
+    procedure_period: "May 2026",
+    persona: "bhandari",
+  },
+
+  // ── Slow-moving SKU watchlist ──────────────────────────────
+  {
+    id: "p-bhd-004",
+    agent: "monitor",
+    kind: "operations",
+    state: "shown",
+    urgency: "low",
+    proposedAt: "2026-05-26T06:15:00+05:30",
+    expiresAt: "2026-06-15T20:00:00+05:30",
+    headline: "3 SKUs slipping into slow-moving (60-180d band)",
+    subtitle: "Khus Aftershave · Hibiscus Hair Oil · Refill Pouches — flag before they go dead",
+    confidence: "medium",
+    icon: "🐢",
+    evidence: {
+      summary: "3 SKUs · ₹16.46L locked · aging into the 60-180d slow-moving band",
+      tool: "scan_slow_moving(age_band='60-180d')",
+      rowCount: 3,
+      sampleRows: [
+        { label: "Khus Aftershave (50ml) · 880 units", value: "78d since last peak · ₹4,57,600 locked" },
+        { label: "Hibiscus Hair Oil (200ml) · 1,920 units", value: "94d · ₹6,52,800 locked" },
+        { label: "Refill Pouches (assorted) · 5,640 units", value: "112d · ₹5,35,800 locked" },
+      ],
+    },
+    action: {
+      cta: "Open watchlist",
+      effect: "open_inventory",
+    },
+    persona: "bhandari",
+  },
 ];
 
 /** Sort proposals for the Today feed: open states first by urgency,
@@ -1356,6 +1521,52 @@ export const AGENT_BADGES: Record<AgentKind, { label: string; color: string }> =
   chat: { label: "Chat", color: "var(--blue)" },
   writeback: { label: "Write-back", color: "var(--purple)" },
   monitor: { label: "Monitor", color: "var(--orange)" },
+};
+
+/** Named-persona display config. Powers the <AgentInResidence>
+ *  header strip on operational screens. Each persona has a Hindi /
+ *  desi-fit name + one-line role + a colour. Glyph is a single
+ *  emoji used as the avatar inside the persona band. */
+export const AGENT_PERSONAS: Record<
+  AgentPersona,
+  { label: string; role: string; color: string; glyph: string }
+> = {
+  vasool: {
+    label: "Vasool",
+    role: "Receivables collector",
+    color: "var(--green)",
+    glyph: "📞",
+  },
+  tijori: {
+    label: "Tijori",
+    role: "Payables treasurer",
+    color: "var(--purple)",
+    glyph: "🏦",
+  },
+  bhandari: {
+    label: "Bhandari",
+    role: "Stock keeper",
+    color: "var(--orange)",
+    glyph: "📦",
+  },
+  khata: {
+    label: "Khata",
+    role: "Ledger & month-end close",
+    color: "var(--blue)",
+    glyph: "📒",
+  },
+  kar: {
+    label: "Kar",
+    role: "Tax & compliance",
+    color: "var(--red)",
+    glyph: "🏛️",
+  },
+  hisab: {
+    label: "Hisab",
+    role: "Bank reconciliation",
+    color: "var(--yellow)",
+    glyph: "🏧",
+  },
 };
 
 /** Human-readable state label. */

@@ -406,6 +406,24 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
     case "PROPOSED VOUCHERS":
       return <ProposedVouchersSheet />;
 
+    // Stock procedure sheets — Bhandari's deliverables
+    case "REORDER LIST":
+      return <ReorderListSheet />;
+    case "SUPPLIER OPTIONS":
+      return <SupplierOptionsSheet />;
+    case "VELOCITY ANALYSIS":
+      return <VelocityAnalysisSheet />;
+    case "CASH IMPACT":
+      return <CashImpactSheet />;
+    case "DEAD STOCK PICKS":
+      return <DeadStockPicksSheet />;
+    case "LIQUIDATION PLAN":
+      return <LiquidationPlanSheet />;
+    case "BUNDLE OPPORTUNITIES":
+      return <BundleOpportunitiesSheet />;
+    case "WRITE-OFF QUEUE":
+      return <WriteOffQueueSheet />;
+
     case "ASSUMPTIONS":
       return <AssumptionsSheet job={job} />;
 
@@ -1609,6 +1627,316 @@ function ProposedVouchersSheet() {
           Post all 4 → Tally
         </button>
       </div>
+    </div>
+  );
+}
+
+/* ═════════════════════════════════════════════════════════════
+   STOCK PROCEDURE SHEETS — Bhandari's workpapers
+   Reorder Recommendations + Dead Stock Liquidation Plan
+   ═════════════════════════════════════════════════════════════ */
+
+function ReorderListSheet() {
+  const rows = [
+    [
+      "SKU-001",
+      "Sandalwood Oil Bar (100g)",
+      "1,420",
+      "78.9",
+      "18d",
+      "14d",
+      "2,800",
+      "₹6,18,400",
+      { value: "URGENT", tone: "bad" },
+    ],
+    [
+      "SKU-007",
+      "Vetiver Body Wash (250ml)",
+      "2,150",
+      "76.8",
+      "28d",
+      "10d",
+      "3,200",
+      "₹5,12,000",
+      { value: "PLAN", tone: "warn" },
+    ],
+    [
+      "SKU-004",
+      "Rose Attar Roll-On (10ml)",
+      "3,840",
+      "120.0",
+      "32d",
+      "12d",
+      "5,400",
+      "₹3,51,000",
+      { value: "PLAN", tone: "warn" },
+    ],
+    [
+      "SKU-012",
+      "Neem Face Wash (100ml)",
+      "4,210",
+      "131.6",
+      "32d",
+      "8d",
+      "—",
+      "—",
+      { value: "OK", tone: "good" },
+    ],
+    [
+      "SKU-008",
+      "Hibiscus Hair Oil (200ml)",
+      "1,920",
+      "20.4",
+      "94d",
+      "10d",
+      "—",
+      "—",
+      { value: "SLOW-MOVING", tone: "warn" },
+    ],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="Reorder List · 3 SKUs need PO this week"
+        subtitle="Showing 5 of 32 SKUs · sorted by safety-margin urgency"
+      />
+      <DataTable
+        headers={[
+          "SKU",
+          "Item",
+          "Stock",
+          "Velocity (units/d)",
+          "Cover (d)",
+          "Lead (d)",
+          "Rec. qty",
+          "Cash impact",
+          "Status",
+        ]}
+        rows={rows}
+        rightAlign={[2, 3, 4, 5, 6, 7]}
+      />
+      <TotalRow label="Total cash impact (3 SKUs)" value="₹14,82,000" tone="warn" />
+      <p className="text-[10px] mt-2 italic" style={{ color: "var(--text-4)" }}>
+        Velocity = 90-day rolling sell-through. Cover = current stock / velocity. Safety margin = cover − lead time.
+        Anything ≤ 7d safety margin gets flagged.
+      </p>
+    </div>
+  );
+}
+
+function SupplierOptionsSheet() {
+  const rows = [
+    ["Sandalwood Oil Bar (100g)", "Mysuru Sandalwood Co.", "₹221/unit", "14d", "96%", "Net 30", { value: "RECOMMENDED", tone: "good" }],
+    ["Sandalwood Oil Bar (100g)", "Bangalore Aroma Pvt Ltd", "₹212/unit", "12d", "78%", "Net 45", { value: "ALT", tone: "warn" }],
+    ["Sandalwood Oil Bar (100g)", "Coorg Organics", "₹248/unit", "18d", "99%", "Cash", { value: "PREMIUM", tone: "warn" }],
+    ["Vetiver Body Wash", "Tamil Naturals", "₹160/unit", "10d", "92%", "Net 30", { value: "RECOMMENDED", tone: "good" }],
+    ["Vetiver Body Wash", "Andhra Aromatics", "₹152/unit", "14d", "84%", "Net 45", { value: "ALT", tone: "warn" }],
+    ["Rose Attar Roll-On", "Kannauj Attar Co.", "₹65/unit", "12d", "94%", "Net 30", { value: "RECOMMENDED", tone: "good" }],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Supplier Options · ranked per SKU"
+        subtitle="Recommended supplier per SKU plus alternatives · ranked by price × reliability × cash-friendly terms"
+      />
+      <DataTable
+        headers={["Item", "Supplier", "Price", "Lead", "On-time %", "Terms", "Rank"]}
+        rows={rows}
+        rightAlign={[2, 3, 4]}
+      />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Rank weights: 40% price, 35% on-time delivery, 25% payment terms. Premium options surface when reliability outweighs the price gap at current cover levels.
+      </p>
+    </div>
+  );
+}
+
+function VelocityAnalysisSheet() {
+  const rows = [
+    ["SKU-001", "Sandalwood Oil Bar (100g)", "78.9", "82.4", "75.1", "70.8", { value: "+11.4%", tone: "good" }],
+    ["SKU-007", "Vetiver Body Wash (250ml)", "76.8", "74.2", "78.4", "77.0", { value: "−0.3%", tone: "warn" }],
+    ["SKU-004", "Rose Attar Roll-On (10ml)", "120.0", "128.6", "108.4", "98.2", { value: "+22.2%", tone: "good" }],
+    ["SKU-012", "Neem Face Wash (100ml)", "131.6", "128.2", "134.0", "130.8", { value: "+0.6%", tone: undefined }],
+    ["SKU-008", "Hibiscus Hair Oil (200ml)", "20.4", "18.2", "24.8", "32.1", { value: "−36.5%", tone: "bad" }],
+    ["SKU-014", "Khus Aftershave (50ml)", "11.3", "9.8", "14.2", "18.4", { value: "−38.6%", tone: "bad" }],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Velocity Analysis · units/day, 30-day rolling"
+        subtitle="Current vs trailing 3 months · trend column = % change from 90-day mean"
+      />
+      <DataTable
+        headers={["SKU", "Item", "Current", "1mo back", "2mo back", "3mo back", "Trend"]}
+        rows={rows}
+        rightAlign={[2, 3, 4, 5]}
+      />
+    </div>
+  );
+}
+
+function CashImpactSheet() {
+  return (
+    <div className="max-w-2xl">
+      <SheetHeader
+        title="Cash Impact · if all 3 reorders approved this week"
+        subtitle="Bank balance after the batch vs current cash floor (₹10L)"
+      />
+      <DataTable
+        headers={["Line", "Amount", "Notes"]}
+        rows={[
+          ["Current HDFC balance", "₹14,18,432", "as of 6:02 AM IST today"],
+          ["Sandalwood Oil PO", "(₹6,18,400)", "Net 30 — paid in 30 days"],
+          ["Vetiver Body Wash PO", "(₹5,12,000)", "Net 30"],
+          ["Rose Attar Roll-On PO", "(₹3,51,000)", "Net 30"],
+          ["Bank balance after batch (if all paid today)", "(₹62,968)", "BELOW cash floor — staggered approach needed"],
+          ["Bank balance with Net-30 terms honored", "₹14,18,432", "PO drafted now, cash leaves in 30d"],
+        ]}
+        rightAlign={[1]}
+      />
+      <TotalRow label="Total cash committed" value="₹14,82,000" tone="warn" />
+      <TotalRow label="If we stagger (Sandalwood first)" value="₹8,00,032 left after Sandalwood" tone="good" />
+    </div>
+  );
+}
+
+function DeadStockPicksSheet() {
+  const rows = [
+    ["SKU-018", "Holi Edition Gift Set", "612", "₹2,96,820", "4 months", "Discontinued (seasonal)", { value: "LIQUIDATE", tone: "warn" }],
+    ["SKU-014", "Khus Aftershave (50ml)", "880", "₹4,57,600", "5 months", "Low velocity", { value: "BUNDLE", tone: "warn" }],
+    ["SKU-008", "Hibiscus Hair Oil (200ml)", "1,920", "₹6,52,800", "4 months", "Reformulation pending", { value: "BUNDLE", tone: "warn" }],
+    ["SKU-022", "Refill Pouches (assorted)", "5,640", "₹5,35,800", "3.5 months", "Low awareness", { value: "DONATE", tone: "good" }],
+    ["SKU-027", "Sandalwood Beard Oil (50ml)", "320", "₹2,88,000", "6 months", "Out of category fit", { value: "LIQUIDATE", tone: "warn" }],
+    ["SKU-031", "Khus After-Bath Powder (legacy)", "2,180", "₹1,12,000", "14 months", "Discontinued 14 months ago", { value: "WRITE-OFF", tone: "bad" }],
+  ];
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title="Dead Stock Picks · 6 SKUs · ₹34.18L locked"
+        subtitle="All SKUs with 90+ days no movement · recommended action per row"
+      />
+      <DataTable
+        headers={["SKU", "Item", "Qty", "COGS locked", "Age", "Why dead", "Action"]}
+        rows={rows}
+        rightAlign={[2, 3]}
+      />
+      <TotalRow label="Total locked" value="₹34,18,000" tone="warn" />
+      <TotalRow label="Recoverable via plan" value="₹13,62,000" tone="good" />
+      <TotalRow label="Recommended write-offs" value="₹1,12,000" tone="bad" />
+    </div>
+  );
+}
+
+function LiquidationPlanSheet() {
+  const rows = [
+    [
+      "Holi Edition Gift Set",
+      "612",
+      "40% off MRP",
+      "Marketplace (Amazon + Nykaa)",
+      "4 weeks",
+      "₹3,20,000",
+      { value: "₹+24K net", tone: "good" },
+    ],
+    [
+      "Sandalwood Beard Oil",
+      "320",
+      "35% off MRP",
+      "Influencer pack-in (12 micro-creators)",
+      "6 weeks",
+      "₹2,42,000",
+      { value: "₹−46K net", tone: "warn" },
+    ],
+    [
+      "Refill Pouches (assorted)",
+      "5,640",
+      "Donation",
+      "NGO partner (Cleanliness Drive)",
+      "2 weeks",
+      "₹0 cash · ₹1.6L tax benefit",
+      { value: "₹+1.6L net", tone: "good" },
+    ],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Liquidation Plan · standalone exits"
+        subtitle="3 SKUs better as standalone discount / donation than bundled · bundle plays on next sheet"
+      />
+      <DataTable
+        headers={["Item", "Qty", "Mechanism", "Channel", "Window", "Gross recovery", "Net after costs"]}
+        rows={rows}
+        rightAlign={[1]}
+      />
+      <TotalRow label="Total gross recovery" value="₹5,62,000" tone="good" />
+      <TotalRow label="Net (after marketing + tax benefit)" value="₹1,38,000" />
+    </div>
+  );
+}
+
+function BundleOpportunitiesSheet() {
+  const rows = [
+    [
+      "Khus Aftershave + Vetiver Body Wash",
+      "Festive Grooming Trio (M)",
+      "880 + 600",
+      "₹1,499 (vs ₹1,840 separate)",
+      "4 weeks",
+      "₹8,40,000",
+    ],
+    [
+      "Hibiscus Hair Oil + Rose Attar",
+      "Self-Care Sunday Box",
+      "1,920 + 480",
+      "₹1,299 (vs ₹1,560 separate)",
+      "6 weeks",
+      "₹7,60,000",
+    ],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Bundle Opportunities · 2 plays"
+        subtitle="Dead-stock items paired with top-sellers · matched on customer segment + use-case"
+      />
+      <DataTable
+        headers={["Bundle", "Name", "Qty mix", "Bundle price", "Window", "Projected recovery"]}
+        rows={rows}
+        rightAlign={[5]}
+      />
+      <TotalRow label="Combined bundle recovery" value="₹16,00,000" tone="good" />
+      <p className="text-[10px] mt-2 italic" style={{ color: "var(--text-4)" }}>
+        Bundle recovery assumes 28% sell-through within window (matches your Holi Trio campaign in March).
+      </p>
+    </div>
+  );
+}
+
+function WriteOffQueueSheet() {
+  const rows = [
+    [
+      "Khus After-Bath Powder (legacy)",
+      "SKU-031",
+      "2,180 units",
+      "₹1,12,000",
+      "Discontinued 14 months ago · 4-year-old stock · won't move at any discount above COGS",
+      "₹33,600 (30% tax benefit at 30% bracket)",
+    ],
+  ];
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Write-Off Queue · 1 SKU recommended"
+        subtitle="Items better written off than discounted · tax benefit + warehouse space + clean books"
+      />
+      <DataTable
+        headers={["Item", "SKU", "Qty", "Hit at COGS", "Why write-off", "Tax benefit"]}
+        rows={rows}
+        rightAlign={[2, 3, 5]}
+      />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Requires Stock Journal voucher (Decrease) + write-off ledger debit. Sunil to draft, Yogesh to approve before posting.
+      </p>
     </div>
   );
 }
