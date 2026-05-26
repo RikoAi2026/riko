@@ -414,14 +414,50 @@ function NarrativeBody({
         </section>
       )}
 
-      {/* Key results */}
+      {/* Assumptions used — promoted ABOVE the numbers so the reader
+          knows what to trust before they see the answer. Riko-voice
+          first-person framing borrowed from the Rillet output
+          grammar: "I'll tell you what I checked and what I assumed,
+          then here are the numbers." */}
+      {job.assumptions && job.assumptions.length > 0 && (
+        <section
+          className="rounded-lg p-4"
+          style={{
+            background: "color-mix(in srgb, var(--blue) 6%, var(--bg-surface))",
+            border: "1px solid color-mix(in srgb, var(--blue) 22%, var(--border))",
+          }}
+        >
+          <p
+            className="text-[11px] uppercase tracking-wider font-bold mb-2 flex items-center gap-1.5"
+            style={{ color: "var(--blue)" }}
+          >
+            <Sparkles size={11} />
+            Here&apos;s what I assumed
+          </p>
+          <ul className="flex flex-col gap-1.5">
+            {job.assumptions.map((a, i) => (
+              <li
+                key={i}
+                className="text-[11.5px] leading-relaxed flex items-start gap-2"
+                style={{ color: "var(--text-2)" }}
+              >
+                <span style={{ color: "var(--blue)" }}>•</span>
+                <span>{a}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Key results — now AFTER assumptions per Rillet output order:
+          interpretation → assumptions → highlights → data. */}
       {job.key_results && job.key_results.length > 0 && (
         <section>
           <p
             className="text-[11px] uppercase tracking-wider font-bold mb-2"
             style={{ color: "var(--text-4)" }}
           >
-            Key results (highlights)
+            Highlights
           </p>
           <ul className="flex flex-col gap-1">
             {job.key_results.map((kr) => (
@@ -461,30 +497,6 @@ function NarrativeBody({
               </p>
             ))}
           </div>
-        </section>
-      )}
-
-      {/* Assumptions */}
-      {job.assumptions && job.assumptions.length > 0 && (
-        <section>
-          <p
-            className="text-[11px] uppercase tracking-wider font-bold mb-2"
-            style={{ color: "var(--text-4)" }}
-          >
-            Assumptions made
-          </p>
-          <ul className="flex flex-col gap-1.5">
-            {job.assumptions.map((a, i) => (
-              <li
-                key={i}
-                className="text-[11.5px] leading-relaxed flex items-start gap-2"
-                style={{ color: "var(--text-3)" }}
-              >
-                <span style={{ color: "var(--text-4)" }}>•</span>
-                <span>{a}</span>
-              </li>
-            ))}
-          </ul>
         </section>
       )}
 

@@ -130,6 +130,57 @@ const PAUSE_QUESTIONS: Record<string, string> = {
     "I found a ₹12.4L credit on 22-May that doesn't match any book entry. Was this a customer receipt, an investor inflow, or a refund?",
 };
 
+/* Per-procedure assumptions in first-person Riko voice. Surfaced in
+   the chat Done state BEFORE deliverables — the Rillet pattern of
+   stating what was assumed before showing the numbers.
+   Borrowed from rillet.com/product/aura-ai output structure. */
+const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
+  "monthly-mis": [
+    "I treated all ledgers under primary_group = 'Direct Expenses' as COGS for the GM calculation.",
+    "I excluded 7 cancelled vouchers (is_cancelled = true).",
+    "I classified marketing spend by ledger-name pattern match — three new ledgers this month I'm flagging for your review.",
+  ],
+  "monthly-receivables-dunning": [
+    "I aged invoices using due_date — not invoice_date — to match how your contracts settle.",
+    "I excluded 4 parties on contractual hold (Yogesh marked them last month).",
+    "I drafted reminders in your configured 'Friendly' tone; the 90+ bucket escalates to 'Final' automatically.",
+  ],
+  "gstr-2b-recon": [
+    "I matched on GSTIN + invoice number first, then fuzzy-matched the remainder by date + amount within ₹100 tolerance.",
+    "I excluded 2 self-invoices (reverse charge) from the match — these need a separate eligibility check.",
+    "Vendor names with ≤80% string similarity I flagged as partial match rather than auto-match.",
+  ],
+  "bank-recon": [
+    "I matched on UTR first, then date + amount within ₹1 tolerance.",
+    "I treated bank charges under ₹500 as auto-postable without your approval.",
+    "Unexplained credits over ₹5L I escalated for your call instead of guessing the contra entry.",
+  ],
+  "monthly-payables": [
+    "I sized the suggested batch to keep your HDFC balance above the ₹10L floor you set last quarter.",
+    "I prioritised MSME-registered vendors per the MSME Development Act (max 45-day window).",
+    "Bills without GRN reference I excluded from auto-batch — they need a separate three-way match.",
+  ],
+  "voucher-proposal": [
+    "I matched parties using fuzzy name + GSTIN; the unmatched ones I flagged rather than guessed.",
+    "I applied your default expense ledgers per vendor category — overrides need your one-click confirm.",
+    "I read OCR confidence per field; anything below 92% I flagged for your review.",
+  ],
+  "daily-founder-briefing": [
+    "I picked the top 3 actions by combining $-impact, urgency, and your historical accept-rate on similar proposals.",
+    "Cash position uses the live HDFC + ICICI snapshot from 6 AM IST — does not include intraday inflows after that.",
+    "Runway is derived from the trailing-30d burn — single-month spikes (like Holi Edition launch) are smoothed by 30%.",
+  ],
+};
+
+function buildAssumptionsForSlug(slug: string): string[] {
+  return (
+    PROCEDURE_ASSUMPTIONS[slug] ?? [
+      "I worked from the latest Tally sync; any voucher posted after the sync isn't reflected here.",
+      "I excluded cancelled vouchers (is_cancelled = true) from all calculations.",
+    ]
+  );
+}
+
 export function useChatProcedureJob(
   spec: ChatProcedureSpec,
 ): UseChatProcedureJobReturn {
@@ -191,12 +242,14 @@ export function useChatProcedureJob(
   const advanceStep = (idx: number, jobAtStart: Job) => {
     if (cancelledRef.current || !procedure) return;
     if (idx >= stepsRef.current.length) {
-      // All done — finalise the Job
+      // All done — finalise the Job. Synthesise first-person
+      // assumptions per the Rillet pattern (Assumptions block at top).
       const finalJob: Job = {
         ...jobAtStart,
         status: "ready_for_review",
         steps: stepsRef.current.map((s) => ({ ...s, state: "done" })),
         deliverables: buildDeliverables(procedure),
+        assumptions: buildAssumptionsForSlug(procedure.slug),
         preview: `Delivered ${procedure.name} for ${spec.period}.`,
       };
       upsertChatJob(finalJob);

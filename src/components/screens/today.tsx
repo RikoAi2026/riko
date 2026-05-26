@@ -52,6 +52,12 @@ interface TodayScreenProps {
    fixed-but-representative slate. */
 const SUGGESTIONS: { slug: string; reason: string; period: string }[] = [
   {
+    slug: "daily-founder-briefing",
+    reason:
+      "Your 5-minute morning brief — cash, top 3 actions, what's waiting on your yes/no. Today's already ran at 6:02 AM.",
+    period: "Today",
+  },
+  {
     slug: "monthly-mis",
     reason:
       "Month-end close is days away — last MIS was 2h ago, but you'll want a fresh one before the partners' review.",

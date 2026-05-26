@@ -162,6 +162,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
               period={spec.period}
               company={spec.company}
               deliverables={job.deliverables}
+              assumptions={job.assumptions ?? []}
             />
           )}
         </AnimatePresence>
@@ -516,6 +517,7 @@ function DoneBody({
   period,
   company,
   deliverables,
+  assumptions,
 }: {
   jobId: string;
   procedureName: string;
@@ -528,6 +530,7 @@ function DoneBody({
     type: DeliverableType;
     size_kb: number;
   }[];
+  assumptions: string[];
 }) {
   const handleOpenJob = () => {
     window.dispatchEvent(
@@ -557,6 +560,39 @@ function DoneBody({
         Delivered the workpaper set for <strong>{company}</strong>. Open the Job to
         review numbers, drill into the steps, and download the deliverables.
       </p>
+
+      {/* Assumptions used — Riko-voice first-person. Surfaced BEFORE
+          deliverables per the Rillet output pattern: state what you
+          assumed before showing the numbers. Builds trust as a habit. */}
+      {assumptions.length > 0 && (
+        <div
+          className="rounded-md p-2.5 flex flex-col gap-1"
+          style={{
+            background: "color-mix(in srgb, var(--blue) 6%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+          }}
+        >
+          <p
+            className="text-[10px] uppercase tracking-wider font-bold flex items-center gap-1"
+            style={{ color: "var(--blue)" }}
+          >
+            <Sparkles size={9} />
+            Here&apos;s what I assumed
+          </p>
+          <ul className="flex flex-col gap-1 mt-0.5">
+            {assumptions.map((a, i) => (
+              <li
+                key={i}
+                className="text-[11px] leading-relaxed flex items-start gap-1.5"
+                style={{ color: "var(--text-2)" }}
+              >
+                <span style={{ color: "var(--blue)" }}>•</span>
+                <span>{a}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Deliverable chips */}
       <div className="flex flex-col gap-1.5">

@@ -51,13 +51,13 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
           className="text-[20px] font-bold leading-tight"
           style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
         >
-          Procedures Riko runs. Work you review.
+          Procedures Riko runs. With the working shown.
         </h2>
         <p
           className="text-[12.5px] mt-1.5"
           style={{ color: "var(--text-3)" }}
         >
-          Reusable templates that produce real workpapers — live-formula workbooks, memos, voucher proposals — auditable end-to-end.
+          Reusable templates that produce real workpapers — live-formula workbooks, memos, voucher proposals. Every output tells you what was checked and what was assumed before it tells you the answer.
         </p>
         <p
           className="text-[10.5px] mt-2 italic"

@@ -129,6 +129,58 @@ export interface Job {
 
 export const PROCEDURES: Procedure[] = [
   // ───── TIER 1 ─────
+  // Daily Founder Briefing — first because it's the founder's daily
+  // touchpoint. Sketch A from the founder-perspective addendum.
+  // 5-minute morning brief: cash + 7d delta, top 3 actions, what
+  // needs approval, one forward-looking nudge. The output is a
+  // 1-page DOCX you can read between two meetings.
+  {
+    slug: "daily-founder-briefing",
+    name: "Daily Founder Briefing",
+    description:
+      "Your 5-minute morning brief — cash position with 7-day delta, top 3 actions for today, what needs your approval, and one forward-looking nudge. Built for the founder, not the workpaper.",
+    tags: ["Founder", "Daily", "FP&A"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "Today, 6:02 AM",
+    input_schema: [
+      {
+        slot_key: "as_of",
+        label: "As of",
+        required: true,
+        accepts: "value",
+        tally_resolved: "Today (26 May 2026)",
+        hint: "Defaults to right now",
+      },
+      {
+        slot_key: "company",
+        label: "Company",
+        required: true,
+        accepts: "tally",
+        tally_resolved: "Bandra Soap Pvt Ltd",
+      },
+      {
+        slot_key: "channel",
+        label: "Delivery channel",
+        required: false,
+        accepts: "value",
+        tally_resolved: "WhatsApp + 1-page DOCX (default)",
+        hint: "WhatsApp · Email · DOCX",
+      },
+    ],
+    output_schema: [
+      { key: "briefing_docx", label: "Daily Founder Briefing", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_cash", title: "Pulling live cash balance + 7-day trend", order: 1, kind: "tally_pull" },
+      { step_key: "pull_overnight", title: "Reading what the team approved overnight", order: 2, kind: "tally_pull" },
+      { step_key: "score_actions", title: "Scoring today's top 3 actions by impact + urgency", order: 3, kind: "compute" },
+      { step_key: "find_approvals", title: "Collecting items waiting on your approval", order: 4, kind: "compute" },
+      { step_key: "spot_forward", title: "Spotting one forward-looking nudge", order: 5, kind: "compute" },
+      { step_key: "draft_brief", title: "Drafting your briefing in founder voice", order: 6, kind: "compose" },
+      { step_key: "render", title: "Rendering 1-page brief", order: 7, kind: "render" },
+    ],
+  },
   {
     slug: "monthly-receivables-dunning",
     name: "Monthly Receivables & Dunning Pack",
@@ -650,10 +702,10 @@ export const JOBS: Job[] = [
       "Foreign-tax overlap handling: no K-1 box 21 equivalent in May. M-1 delta = 0. No double-counting risk.",
     ],
     assumptions: [
-      "Direct expenses identified by ledger_group primary_group = 'Direct Expenses' in Tally.",
-      "Cancelled vouchers excluded (is_cancelled = true filter).",
-      "Marketing classified by ledger name match against MARKETING_LEDGER_PATTERNS list (see ASSUMPTIONS tab in workbook).",
-      "Holi Edition SKUs assigned to D2C channel for CM2 split.",
+      "I treated all ledgers under primary_group = 'Direct Expenses' as COGS for the GM line.",
+      "I excluded 7 cancelled vouchers (is_cancelled = true) — flag them in chat if you want them included.",
+      "I classified marketing spend by ledger-name pattern (see MARKETING_LEDGER_PATTERNS in the ASSUMPTIONS tab). Three new ledgers this month I'm flagging for your review.",
+      "I assigned the new Holi Edition SKUs to D2C for the CM2 split — confirm if any of them are actually marketplace-routed.",
     ],
     locked: false,
     steps: [
@@ -783,6 +835,49 @@ export const JOBS: Job[] = [
       "Mid-month snapshot Yogesh asked for over WhatsApp. Partial-month numbers — should not be used for board reporting. Trends consistent with the full May projection.",
     locked: false,
     steps: [],
+  },
+  // Today's Daily Founder Briefing — runs every morning at 6 AM IST.
+  {
+    id: "job-011",
+    procedure_slug: "daily-founder-briefing",
+    procedure_name: "Daily Founder Briefing",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "Today 6:02 AM",
+    triggered_by: "schedule",
+    preview: "Cash ₹14.2L (up ₹1.8L over 7 days). 3 actions for today. 2 approvals waiting. Watch: Nykaa AR ₹12.6L tipping into 91+.",
+    deliverables: [
+      { key: "briefing_docx", label: "Daily Briefing", filename: "Bandra-Soap-Daily-Brief-26-May-2026.docx", type: "docx", size_kb: 22 },
+    ],
+    summary_paragraph:
+      "Good morning, Yogesh. Cash is ₹14.2L — up ₹1.8L over the last 7 days, driven by Nykaa's partial payment landing on Friday. Runway sits at 24 days at trailing burn. The team approved 4 vouchers overnight (3 receipts + 1 purchase return) and they're now in Tally. Two items wait on your call: the Pinehill payable batch and the new D2C ad ledger classification. One forward-looking note — Maharashtra-Pune-Premium rolled into 91+ days overnight, ₹12L outstanding, recommend a direct call before the next reminder.",
+    key_results: [
+      { label: "Cash position", value: "₹14,18,432" },
+      { label: "7-day cash delta", value: "+₹1,82,400" },
+      { label: "Runway at trailing burn", value: "24 days" },
+      { label: "Approvals waiting", value: "2 items" },
+      { label: "Top action this morning", value: "Call Maharashtra-Pune-Premium" },
+    ],
+    findings_paragraphs: [
+      "Nykaa's ₹4.8L Friday payment is the headline good news this week. Pattern continues from last 4 months — they pay at day 45-50 vs the 30-day contract. Worth raising at the next QBR but not an emergency.",
+      "Maharashtra-Pune-Premium's ₹12L distributor account just tipped into 91+ days overdue. Sunil drafted a Firm-tone reminder; my recommendation is you call Vikram (their owner) first before the reminder fires tomorrow.",
+      "Marketing spend pace this month is running 38% above April. Holi Edition launch is the driver — if you want CM2 to recover, we'd need to cut roughly ₹6L from the next two weeks of Meta + Amazon ads.",
+    ],
+    assumptions: [
+      "I picked the top 3 actions by combining ₹-impact, urgency, and your historical accept-rate on similar proposals.",
+      "Cash position uses the live HDFC + ICICI snapshot from 6:02 AM IST — does not include intraday inflows after that.",
+      "Runway is derived from trailing-30d burn — single-month spikes (like the Holi Edition launch) are smoothed by 30%.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_cash", title: "Pulling live cash balance + 7-day trend", state: "done" },
+      { step_key: "pull_overnight", title: "Reading what the team approved overnight", state: "done", reasoning: "Sunil and Nikhil approved 4 vouchers between 11 PM and 6 AM — 3 receipts (Nykaa, Amazon, Smytten) and 1 purchase return. All within their approval thresholds." },
+      { step_key: "score_actions", title: "Scoring today's top 3 actions by impact + urgency", state: "done" },
+      { step_key: "find_approvals", title: "Collecting items waiting on your approval", state: "done" },
+      { step_key: "spot_forward", title: "Spotting one forward-looking nudge", state: "done", reasoning: "Maharashtra-Pune-Premium crossed the 91-day threshold at 12:02 AM. This is the first time this account has gone past 90d in 18 months — escalating it before the auto-reminder fires." },
+      { step_key: "draft_brief", title: "Drafting your briefing in founder voice", state: "done" },
+      { step_key: "render", title: "Rendering 1-page brief", state: "done" },
+    ],
   },
 ];
 
