@@ -537,6 +537,13 @@ function DoneBody({
       new CustomEvent("riko:open-job", { detail: jobId }),
     );
   };
+  const handleOpenDeliverable = (deliverableKey: string) => {
+    window.dispatchEvent(
+      new CustomEvent("riko:open-deliverable", {
+        detail: { jobId, deliverableKey },
+      }),
+    );
+  };
 
   return (
     <motion.div
@@ -557,8 +564,8 @@ function DoneBody({
       </div>
 
       <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-        Delivered the workpaper set for <strong>{company}</strong>. Open the Job to
-        review numbers, drill into the steps, and download the deliverables.
+        Delivered the workpaper set for <strong>{company}</strong>. Tap a file
+        to preview the sheets, or open the full Job for the narrative.
       </p>
 
       {/* Assumptions used — Riko-voice first-person. Surfaced BEFORE
@@ -594,7 +601,8 @@ function DoneBody({
         </div>
       )}
 
-      {/* Deliverable chips */}
+      {/* Deliverable chips — click opens the preview pane (now globally
+          mounted in page.tsx via the riko:open-deliverable event). */}
       <div className="flex flex-col gap-1.5">
         {deliverables.map((d) => {
           const Icon =
@@ -602,7 +610,7 @@ function DoneBody({
           return (
             <button
               key={d.key}
-              onClick={handleOpenJob}
+              onClick={() => handleOpenDeliverable(d.key)}
               className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-md cursor-pointer text-left"
               style={{
                 background: "var(--bg-primary)",

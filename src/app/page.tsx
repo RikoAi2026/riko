@@ -20,6 +20,7 @@ import { SettingsScreen as Settings } from "@/components/screens/settings";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
 import { TodayScreen as Today } from "@/components/screens/today";
+import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
@@ -38,6 +39,13 @@ export default function Home() {
     setPendingChatQuestion(q);
     setTab("chat");
   };
+
+  // Global deliverable-preview state. Previously lived inside WorkScreen
+  // which meant chat / Today couldn't open the preview pane — they
+  // weren't in the WorkScreen render tree. Lifted here so any surface
+  // can fire `riko:open-deliverable` and the pane just opens.
+  const [previewJobId, setPreviewJobId] = useState<string | null>(null);
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const { role, roleConfig } = useRbac();
   const { current: COMPANY, resetToDefault, isCustomSelection } = useCompany();
 
@@ -81,6 +89,23 @@ export default function Home() {
     };
     window.addEventListener("riko:ask-riko", handler as EventListener);
     return () => window.removeEventListener("riko:ask-riko", handler as EventListener);
+  }, []);
+
+  /* riko:open-deliverable — any surface (chat, Today, Work, Files)
+     can fire { jobId, deliverableKey } to slide the preview pane in.
+     The pane is mounted globally below so it doesn't depend on
+     WorkScreen being in the render tree. */
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ jobId: string; deliverableKey: string }>).detail;
+      if (detail && typeof detail.jobId === "string" && typeof detail.deliverableKey === "string") {
+        setPreviewJobId(detail.jobId);
+        setPreviewKey(detail.deliverableKey);
+      }
+    };
+    window.addEventListener("riko:open-deliverable", handler as EventListener);
+    return () =>
+      window.removeEventListener("riko:open-deliverable", handler as EventListener);
   }, []);
 
   /* BottomNav owns its own role-aware tab picking (via pickBottomTabs).
@@ -190,6 +215,18 @@ export default function Home() {
         onClose={() => setMoreOpen(false)}
         activeTab={tab}
         onTabChange={(id) => setTab(id as TabId)}
+      />
+
+      {/* Global deliverable preview pane. Lives here so chat / Today /
+          Files / Work can all open it via the `riko:open-deliverable`
+          event. Stays mounted; only opens when both ids are non-null. */}
+      <DeliverablePreviewPane
+        jobId={previewJobId}
+        deliverableKey={previewKey}
+        onClose={() => {
+          setPreviewJobId(null);
+          setPreviewKey(null);
+        }}
       />
     </div>
   );

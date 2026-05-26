@@ -20,12 +20,22 @@ import { JobsKanban } from "../work/jobs-kanban";
 import { FilesView } from "../work/files-view";
 import { JobDetail } from "../work/job-detail";
 import { ProcedureIntakeModal } from "../work/procedure-intake-modal";
-import { DeliverablePreviewPane } from "../work/deliverable-preview-pane";
 import { getProcedure } from "@/lib/procedures";
 import {
   findJobAcrossSources,
   useChatJobsList,
 } from "@/lib/use-chat-procedure-job";
+
+/** Fire the global open-deliverable event. The preview pane is
+ *  mounted in page.tsx and listens for this so it can be opened from
+ *  any surface — chat thread, Today, Work, Files. */
+function openDeliverable(jobId: string, deliverableKey: string) {
+  window.dispatchEvent(
+    new CustomEvent("riko:open-deliverable", {
+      detail: { jobId, deliverableKey },
+    }),
+  );
+}
 
 type SubTab = "library" | "jobs" | "files";
 
@@ -39,8 +49,8 @@ export function WorkScreen() {
   const [sub, setSub] = useState<SubTab>("library");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [intakeSlug, setIntakeSlug] = useState<string | null>(null);
-  const [previewJobId, setPreviewJobId] = useState<string | null>(null);
-  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  // NOTE: deliverable preview state lives in page.tsx now (global) so
+  // chat / Today / Files can all open it. WorkScreen just dispatches.
 
   // Subscribe to chat-spawned jobs so the kanban / detail re-render
   // when a new job lands from chat.
@@ -80,10 +90,7 @@ export function WorkScreen() {
         <JobDetail
           job={activeJob}
           onBack={() => setActiveJobId(null)}
-          onOpenDeliverable={(jobId, key) => {
-            setPreviewJobId(jobId);
-            setPreviewKey(key);
-          }}
+          onOpenDeliverable={openDeliverable}
         />
       ) : (
         <>
@@ -128,31 +135,16 @@ export function WorkScreen() {
           )}
           {sub === "jobs" && <JobsKanban onOpenJob={(id) => setActiveJobId(id)} />}
           {sub === "files" && (
-            <FilesView
-              onOpenDeliverable={(jobId, key) => {
-                setPreviewJobId(jobId);
-                setPreviewKey(key);
-              }}
-            />
+            <FilesView onOpenDeliverable={openDeliverable} />
           )}
         </>
       )}
 
-      {/* Intake modal */}
+      {/* Intake modal — preview pane lives globally in page.tsx */}
       <ProcedureIntakeModal
         procedure={intakeProcedure}
         onClose={() => setIntakeSlug(null)}
         onStart={handleStartProcedure}
-      />
-
-      {/* Deliverable preview pane */}
-      <DeliverablePreviewPane
-        jobId={previewJobId}
-        deliverableKey={previewKey}
-        onClose={() => {
-          setPreviewJobId(null);
-          setPreviewKey(null);
-        }}
       />
     </div>
   );
