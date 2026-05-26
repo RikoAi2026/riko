@@ -88,6 +88,18 @@ const SUGGESTIONS: { slug: string; reason: string; period: string }[] = [
     period: "May 2026",
   },
   {
+    slug: "gstr-3b-summary-prep",
+    reason:
+      "GSTR-3B draft ready for May — output ₹2.18L vs ITC ₹6.79L = ₹4.61L refund eligible. File before 20 Jun.",
+    period: "May 2026",
+  },
+  {
+    slug: "voucher-anomaly-scan",
+    reason:
+      "Weekly sweep · 214 vouchers checked, 3 anomalies flagged · catch errors before month-end close.",
+    period: "Last 7 days",
+  },
+  {
     slug: "bank-recon",
     reason:
       "HDFC statement was synced 1d ago — reconcile while transactions are fresh.",

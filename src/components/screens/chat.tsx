@@ -249,6 +249,16 @@ const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   { slug: "schedule-follow-up", rx: /schedule.*follow.?up|log.*follow.?up|follow.?up.*with/i },
   { slug: "customer-health-snapshot", rx: /(customer|client).*health.*snapshot|snapshot.*(of|for).*(customer|client)|how.*is.*(nykaa|amazon|reliance|smytten)/i },
   { slug: "account-manager-handover-brief", rx: /handover.*brief|am.*handover|transition.*(account|customer)/i },
+  // Addendum E procedures (GST / TDS / Bank Recon / Day Book / Reports)
+  { slug: "gstr-3b-summary-prep", rx: /gstr.?3b|3b.*prep|3b.*draft|3b.*summary|gstr.?3.?b/i },
+  { slug: "gstr-1-outward-prep", rx: /gstr.?1|outward.*supplies|gstr.?1.*prep/i },
+  { slug: "vendor-gstin-validation", rx: /vendor.*gstin|validate.*gstin|gstin.*validat/i },
+  { slug: "quick-tds-return", rx: /tds.*return|file.*tds|24q|26q|27q/i },
+  { slug: "batch-form-16a", rx: /form.*16a|16a.*batch|tds.*certificate/i },
+  { slug: "quick-post-adjustments", rx: /post.*adjustments|bank.*adjustments|post.*bank|quick.*post/i },
+  { slug: "multi-bank-treasury", rx: /treasury.*snapshot|multi.?bank|treasury.*position/i },
+  { slug: "voucher-anomaly-scan", rx: /voucher.*anomaly|scan.*vouchers|anomaly.*scan|unusual.*voucher/i },
+  { slug: "report-consistency-audit", rx: /report.*consistency|audit.*report|p&l.*vs.*mis|mis.*vs.*p&l/i },
 ];
 
 function extractPeriod(text: string): string {

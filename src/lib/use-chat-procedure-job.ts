@@ -241,6 +241,56 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
     "Sensitivities I inferred from tone shifts in past threads (e.g. 'firm responses around payment terms'). These are observational, not psychometric — calibrate against your own read of the relationship.",
     "I kept the tone respectful to both AMs. The departing AM should review before this lands with the incoming AM to ensure I haven't missed nuance you'd add yourself.",
   ],
+  /* ─── Addendum E procedures (GST / TDS / Bank Recon / Day Book / Reports) ─── */
+  "gstr-3b-summary-prep": [
+    "I claimed ITC only on invoices that matched GSTR-2B by GSTIN + invoice number + amount within ₹100. Partial matches I flagged for your review rather than auto-claiming.",
+    "I excluded reverse-charge self-invoices from the ITC claim — they need a separate eligibility check that I don't run here.",
+    "Refund position assumes the partial-match invoices resolve to full matches. If they don't, the refund drops; I called the worst-case in the RECON 2B vs 3B tab.",
+    "Filing deadline I read from the portal calendar (currently 20th of following month for monthly filers). If you're on a different filing frequency, override in Edit details.",
+  ],
+  "gstr-1-outward-prep": [
+    "I classified invoices into B2B / B2C / CDNR / Exports using the recipient's GSTIN-on-file. A B2C customer who later registers and gives you a GSTIN won't be reclassified for past invoices — those stay B2C as posted.",
+    "HSN mapping uses your Tally item master's HSN field. Items without HSN I flagged in ASSUMPTIONS rather than guessing.",
+    "Tie-out compares schedule totals back to the sales register. If your sales register includes inter-company / inter-godown transfers, they'd show up as a tie-out delta — that's expected and I noted it.",
+  ],
+  "vendor-gstin-validation": [
+    "I called the GST portal master for each vendor GSTIN; that takes a moment per vendor so the procedure is slower on first run than re-runs (results cache for 7 days).",
+    "Mismatches I'd categorise as: format invalid (typo), portal status 'cancelled' (vendor lost registration), portal status 'active but different legal name' (probable wrong GSTIN entirely). Each gets a different suggested correction.",
+    "I excluded composition-scheme vendors from ITC-eligibility checks — they're flagged separately. You can't claim ITC on their invoices regardless of GSTIN validity.",
+  ],
+  "quick-tds-return": [
+    "Section-wise summary uses your Tally TDS ledger groupings. If you've posted TDS entries outside the TDS group, they won't show — flag in chat if so.",
+    "PAN validation is format-only (10 chars, 4 letters + 5 digits + 1 letter). I can't verify against the Income Tax portal without the live integration — assume the live check happens at filing time.",
+    "Section 194Q threshold tracking: I check the trailing 12-month cumulative spend per vendor. If a vendor crossed ₹50L in the period, I flag the section applicability (you may still be exempt under specific conditions).",
+    "Form selection (24Q / 26Q / 27Q) follows your existing filing pattern. 24Q for salary TDS, 26Q for other resident payments, 27Q for non-residents. Override if your situation differs.",
+  ],
+  "batch-form-16a": [
+    "Form 16A includes the deductor's TAN and the deductee's PAN. If either is missing or malformed, I skip that certificate and flag it — don't issue a partial Form 16A.",
+    "Each certificate is generated per deductee per quarter. If a deductee was deducted under multiple sections (rare for 16A), I combine into one consolidated certificate.",
+    "Dispatch via email is recommended over physical send — IT department prefers digital records since FY 2023-24. I generate a ZIP for download; physical send is a manual followup.",
+  ],
+  "quick-post-adjustments": [
+    "Auto-post safety requires: UTR match + amount within ₹1 + party identified in last 90d of voucher history. Anything outside this triple-match I leave for your review.",
+    "The auto-post floor is your config (default ₹5L). Change it in Edit details if this batch needs a different threshold — e.g., lower for end-of-month reconciliation.",
+    "Bank charges under ₹500 are auto-postable per your default, but the AUTO_CHARGES rule may be OFF — surfaced in SKIPPED tab so you can decide globally vs per-batch.",
+    "I won't auto-post anything that looks like a duplicate of an existing voucher (same party + amount + within 7 days). Those go to SKIPPED with the cross-reference.",
+  ],
+  "multi-bank-treasury": [
+    "Balances are pulled at the moment of run — anything posted to a bank ledger after this timestamp won't reflect until the next snapshot. For intraday accuracy, re-run.",
+    "Today's receipts include confirmed (UTR generated) only — pending receipts (cheques deposited but uncleared) sit in TODAY's payables-side as expected outflow against the bank balance.",
+    "Week forecast leans on the receivables aging + payables schedule + recurring patterns. Single-week predictions are roughly accurate; don't extrapolate beyond.",
+  ],
+  "voucher-anomaly-scan": [
+    "Duplicate detection: same party + amount within ±10% + within 7 days. Catches re-entry slips and double-postings, won't catch deliberately-split entries (those need a separate rule).",
+    "Outlier detection uses rolling 90-day per-party mean with 2σ threshold. Brand-new parties (no history) get a heuristic threshold based on category instead.",
+    "GST-gap check flags sales vouchers without CGST/SGST/IGST lines where the party is GSTIN-registered. Composition dealers may flag falsely — roadmap fix.",
+    "I won't flag vouchers your team has already marked as 'reviewed' or 'expected unusual' (e.g., monthly inventory write-off). Override the suppression in Edit details if needed.",
+  ],
+  "report-consistency-audit": [
+    "Delta threshold defaults to ₹25K. Lines below threshold I consider tie-out clean even with rounding gaps. Raise the threshold for board-level audits, lower for transaction-level reviews.",
+    "When MIS and P&L diverge, I pick the source whose calculation is more rigorous for the specific line (inventory-driven lean MIS, accrual-driven lean P&L). Override in Edit details for a different default.",
+    "I didn't run consistency against Cash Flow — that depends on Bank Recon being current, which it may not be at scan time. Re-run after Bank Recon closes for the period.",
+  ],
 };
 
 function buildAssumptionsForSlug(slug: string): string[] {

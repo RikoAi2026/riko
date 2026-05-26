@@ -2,13 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { AlertTriangle, Search, FileDown, Download, Receipt } from "lucide-react";
+import { AlertTriangle, Search, FileDown, Download, Receipt, FileText, Activity, Workflow, ShieldCheck } from "lucide-react";
 import {
   TDS_SECTIONS,
   TDS_UPCOMING,
   TDS_DEDUCTEES,
   formatINR,
 } from "@/lib/data";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { RunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 
 /* ------------------------------------------------------------------ */
 /*  Shared animation variant                                           */
@@ -225,6 +227,26 @@ export function TdsScreen() {
             })}
           </div>
         </motion.div>
+
+        {/* -------------------------------------------------------- */}
+        {/*  TDS agent strip — Addendum E                            */}
+        {/* -------------------------------------------------------- */}
+        <AgentInResidence
+          config={{
+            header: {
+              icon: "⚖️",
+              title: "TDS agent",
+              subtitle:
+                "Q4 24Q due in 5d · ₹2.32L across 18 deductees · 12 Form 16As pending · 3 PAN validation flags",
+            },
+            proposalIds: ["p-tds-001", "p-tds-002", "p-tds-003", "p-tds-004"],
+            procedureSlugs: [
+              "quick-tds-return",
+              "batch-form-16a",
+              "tds-working",
+            ],
+          }}
+        />
 
         {/* -------------------------------------------------------- */}
         {/*  TDS by Section                                           */}
@@ -499,10 +521,10 @@ export function TdsScreen() {
             <table className="w-full text-xs">
               <thead>
                 <tr style={{ background: "var(--bg-secondary)" }}>
-                  {["Name", "PAN", "Section", "Amount Paid", "Rate", "TDS"].map((h, i) => (
+                  {["Name", "PAN", "Section", "Amount Paid", "Rate", "TDS", ""].map((h, i) => (
                     <th
-                      key={h}
-                      className={`px-4 py-2.5 font-semibold ${i >= 3 ? "text-right" : "text-left"}`}
+                      key={h || `col-${i}`}
+                      className={`px-4 py-2.5 font-semibold ${i >= 3 && i < 6 ? "text-right" : "text-left"}`}
                       style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}
                     >
                       {h}
@@ -570,13 +592,49 @@ export function TdsScreen() {
                       >
                         {formatINR(d.tdsAmount)}
                       </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {/* Per-deductee Run dropdown — Addendum E */}
+                        <RunDropdown
+                          entityName={d.name}
+                          options={[
+                            {
+                              icon: FileText,
+                              label: "Generate Form 16A",
+                              sub: "Per-deductee TDS certificate",
+                              onClick: () =>
+                                askRiko(`Generate Form 16A for ${d.name}`),
+                            },
+                            {
+                              icon: ShieldCheck,
+                              label: "Check 26AS for this PAN",
+                              sub: "Cross-check portal entries vs your book",
+                              onClick: () =>
+                                askRiko(`Check 26AS for PAN ${d.pan}`),
+                            },
+                            {
+                              icon: Activity,
+                              label: "View 12-month deduction history",
+                              sub: "Per-section trend + threshold checks",
+                              onClick: () =>
+                                askRiko(`Show 12-month TDS history for ${d.name}`),
+                            },
+                            {
+                              icon: Workflow,
+                              label: "Run full TDS return procedure",
+                              sub: "Heavy · all deductees · quarter draft",
+                              onClick: () =>
+                                askRiko("Run quick TDS return for this quarter"),
+                            },
+                          ]}
+                        />
+                      </td>
                     </tr>
                   );
                 })}
                 {filteredDeductees.length === 0 && (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="px-4 py-8 text-center text-xs"
                       style={{ color: "var(--text-4)" }}
                     >

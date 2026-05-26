@@ -2,10 +2,12 @@
 
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Search, Plus, Upload, ArrowRight, FileSpreadsheet } from "lucide-react";
+import { Search, Plus, Upload, ArrowRight, FileSpreadsheet, MessageSquare, Flag, Workflow, Eye } from "lucide-react";
 import { DAYBOOK, ENTRIES } from "@/lib/data";
 import { Pill } from "@/components/ui/pill";
 import { OcrUpload } from "@/components/ui/ocr-upload";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { RunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 
 /* ── Voucher type colours ── */
 const TYPE_COLORS: Record<string, string> = {
@@ -187,6 +189,26 @@ export function DaybookScreen() {
           <ArrowRight size={12} style={{ color: "var(--yellow)", flexShrink: 0 }} />
         </a>
       )}
+
+      {/* Day Book agent strip — Addendum E */}
+      <div className="mb-4">
+        <AgentInResidence
+          config={{
+            header: {
+              icon: "📋",
+              title: "Day Book agent",
+              subtitle:
+                "214 vouchers MTD · 3 anomalies · 5 GST gaps · 1 duplicate · 12 bank-matched ready for write-back",
+            },
+            proposalIds: ["p-db-001", "p-db-002", "p-db-003", "p-db-004"],
+            procedureSlugs: [
+              "voucher-anomaly-scan",
+              "voucher-proposal",
+              "three-way-match",
+            ],
+          }}
+        />
+      </div>
 
       {/* Filter bar */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
@@ -373,9 +395,9 @@ export function DaybookScreen() {
         <table className="w-full text-xs">
           <thead>
             <tr style={{ background: "var(--bg-surface)" }}>
-              {["Date", "Invoice #", "Type", "Name", "Amount"].map((h) => (
+              {["Date", "Invoice #", "Type", "Name", "Amount", ""].map((h, i) => (
                 <th
-                  key={h}
+                  key={h || `col-${i}`}
                   className={`px-4 py-2.5 font-semibold ${h === "Amount" ? "text-right" : "text-left"}`}
                   style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}
                 >
@@ -415,6 +437,51 @@ export function DaybookScreen() {
                     style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
                     {fmtAmt(entry.amount)}
+                  </td>
+                  <td className="px-4 py-2 text-right">
+                    {/* Per-voucher Run dropdown — Addendum E.
+                        Read-only ledger so options lean analytical
+                        + audit, not voucher-mutation. */}
+                    <RunDropdown
+                      entityName={`#${entry.invoice}`}
+                      triggerLabel="Ask"
+                      options={[
+                        {
+                          icon: MessageSquare,
+                          label: "Explain this voucher",
+                          sub: "Why was it posted · what's matched · anything unusual",
+                          onClick: () =>
+                            askRiko(
+                              `Tell me about voucher ${entry.invoice} — ${entry.type} for ${entry.name}, amount ${fmtAmt(entry.amount)}`,
+                            ),
+                        },
+                        {
+                          icon: Eye,
+                          label: "Find matching invoice / PO",
+                          sub: "Three-way match against PO + receipt",
+                          onClick: () =>
+                            askRiko(
+                              `Find matching invoice and PO for voucher ${entry.invoice}`,
+                            ),
+                        },
+                        {
+                          icon: Flag,
+                          label: "Flag as unusual",
+                          sub: "Mark for anomaly review",
+                          onClick: () =>
+                            askRiko(
+                              `Flag voucher ${entry.invoice} for anomaly review`,
+                            ),
+                        },
+                        {
+                          icon: Workflow,
+                          label: "Run voucher anomaly scan",
+                          sub: "Heavy · sweep last 7 days · find similar",
+                          onClick: () =>
+                            askRiko("Scan vouchers for anomalies last 7 days"),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))

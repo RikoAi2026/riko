@@ -36,6 +36,9 @@ import {
 } from "@/lib/data";
 import { GstinSelector } from "@/components/ui/gst/gstin-selector";
 import { OtpModal } from "@/components/ui/gst/otp-modal";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { RunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
+import { Plus, Workflow } from "lucide-react";
 
 /* ------------------------------------------------------------------ */
 /*  Amount helpers                                                    */
@@ -878,6 +881,28 @@ export function GstScreen() {
           transition={{ duration: 0.3 }}
           className="flex flex-col gap-4"
         >
+          {/* GST agent strip — Addendum E. AgentInResidence with
+              GST-scoped proposals + procedure quick-launch. Sits at
+              the top of the Recon tab where most of the GST work
+              happens. */}
+          <AgentInResidence
+            config={{
+              header: {
+                icon: "🏛️",
+                title: "GST agent",
+                subtitle:
+                  "ITC ₹4.61L refund eligible · GSTR-3B due 20 Jun · 5 vendor GSTIN mismatches · 1 ITC drift flagged",
+              },
+              proposalIds: ["p-gst-001", "p-gst-002", "p-gst-003", "p-gst-004", "p-tri-002"],
+              procedureSlugs: [
+                "gstr-3b-summary-prep",
+                "gstr-1-outward-prep",
+                "vendor-gstin-validation",
+                "gstr-2b-recon",
+              ],
+            }}
+          />
+
           {/* Summary row */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {[
@@ -1206,6 +1231,59 @@ export function GstScreen() {
                               <ArrowRight size={10} />
                             </button>
                           )}
+                          {/* Per-row Run dropdown — Addendum E.
+                              Surfaces light + heavy procedures Riko
+                              can run scoped to this invoice / vendor. */}
+                          <span className="ml-1.5 inline-block align-middle">
+                            <RunDropdown
+                              entityName={line.supplier}
+                              options={[
+                                {
+                                  icon: RefreshCw,
+                                  label: "Reconcile this invoice",
+                                  sub: "Re-pull this single line from 2B + match",
+                                  onClick: () =>
+                                    askRiko(
+                                      `Reconcile invoice ${line.invoiceNo} for ${line.supplier}`,
+                                    ),
+                                },
+                                {
+                                  icon: MessageCircle,
+                                  label: "Remind supplier",
+                                  sub: "Send reminder · picks WABA template",
+                                  onClick: () =>
+                                    askRiko(
+                                      `Send single reminder to ${line.supplier}`,
+                                    ),
+                                },
+                                {
+                                  icon: Plus,
+                                  label: "Add to Tally",
+                                  sub: "Draft a voucher proposal · review + post",
+                                  onClick: () =>
+                                    askRiko(
+                                      `Draft Tally voucher for ${line.invoiceNo} from ${line.supplier}`,
+                                    ),
+                                },
+                                {
+                                  icon: ShieldCheck,
+                                  label: "Validate vendor GSTIN",
+                                  sub: "Cross-check against portal master",
+                                  onClick: () =>
+                                    askRiko(
+                                      `Validate vendor GSTIN for ${line.supplier}`,
+                                    ),
+                                },
+                                {
+                                  icon: Workflow,
+                                  label: "Run full 2B reconciliation",
+                                  sub: "Heavy · all suppliers · period workbook",
+                                  onClick: () =>
+                                    askRiko("Run GSTR-2B reconciliation for May 2026"),
+                                },
+                              ]}
+                            />
+                          </span>
                         </td>
                       </tr>
                     );

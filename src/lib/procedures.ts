@@ -1060,6 +1060,386 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "render", title: "Rendering 1-page brief", order: 6, kind: "render" },
     ],
   },
+
+  /* ═══════════════════════════════════════════════════════════════
+     Addendum E — GST / TDS / Bank Recon / Day Book / Reports
+     agentic sweep. 8 new procedures across compliance + audit +
+     CAS + FP&A so every operational screen has procedures to
+     surface in its <AgentInResidence> quick-launch row.
+     ═══════════════════════════════════════════════════════════════ */
+
+  /* ─── GST (3 procedures) ─────────────────────────────────────── */
+  {
+    slug: "gstr-3b-summary-prep",
+    name: "GSTR-3B Summary Prep",
+    description:
+      "Pulls GSTR-2B + sales registers, drafts the filing-ready GSTR-3B summary with Output Tax, ITC Claimed, and Net Payable bridges. Hands you a workbook you can review and a 1-page memo your CA can sign.",
+    tags: ["GST", "Compliance", "Filing", "Monthly"],
+    practice: "compliance",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "gstin", label: "GSTIN", required: true, accepts: "tally", tally_resolved: "27ABCDE1234F1Z5" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "gstr3b_workbook",
+        label: "GSTR-3B Summary Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "OUTPUT TAX", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "ITC CLAIMED", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "NET PAYABLE", color_group: "teal", order: 5, sheet_purpose: "primary_statement" },
+            { name: "RECON 2B vs 3B", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "filing_memo", label: "GSTR-3B Filing Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "resolve_period", title: "Resolving period + filing deadline", order: 1, kind: "compute" },
+      { step_key: "pull_sales", title: "Pulling sales registers (B2B + B2C)", order: 2, kind: "tally_pull" },
+      { step_key: "pull_2b", title: "Pulling latest GSTR-2B from portal", order: 3, kind: "tally_pull" },
+      { step_key: "compute_output_tax", title: "Computing output tax by rate slab", order: 4, kind: "compute" },
+      { step_key: "compute_itc", title: "Computing eligible ITC vs ineligible", order: 5, kind: "compute" },
+      { step_key: "compute_net", title: "Computing net payable (Output - ITC)", order: 6, kind: "compute" },
+      { step_key: "reconcile_2b_3b", title: "Reconciling against 2B match results", order: 7, kind: "compute" },
+      { step_key: "render_xlsx", title: "Rendering GSTR-3B workbook", order: 8, kind: "render" },
+      { step_key: "render_docx", title: "Rendering filing memo", order: 9, kind: "render" },
+    ],
+  },
+  {
+    slug: "gstr-1-outward-prep",
+    name: "GSTR-1 Outward Supplies Prep",
+    description:
+      "Pulls sales invoices and maps them to GSTR-1 schedules — B2B, B2C, CDNR, HSN, exports. Drafts the filing-ready workbook with the per-schedule totals tied back to your books.",
+    tags: ["GST", "Compliance", "Filing", "Monthly"],
+    practice: "compliance",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "gstin", label: "GSTIN", required: true, accepts: "tally", tally_resolved: "27ABCDE1234F1Z5" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "gstr1_workbook",
+        label: "GSTR-1 Outward Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "B2B", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "B2C", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "CDNR", color_group: "amber", order: 5, sheet_purpose: "supporting" },
+            { name: "HSN", color_group: "green", order: 6, sheet_purpose: "supporting" },
+            { name: "EXPORTS", color_group: "purple", order: 7, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 8, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "resolve_period", title: "Resolving period boundaries", order: 1, kind: "compute" },
+      { step_key: "pull_sales", title: "Pulling sales invoices from Tally", order: 2, kind: "tally_pull" },
+      { step_key: "classify", title: "Classifying B2B / B2C / CDNR / Exports", order: 3, kind: "compute" },
+      { step_key: "map_hsn", title: "Mapping HSN codes per line", order: 4, kind: "compute" },
+      { step_key: "tie_out", title: "Tying schedules back to sales register", order: 5, kind: "compute" },
+      { step_key: "render_xlsx", title: "Rendering GSTR-1 workbook", order: 6, kind: "render" },
+    ],
+  },
+  {
+    slug: "vendor-gstin-validation",
+    name: "Vendor GSTIN Validation",
+    description:
+      "Cross-checks every vendor GSTIN in Tally against the GST portal master. Flags mismatches, suggests corrections, lists vendors with no GSTIN where one is required.",
+    tags: ["GST", "Compliance", "Vendor", "Audit"],
+    practice: "compliance",
+    tier: 2,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "validation_workbook",
+        label: "Vendor GSTIN Validation",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "VALID", color_group: "green", order: 3, sheet_purpose: "supporting" },
+            { name: "INVALID", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "SUGGESTED CORRECTIONS", color_group: "purple", order: 5, sheet_purpose: "primary_statement" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull_vendors", title: "Pulling vendor master from Tally", order: 1, kind: "tally_pull" },
+      { step_key: "fetch_portal", title: "Fetching live status from GST portal", order: 2, kind: "tally_pull" },
+      { step_key: "compare", title: "Comparing Tally vs portal", order: 3, kind: "compute" },
+      { step_key: "draft_corrections", title: "Drafting suggested corrections", order: 4, kind: "compose" },
+      { step_key: "render", title: "Rendering validation workbook", order: 5, kind: "render" },
+    ],
+  },
+
+  /* ─── TDS (2 procedures) ─────────────────────────────────────── */
+  {
+    slug: "quick-tds-return",
+    name: "Quick TDS Return Filing",
+    description:
+      "Validates the quarter's TDS deductions, generates a filing-ready 24Q / 26Q / 27Q draft, prepares challan info, and surfaces tie-outs against your books. One click + one confirm.",
+    tags: ["TDS", "Compliance", "Filing", "Quarterly"],
+    practice: "compliance",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "quarter", label: "Quarter", required: true, accepts: "value", tally_resolved: "Q4 FY 2025-26" },
+      { slot_key: "form", label: "Form", required: true, accepts: "value", tally_resolved: "24Q (salary)", hint: "24Q / 26Q / 27Q" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "tds_return_workbook",
+        label: "TDS Return Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "SECTIONS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "DEDUCTEES", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "CHALLAN", color_group: "purple", order: 5, sheet_purpose: "primary_statement" },
+            { name: "VALIDATIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "filing_draft", label: "Filing Draft", type: "pdf" },
+    ],
+    step_plan: [
+      { step_key: "resolve_quarter", title: "Resolving quarter boundaries", order: 1, kind: "compute" },
+      { step_key: "pull_deductions", title: "Pulling deductions by section", order: 2, kind: "tally_pull" },
+      { step_key: "validate_pans", title: "Validating deductee PANs", order: 3, kind: "compute" },
+      { step_key: "build_challan", title: "Building challan-wise summary", order: 4, kind: "compute" },
+      { step_key: "tie_out", title: "Tying back to TDS ledger", order: 5, kind: "compute" },
+      { step_key: "render_xlsx", title: "Rendering TDS return workbook", order: 6, kind: "render" },
+      { step_key: "render_pdf", title: "Rendering filing draft", order: 7, kind: "render" },
+    ],
+  },
+  {
+    slug: "batch-form-16a",
+    name: "Batch Form 16A Issuance",
+    description:
+      "Generates Form 16A certificates for every deductee in the quarter, ready to dispatch. Includes per-deductee certificate + bulk ZIP for email or download.",
+    tags: ["TDS", "Compliance", "Certificate", "Quarterly"],
+    practice: "compliance",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "quarter", label: "Quarter", required: true, accepts: "value", tally_resolved: "Q4 FY 2025-26" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "form_16a_workbook",
+        label: "Form 16A Batch Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "CERTIFICATES", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull_deductees", title: "Pulling all deductees in the quarter", order: 1, kind: "tally_pull" },
+      { step_key: "compile_certs", title: "Compiling per-deductee certificate data", order: 2, kind: "compute" },
+      { step_key: "validate", title: "Validating Form 16A formatting", order: 3, kind: "compute" },
+      { step_key: "render", title: "Rendering batch workbook + certificates", order: 4, kind: "render" },
+    ],
+  },
+
+  /* ─── Bank Recon (2 procedures) ──────────────────────────────── */
+  {
+    slug: "quick-post-adjustments",
+    name: "Quick Post Bank Adjustments",
+    description:
+      "Auto-detects bank entries safe to post (matched UTR + amount, under your floor). Drafts the voucher batch, surfaces what was skipped and why, and hands you the proposal — review and approve in one go.",
+    tags: ["Bank", "Recon", "CAS", "Vouchers"],
+    practice: "cas",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "bank_ledger", label: "Bank ledger", required: true, accepts: "tally", tally_resolved: "HDFC Current 4521" },
+      { slot_key: "auto_threshold", label: "Auto-post threshold", required: false, accepts: "value", tally_resolved: "₹5L (default)" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "adjustments_workbook",
+        label: "Proposed Adjustments Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "PROPOSED VOUCHERS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "SKIPPED", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull_unmatched", title: "Pulling unmatched bank entries", order: 1, kind: "tally_pull" },
+      { step_key: "score_safety", title: "Scoring auto-post safety per entry", order: 2, kind: "compute" },
+      { step_key: "draft_vouchers", title: "Drafting voucher proposals", order: 3, kind: "compose" },
+      { step_key: "compile_skipped", title: "Compiling skipped + reasons", order: 4, kind: "compute" },
+      { step_key: "render", title: "Rendering adjustments workbook", order: 5, kind: "render" },
+    ],
+  },
+  {
+    slug: "multi-bank-treasury",
+    name: "Multi-Bank Treasury Snapshot",
+    description:
+      "Daily treasury position across every bank — HDFC, ICICI, Axis, Kotak. Today's receipts, tomorrow's payables, week-ahead forecast. The single number that tells you whether you're solvent today.",
+    tags: ["Bank", "Treasury", "CAS", "Daily"],
+    practice: "cas",
+    tier: 2,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "as_of", label: "As-of date", required: true, accepts: "value", tally_resolved: "Today (26 May 2026)" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "treasury_workbook",
+        label: "Treasury Snapshot Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "PER BANK", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "RECEIPTS TODAY", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "PAYABLES TODAY", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "WEEK FORECAST", color_group: "purple", order: 6, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull_balances", title: "Pulling balances across banks", order: 1, kind: "tally_pull" },
+      { step_key: "pull_today_in", title: "Pulling today's confirmed receipts", order: 2, kind: "tally_pull" },
+      { step_key: "pull_today_out", title: "Pulling today's confirmed payables", order: 3, kind: "tally_pull" },
+      { step_key: "forecast_week", title: "Forecasting the 7d window", order: 4, kind: "compute" },
+      { step_key: "render", title: "Rendering treasury snapshot", order: 5, kind: "render" },
+    ],
+  },
+
+  /* ─── Day Book (1 procedure) ─────────────────────────────────── */
+  {
+    slug: "voucher-anomaly-scan",
+    name: "Voucher Anomaly Scan",
+    description:
+      "Sweeps recent vouchers for duplicates, outliers, and missing-GST entries. Flags only what looks unusual against this party's own history — not generic rule-breaks.",
+    tags: ["Audit", "Vouchers", "Day Book", "Weekly"],
+    practice: "audit",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "lookback", label: "Lookback window", required: false, accepts: "value", tally_resolved: "Last 7 days (default)" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "anomaly_workbook",
+        label: "Voucher Anomaly Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "DUPLICATES", color_group: "amber", order: 3, sheet_purpose: "review_only" },
+            { name: "OUTLIERS", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "GST GAPS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+            { name: "RULES APPLIED", color_group: "green", order: 6, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "anomaly_memo", label: "Anomaly Summary Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_vouchers", title: "Pulling vouchers in lookback window", order: 1, kind: "tally_pull" },
+      { step_key: "detect_duplicates", title: "Detecting duplicate entries", order: 2, kind: "compute" },
+      { step_key: "detect_outliers", title: "Detecting per-party amount outliers", order: 3, kind: "compute" },
+      { step_key: "check_gst", title: "Checking missing GST tags", order: 4, kind: "compute" },
+      { step_key: "draft_memo", title: "Drafting anomaly summary memo", order: 5, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering anomaly workbook", order: 6, kind: "render" },
+      { step_key: "render_docx", title: "Rendering memo", order: 7, kind: "render" },
+    ],
+  },
+
+  /* ─── Reports (1 procedure) ──────────────────────────────────── */
+  {
+    slug: "report-consistency-audit",
+    name: "Report Consistency Audit",
+    description:
+      "Cross-checks P&L vs MIS for COGS, OpEx, EBITDA, and revenue lines. Flags discrepancies above a delta threshold and tells you which underlying report is likely correct.",
+    tags: ["Reports", "Audit", "FP&A", "Monthly"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "delta_threshold", label: "Delta threshold", required: false, accepts: "value", tally_resolved: "₹25K (default)" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "audit_workbook",
+        label: "Report Consistency Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "FLAGGED LINES", color_group: "amber", order: 3, sheet_purpose: "review_only" },
+            { name: "TIE-OUTS", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "audit_memo", label: "Audit Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_pnl", title: "Pulling P&L for the period", order: 1, kind: "tally_pull" },
+      { step_key: "pull_mis", title: "Pulling MIS for the period", order: 2, kind: "tally_pull" },
+      { step_key: "compare", title: "Comparing line-by-line", order: 3, kind: "compute" },
+      { step_key: "score_flags", title: "Scoring flagged lines by impact", order: 4, kind: "compute" },
+      { step_key: "draft_memo", title: "Drafting 1-page audit memo", order: 5, kind: "compose" },
+      { step_key: "render_xlsx", title: "Rendering audit workbook", order: 6, kind: "render" },
+      { step_key: "render_docx", title: "Rendering audit memo", order: 7, kind: "render" },
+    ],
+  },
+
   {
     slug: "custom",
     name: "Custom Procedure",
@@ -1589,6 +1969,195 @@ export const JOBS: Job[] = [
       { step_key: "score_risk", title: "Scoring churn risk vs customer's own median cadence", state: "done", reasoning: "Median cadence drifted from 30d to 42d. Below the 'cadence break' threshold (60d) — flagged 'low-to-moderate', not 'high'." },
       { step_key: "draft_action", title: "Drafting suggested next action", state: "done" },
       { step_key: "render", title: "Rendering 1-page snapshot", state: "done" },
+    ],
+  },
+  /* ─── Addendum E sample jobs ─── */
+  {
+    id: "job-017",
+    procedure_slug: "gstr-3b-summary-prep",
+    procedure_name: "GSTR-3B Summary Prep",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "1h ago",
+    triggered_by: "user",
+    preview:
+      "Output tax ₹2.18L · ITC claimed ₹6.79L · Net refund eligible ₹4.61L · file by 20 Jun",
+    deliverables: [
+      { key: "gstr3b_workbook", label: "GSTR-3B Workbook", filename: "GSTR-3B-Summary-May-2026.xlsx", type: "xlsx", size_kb: 124 },
+      { key: "filing_memo", label: "Filing Memo", filename: "GSTR-3B-Memo-May-2026.docx", type: "docx", size_kb: 48 },
+    ],
+    summary_paragraph:
+      "May 2026 GSTR-3B summary is ready. Output tax of ₹2.18L vs ITC claimed of ₹6.79L results in a net refund position of ₹4.61L. 2B-to-3B reconciliation shows 3 partial-match invoices in the ITC claim — flagged in the RECON tab for review before filing on or before 20 Jun.",
+    key_results: [
+      { label: "Output Tax", value: "₹2,18,000" },
+      { label: "ITC Claimed", value: "₹6,79,000" },
+      { label: "Net Position", value: "₹4,61,000 refund" },
+      { label: "2B Match Rate", value: "97% (3 partial)" },
+    ],
+    assumptions: [
+      "I claimed ITC only on invoices that matched 2B by GSTIN + invoice + ±₹100. Partial matches I flagged for your review, didn't claim by default.",
+      "I excluded 2 self-invoices (reverse-charge) from the ITC claim — they need a separate eligibility check.",
+      "Refund position assumes the 3 partial matches resolve as full matches; if they don't, refund drops by roughly ₹47K.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "resolve_period", title: "Resolving period + filing deadline", state: "done" },
+      { step_key: "pull_sales", title: "Pulling sales registers", state: "done" },
+      { step_key: "pull_2b", title: "Pulling latest GSTR-2B from portal", state: "done" },
+      { step_key: "compute_output_tax", title: "Computing output tax by rate slab", state: "done" },
+      { step_key: "compute_itc", title: "Computing eligible ITC", state: "done", reasoning: "Matched 187 of 192 invoices fully. 3 partial-match on Sandalwood Suppliers (GSTIN typo on portal side); 2 self-invoice reverse-charge excluded per assumptions." },
+      { step_key: "compute_net", title: "Computing net payable", state: "done" },
+      { step_key: "reconcile_2b_3b", title: "Reconciling against 2B match results", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering GSTR-3B workbook", state: "done" },
+      { step_key: "render_docx", title: "Rendering filing memo", state: "done" },
+    ],
+  },
+  {
+    id: "job-018",
+    procedure_slug: "quick-tds-return",
+    procedure_name: "Quick TDS Return Filing",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "3h ago",
+    triggered_by: "user",
+    preview:
+      "Q4 FY 2025-26 · ₹2.3L deducted across 18 deductees · 3 PAN validation flags",
+    deliverables: [
+      { key: "tds_return_workbook", label: "TDS Return Workbook", filename: "TDS-Return-Q4-FY26.xlsx", type: "xlsx", size_kb: 86 },
+      { key: "filing_draft", label: "Filing Draft (Form 24Q)", filename: "Form-24Q-Q4-FY26.pdf", type: "pdf", size_kb: 142 },
+    ],
+    summary_paragraph:
+      "Q4 FY 2025-26 TDS return draft ready. ₹2.3L total deducted across 18 deductees, with section 192 (salary) the largest at ₹1.4L. 3 deductees have PAN validation issues — flagged in the VALIDATIONS tab. Filing window closes 31 May; recommended to resolve PAN flags before submission.",
+    key_results: [
+      { label: "Total TDS", value: "₹2,32,400" },
+      { label: "Deductees", value: "18" },
+      { label: "Sections", value: "192, 194Q, 194J, 194C, 194I" },
+      { label: "PAN flags", value: "3 need review" },
+    ],
+    assumptions: [
+      "I built section-wise summary using the Tally TDS ledger. If you've posted entries outside the TDS group, they won't show here — flag in chat if so.",
+      "PAN validation uses the format check only (10 chars · 4 letters + 5 digits + 1 letter). I can't verify against the Income Tax portal without the live integration.",
+      "Section 194Q crossed threshold on Reliance this quarter — first time this FY. Worth confirming the rate applied (0.1%) vs default (5%) is correct.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "resolve_quarter", title: "Resolving quarter boundaries", state: "done" },
+      { step_key: "pull_deductions", title: "Pulling deductions by section", state: "done" },
+      { step_key: "validate_pans", title: "Validating deductee PANs", state: "done", reasoning: "15 PANs valid format. 3 flagged: missing PAN on 2 (sub-₹50K payments — Form 27Q exempt), 1 format-invalid PAN on Rajesh Kumar (single 'O' instead of '0'?)." },
+      { step_key: "build_challan", title: "Building challan-wise summary", state: "done" },
+      { step_key: "tie_out", title: "Tying back to TDS ledger", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering TDS return workbook", state: "done" },
+      { step_key: "render_pdf", title: "Rendering filing draft", state: "done" },
+    ],
+  },
+  {
+    id: "job-019",
+    procedure_slug: "quick-post-adjustments",
+    procedure_name: "Quick Post Bank Adjustments",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "30m ago",
+    triggered_by: "user",
+    preview:
+      "8 voucher proposals · ₹6.4L total · under ₹5L floor · 15 entries skipped for your review",
+    deliverables: [
+      { key: "adjustments_workbook", label: "Proposed Adjustments", filename: "Bank-Adjustments-HDFC-4521.xlsx", type: "xlsx", size_kb: 64 },
+    ],
+    summary_paragraph:
+      "8 bank entries on HDFC 4521 are matched on UTR + amount and under your ₹5L auto-post floor — drafted as voucher proposals, ready to approve in one batch. 15 other unmatched entries need your review: 1 high-value ₹12.4L credit with no matching invoice, 5 small bank charges (auto-postable but the auto-charges rule isn't ON), and 9 partial-match candidates.",
+    key_results: [
+      { label: "Auto-post ready", value: "8 entries · ₹6,42,000" },
+      { label: "Needs review", value: "15 entries · ₹15,80,000" },
+      { label: "High-value flag", value: "₹12.4L credit (no match)" },
+    ],
+    assumptions: [
+      "I auto-flagged for posting only entries with: UTR match + amount within ₹1 + party identified in the past 90d of voucher history. Anything outside this triple-match I left for your review.",
+      "The ₹5L floor is your config from last quarter — change in Edit details if it should be different for this batch.",
+      "5 bank charges under ₹500 are auto-postable per your default but the AUTO_CHARGES rule is OFF — surfaced in SKIPPED tab so you can decide if it should be ON globally.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_unmatched", title: "Pulling unmatched bank entries", state: "done" },
+      { step_key: "score_safety", title: "Scoring auto-post safety per entry", state: "done", reasoning: "8 entries scored 10/10 (triple-match). 7 scored 5-7 (partial). 8 scored ≤4 (need investigation)." },
+      { step_key: "draft_vouchers", title: "Drafting voucher proposals", state: "done" },
+      { step_key: "compile_skipped", title: "Compiling skipped + reasons", state: "done" },
+      { step_key: "render", title: "Rendering adjustments workbook", state: "done" },
+    ],
+  },
+  {
+    id: "job-020",
+    procedure_slug: "voucher-anomaly-scan",
+    procedure_name: "Voucher Anomaly Scan",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "2h ago",
+    triggered_by: "schedule",
+    preview:
+      "3 anomalies flagged from 214 vouchers · 1 duplicate · 1 outlier · 5 GST gaps",
+    deliverables: [
+      { key: "anomaly_workbook", label: "Anomaly Workbook", filename: "Voucher-Anomalies-22-May.xlsx", type: "xlsx", size_kb: 52 },
+      { key: "anomaly_memo", label: "Anomaly Memo", filename: "Voucher-Anomalies-Memo.docx", type: "docx", size_kb: 24 },
+    ],
+    summary_paragraph:
+      "Scanned 214 vouchers from the last 7 days. 1 likely duplicate (Nykaa INV-2841 ₹5.24L appearing twice on 22-May), 1 amount outlier (Paytm ₹2.1L receipt on 22-May vs their typical ₹50-80K range), 5 sales vouchers missing GST tag (₹18.4L cumulative — fix before next filing). No payment-cycle issues this week.",
+    key_results: [
+      { label: "Vouchers scanned", value: "214" },
+      { label: "Duplicates", value: "1 (Nykaa INV-2841)" },
+      { label: "Amount outliers", value: "1 (Paytm ₹2.1L)" },
+      { label: "GST tag missing", value: "5 vouchers · ₹18.4L" },
+    ],
+    assumptions: [
+      "Duplicate detection: same party + amount within ±10% + within 7 days of each other. Catches re-entry slips, won't catch deliberately-split entries.",
+      "Outliers use rolling 90-day per-party mean with 2σ threshold. Paytm's 90d mean is ₹64K so ₹2.1L is ~3.3σ — worth a check.",
+      "GST-gap check: sales vouchers without a CGST/SGST/IGST ledger line where the party is GSTIN-registered. Doesn't flag composition dealers correctly yet — that's on the roadmap.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_vouchers", title: "Pulling vouchers in lookback window", state: "done" },
+      { step_key: "detect_duplicates", title: "Detecting duplicate entries", state: "done", reasoning: "Nykaa INV-2841 ₹5.24L posted at 09:14 and 09:23 on 22-May — both by Sunil. Likely re-entry after a save error, not deliberate." },
+      { step_key: "detect_outliers", title: "Detecting per-party amount outliers", state: "done" },
+      { step_key: "check_gst", title: "Checking missing GST tags", state: "done" },
+      { step_key: "draft_memo", title: "Drafting anomaly summary memo", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering anomaly workbook", state: "done" },
+      { step_key: "render_docx", title: "Rendering memo", state: "done" },
+    ],
+  },
+  {
+    id: "job-021",
+    procedure_slug: "report-consistency-audit",
+    procedure_name: "Report Consistency Audit",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "5h ago",
+    triggered_by: "user",
+    preview:
+      "P&L vs MIS · 1 flagged line (COGS ₹50K delta) · 3 tie-outs clean",
+    deliverables: [
+      { key: "audit_workbook", label: "Consistency Audit", filename: "Report-Consistency-May-2026.xlsx", type: "xlsx", size_kb: 42 },
+      { key: "audit_memo", label: "Audit Memo", filename: "Consistency-Audit-Memo.docx", type: "docx", size_kb: 22 },
+    ],
+    summary_paragraph:
+      "Cross-checked P&L vs MIS for May 2026. Revenue, gross profit, OpEx, and EBITDA all tie. COGS shows a ₹50K delta — MIS uses inventory valuation as-of month-end whereas P&L uses moving average, which can drift on months with significant inventory turnover (like May's Holi Edition campaign). MIS is correct; P&L COGS understated by ₹50K.",
+    key_results: [
+      { label: "Lines checked", value: "12 (Revenue, GP, OpEx, EBITDA, etc)" },
+      { label: "Tie-outs clean", value: "11 of 12" },
+      { label: "Delta flagged", value: "COGS ₹50K (MIS > P&L)" },
+      { label: "Likely correct", value: "MIS (month-end inventory)" },
+    ],
+    assumptions: [
+      "Delta threshold defaulted to ₹25K. Anything under that I considered tie-out clean, even if there's a rounding gap.",
+      "When MIS and P&L diverge, I picked the source whose calculation is more rigorous for the specific line (inventory-driven lines lean MIS, accrual-driven lean P&L). Override in Edit details if you want a different default.",
+      "I didn't run consistency against Cash Flow this month — depends on Bank Recon being current, and that was 1d old at scan time. Re-run after Bank Recon closes for May.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_pnl", title: "Pulling P&L for the period", state: "done" },
+      { step_key: "pull_mis", title: "Pulling MIS for the period", state: "done" },
+      { step_key: "compare", title: "Comparing line-by-line", state: "done", reasoning: "12 lines checked. 11 within ₹25K threshold. COGS off by ₹50K — MIS at ₹4.42Cr vs P&L at ₹4.37Cr." },
+      { step_key: "score_flags", title: "Scoring flagged lines by impact", state: "done" },
+      { step_key: "draft_memo", title: "Drafting 1-page audit memo", state: "done" },
+      { step_key: "render_xlsx", title: "Rendering audit workbook", state: "done" },
+      { step_key: "render_docx", title: "Rendering audit memo", state: "done" },
     ],
   },
 ];

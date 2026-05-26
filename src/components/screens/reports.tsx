@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { R, K, fL, fCr, RECEIVABLES } from "@/lib/data";
 import { ComplianceCalendar } from "@/components/ui/compliance-calendar";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 
 /* ── Report template data ── */
 const REPORT_TEMPLATES = [
@@ -22,6 +23,8 @@ const REPORT_TEMPLATES = [
     desc: "Complete financial snapshot for your CA",
     audience: "CA \u2192 Client",
     formats: ["PDF", "Excel", "WhatsApp"],
+    lastDelivered: "4h ago",
+    freshness: "fresh" as const,
   },
   {
     id: "pnl",
@@ -30,6 +33,8 @@ const REPORT_TEMPLATES = [
     desc: "Revenue to EBITDA with D2C unit economics",
     audience: "Founder/CFO",
     formats: ["PDF", "Excel"],
+    lastDelivered: "1d ago",
+    freshness: "fresh" as const,
   },
   {
     id: "receivables",
@@ -38,6 +43,8 @@ const REPORT_TEMPLATES = [
     desc: "Who owes you, how long, and priority ranking",
     audience: "Sales/Ops",
     formats: ["Excel", "PDF", "WhatsApp"],
+    lastDelivered: "3d ago",
+    freshness: "ageing" as const,
   },
   {
     id: "investor",
@@ -46,6 +53,8 @@ const REPORT_TEMPLATES = [
     desc: "Fundable metrics for investor communication",
     audience: "Founder \u2192 Investors",
     formats: ["PDF", "PPTX"],
+    lastDelivered: "12d ago",
+    freshness: "stale" as const,
   },
   {
     id: "gst",
@@ -54,6 +63,8 @@ const REPORT_TEMPLATES = [
     desc: "ITC reconciliation and filing readiness",
     audience: "CA/Compliance",
     formats: ["PDF", "Excel"],
+    lastDelivered: "7d ago",
+    freshness: "ageing" as const,
   },
   {
     id: "board",
@@ -62,8 +73,20 @@ const REPORT_TEMPLATES = [
     desc: "Quarterly board presentation with financials",
     audience: "Founder \u2192 Board",
     formats: ["PDF", "PPTX"],
+    lastDelivered: "32d ago",
+    freshness: "stale" as const,
   },
 ];
+
+/* \u2500\u2500 Freshness chip metadata (Addendum E) \u2500\u2500 */
+const FRESHNESS_META: Record<
+  "fresh" | "ageing" | "stale",
+  { color: string; label: string }
+> = {
+  fresh: { color: "var(--green)", label: "Fresh" },
+  ageing: { color: "var(--orange)", label: "Ageing" },
+  stale: { color: "var(--red)", label: "Stale" },
+};
 
 /* ── Scheduled reports data ── */
 const SCHEDULED_REPORTS = [
@@ -669,6 +692,26 @@ export function ReportsScreen() {
         <ComplianceCalendar />
       </div>
 
+      {/* Reports agent strip — Addendum E */}
+      <div className="mb-6">
+        <AgentInResidence
+          config={{
+            header: {
+              icon: "📊",
+              title: "Reports agent",
+              subtitle:
+                "May MIS aging 4h · GST refund window closes 20 Jun · P&L vs MIS shows ₹50K delta · Rajesh waiting on Apr approval",
+            },
+            proposalIds: ["p-rep-001", "p-rep-002", "p-rep-003", "p-tri-004"],
+            procedureSlugs: [
+              "report-consistency-audit",
+              "monthly-mis",
+              "gstr-3b-summary-prep",
+            ],
+          }}
+        />
+      </div>
+
       {/* Report Templates Grid */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
@@ -690,7 +733,23 @@ export function ReportsScreen() {
                   : "1px solid var(--border)",
               }}
             >
-              <span className="text-2xl">{report.emoji}</span>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-2xl">{report.emoji}</span>
+                {/* Freshness chip — Addendum E. Tells the founder
+                    which reports are stale at a glance. */}
+                <span
+                  className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full"
+                  style={{
+                    color: FRESHNESS_META[report.freshness].color,
+                    background: `color-mix(in srgb, ${FRESHNESS_META[report.freshness].color} 12%, transparent)`,
+                    border: `1px solid color-mix(in srgb, ${FRESHNESS_META[report.freshness].color} 28%, transparent)`,
+                  }}
+                  title={`${FRESHNESS_META[report.freshness].label} · last delivered ${report.lastDelivered}`}
+                >
+                  <Clock size={9} />
+                  {report.lastDelivered}
+                </span>
+              </div>
               <p
                 className="text-sm font-bold mt-2"
                 style={{ color: "var(--text-1)" }}

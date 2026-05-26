@@ -434,6 +434,70 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
     case "WRITE-OFF QUEUE":
       return <WriteOffQueueSheet />;
 
+    // Addendum E: GST sheets
+    case "OUTPUT TAX":
+      return <GstOutputTaxSheet />;
+    case "ITC CLAIMED":
+      return <GstItcClaimedSheet />;
+    case "NET PAYABLE":
+      return <GstNetPayableSheet />;
+    case "RECON 2B VS 3B":
+      return <GstRecon2bvs3bSheet />;
+    case "B2B":
+      return <Gstr1B2bSheet />;
+    case "B2C":
+      return <Gstr1B2cSheet />;
+    case "CDNR":
+      return <Gstr1CdnrSheet />;
+    case "HSN":
+      return <Gstr1HsnSheet />;
+    case "EXPORTS":
+      return <Gstr1ExportsSheet />;
+    case "VALID":
+      return <VendorGstinValidSheet />;
+    case "INVALID":
+      return <VendorGstinInvalidSheet />;
+    case "SUGGESTED CORRECTIONS":
+      return <VendorGstinCorrectionsSheet />;
+
+    // Addendum E: TDS sheets
+    case "SECTIONS":
+      return <TdsSectionsSheet />;
+    case "DEDUCTEES":
+      return <TdsDeducteesSheet />;
+    case "CHALLAN":
+      return <TdsChallanSheet />;
+    case "VALIDATIONS":
+      return <TdsValidationsSheet />;
+    case "CERTIFICATES":
+      return <Form16aCertificatesSheet />;
+
+    // Addendum E: Bank Recon sheets
+    case "SKIPPED":
+      return <BankAdjustmentsSkippedSheet />;
+    case "PER BANK":
+      return <TreasuryPerBankSheet />;
+    case "RECEIPTS TODAY":
+      return <TreasuryReceiptsTodaySheet />;
+    case "PAYABLES TODAY":
+      return <TreasuryPayablesTodaySheet />;
+    case "WEEK FORECAST":
+      return <TreasuryWeekForecastSheet />;
+
+    // Addendum E: Voucher Anomaly Scan sheets
+    case "DUPLICATES":
+      return <VoucherDuplicatesSheet />;
+    case "OUTLIERS":
+      return <VoucherOutliersSheet />;
+    case "GST GAPS":
+      return <VoucherGstGapsSheet />;
+    case "RULES APPLIED":
+      return <VoucherRulesAppliedSheet />;
+
+    // Addendum E: Report Consistency Audit sheets
+    case "FLAGGED LINES":
+      return <ReportFlaggedLinesSheet />;
+
     case "ASSUMPTIONS":
       return <AssumptionsSheet job={job} />;
 
@@ -2194,8 +2258,694 @@ function SuggestedActionsSheet() {
 }
 
 /* ═════════════════════════════════════════════════════════════
-   DOCX MEMO PREVIEW (used for docx deliverables)
+   Addendum E sheet renderers
+   GST · TDS · Bank Recon · Day Book · Reports
    ═════════════════════════════════════════════════════════════ */
+
+/* ─── GSTR-3B Summary Prep ─── */
+function GstOutputTaxSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Output Tax · May 2026"
+        subtitle="By rate slab · CGST + SGST + IGST breakdown"
+      />
+      <DataTable
+        headers={["Rate slab", "Taxable value", "CGST", "SGST", "IGST", "Total tax"]}
+        rightAlign={[1, 2, 3, 4, 5]}
+        rows={[
+          ["18% (regular)", "₹62,40,000", "₹5,61,600", "₹5,61,600", "₹0", "₹11,23,200"],
+          ["18% (interstate)", "₹18,20,000", "₹0", "₹0", "₹3,27,600", "₹3,27,600"],
+          ["12% (essentials)", "₹4,80,000", "₹28,800", "₹28,800", "₹0", "₹57,600"],
+          ["5% (FMCG)", "₹2,40,000", "₹6,000", "₹6,000", "₹0", "₹12,000"],
+          ["0% (exports)", "₹64,00,000", "₹0", "₹0", "₹0", "₹0"],
+        ]}
+      />
+      <TotalRow label="Total output tax" value="₹2,18,400" />
+    </div>
+  );
+}
+
+function GstItcClaimedSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="ITC Claimed · May 2026"
+        subtitle="Matched against GSTR-2B · partial matches flagged"
+      />
+      <DataTable
+        headers={["Source", "Invoices", "CGST", "SGST", "IGST", "Total ITC"]}
+        rightAlign={[1, 2, 3, 4, 5]}
+        rows={[
+          ["B2B regular (matched)", "187", "₹2,98,400", "₹2,98,400", "₹0", "₹5,96,800"],
+          ["Imports (paid IGST)", "8", "₹0", "₹0", "₹62,400", "₹62,400"],
+          ["Reverse charge (eligible)", "4", "₹10,000", "₹10,000", "₹0", "₹20,000"],
+          [
+            { value: "B2B partial-match (held)", tone: "warn" },
+            { value: "3", tone: "warn" },
+            { value: "₹8,400", tone: "warn" },
+            { value: "₹8,400", tone: "warn" },
+            { value: "₹0", tone: "warn" },
+            { value: "₹16,800", tone: "warn" },
+          ],
+        ]}
+      />
+      <TotalRow label="Total ITC claimed" value="₹6,79,200" tone="good" />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Partial matches (Sandalwood Suppliers 3 invoices) held back pending vendor confirmation.
+      </p>
+    </div>
+  );
+}
+
+function GstNetPayableSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Net Payable · May 2026"
+        subtitle="Output tax − ITC claimed = net position"
+      />
+      <DataTable
+        headers={["Line", "Amount"]}
+        rightAlign={[1]}
+        rows={[
+          ["Output tax (Output > ITC = pay)", "₹2,18,400"],
+          ["ITC claimed", "− ₹6,79,200"],
+          [{ value: "Net refund eligible", tone: "good" }, { value: "₹4,60,800", tone: "good" }],
+        ]}
+      />
+      <TotalRow label="Net position" value="₹4,60,800 refund" tone="good" />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Refund window: file Form RFD-01 within 2 years of period end. File 3B first, refund claim after.
+      </p>
+    </div>
+  );
+}
+
+function GstRecon2bvs3bSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="2B vs 3B Reconciliation"
+        subtitle="Tying our ITC claim back to portal's 2B match results"
+      />
+      <DataTable
+        headers={["Match status", "Invoices", "ITC value", "% of claim"]}
+        rightAlign={[1, 2, 3]}
+        rows={[
+          [{ value: "Fully matched", tone: "good" }, "187", "₹5,96,800", "88%"],
+          ["Imports + reverse-charge", "12", "₹82,400", "12%"],
+          [{ value: "Partial-match (held)", tone: "warn" }, "3", "₹16,800", "Held"],
+          [{ value: "Unmatched (excluded)", tone: "bad" }, "2", "₹4,200", "0%"],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+        <strong>Partial matches:</strong> Sandalwood Suppliers GSTIN on portal appears slightly different (typo in supplier's portal entry). Following up before file.
+      </p>
+      <p className="text-[10.5px] mt-2" style={{ color: "var(--text-3)" }}>
+        <strong>Unmatched:</strong> 2 invoices ≤₹500 from cash-and-carry vendors who haven't uploaded GSTR-1. Excluded from claim per safety policy.
+      </p>
+    </div>
+  );
+}
+
+/* ─── GSTR-1 Outward Supplies Prep ─── */
+function Gstr1B2bSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="B2B · 142 invoices"
+        subtitle="Sales to registered businesses · CGST + SGST or IGST"
+      />
+      <DataTable
+        headers={["Customer", "GSTIN", "Invoices", "Taxable value", "Total tax"]}
+        rightAlign={[2, 3, 4]}
+        rows={[
+          ["Nykaa E-Retail", "27ABCNK1234N1Z5", "38", "₹52,40,000", "₹9,43,200"],
+          ["Smytten Pvt Ltd", "27ABSMY5678S1Z2", "24", "₹38,60,000", "₹6,94,800"],
+          ["Reliance Retail", "27AABCR8910R1Z9", "18", "₹28,40,000", "₹5,11,200"],
+          ["Maharashtra-Pune-Premium", "27ABCMH3456P1Z4", "12", "₹18,20,000", "₹3,27,600"],
+          ["Amazon India Pvt Ltd", "29AABCA8765A1Z8", "8", "₹14,80,000", "₹2,66,400"],
+          ["+ 137 more customers", "—", "42", "₹26,00,000", "₹4,68,000"],
+        ]}
+      />
+      <TotalRow label="Total B2B" value="₹1,78,40,000 · ₹32,11,200 tax" />
+    </div>
+  );
+}
+
+function Gstr1B2cSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="B2C · 38 invoices"
+        subtitle="Sales to unregistered persons · CGST + SGST or IGST"
+      />
+      <DataTable
+        headers={["State", "Place of supply", "Invoices", "Taxable value", "Total tax"]}
+        rightAlign={[2, 3, 4]}
+        rows={[
+          ["Maharashtra (intra)", "Mumbai · Pune · Nagpur", "24", "₹58,40,000", "₹10,51,200"],
+          ["Delhi (inter)", "Delhi NCR", "8", "₹14,20,000", "₹2,55,600"],
+          ["Karnataka (inter)", "Bengaluru", "4", "₹6,80,000", "₹1,22,400"],
+          ["Tamil Nadu (inter)", "Chennai", "2", "₹4,60,000", "₹82,800"],
+        ]}
+      />
+      <TotalRow label="Total B2C" value="₹84,00,000 · ₹15,12,000 tax" />
+    </div>
+  );
+}
+
+function Gstr1CdnrSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="CDNR · Credit + Debit Notes"
+        subtitle="Adjustments to prior invoices · 0 this period"
+      />
+      <DataTable
+        headers={["Note type", "Reference invoice", "Reason", "Amount"]}
+        rightAlign={[3]}
+        rows={[
+          ["—", "No credit / debit notes posted this period", "—", "—"],
+        ]}
+      />
+    </div>
+  );
+}
+
+function Gstr1HsnSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="HSN Summary · By code"
+        subtitle="Required for filers above ₹1.5Cr aggregate turnover"
+      />
+      <DataTable
+        headers={["HSN", "Description", "UQC", "Quantity", "Value", "Tax"]}
+        rightAlign={[3, 4, 5]}
+        rows={[
+          ["340119", "Skin soap / body wash", "PCS", "12,400", "₹62,40,000", "₹11,23,200"],
+          ["330499", "Beauty preparations · attars", "PCS", "3,200", "₹18,20,000", "₹3,27,600"],
+          ["330741", "Pre-shave preparations", "PCS", "4,800", "₹4,80,000", "₹57,600"],
+          ["330510", "Hair care · shampoos", "BTL", "1,600", "₹2,40,000", "₹12,000"],
+          ["—", "Export to UAE + Singapore", "PCS", "8,400", "₹64,00,000", "₹0"],
+        ]}
+      />
+      <TotalRow label="Total HSN value" value="₹1,51,80,000" />
+    </div>
+  );
+}
+
+function Gstr1ExportsSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Exports · 12 invoices · ₹64L"
+        subtitle="0% rated · LUT bond on file · refund eligible on inputs"
+      />
+      <DataTable
+        headers={["Destination", "Invoices", "Value", "LUT ref", "Status"]}
+        rightAlign={[1, 2]}
+        rows={[
+          ["UAE (Dubai)", "8", "₹48,40,000", "LUT-2026-001", "Cleared"],
+          ["Singapore", "3", "₹12,80,000", "LUT-2026-001", "Cleared"],
+          ["Saudi Arabia", "1", "₹2,80,000", "LUT-2026-001", "In transit"],
+        ]}
+      />
+      <TotalRow label="Total exports" value="₹64,00,000 · 0% tax" />
+    </div>
+  );
+}
+
+/* ─── Vendor GSTIN Validation ─── */
+function VendorGstinValidSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Valid · 47 vendors"
+        subtitle="GSTIN matches portal master · active status · no flags"
+      />
+      <DataTable
+        headers={["Vendor", "GSTIN", "Portal status", "Last invoice"]}
+        rows={[
+          ["Pinehill Construction", "27AABCP1234C1Z5", { value: "Active", tone: "good" }, "12 May 2026"],
+          ["BoxFit Logistics", "27AABCB5678B1Z2", { value: "Active", tone: "good" }, "18 May 2026"],
+          ["Razorpay Software", "27AABCR8901R1Z9", { value: "Active", tone: "good" }, "20 May 2026"],
+          ["+ 44 more vendors", "—", { value: "Active", tone: "good" }, "Various"],
+        ]}
+      />
+    </div>
+  );
+}
+
+function VendorGstinInvalidSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Invalid · 5 vendors flagged"
+        subtitle="Format issues, portal status mismatches, or wrong legal name"
+      />
+      <DataTable
+        headers={["Vendor", "GSTIN in Tally", "Issue", "Severity"]}
+        rows={[
+          ["Sandalwood Suppliers", "27AB CDE 1234 F1Z 5", { value: "Format invalid (spaces)", tone: "warn" }, { value: "Medium", tone: "warn" }],
+          ["Maharashtra Distributors", "27ABCDE9999A1Z3", { value: "Portal status: Cancelled", tone: "bad" }, { value: "High", tone: "bad" }],
+          ["Punjab Trading Co", "03ABCDE1234F1Z5", { value: "Legal name mismatch", tone: "bad" }, { value: "High", tone: "bad" }],
+          ["Kerala Spice Mart", "32ABCDE5678F1Z9", { value: "Format invalid (12 chars)", tone: "warn" }, { value: "Medium", tone: "warn" }],
+          ["Local Print Shop", "—", { value: "No GSTIN on file", tone: "warn" }, { value: "Low (sub-₹50K)", tone: "warn" }],
+        ]}
+      />
+    </div>
+  );
+}
+
+function VendorGstinCorrectionsSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Suggested Corrections"
+        subtitle="Action items to clear before next filing"
+      />
+      <DataTable
+        headers={["Vendor", "Suggested action", "Owner", "Impact if not corrected"]}
+        rows={[
+          ["Sandalwood Suppliers", "Strip spaces, save · re-validate", "Accounts", "ITC denied on ₹16.8K"],
+          ["Maharashtra Distributors", "Stop accepting invoices · ask for active GSTIN", "Procurement", "ITC denied + filing rejection"],
+          ["Punjab Trading Co", "Confirm legal name vs portal · update one of the two", "Accounts", "ITC denied on ₹8.4K"],
+          ["Kerala Spice Mart", "Re-request GSTIN from vendor", "Accounts", "ITC denied on ₹4.2K"],
+          ["Local Print Shop", "Treat as unregistered (no ITC) · OK if under threshold", "Accounts", "None (already unclaimed)"],
+        ]}
+      />
+    </div>
+  );
+}
+
+/* ─── Quick TDS Return ─── */
+function TdsSectionsSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Sections · Q4 FY 2025-26"
+        subtitle="Section-wise summary across 18 deductees"
+      />
+      <DataTable
+        headers={["Section", "Description", "Deductees", "Gross payment", "TDS deducted"]}
+        rightAlign={[2, 3, 4]}
+        rows={[
+          ["192", "Salaries", "8", "₹14,08,000", "₹1,40,800"],
+          ["194Q", "Purchase of goods (>₹50L)", "1", "₹52,40,000", "₹52,400"],
+          ["194J", "Professional fees", "5", "₹2,82,000", "₹28,200"],
+          ["194C", "Contractor / works contract", "3", "₹80,000", "₹8,000"],
+          ["194I", "Rent (>₹2.4L p.a.)", "1", "₹2,00,000", "₹4,000"],
+        ]}
+      />
+      <TotalRow label="Total TDS" value="₹2,32,400" />
+    </div>
+  );
+}
+
+function TdsDeducteesSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Deductees · 18 entries"
+        subtitle="With PAN validation status"
+      />
+      <DataTable
+        headers={["Deductee", "PAN", "Section", "TDS deducted", "Status"]}
+        rightAlign={[3]}
+        rows={[
+          ["Yogesh Patel (CEO)", "ABCPP1234D", "192", "₹38,400", { value: "Valid", tone: "good" }],
+          ["Bhaskara Seth (co-founder)", "BCDPP5678E", "192", "₹34,200", { value: "Valid", tone: "good" }],
+          ["Harsh Khanna (co-founder)", "CDEPP9012F", "192", "₹34,200", { value: "Valid", tone: "good" }],
+          ["Reliance Retail Ltd", "AABCR8910R", "194Q", "₹52,400", { value: "Valid", tone: "good" }],
+          ["Rajesh Kumar (consultant)", "DEFPK3456G", "194J", "₹14,000", { value: "Format flag (O vs 0?)", tone: "warn" }],
+          ["Priya Sharma (designer)", "—", "194J (sub-50K)", "₹4,200", { value: "Missing PAN", tone: "warn" }],
+          ["+ 12 more deductees", "Various", "Mixed", "₹54,900", "Various"],
+        ]}
+      />
+    </div>
+  );
+}
+
+function TdsChallanSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Challan-wise · Deposit schedule"
+        subtitle="By due date · already deposited vs pending"
+      />
+      <DataTable
+        headers={["Challan", "Sections", "Amount", "Due date", "Status"]}
+        rightAlign={[2]}
+        rows={[
+          ["CIN-2026-04-001", "192", "₹38,400", "07 May 2026", { value: "Deposited", tone: "good" }],
+          ["CIN-2026-04-002", "194Q", "₹52,400", "07 May 2026", { value: "Deposited", tone: "good" }],
+          ["CIN-2026-04-003", "194J + 194C + 194I", "₹40,200", "07 May 2026", { value: "Deposited", tone: "good" }],
+          ["CIN-2026-05-001", "192", "₹68,400", "07 Jun 2026", { value: "Pending", tone: "warn" }],
+          ["CIN-2026-05-002", "194J", "₹14,000", "07 Jun 2026", { value: "Pending", tone: "warn" }],
+        ]}
+      />
+      <TotalRow label="Total Q4 challans" value="₹2,32,400 · 3 deposited / 2 pending" />
+    </div>
+  );
+}
+
+function TdsValidationsSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Validations · 3 flags"
+        subtitle="Issues to resolve before filing"
+      />
+      <DataTable
+        headers={["Flag", "Deductee", "Issue", "Resolution"]}
+        rows={[
+          [{ value: "PAN", tone: "warn" }, "Rajesh Kumar", "Has 'O' character — likely should be '0' (zero)", "Confirm with deductee"],
+          [{ value: "PAN", tone: "warn" }, "Priya Sharma", "No PAN on file (sub-₹50K · 27Q exempt)", "OK as-is"],
+          [{ value: "Section", tone: "warn" }, "Reliance Retail", "194Q threshold first-time crossed this FY · verify 0.1% rate applied", "Cross-check"],
+        ]}
+      />
+    </div>
+  );
+}
+
+/* ─── Batch Form 16A ─── */
+function Form16aCertificatesSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Certificates · Q4 FY 2025-26"
+        subtitle="Per-deductee Form 16A · ready for batch dispatch"
+      />
+      <DataTable
+        headers={["Deductee", "PAN", "Sections", "TDS total", "Cert status"]}
+        rightAlign={[3]}
+        rows={[
+          ["Reliance Retail Ltd", "AABCR8910R", "194Q", "₹52,400", { value: "Generated", tone: "good" }],
+          ["Yogesh Patel", "ABCPP1234D", "192", "₹38,400", { value: "Generated", tone: "good" }],
+          ["Bhaskara Seth", "BCDPP5678E", "192", "₹34,200", { value: "Generated", tone: "good" }],
+          ["Harsh Khanna", "CDEPP9012F", "192", "₹34,200", { value: "Generated", tone: "good" }],
+          ["+ 14 more deductees", "Various", "Mixed", "₹73,200", { value: "Generated", tone: "good" }],
+        ]}
+      />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Batch ZIP includes 18 individual PDFs. Recommended dispatch: email to deductees with delivery confirmation.
+      </p>
+    </div>
+  );
+}
+
+/* ─── Quick Post Bank Adjustments ─── */
+function BankAdjustmentsSkippedSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Skipped · 15 entries"
+        subtitle="Need your review before posting"
+      />
+      <DataTable
+        headers={["Date", "Description", "Amount", "Reason skipped"]}
+        rightAlign={[2]}
+        rows={[
+          ["22 May", "Unknown remitter via UPI", "₹12,40,000", { value: "High-value · no invoice match", tone: "bad" }],
+          ["23 May", "PAYTM POS settlement", "₹2,10,000", { value: "Amount outlier vs party history", tone: "warn" }],
+          ["20 May", "HDFC monthly charges", "₹462", { value: "Auto-charge rule OFF · enable globally?", tone: "warn" }],
+          ["18 May", "HDFC RTGS charges", "₹240", { value: "Auto-charge rule OFF · enable globally?", tone: "warn" }],
+          ["+ 11 more", "Various", "₹3,16,000", { value: "Partial match (score 5-7/10)", tone: "warn" }],
+        ]}
+      />
+    </div>
+  );
+}
+
+/* ─── Multi-Bank Treasury Snapshot ─── */
+function TreasuryPerBankSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Per Bank · As of 26 May 2026"
+        subtitle="Live balances across all 4 banks"
+      />
+      <DataTable
+        headers={["Bank", "Account", "Balance", "% of total", "Last sync"]}
+        rightAlign={[2, 3]}
+        rows={[
+          ["HDFC", "Current 4521", "₹8,42,000", "59%", "1d ago"],
+          ["ICICI", "Current 8912", "₹3,80,000", "27%", "1d ago"],
+          ["Axis", "Current 1245", "₹1,42,000", "10%", "1d ago"],
+          ["Kotak", "Current 6783", "₹56,000", "4%", "2d ago"],
+        ]}
+      />
+      <TotalRow label="Total bank balance" value="₹14,20,000" />
+    </div>
+  );
+}
+
+function TreasuryReceiptsTodaySheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Receipts Today · Confirmed"
+        subtitle="UTR generated · ledger updated"
+      />
+      <DataTable
+        headers={["Time", "From", "Bank", "Amount", "UTR"]}
+        rightAlign={[3]}
+        rows={[
+          ["09:42 AM", "Nykaa E-Retail", "HDFC 4521", "₹5,24,000", "AXIS24052612345"],
+          ["11:18 AM", "Amazon India Pvt Ltd", "HDFC 4521", "₹1,80,000", "AMZN26052678901"],
+          ["02:24 PM", "Smytten Pvt Ltd", "ICICI 8912", "₹84,000", "ICIC25052652345"],
+        ]}
+      />
+      <TotalRow label="Today's confirmed receipts" value="₹7,88,000" tone="good" />
+    </div>
+  );
+}
+
+function TreasuryPayablesTodaySheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Payables Today · Scheduled"
+        subtitle="Cheques + RTGS / NEFT scheduled for today"
+      />
+      <DataTable
+        headers={["To", "Bank", "Amount", "Type", "Status"]}
+        rightAlign={[2]}
+        rows={[
+          ["Sandalwood Suppliers (MSME)", "HDFC 4521", "₹6,18,000", "RTGS", { value: "Scheduled", tone: "good" }],
+          ["Pinehill Construction", "HDFC 4521", "₹3,42,000", "NEFT", { value: "Scheduled", tone: "good" }],
+          ["BoxFit Logistics", "ICICI 8912", "₹84,000", "IMPS", { value: "Scheduled", tone: "good" }],
+        ]}
+      />
+      <TotalRow label="Today's scheduled payables" value="₹10,44,000" />
+    </div>
+  );
+}
+
+function TreasuryWeekForecastSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="7-day Forecast · 26 May → 02 Jun"
+        subtitle="Receivables aging + payables schedule + recurring patterns"
+      />
+      <DataTable
+        headers={["Day", "Receipts (forecast)", "Payables (scheduled)", "Net flow"]}
+        rightAlign={[1, 2, 3]}
+        rows={[
+          ["26 May (today)", "₹7,88,000", "₹10,44,000", { value: "-₹2,56,000", tone: "warn" }],
+          ["27 May", "₹4,80,000", "₹2,40,000", { value: "+₹2,40,000", tone: "good" }],
+          ["28 May", "₹2,40,000", "₹6,18,000", { value: "-₹3,78,000", tone: "warn" }],
+          ["29 May", "₹3,20,000", "₹84,000", { value: "+₹2,36,000", tone: "good" }],
+          ["30 May", "₹4,60,000", "₹0", { value: "+₹4,60,000", tone: "good" }],
+          ["31 May (close)", "₹2,40,000", "₹2,32,400 (TDS)", { value: "+₹7,600", tone: "good" }],
+          ["02 Jun", "₹3,80,000", "₹4,20,000", { value: "-₹40,000", tone: "warn" }],
+        ]}
+      />
+      <TotalRow label="Net week cash flow" value="+₹2,69,600" tone="good" />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Closing balance projection: ₹16,89,600. Subject to actual receipts landing on forecast days.
+      </p>
+    </div>
+  );
+}
+
+/* ─── Voucher Anomaly Scan ─── */
+function VoucherDuplicatesSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Duplicates · 1 detected"
+        subtitle="Same party + amount within ±10% + same week"
+      />
+      <DataTable
+        headers={["Voucher", "Party", "Amount", "Posted by", "Time"]}
+        rightAlign={[2]}
+        rows={[
+          [
+            { value: "RV-2026-05-1842", tone: "bad" },
+            "Nykaa E-Retail",
+            "₹5,24,000",
+            "Sunil",
+            "22-May 09:14",
+          ],
+          [
+            { value: "RV-2026-05-1849", tone: "bad" },
+            "Nykaa E-Retail",
+            "₹5,24,000",
+            "Sunil",
+            "22-May 09:23",
+          ],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+        <strong>Likely cause:</strong> Re-entry slip after a save error. Both posted by Sunil within 9 minutes. Recommend keeping RV-2026-05-1842 (earliest), deleting RV-2026-05-1849.
+      </p>
+    </div>
+  );
+}
+
+function VoucherOutliersSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Outliers · 1 detected"
+        subtitle="Amount &gt;2σ from this party's 90-day rolling mean"
+      />
+      <DataTable
+        headers={["Voucher", "Party", "Amount", "Party 90d mean", "σ from mean"]}
+        rightAlign={[2, 3, 4]}
+        rows={[
+          [
+            { value: "RV-2026-05-1857", tone: "warn" },
+            "Paytm Payments Bank",
+            { value: "₹2,10,000", tone: "warn" },
+            "₹64,000",
+            { value: "3.3σ", tone: "warn" },
+          ],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+        Paytm typically receipts ₹50-80K. This entry is 3.3σ from normal — worth confirming whether it's a real bulk settlement or an accounting error.
+      </p>
+    </div>
+  );
+}
+
+function VoucherGstGapsSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="GST Gaps · 5 vouchers"
+        subtitle="Sales to GSTIN-registered parties · CGST/SGST/IGST lines missing"
+      />
+      <DataTable
+        headers={["Voucher", "Party", "Amount", "Missing", "Posted"]}
+        rightAlign={[2]}
+        rows={[
+          [
+            { value: "SV-2026-05-2841", tone: "warn" },
+            "Smytten Pvt Ltd",
+            { value: "₹8,84,000", tone: "warn" },
+            "CGST + SGST",
+            "22-May",
+          ],
+          [
+            { value: "SV-2026-05-2856", tone: "warn" },
+            "Reliance Retail Ltd",
+            { value: "₹5,20,000", tone: "warn" },
+            "IGST",
+            "23-May",
+          ],
+          [
+            { value: "SV-2026-05-2871", tone: "warn" },
+            "Maharashtra-Pune-Premium",
+            { value: "₹2,40,000", tone: "warn" },
+            "CGST + SGST",
+            "24-May",
+          ],
+          [
+            { value: "SV-2026-05-2882", tone: "warn" },
+            "Foxy.in Pvt Ltd",
+            { value: "₹1,42,000", tone: "warn" },
+            "CGST + SGST",
+            "24-May",
+          ],
+          [
+            { value: "SV-2026-05-2891", tone: "warn" },
+            "Amazon India Pvt Ltd",
+            { value: "₹54,000", tone: "warn" },
+            "CGST + SGST",
+            "25-May",
+          ],
+        ]}
+      />
+      <TotalRow label="Revenue at risk" value="₹18,40,000" tone="bad" />
+      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Fix before next GSTR-1 filing (10 Jun). Missing tax lines will block ITC for the buyer + create reconciliation pain.
+      </p>
+    </div>
+  );
+}
+
+function VoucherRulesAppliedSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Rules Applied"
+        subtitle="Detection rules + thresholds used for this scan"
+      />
+      <DataTable
+        headers={["Rule", "Threshold", "Vouchers checked", "Flagged"]}
+        rightAlign={[2, 3]}
+        rows={[
+          ["Duplicate detection", "Same party + ±10% amount + ±7d", "214", "2 (1 pair)"],
+          ["Per-party outlier", ">2σ from 90d mean", "214", "1"],
+          ["GST tag missing", "Registered party · no CGST/SGST/IGST line", "98 sales", "5"],
+          ["Negative balance check", "Voucher creates negative cash", "214", "0"],
+          ["Round-number suspicion", "Exact 10K multiples >₹1L", "214", "0 (within tolerance)"],
+        ]}
+      />
+    </div>
+  );
+}
+
+/* ─── Report Consistency Audit ─── */
+function ReportFlaggedLinesSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Flagged Lines · 1 of 12"
+        subtitle="Delta exceeds ₹25K threshold · investigate before circulating"
+      />
+      <DataTable
+        headers={["Line", "MIS", "P&L", "Delta", "Likely correct"]}
+        rightAlign={[1, 2, 3]}
+        rows={[
+          [
+            { value: "COGS", tone: "warn" },
+            "₹4,42,00,000",
+            "₹4,37,00,000",
+            { value: "₹50,000", tone: "warn" },
+            "MIS (month-end inventory valuation)",
+          ],
+          ["Revenue", "₹6,02,00,000", "₹6,02,00,000", "₹0", "Both tie"],
+          ["Gross Profit", "₹1,60,00,000", "₹1,65,00,000", "Tied via COGS delta", "MIS"],
+          ["OpEx", "₹56,40,000", "₹56,40,000", "₹0", "Both tie"],
+          ["EBITDA", "₹1,03,60,000", "₹1,08,60,000", "Tied via COGS delta", "MIS"],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+        <strong>Root cause:</strong> MIS uses inventory-valuation-at-month-end whereas P&L uses moving average. May's Holi Edition campaign caused significant inventory turnover, which makes these diverge by ₹50K. MIS is the more accurate read for this month.
+      </p>
+    </div>
+  );
+}
+
+
 
 function DocxMemoPreview({ job }: { job: Job }) {
   return (

@@ -12,6 +12,10 @@ import {
   CheckCheck,
   Plus,
   CheckCircle2,
+  FileText,
+  Flag,
+  Copy as CopyIcon,
+  Workflow,
 } from "lucide-react";
 import {
   BANK_ACCOUNTS,
@@ -19,6 +23,8 @@ import {
   BANK_RECON_SUMMARY,
   formatINR,
 } from "@/lib/data";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { RunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 
 /* ------------------------------------------------------------------ */
 /*  Animation                                                          */
@@ -158,6 +164,26 @@ export function BankReconScreen() {
             </p>
           </div>
         </motion.div>
+
+        {/* -------------------------------------------------------- */}
+        {/*  Bank Recon agent strip — Addendum E                     */}
+        {/* -------------------------------------------------------- */}
+        <AgentInResidence
+          config={{
+            header: {
+              icon: "🏦",
+              title: "Bank Recon agent",
+              subtitle:
+                "HDFC 4521 synced 1d ago · 23 unmatched · 1 high-value (₹12.4L) needs your call · 8 ready for adjustment posting",
+            },
+            proposalIds: ["p-bnk-001", "p-bnk-002", "p-bnk-003", "p-bnk-004"],
+            procedureSlugs: [
+              "bank-recon",
+              "quick-post-adjustments",
+              "multi-bank-treasury",
+            ],
+          }}
+        />
 
         {/* -------------------------------------------------------- */}
         {/*  Account tabs                                             */}
@@ -435,70 +461,113 @@ export function BankReconScreen() {
                         </span>
                       </td>
                       <td className="px-4 py-2.5">
-                        {l.status === "missing_tally" ? (
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className="text-[11px] truncate"
-                              style={{ color: "var(--text-3)" }}
-                              title={l.suggestion}
-                            >
-                              {l.suggestion}
+                        <div className="flex items-center justify-between gap-2">
+                          {l.status === "missing_tally" ? (
+                            <>
+                              <span
+                                className="text-[11px] truncate"
+                                style={{ color: "var(--text-3)" }}
+                                title={l.suggestion}
+                              >
+                                {l.suggestion}
+                              </span>
+                              <button
+                                onClick={() => handleCreateMatchingEntry(l.description)}
+                                className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1"
+                                style={{
+                                  background: "var(--bg-hover)",
+                                  color: "var(--green)",
+                                  border: "1px solid var(--text-3)",
+                                }}
+                                onMouseEnter={(e) => {
+                                  (e.currentTarget as HTMLElement).style.background = "var(--green)";
+                                  (e.currentTarget as HTMLElement).style.color = "#fff";
+                                }}
+                                onMouseLeave={(e) => {
+                                  (e.currentTarget as HTMLElement).style.background = "var(--bg-hover)";
+                                  (e.currentTarget as HTMLElement).style.color = "var(--green)";
+                                }}
+                                title="Drafts a matching Receipt/Payment voucher in the Entries queue"
+                              >
+                                <Plus size={10} />
+                                Create matching entry
+                              </button>
+                            </>
+                          ) : l.status === "mismatch" ? (
+                            <>
+                              <span
+                                className="text-[11px] truncate"
+                                style={{ color: "var(--yellow)" }}
+                                title={l.suggestion}
+                              >
+                                {l.suggestion}
+                              </span>
+                              <button
+                                className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0"
+                                style={{
+                                  background: "color-mix(in srgb, var(--yellow) 15%, transparent)",
+                                  color: "var(--yellow)",
+                                  border: "1px solid color-mix(in srgb, var(--yellow) 35%, transparent)",
+                                }}
+                                onMouseEnter={(e) => {
+                                  (e.currentTarget as HTMLElement).style.background = "var(--yellow)";
+                                  (e.currentTarget as HTMLElement).style.color = "#000";
+                                }}
+                                onMouseLeave={(e) => {
+                                  (e.currentTarget as HTMLElement).style.background = "color-mix(in srgb, var(--yellow) 15%, transparent)";
+                                  (e.currentTarget as HTMLElement).style.color = "var(--yellow)";
+                                }}
+                              >
+                                Investigate
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                              Auto-matched
                             </span>
-                            <button
-                              onClick={() => handleCreateMatchingEntry(l.description)}
-                              className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1"
-                              style={{
-                                background: "var(--bg-hover)",
-                                color: "var(--green)",
-                                border: "1px solid var(--text-3)",
-                              }}
-                              onMouseEnter={(e) => {
-                                (e.currentTarget as HTMLElement).style.background = "var(--green)";
-                                (e.currentTarget as HTMLElement).style.color = "#fff";
-                              }}
-                              onMouseLeave={(e) => {
-                                (e.currentTarget as HTMLElement).style.background = "var(--bg-hover)";
-                                (e.currentTarget as HTMLElement).style.color = "var(--green)";
-                              }}
-                              title="Drafts a matching Receipt/Payment voucher in the Entries queue"
-                            >
-                              <Plus size={10} />
-                              Create matching entry
-                            </button>
-                          </div>
-                        ) : l.status === "mismatch" ? (
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className="text-[11px] truncate"
-                              style={{ color: "var(--yellow)" }}
-                              title={l.suggestion}
-                            >
-                              {l.suggestion}
-                            </span>
-                            <button
-                              className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0"
-                              style={{
-                                background: "color-mix(in srgb, var(--yellow) 15%, transparent)",
-                                color: "var(--yellow)",
-                                border: "1px solid color-mix(in srgb, var(--yellow) 35%, transparent)",
-                              }}
-                              onMouseEnter={(e) => {
-                                (e.currentTarget as HTMLElement).style.background = "var(--yellow)";
-                                (e.currentTarget as HTMLElement).style.color = "#000";
-                              }}
-                              onMouseLeave={(e) => {
-                                (e.currentTarget as HTMLElement).style.background = "color-mix(in srgb, var(--yellow) 15%, transparent)";
-                                (e.currentTarget as HTMLElement).style.color = "var(--yellow)";
-                              }}
-                            >
-                              Investigate
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
-                            Auto-matched
-                          </span>
-                        )}
+                          )}
+                          {/* Per-row Run dropdown — Addendum E */}
+                          <RunDropdown
+                            entityName={l.description.slice(0, 30)}
+                            options={[
+                              {
+                                icon: Plus,
+                                label: "Create matching entry",
+                                sub: "Draft a voucher proposal · review + post",
+                                onClick: () =>
+                                  askRiko(`Draft a matching voucher for: ${l.description}`),
+                              },
+                              {
+                                icon: Flag,
+                                label: "Flag for review",
+                                sub: "Mark for manual reconciliation",
+                                onClick: () =>
+                                  askRiko(`Flag this bank entry for review: ${l.description}`),
+                              },
+                              {
+                                icon: CopyIcon,
+                                label: "Mark as duplicate",
+                                sub: "Tag + cross-reference the original",
+                                onClick: () =>
+                                  askRiko(`Mark this as duplicate: ${l.description}`),
+                              },
+                              {
+                                icon: FileText,
+                                label: "Explain this transaction",
+                                sub: "Why is this here, what should I do",
+                                onClick: () =>
+                                  askRiko(`Explain this bank transaction: ${l.description}`),
+                              },
+                              {
+                                icon: Workflow,
+                                label: "Run quick adjustments procedure",
+                                sub: "Heavy · all unmatched · batch propose",
+                                onClick: () =>
+                                  askRiko("Run quick post bank adjustments for HDFC 4521"),
+                              },
+                            ]}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );
