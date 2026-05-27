@@ -823,15 +823,32 @@ export function computeComplianceCalendar(): ComplianceDeadline[] {
    ============================================================ */
 export type ComplianceSeverity = "urgent" | "soon" | "upcoming";
 
-export const COMPLIANCE_ITEMS = [
-  { date: "10 Apr 2026", dateShort: "10 Apr", title: "TDS Payment", section: "194Q, 194J, 194C", clients: 3, amount: "₹4.82L", severity: "urgent" as ComplianceSeverity, description: "Monthly TDS deposit for March 2026" },
-  { date: "13 Apr 2026", dateShort: "13 Apr", title: "GSTR-1 Filing", section: "Outward supplies", clients: 2, amount: "—", severity: "urgent" as ComplianceSeverity, description: "Bandra Soap, Surat Textiles due" },
-  { date: "15 Apr 2026", dateShort: "15 Apr", title: "Advance Tax Q4", section: "Income Tax", clients: 4, amount: "₹12.3L", severity: "soon" as ComplianceSeverity, description: "100% advance tax payment for FY25" },
-  { date: "18 Apr 2026", dateShort: "18 Apr", title: "CMP-08 Filing", section: "Composition scheme", clients: 1, amount: "—", severity: "soon" as ComplianceSeverity, description: "Q4 payment for composition taxpayer" },
-  { date: "20 Apr 2026", dateShort: "20 Apr", title: "GSTR-3B Filing", section: "Monthly return", clients: 5, amount: "ITC ₹4.61L", severity: "soon" as ComplianceSeverity, description: "Bandra Soap ITC refund eligible" },
-  { date: "30 Apr 2026", dateShort: "30 Apr", title: "Form 16 Issuance", section: "TDS certificates", clients: 6, amount: "—", severity: "upcoming" as ComplianceSeverity, description: "Employee TDS certificates for FY25" },
-  { date: "15 May 2026", dateShort: "15 May", title: "TDS Return (Q4)", section: "24Q, 26Q", clients: 4, amount: "—", severity: "upcoming" as ComplianceSeverity, description: "Quarterly TDS return filing" },
-  { date: "31 May 2026", dateShort: "31 May", title: "Form 24Q Filing", section: "Salary TDS", clients: 6, amount: "—", severity: "upcoming" as ComplianceSeverity, description: "Annual salary TDS return" },
+/** A compliance item, optionally wired to a Riko Procedure. When
+ *  `procedure_slug` is set, the "Prepare" button dispatches
+ *  riko:ask-riko with the procedure name + period so chat fires
+ *  ChatProcedureLaunch instead of a dead console.log. */
+export interface ComplianceItem {
+  date: string;
+  dateShort: string;
+  title: string;
+  section: string;
+  clients: number;
+  amount: string;
+  severity: ComplianceSeverity;
+  description: string;
+  procedure_slug?: string;
+  procedure_period?: string;
+}
+
+export const COMPLIANCE_ITEMS: ComplianceItem[] = [
+  { date: "31 May 2026", dateShort: "31 May", title: "TDS Return (Q4)",     section: "24Q, 26Q",            clients: 4, amount: "₹2.32L",       severity: "urgent"   as ComplianceSeverity, description: "Quarterly TDS return — 18 deductees · 3 PAN flags to resolve", procedure_slug: "quick-tds-return", procedure_period: "Q4 FY 2025-26" },
+  { date: "10 Jun 2026", dateShort: "10 Jun", title: "GSTR-1 Filing",       section: "Outward supplies",    clients: 2, amount: "—",            severity: "urgent"   as ComplianceSeverity, description: "192 invoices — B2B 142, B2C 38, exports 12",                  procedure_slug: "gstr-1-outward-prep", procedure_period: "May 2026" },
+  { date: "15 Jun 2026", dateShort: "15 Jun", title: "TDS Payment",         section: "194Q, 194J, 194C",    clients: 3, amount: "₹68K",         severity: "soon"     as ComplianceSeverity, description: "Monthly TDS deposit for May 2026" },
+  { date: "20 Jun 2026", dateShort: "20 Jun", title: "GSTR-3B Filing",      section: "Monthly return",      clients: 5, amount: "ITC ₹4.61L",   severity: "soon"     as ComplianceSeverity, description: "Bandra Soap ITC refund eligible — output ₹2.18L vs ITC ₹6.79L", procedure_slug: "gstr-3b-summary-prep", procedure_period: "May 2026" },
+  { date: "30 Jun 2026", dateShort: "30 Jun", title: "Form 16A Issuance",   section: "TDS certificates",    clients: 6, amount: "—",            severity: "upcoming" as ComplianceSeverity, description: "12 Form 16As pending across deductees",                       procedure_slug: "batch-form-16a", procedure_period: "Q4 FY 2025-26" },
+  { date: "15 Jul 2026", dateShort: "15 Jul", title: "Advance Tax Q1",      section: "Income Tax",          clients: 4, amount: "₹12.3L",       severity: "upcoming" as ComplianceSeverity, description: "15% advance tax instalment for FY26" },
+  { date: "18 Jul 2026", dateShort: "18 Jul", title: "CMP-08 Filing",       section: "Composition scheme",  clients: 1, amount: "—",            severity: "upcoming" as ComplianceSeverity, description: "Q1 payment for composition taxpayer" },
+  { date: "31 Jul 2026", dateShort: "31 Jul", title: "ITR Due Date",        section: "Income Tax",          clients: 6, amount: "—",            severity: "upcoming" as ComplianceSeverity, description: "Individual + non-audit ITR filing deadline" },
 ];
 
 /* ============================================================

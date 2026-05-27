@@ -25,6 +25,7 @@ const REPORT_TEMPLATES = [
     formats: ["PDF", "Excel", "WhatsApp"],
     lastDelivered: "4h ago",
     freshness: "fresh" as const,
+    schedule: "Monthly \u00B7 1st",
   },
   {
     id: "pnl",
@@ -35,6 +36,7 @@ const REPORT_TEMPLATES = [
     formats: ["PDF", "Excel"],
     lastDelivered: "1d ago",
     freshness: "fresh" as const,
+    schedule: "On demand",
   },
   {
     id: "receivables",
@@ -45,6 +47,7 @@ const REPORT_TEMPLATES = [
     formats: ["Excel", "PDF", "WhatsApp"],
     lastDelivered: "3d ago",
     freshness: "ageing" as const,
+    schedule: "Weekly \u00B7 Monday",
   },
   {
     id: "investor",
@@ -55,6 +58,7 @@ const REPORT_TEMPLATES = [
     formats: ["PDF", "PPTX"],
     lastDelivered: "12d ago",
     freshness: "stale" as const,
+    schedule: "Quarterly",
   },
   {
     id: "gst",
@@ -65,6 +69,7 @@ const REPORT_TEMPLATES = [
     formats: ["PDF", "Excel"],
     lastDelivered: "7d ago",
     freshness: "ageing" as const,
+    schedule: "Monthly \u00B7 10th",
   },
   {
     id: "board",
@@ -75,6 +80,7 @@ const REPORT_TEMPLATES = [
     formats: ["PDF", "PPTX"],
     lastDelivered: "32d ago",
     freshness: "stale" as const,
+    schedule: "Quarterly",
   },
 ];
 
@@ -87,28 +93,6 @@ const FRESHNESS_META: Record<
   ageing: { color: "var(--orange)", label: "Ageing" },
   stale: { color: "var(--red)", label: "Stale" },
 };
-
-/* ── Scheduled reports data ── */
-const SCHEDULED_REPORTS = [
-  {
-    company: "Bandra Soap",
-    report: "Full MIS",
-    schedule: "1st/month",
-    delivery: "Email to founder",
-  },
-  {
-    company: "Bandra Soap",
-    report: "GST Summary",
-    schedule: "18th/month",
-    delivery: "WhatsApp to CA",
-  },
-  {
-    company: "Bandra Soap",
-    report: "Receivables",
-    schedule: "Every Monday",
-    delivery: "WhatsApp to Sales",
-  },
-];
 
 /* ── Format pill colors ── */
 const FORMAT_COLORS: Record<string, string> = {
@@ -680,11 +664,11 @@ export function ReportsScreen() {
         className="mb-6"
       >
         <h2 className="text-xl font-bold" style={{ color: "var(--text-1)" }}>
-          Reports & Exports
+          Reports.
+          <span style={{ color: "var(--text-3)", fontWeight: 500 }}>
+            {" "}What to read first, what's stale, who's waiting.
+          </span>
         </h2>
-        <p className="text-sm mt-1" style={{ color: "var(--text-3)" }}>
-          Generate, preview, and share financial reports
-        </p>
       </motion.div>
 
       {/* Compliance Calendar — top-priority for Indian CAs */}
@@ -735,20 +719,30 @@ export function ReportsScreen() {
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-2xl">{report.emoji}</span>
-                {/* Freshness chip — Addendum E. Tells the founder
-                    which reports are stale at a glance. */}
-                <span
-                  className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full"
-                  style={{
-                    color: FRESHNESS_META[report.freshness].color,
-                    background: `color-mix(in srgb, ${FRESHNESS_META[report.freshness].color} 12%, transparent)`,
-                    border: `1px solid color-mix(in srgb, ${FRESHNESS_META[report.freshness].color} 28%, transparent)`,
-                  }}
-                  title={`${FRESHNESS_META[report.freshness].label} · last delivered ${report.lastDelivered}`}
-                >
-                  <Clock size={9} />
-                  {report.lastDelivered}
-                </span>
+                {/* Status chips — freshness + schedule together.
+                    Replaces the separate Scheduled Reports table that
+                    repeated the same cadence info in a different shape. */}
+                <div className="flex flex-col items-end gap-1">
+                  <span
+                    className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full"
+                    style={{
+                      color: FRESHNESS_META[report.freshness].color,
+                      background: `color-mix(in srgb, ${FRESHNESS_META[report.freshness].color} 12%, transparent)`,
+                      border: `1px solid color-mix(in srgb, ${FRESHNESS_META[report.freshness].color} 28%, transparent)`,
+                    }}
+                    title={`${FRESHNESS_META[report.freshness].label} · last delivered ${report.lastDelivered}`}
+                  >
+                    <Clock size={9} />
+                    {report.lastDelivered}
+                  </span>
+                  <span
+                    className="text-[9px] font-medium"
+                    style={{ color: "var(--text-4)" }}
+                    title={`Scheduled: ${report.schedule}`}
+                  >
+                    {report.schedule}
+                  </span>
+                </div>
               </div>
               <p
                 className="text-sm font-bold mt-2"
@@ -895,73 +889,9 @@ export function ReportsScreen() {
         </motion.div>
       )}
 
-      {/* Scheduled Reports (desktop only) */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true }}
-        transition={{ duration: 0.4, delay: 0.1 }}
-        className="hidden md:block"
-      >
-        <div className="flex items-center gap-2 mb-3">
-          <Clock size={14} style={{ color: "var(--text-4)" }} />
-          <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
-            Scheduled Reports
-          </p>
-        </div>
-        <div
-          className="rounded-md overflow-hidden"
-          style={{
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border)",
-          }}
-        >
-          <table className="w-full text-xs">
-            <thead>
-              <tr
-                style={{
-                  background: "var(--bg-hover)",
-                  color: "var(--text-4)",
-                }}
-              >
-                <th className="text-left px-4 py-2.5 font-medium">Company</th>
-                <th className="text-left px-4 py-2.5 font-medium">Report</th>
-                <th className="text-left px-4 py-2.5 font-medium">Schedule</th>
-                <th className="text-left px-4 py-2.5 font-medium">Delivery</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SCHEDULED_REPORTS.map((row, i) => (
-                <tr
-                  key={i}
-                  style={{ borderTop: "1px solid var(--border)" }}
-                >
-                  <td className="px-4 py-2.5" style={{ color: "var(--text-1)" }}>
-                    {row.company}
-                  </td>
-                  <td className="px-4 py-2.5" style={{ color: "var(--text-2)" }}>
-                    {row.report}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span
-                      className="text-[10px] font-medium px-2 py-0.5 rounded-full"
-                      style={{
-                        background: "color-mix(in srgb, var(--blue) 12%, transparent)",
-                        color: "var(--blue)",
-                      }}
-                    >
-                      {row.schedule}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5" style={{ color: "var(--text-3)" }}>
-                    {row.delivery}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </motion.div>
+      {/* Scheduled Reports table removed in audit pass — schedule info
+         now lives as a chip on the report card itself (next to the
+         freshness chip). Single surface, no duplication. */}
 
       {/* Export toast */}
       <AnimatePresence>

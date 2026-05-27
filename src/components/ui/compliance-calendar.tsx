@@ -1,8 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { Calendar, AlertTriangle, Clock, CircleDot, ArrowRight, Users } from "lucide-react";
+import { Calendar, AlertTriangle, Clock, CircleDot, ArrowRight, Users, ChevronDown } from "lucide-react";
 import { COMPLIANCE_ITEMS } from "@/lib/data";
+import { askRiko } from "@/components/screens-shared/run-dropdown";
+
+/** How many items show when collapsed. Top N most-urgent. */
+const DEFAULT_VISIBLE = 3;
 
 /* ------------------------------------------------------------------ */
 /*  Severity color map                                                */
@@ -23,6 +28,12 @@ const severityIcon: Record<string, React.ReactNode> = {
 /*  ComplianceCalendar                                                */
 /* ------------------------------------------------------------------ */
 export function ComplianceCalendar() {
+  const [expanded, setExpanded] = useState(false);
+  const visibleItems = expanded
+    ? COMPLIANCE_ITEMS
+    : COMPLIANCE_ITEMS.slice(0, DEFAULT_VISIBLE);
+  const hiddenCount = COMPLIANCE_ITEMS.length - DEFAULT_VISIBLE;
+
   return (
     <div
       className="rounded-md p-4"
@@ -47,7 +58,7 @@ export function ComplianceCalendar() {
             color: "var(--blue)",
           }}
         >
-          April 2026
+          Next {COMPLIANCE_ITEMS.length} deadlines
         </span>
       </div>
 
@@ -72,9 +83,11 @@ export function ComplianceCalendar() {
         ))}
       </div>
 
-      {/* Calendar Items */}
+      {/* Calendar Items — top 3 by default, expand to see all.
+          Most-urgent first thanks to the data being already sorted
+          by upcoming date. */}
       <div className="flex flex-col gap-2">
-        {COMPLIANCE_ITEMS.map((item, i) => {
+        {visibleItems.map((item, i) => {
           const color = severityColor[item.severity] ?? "var(--text-4)";
           const [day, month] = item.dateShort.split(" ");
 
@@ -170,7 +183,23 @@ export function ComplianceCalendar() {
                 <button
                   className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80 whitespace-nowrap"
                   style={{ color }}
-                  onClick={() => console.log("prepare", item.title)}
+                  onClick={() => {
+                    /* If the item is wired to a Riko procedure, fire the
+                       chat-launch flow. Otherwise it's a deadline without
+                       a procedure (e.g., Advance Tax) — open chat with a
+                       generic question so the user can ask Riko to draft
+                       a plan. */
+                    if (item.procedure_slug) {
+                      const period = item.procedure_period ?? "this period";
+                      askRiko(
+                        `Run ${item.procedure_slug.replace(/-/g, " ")} for ${period}`,
+                      );
+                    } else {
+                      askRiko(
+                        `Help me prepare for ${item.title} (due ${item.dateShort})`,
+                      );
+                    }
+                  }}
                 >
                   Prepare
                   <ArrowRight size={10} />
@@ -181,12 +210,35 @@ export function ComplianceCalendar() {
         })}
       </div>
 
+      {/* Expand / collapse toggle.
+         Default-collapsed keeps Reports landing focused on top-3
+         most-urgent. Expand shows the full forward calendar. */}
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-3 flex items-center gap-1 text-[11px] font-semibold cursor-pointer hover:underline"
+          style={{ color: "var(--text-3)" }}
+        >
+          <ChevronDown
+            size={11}
+            style={{
+              transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
+              transition: "transform 0.18s",
+            }}
+          />
+          {expanded
+            ? `Show top ${DEFAULT_VISIBLE} only`
+            : `See all ${COMPLIANCE_ITEMS.length} deadlines`}
+        </button>
+      )}
+
       {/* Footer note */}
       <p
-        className="text-[10px] mt-4 leading-relaxed"
+        className="text-[10px] mt-3 leading-relaxed italic"
         style={{ color: "var(--text-4)" }}
       >
-        Auto-generated from your client portfolio. Tap to drill into affected clients.
+        Auto-generated from your client portfolio · Prepare hands off to chat with the right procedure.
       </p>
     </div>
   );
