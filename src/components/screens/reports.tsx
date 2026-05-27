@@ -700,9 +700,9 @@ export function ReportsScreen() {
               icon: "📊",
               title: "Reports agent",
               subtitle:
-                "May MIS aging 4h · GST refund window closes 20 Jun · P&L vs MIS shows ₹50K delta · Rajesh waiting on Apr approval",
+                "Knows which reports are stale, what to read first, and what to share with whom.",
             },
-            proposalIds: ["p-rep-001", "p-rep-002", "p-rep-003", "p-tri-004"],
+            proposalIds: ["p-rep-001", "p-rep-002", "p-tri-004"],
             procedureSlugs: [
               "report-consistency-audit",
               "monthly-mis",

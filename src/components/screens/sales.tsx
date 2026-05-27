@@ -279,7 +279,7 @@ export function SalesScreen() {
             icon: "📈",
             title: "Sales agent",
             subtitle:
-              "₹59.08L revenue MTD · GM 73.5% · 8% MoM growth · 3 anomalies flagged this week",
+              "Watches the channel mix + customer cadence for the swings worth a call.",
           },
           proposalIds: [
             "p-sal-001",

@@ -237,7 +237,7 @@ export function TdsScreen() {
               icon: "⚖️",
               title: "TDS agent",
               subtitle:
-                "Q4 24Q due in 5d · ₹2.32L across 18 deductees · 12 Form 16As pending · 3 PAN validation flags",
+                "Tracks deductions + deadlines · drafts your returns · issues every Form 16A on time.",
             },
             proposalIds: ["p-tds-001", "p-tds-002", "p-tds-003", "p-tds-004"],
             procedureSlugs: [

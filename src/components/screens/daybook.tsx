@@ -198,7 +198,7 @@ export function DaybookScreen() {
               icon: "📋",
               title: "Day Book agent",
               subtitle:
-                "214 vouchers MTD · 3 anomalies · 5 GST gaps · 1 duplicate · 12 bank-matched ready for write-back",
+                "Sweeps every posted voucher for anomalies, GST gaps, and bank-matched write-backs.",
             },
             proposalIds: ["p-db-001", "p-db-002", "p-db-003", "p-db-004"],
             procedureSlugs: [

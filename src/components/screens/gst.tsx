@@ -891,9 +891,9 @@ export function GstScreen() {
                 icon: "🏛️",
                 title: "GST agent",
                 subtitle:
-                  "ITC ₹4.61L refund eligible · GSTR-3B due 20 Jun · 5 vendor GSTIN mismatches · 1 ITC drift flagged",
+                  "Recons every invoice · drafts your filings · keeps ITC clean before the window closes.",
               },
-              proposalIds: ["p-gst-001", "p-gst-002", "p-gst-003", "p-gst-004", "p-tri-002"],
+              proposalIds: ["p-gst-001", "p-gst-002", "p-gst-004"],
               procedureSlugs: [
                 "gstr-3b-summary-prep",
                 "gstr-1-outward-prep",

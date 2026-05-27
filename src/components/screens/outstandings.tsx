@@ -1063,7 +1063,7 @@ export default function OutstandingsScreen() {
                   icon: "📊",
                   title: "AR / AP agent",
                   subtitle:
-                    "₹2.4Cr outstanding across 47 parties · ₹38L payable this week · 23 reminders queued · Maharashtra-Pune-Premium tipped 91+ overnight",
+                    "Watches every party · ranks the next calls by recoverable cash · drafts the reminders so you don't.",
                 },
                 bodySlot: (
                   <AutoReminderBody

@@ -30,7 +30,7 @@ const INVENTORY_AGENT_CONFIG: AgentInResidenceConfig = {
     icon: "📦",
     title: "Inventory agent",
     subtitle:
-      "Tracking 32 SKUs across 2 godowns · 6 dead-stock items (₹34.2L locked) · 3 reorder triggers fired this week",
+      "Tracks every SKU's velocity · flags reorder triggers + dead stock before it locks up cash.",
   },
   proposalIds: [
     "p-bhd-001", // Holi Edition liquidation

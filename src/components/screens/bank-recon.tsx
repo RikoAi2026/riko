@@ -174,7 +174,7 @@ export function BankReconScreen() {
               icon: "🏦",
               title: "Bank Recon agent",
               subtitle:
-                "HDFC 4521 synced 1d ago · 23 unmatched · 1 high-value (₹12.4L) needs your call · 8 ready for adjustment posting",
+                "Watches every account · auto-posts the safe matches · escalates only what needs your call.",
             },
             proposalIds: ["p-bnk-001", "p-bnk-002", "p-bnk-003", "p-bnk-004"],
             procedureSlugs: [
