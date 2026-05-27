@@ -223,6 +223,17 @@ const IMPERATIVE_RX =
   /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare)\b/i;
 
 const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
+  // Founder + customer-health (must match before broader patterns).
+  // These cover Today's primary suggestions — failing to match here
+  // was the "doesn't go beyond a certain point" mobile bug.
+  { slug: "daily-founder-briefing", rx: /daily.*(briefing|brief)|founder.*(briefing|brief)|morning.*brief/i },
+  { slug: "top-customer-health-scan", rx: /top.*customer.*health|customer.*health.*scan|top.*customer.*scan|top.?20.*customer|top-customer-health/i },
+  // Sales procedures.
+  { slug: "weekly-sales-pulse", rx: /weekly.*sales|sales.*pulse|weekly.*pulse/i },
+  { slug: "channel-performance-memo", rx: /channel.*performance|channel.*memo|performance.*memo/i },
+  { slug: "sales-forecast-update", rx: /sales.*forecast|forecast.*update|forecast.*refresh/i },
+  // Original procedures missing patterns.
+  { slug: "cash-flow-13w", rx: /13.?week.*cash|cash.*flow.*projection|rolling.*cash|cash.*forecast.*13/i },
   { slug: "monthly-mis", rx: /\bmis\b|monthly.*report|board.*deck|month.?end/i },
   { slug: "gstr-2b-recon", rx: /gstr.?2b|2b\b|gst.*recon|gst.*reconcil/i },
   // Send-pipeline procedures (Addendum D / Phase 3) — MUST run before
