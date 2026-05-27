@@ -18,10 +18,12 @@ import { TdsScreen as Tds } from "@/components/screens/tds";
 import { BankReconScreen as BankRecon } from "@/components/screens/bank-recon";
 import { SettingsScreen as Settings } from "@/components/screens/settings";
 import { TemplatesScreen as Templates } from "@/components/screens/templates";
+import { UploadTemplatesScreen as UploadTemplates } from "@/components/screens/upload-templates";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
 import { TodayScreen as Today } from "@/components/screens/today";
 import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
+import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
@@ -47,6 +49,10 @@ export default function Home() {
   // can fire `riko:open-deliverable` and the pane just opens.
   const [previewJobId, setPreviewJobId] = useState<string | null>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
+  // Global BatchUploadTray state — Addendum F. Opens from any
+  // surface via `riko:open-batch-tray` event (chat paperclip,
+  // Today, Entries, etc).
+  const [batchTrayOpen, setBatchTrayOpen] = useState(false);
   const { role, roleConfig } = useRbac();
   const { current: COMPANY, resetToDefault, isCustomSelection } = useCompany();
 
@@ -107,6 +113,15 @@ export default function Home() {
     window.addEventListener("riko:open-deliverable", handler as EventListener);
     return () =>
       window.removeEventListener("riko:open-deliverable", handler as EventListener);
+  }, []);
+
+  /* riko:open-batch-tray — fired from chat paperclip multi-file flow
+     OR from Today / Entries "Drop files" buttons. Opens the global
+     BatchUploadTray modal. */
+  useEffect(() => {
+    const handler = () => setBatchTrayOpen(true);
+    window.addEventListener("riko:open-batch-tray", handler);
+    return () => window.removeEventListener("riko:open-batch-tray", handler);
   }, []);
 
   /* BottomNav owns its own role-aware tab picking (via pickBottomTabs).
@@ -203,6 +218,7 @@ export default function Home() {
           {tab === "reports" && <Reports />}
           {tab === "settings" && <Settings />}
           {tab === "templates" && <Templates />}
+          {tab === "upload-templates" && <UploadTemplates />}
         </div>
       </main>
 
@@ -229,6 +245,13 @@ export default function Home() {
           setPreviewJobId(null);
           setPreviewKey(null);
         }}
+      />
+
+      {/* Global batch-upload tray — Addendum F. Any surface fires
+          riko:open-batch-tray and this opens. */}
+      <BatchUploadTray
+        open={batchTrayOpen}
+        onClose={() => setBatchTrayOpen(false)}
       />
     </div>
   );

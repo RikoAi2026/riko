@@ -57,6 +57,8 @@ import {
   CHANNEL_LABELS,
   CHANNEL_ICONS,
 } from "@/lib/templates";
+import { ColumnMappingPanel } from "@/components/upload/column-mapping-panel";
+import { BankLayoutPicker } from "@/components/upload/bank-layout-picker";
 
 export interface ChatProcedureSpec {
   slug: string;
@@ -220,6 +222,9 @@ function ConfirmBody({
   // INSIDE the confirm card so the user sees what would go out
   // before they commit. This is the agentic-feel moment of Addendum D.
   const isSingleSend = slug === "send-single-reminder";
+  // Upload-feature panels (Addendum F).
+  const isSpreadsheetImport = slug === "spreadsheet-import";
+  const isBankStatementImport = slug === "bank-statement-import";
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -256,6 +261,15 @@ function ConfirmBody({
          The score reasoning + runner-up panel is the transparency
          moment of Addendum D. */}
       {isSingleSend && <TemplatePickPanel />}
+
+      {/* Upload-feature panels (Addendum F).
+         Spreadsheet import shows the column-mapping preview before
+         the user clicks Start. Bank statement import shows which
+         layout we detected. Both make extraction feel agentic —
+         not "Riko is about to do something to my file" but "Riko
+         has already read it and shows you the plan". */}
+      {isSpreadsheetImport && <ColumnMappingPanel />}
+      {isBankStatementImport && <BankLayoutPicker />}
 
       {/* Deliverables preview */}
       <div className="flex items-center gap-1.5 flex-wrap">

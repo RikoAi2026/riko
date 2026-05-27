@@ -18,6 +18,7 @@ import {
   Workflow,
   Sun,
   Send,
+  Upload,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { RikoMark } from "@/components/ui/riko-mark";
@@ -63,6 +64,7 @@ const navGroups: NavItem[][] = [
   // Admin
   [
     { id: "templates", label: "Templates", icon: Send },
+    { id: "upload-templates", label: "Uploads", icon: Upload },
     { id: "settings", label: "Settings", icon: Settings },
   ],
 ];

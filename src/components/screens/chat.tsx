@@ -207,6 +207,14 @@ function intentForUploadKind(kind: UploadKind): Intent {
     case "batch-receipt": return "upload-batch-receipt";
     case "batch-expense": return "upload-batch-expense";
     case "batch-inventory": return "upload-batch-inventory";
+    /* Addendum F — new kinds default to the closest existing intent
+       so the prototype renders ChatProcedureLaunch without breaking.
+       Per RIKO_UPLOAD_CAPABILITIES.md, production routes each kind to
+       a dedicated extraction pipeline. */
+    case "purchase-order": return "upload-bill";        // closest existing renderer
+    case "gr-note": return "upload-bill";               // ditto
+    case "salary-slip": return "upload-batch-expense";  // payroll → expense flow
+    case "scanned-bill-photo": return "upload-bill";    // same target as PDF bill
   }
 }
 
@@ -270,6 +278,10 @@ const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   { slug: "multi-bank-treasury", rx: /treasury.*snapshot|multi.?bank|treasury.*position/i },
   { slug: "voucher-anomaly-scan", rx: /voucher.*anomaly|scan.*vouchers|anomaly.*scan|unusual.*voucher/i },
   { slug: "report-consistency-audit", rx: /report.*consistency|audit.*report|p&l.*vs.*mis|mis.*vs.*p&l/i },
+  /* ─── Addendum F upload procedures ─── */
+  { slug: "spreadsheet-import", rx: /spreadsheet.*import|import.*spreadsheet|import.*csv|import.*excel|read.*(my|the).*(csv|excel|xlsx)/i },
+  { slug: "bank-statement-import", rx: /bank.*statement.*import|import.*bank.*statement|read.*(bank).*statement/i },
+  { slug: "bulk-invoice-extraction", rx: /bulk.*invoice|extract.*invoices|extract.*(my|the).*bills|read.*(folder|batch).*(bills|invoices)|process.*folder/i },
 ];
 
 function extractPeriod(text: string): string {
@@ -2650,8 +2662,18 @@ function ExchangeUploadBatch({
   kind: UploadKind;
   onFollowup: (q: string) => void;
 }) {
-  // Narrow to batch kinds — TypeScript guard
-  if (kind === "bill" || kind === "invoice" || kind === "bank-statement") {
+  // Narrow to batch kinds — TypeScript guard. New Addendum F kinds
+  // route to other renderers; this batch renderer only handles
+  // CSV/Excel-derived multi-row batches.
+  if (
+    kind === "bill" ||
+    kind === "invoice" ||
+    kind === "bank-statement" ||
+    kind === "purchase-order" ||
+    kind === "gr-note" ||
+    kind === "salary-slip" ||
+    kind === "scanned-bill-photo"
+  ) {
     return null;
   }
   const sample = BATCH_UPLOAD_SAMPLES[kind];
@@ -4037,7 +4059,15 @@ function UploadBankReconResult() {
 }
 
 function UploadBatchResult({ kind }: { kind: UploadKind }) {
-  if (kind === "bill" || kind === "invoice" || kind === "bank-statement") return null;
+  if (
+    kind === "bill" ||
+    kind === "invoice" ||
+    kind === "bank-statement" ||
+    kind === "purchase-order" ||
+    kind === "gr-note" ||
+    kind === "salary-slip" ||
+    kind === "scanned-bill-photo"
+  ) return null;
   const sample = BATCH_UPLOAD_SAMPLES[kind];
   const meta = UPLOAD_KIND_META[kind];
   return (

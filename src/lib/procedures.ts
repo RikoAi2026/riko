@@ -1440,6 +1440,144 @@ export const PROCEDURES: Procedure[] = [
     ],
   },
 
+  /* ═══════════════════════════════════════════════════════════════
+     Addendum F — Upload feature procedures.
+
+     Three procedures that turn uploaded files into Tally entries.
+     spreadsheet-import handles CSV/XLSX with the column-mapping
+     layer. bank-statement-import auto-detects bank layouts.
+     bulk-invoice-extraction handles multi-file PDF/image batches.
+
+     See RIKO_UPLOAD_CAPABILITIES.md for the full capability spec.
+     ═══════════════════════════════════════════════════════════════ */
+  {
+    slug: "spreadsheet-import",
+    name: "Spreadsheet Import",
+    description:
+      "Read a CSV or Excel file row-by-row, map every column to the right Tally field, validate against your existing books, draft entries. Remembers the mapping next time.",
+    tags: ["Upload", "CSV", "Excel", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "file", label: "Spreadsheet file", required: true, accepts: "file", file_types: ["xlsx", "csv"], hint: "CSV or Excel; one sheet per upload" },
+      { slot_key: "template", label: "Mapping template (optional)", required: false, accepts: "value", tally_resolved: "Auto-detect from filename", hint: "Pick a saved column-mapping template" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "import_record",
+        label: "Import Record",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "SOURCE PREVIEW", color_group: "green", order: 3, sheet_purpose: "supporting" },
+            { name: "DETECTED COLUMNS", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "MAPPING", color_group: "teal", order: 5, sheet_purpose: "primary_statement" },
+            { name: "EXTRACTED ROWS", color_group: "teal", order: 6, sheet_purpose: "primary_statement" },
+            { name: "VALIDATION FLAGS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 8, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "sniff_schema", title: "Sniffing schema · reading first 10 rows", order: 1, kind: "compute" },
+      { step_key: "match_template", title: "Checking against saved column-mapping templates", order: 2, kind: "compute" },
+      { step_key: "propose_mapping", title: "Proposing column mapping (fuzzy-match canonical fields)", order: 3, kind: "compute" },
+      { step_key: "user_confirm", title: "Waiting for your mapping confirmation", order: 4, kind: "compose" },
+      { step_key: "parse_rows", title: "Parsing all rows with the confirmed mapping", order: 5, kind: "compute" },
+      { step_key: "validate", title: "Validating · duplicates · dates · GSTIN · totals", order: 6, kind: "compute" },
+      { step_key: "draft_entries", title: "Drafting Tally entries per row", order: 7, kind: "compose" },
+      { step_key: "render", title: "Rendering import record workbook", order: 8, kind: "render" },
+    ],
+  },
+  {
+    slug: "bank-statement-import",
+    name: "Bank Statement Import",
+    description:
+      "Read a bank statement PDF or CSV. Auto-detect the bank layout (HDFC / ICICI / Axis / etc). Extract every line. Match credits to open invoices, debits to vendor bills, flag the rest.",
+    tags: ["Upload", "Bank", "Recon", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "statement_file", label: "Bank statement file", required: true, accepts: "file", file_types: ["pdf", "csv", "xlsx"] },
+      { slot_key: "bank_ledger", label: "Bank ledger", required: true, accepts: "tally", tally_resolved: "HDFC Current 4521" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "bank_import",
+        label: "Bank Import Record",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "LAYOUT DETECTED", color_group: "green", order: 3, sheet_purpose: "supporting" },
+            { name: "EXTRACTED LINES", color_group: "teal", order: 4, sheet_purpose: "primary_statement" },
+            { name: "MATCHED", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "UNMATCHED", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "detect_layout", title: "Detecting bank layout · scoring against 7 saved templates", order: 1, kind: "compute" },
+      { step_key: "extract_lines", title: "Extracting every transaction line", order: 2, kind: "compute" },
+      { step_key: "match_invoices", title: "Matching credits → open invoices (FIFO)", order: 3, kind: "tally_pull" },
+      { step_key: "match_bills", title: "Matching debits → open vendor bills", order: 4, kind: "tally_pull" },
+      { step_key: "draft_vouchers", title: "Drafting Receipt + Payment vouchers", order: 5, kind: "compose" },
+      { step_key: "flag_unmatched", title: "Flagging unmatched lines for your call", order: 6, kind: "compute" },
+      { step_key: "render", title: "Rendering bank import workbook", order: 7, kind: "render" },
+    ],
+  },
+  {
+    slug: "bulk-invoice-extraction",
+    name: "Bulk Invoice Extraction",
+    description:
+      "Drop a folder of bills, invoices, or paper-bill photos. Riko OCRs every file, validates against your books, and drafts the entries. High-confidence ones queue for one-click approve.",
+    tags: ["Upload", "OCR", "Batch", "CAS"],
+    practice: "cas",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "files", label: "Files (up to 100)", required: true, accepts: "file", file_types: ["pdf", "csv"], multiple: true, hint: "Drag-and-drop a folder of bills or photos" },
+      { slot_key: "default_voucher_type", label: "Default voucher type", required: false, accepts: "value", tally_resolved: "Purchase (vendor bills)", hint: "Sales / Purchase / Receipt / Payment" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "batch_extraction",
+        label: "Batch Extraction Record",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "EXTRACTED INVOICES", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "FAILED", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "DUPLICATES", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+            { name: "VALIDATION FLAGS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "classify_each", title: "Classifying each file (bill / invoice / photo)", order: 1, kind: "compute" },
+      { step_key: "ocr_each", title: "OCR + extraction per file (parallel)", order: 2, kind: "compute" },
+      { step_key: "apply_memory", title: "Applying vendor + ledger memory from prior runs", order: 3, kind: "tally_pull" },
+      { step_key: "validate_each", title: "Validating each extraction against your books", order: 4, kind: "compute" },
+      { step_key: "draft_batch", title: "Drafting entries · routing by confidence tier", order: 5, kind: "compose" },
+      { step_key: "summarize", title: "Building per-file confidence summary", order: 6, kind: "compute" },
+      { step_key: "render", title: "Rendering batch extraction workbook", order: 7, kind: "render" },
+    ],
+  },
   {
     slug: "custom",
     name: "Custom Procedure",
@@ -2158,6 +2296,120 @@ export const JOBS: Job[] = [
       { step_key: "draft_memo", title: "Drafting 1-page audit memo", state: "done" },
       { step_key: "render_xlsx", title: "Rendering audit workbook", state: "done" },
       { step_key: "render_docx", title: "Rendering audit memo", state: "done" },
+    ],
+  },
+  /* ─── Addendum F: upload feature sample jobs ─── */
+  {
+    id: "job-022",
+    procedure_slug: "spreadsheet-import",
+    procedure_name: "Spreadsheet Import",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "12m ago",
+    triggered_by: "user",
+    preview:
+      "Nykaa Settlement CSV · 126 rows mapped from saved template · 124 draft sales vouchers ready · 2 flagged",
+    deliverables: [
+      { key: "import_record", label: "Import Record", filename: "Nykaa-Settlement-May-import.xlsx", type: "xlsx", size_kb: 96 },
+    ],
+    summary_paragraph:
+      "Imported the May 2026 Nykaa Settlement CSV (126 rows, ₹38.4L gross). The saved 'Bandra Soap × Nykaa Settlement CSV' mapping template auto-applied — all 14 columns mapped cleanly. 124 rows passed validation and are queued as draft Sales vouchers. 2 rows flagged: 1 duplicate (already-posted invoice from 22-May), 1 missing buyer GSTIN.",
+    key_results: [
+      { label: "Rows extracted", value: "126" },
+      { label: "Drafts queued", value: "124" },
+      { label: "Flagged", value: "2 (1 duplicate, 1 missing GSTIN)" },
+      { label: "Total gross", value: "₹38,42,000" },
+    ],
+    assumptions: [
+      "The mapping template auto-applied because the filename matched the saved pattern. If Nykaa changes their report format mid-month I'd flag the mismatch before importing.",
+      "I treated 'Place of Supply' as the GST place-of-supply, not the buyer's billing state. For B2C orders these match; for B2B with separate ship-to addresses, verify before posting.",
+      "I matched buyer names against the existing party master with ≥0.9 fuzzy threshold. The 1 row flagged 'missing GSTIN' is a new buyer not in your master — needs to be added before posting.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "sniff_schema", title: "Sniffing schema · reading first 10 rows", state: "done" },
+      { step_key: "match_template", title: "Checking against saved column-mapping templates", state: "done", reasoning: "Matched template 'tmpl-bs-nykaa-settlement' (4 prior uses, 98% accuracy). Auto-applied." },
+      { step_key: "propose_mapping", title: "Proposing column mapping", state: "done" },
+      { step_key: "user_confirm", title: "Mapping confirmed (auto-approved)", state: "done" },
+      { step_key: "parse_rows", title: "Parsing all 126 rows", state: "done" },
+      { step_key: "validate", title: "Validating · duplicates · dates · GSTIN · totals", state: "done", reasoning: "126 rows in. 1 duplicate detected against existing voucher RV-2026-05-1840. 1 row has buyer GSTIN missing." },
+      { step_key: "draft_entries", title: "Drafting 124 Sales vouchers", state: "done" },
+      { step_key: "render", title: "Rendering import record workbook", state: "done" },
+    ],
+  },
+  {
+    id: "job-023",
+    procedure_slug: "bank-statement-import",
+    procedure_name: "Bank Statement Import",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "45m ago",
+    triggered_by: "user",
+    preview:
+      "HDFC Current 4521 · May 2026 · 142 lines extracted · 124 matched, 18 unmatched",
+    deliverables: [
+      { key: "bank_import", label: "Bank Import Record", filename: "HDFC-4521-May-2026-import.xlsx", type: "xlsx", size_kb: 78 },
+    ],
+    summary_paragraph:
+      "Imported the May 2026 HDFC Current 4521 statement (142 lines, ₹64.2L total flow). Bank layout auto-detected as 'HDFC Current Account v2' from header signature. 124 of 142 lines matched cleanly: 84 credits → open invoices (FIFO), 40 debits → vendor bills. 18 unmatched lines flagged for your call — 12 are bank charges (auto-postable if you enable the rule), 6 are unknown remitters or unfamiliar references.",
+    key_results: [
+      { label: "Layout detected", value: "HDFC Current Account v2" },
+      { label: "Lines extracted", value: "142" },
+      { label: "Matched", value: "124 (84 receipts, 40 payments)" },
+      { label: "Unmatched", value: "18 (12 charges, 6 unknown)" },
+    ],
+    assumptions: [
+      "Auto-matching used UTR-first then amount-within-₹1-and-date-within-3d. Tighter than my default for bank-recon procedure because the statement period is fresh.",
+      "Bank charges under ₹500 I flagged but didn't auto-post — your AUTO_CHARGES rule is OFF in Settings. Flip it on if you want me to handle these next time.",
+      "Unknown remitters (6 entries totalling ₹3.4L) likely include 1 large customer not yet in your party master. Review the UNMATCHED tab and add the party before next sync.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "detect_layout", title: "Detecting bank layout", state: "done", reasoning: "Header signature matched HDFC Current Account v2 (98.2% confidence; 18 prior matches in your history)." },
+      { step_key: "extract_lines", title: "Extracting 142 transaction lines", state: "done" },
+      { step_key: "match_invoices", title: "Matching 84 credits → open invoices", state: "done" },
+      { step_key: "match_bills", title: "Matching 40 debits → open vendor bills", state: "done" },
+      { step_key: "draft_vouchers", title: "Drafting 124 Receipt + Payment vouchers", state: "done" },
+      { step_key: "flag_unmatched", title: "Flagging 18 unmatched lines", state: "done" },
+      { step_key: "render", title: "Rendering bank import workbook", state: "done" },
+    ],
+  },
+  {
+    id: "job-024",
+    procedure_slug: "bulk-invoice-extraction",
+    procedure_name: "Bulk Invoice Extraction",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "2h ago",
+    triggered_by: "user",
+    preview:
+      "47-file batch · 41 high-confidence · 4 medium · 2 failed · ₹38.4L total",
+    deliverables: [
+      { key: "batch_extraction", label: "Batch Extraction Record", filename: "Q4-Bills-Batch-2026-05.xlsx", type: "xlsx", size_kb: 168 },
+    ],
+    summary_paragraph:
+      "Processed your 47-file Q4 bills folder. 41 high-confidence bills drafted as Purchase vouchers ready for one-click approve (₹35.2L). 4 medium-confidence drafts queued with field-level review flags (₹2.4L). 2 files failed: 1 corrupted PDF, 1 photo too blurry for OCR. The vendor + ledger memory from prior runs auto-classified 38 of the 41 high-confidence entries to their correct expense ledgers.",
+    key_results: [
+      { label: "Files processed", value: "47" },
+      { label: "High confidence (auto-draft)", value: "41 · ₹35.2L" },
+      { label: "Medium (needs review)", value: "4 · ₹2.4L" },
+      { label: "Failed", value: "2 (1 corrupt PDF, 1 blurry photo)" },
+    ],
+    assumptions: [
+      "Vendor alias memory kicked in for 38 of 41 high-confidence entries — saved you the 'is this the same Patel Traders' question for vendors I've seen before.",
+      "Photos were perspective-corrected before OCR. The 1 blurry one is below my retry threshold — needs re-scanning with better lighting.",
+      "Duplicate detection ran against the last 90 days of posted vouchers. 0 duplicates this batch, but worth noting if the folder might overlap with last quarter's already-posted bills.",
+      "For the 4 medium-confidence drafts, the field-level flags are in the VALIDATION FLAGS tab — most are missing GSTINs that need lookups, not full re-extractions.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "classify_each", title: "Classifying each file (bill / invoice / photo)", state: "done" },
+      { step_key: "ocr_each", title: "OCR + extraction per file (parallel)", state: "done", reasoning: "45 succeeded, 2 failed. Average extraction time 4.2s per file. Confidence distribution: 41 ≥0.90, 4 in 0.78-0.89, 2 below threshold (failed)." },
+      { step_key: "apply_memory", title: "Applying vendor + ledger memory", state: "done", reasoning: "Vendor alias map matched 38/41 high-confidence drafts (Patel Traders, Sandalwood Suppliers, BoxFit, Razorpay all auto-classified)." },
+      { step_key: "validate_each", title: "Validating each extraction", state: "done" },
+      { step_key: "draft_batch", title: "Drafting entries · routing by confidence", state: "done" },
+      { step_key: "summarize", title: "Building per-file confidence summary", state: "done" },
+      { step_key: "render", title: "Rendering batch extraction workbook", state: "done" },
     ],
   },
 ];

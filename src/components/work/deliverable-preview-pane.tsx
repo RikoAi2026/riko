@@ -498,6 +498,35 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
     case "FLAGGED LINES":
       return <ReportFlaggedLinesSheet />;
 
+    // Addendum F: Upload feature sheets
+    case "SOURCE PREVIEW":
+      return <SourcePreviewSheet />;
+    case "DETECTED COLUMNS":
+      return <DetectedColumnsSheet />;
+    case "MAPPING":
+      return <MappingSheet />;
+    case "EXTRACTED ROWS":
+      return <ExtractedRowsSheet />;
+    case "LAYOUT DETECTED":
+      return <LayoutDetectedSheet />;
+    case "EXTRACTED LINES":
+      return <ExtractedLinesSheet />;
+    case "MATCHED":
+      return <BankMatchedSheet />;
+    case "UNMATCHED":
+      return <BankUnmatchedSheet />;
+    case "EXTRACTED INVOICES":
+      return <ExtractedInvoicesSheet />;
+    case "FAILED":
+      return <FailedFilesSheet />;
+    case "DUPLICATES":
+      // Already used by voucher-anomaly-scan; voucher version is more
+      // specific (covers same-day re-entry), but the upload duplicate
+      // is different — for spreadsheet/batch imports, this is the
+      // batch-vs-existing-vouchers dup detection. Same renderer works
+      // because both show a list of suspect rows.
+      return <VoucherDuplicatesSheet />;
+
     case "ASSUMPTIONS":
       return <AssumptionsSheet job={job} />;
 
@@ -2945,7 +2974,279 @@ function ReportFlaggedLinesSheet() {
   );
 }
 
+/* ═════════════════════════════════════════════════════════════
+   Addendum F sheet renderers
+   Upload feature: spreadsheet-import + bank-statement-import +
+   bulk-invoice-extraction deliverables.
+   ═════════════════════════════════════════════════════════════ */
 
+/* ─── Spreadsheet Import ─── */
+function SourcePreviewSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Source Preview · First 5 rows"
+        subtitle="What I saw when I opened the file · header row + sample data"
+      />
+      <DataTable
+        headers={["Order ID", "Order Date", "Customer Name", "GSTIN", "SKU", "Qty", "Total Amount"]}
+        rightAlign={[5, 6]}
+        rows={[
+          ["NYK-2026-05-1842", "22/05/2026", "Priya Sharma",    "29ABCPS1234N1Z2", "BS-SOAP-100", "2", "₹540"],
+          ["NYK-2026-05-1843", "22/05/2026", "Rohan Mehta",     "27ABCRM5678P1Z9", "BS-ATTAR-50", "1", "₹680"],
+          ["NYK-2026-05-1844", "22/05/2026", "Anjali Verma",    "06ABCAV9012Q1Z4", "BS-SOAP-100", "3", "₹810"],
+          ["NYK-2026-05-1845", "23/05/2026", "Karthik Iyer",    "33ABCKI3456R1Z7", "BS-WASH-250", "1", "₹420"],
+          ["NYK-2026-05-1846", "23/05/2026", "Sneha Reddy",     "36ABCSR7890S1Z1", "BS-ATTAR-50", "2", "₹1,360"],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Header row detected on line 1. 126 total data rows · no merged cells · single sheet.
+      </p>
+    </div>
+  );
+}
+
+function DetectedColumnsSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Detected Columns · 14 found"
+        subtitle="Type-inference per column · sample values"
+      />
+      <DataTable
+        headers={["#", "Source column", "Inferred type", "Sample value"]}
+        rows={[
+          ["1",  "Order ID",          "string",   "NYK-2026-05-1842"],
+          ["2",  "Order Date",        "date",     "22/05/2026"],
+          ["3",  "Customer Name",     "string",   "Priya Sharma"],
+          ["4",  "GSTIN",             "string",   "29ABCPS1234N1Z2"],
+          ["5",  "Place of Supply",   "string",   "Karnataka"],
+          ["6",  "SKU",               "string",   "BS-SOAP-100"],
+          ["7",  "HSN",               "string",   "340119"],
+          ["8",  "Qty",               "integer",  "2"],
+          ["9",  "Selling Price",     "currency", "₹270"],
+          ["10", "Taxable Value",     "currency", "₹457.63"],
+          ["11", "CGST",              "currency", "₹41.18"],
+          ["12", "SGST",              "currency", "₹41.18"],
+          ["13", "IGST",              "currency", "₹0.00"],
+          ["14", "Total Amount",      "currency", "₹540.00"],
+        ]}
+      />
+    </div>
+  );
+}
+
+function MappingSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Mapping · Source columns → Canonical fields"
+        subtitle="Auto-applied from saved template 'Bandra Soap × Nykaa Settlement CSV' (v3)"
+      />
+      <DataTable
+        headers={["Source column", "Canonical field", "Confidence"]}
+        rows={[
+          ["Order ID",          "invoice_no",       { value: "0.95 high", tone: "good" }],
+          ["Order Date",        "invoice_date",     { value: "0.98 high", tone: "good" }],
+          ["Customer Name",     "party_name",       { value: "0.96 high", tone: "good" }],
+          ["GSTIN",             "party_gstin",      { value: "1.00 high", tone: "good" }],
+          ["Place of Supply",   "party_state",      { value: "0.92 high", tone: "good" }],
+          ["SKU",               "sku_id",           { value: "0.99 high", tone: "good" }],
+          ["HSN",               "hsn_code",         { value: "1.00 high", tone: "good" }],
+          ["Qty",               "quantity",         { value: "1.00 high", tone: "good" }],
+          ["Selling Price",     "rate",             { value: "0.97 high", tone: "good" }],
+          ["Taxable Value",     "taxable_amount",   { value: "0.98 high", tone: "good" }],
+          ["CGST",              "cgst_amount",      { value: "0.99 high", tone: "good" }],
+          ["SGST",              "sgst_amount",      { value: "0.99 high", tone: "good" }],
+          ["IGST",              "igst_amount",      { value: "0.99 high", tone: "good" }],
+          ["Total Amount",      "total_amount",     { value: "1.00 high", tone: "good" }],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+        Template auto-applied · saved on 2026-02-14 · used 4 times · 98% historical accuracy.
+      </p>
+    </div>
+  );
+}
+
+function ExtractedRowsSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Extracted Rows · 124 drafted (2 flagged)"
+        subtitle="Each row becomes a Sales voucher · queued for one-click approve in Entries"
+      />
+      <DataTable
+        headers={["Inv #", "Date", "Party", "Total", "Status"]}
+        rightAlign={[3]}
+        rows={[
+          ["NYK-2026-05-1842", "22 May 2026", "Priya Sharma",      "₹540",   { value: "Draft ready", tone: "good" }],
+          ["NYK-2026-05-1843", "22 May 2026", "Rohan Mehta",       "₹680",   { value: "Draft ready", tone: "good" }],
+          ["NYK-2026-05-1844", "22 May 2026", "Anjali Verma",      "₹810",   { value: "Draft ready", tone: "good" }],
+          ["NYK-2026-05-1845", "23 May 2026", "Karthik Iyer",      "₹420",   { value: "Draft ready", tone: "good" }],
+          ["NYK-2026-05-1846", "23 May 2026", "Sneha Reddy",       "₹1,360", { value: "Draft ready", tone: "good" }],
+          ["+ 119 more drafts", "—",          "—",                  "—",      { value: "Draft ready", tone: "good" }],
+          ["NYK-2026-05-1840", "22 May 2026", "Priya Sharma",      "₹540",   { value: "Duplicate", tone: "warn" }],
+          ["NYK-2026-05-1851", "24 May 2026", "(GSTIN missing)",   "₹2,840", { value: "Missing GSTIN", tone: "warn" }],
+        ]}
+      />
+      <TotalRow label="Total gross extracted" value="₹38,42,000" />
+    </div>
+  );
+}
+
+/* ─── Bank Statement Import ─── */
+function LayoutDetectedSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Layout Detected · HDFC Current Account v2"
+        subtitle="Auto-matched from 7 saved bank layouts · 98.2% confidence"
+      />
+      <DataTable
+        headers={["Field", "Source column", "Format"]}
+        rows={[
+          ["Date",       "Date",                 "DD/MM/YY"],
+          ["Narration",  "Narration",            "free text"],
+          ["Reference",  "Chq/Ref No",           "alphanumeric"],
+          ["Debit",      "Withdrawal Amt",       "paired (always positive)"],
+          ["Credit",     "Deposit Amt",          "paired (always positive)"],
+          ["Balance",    "Closing Balance",      "running total"],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+        <strong>Match score:</strong> Header signature matched 'HDFC BANK Statement of Account' (regex match). 18 prior detections of this layout in your business — all auto-applied successfully.
+      </p>
+    </div>
+  );
+}
+
+function ExtractedLinesSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Extracted Lines · 142 transactions"
+        subtitle="Every line from the statement, parsed in order"
+      />
+      <DataTable
+        headers={["Date", "Narration", "Ref", "Debit", "Credit", "Balance"]}
+        rightAlign={[3, 4, 5]}
+        rows={[
+          ["01 May",   "Opening balance",                   "—",          "—",         "—",          "₹14,42,000"],
+          ["02 May",   "NYKAA E-RETAIL · settlement",       "AXIS24050201","—",         "₹5,24,000",  "₹19,66,000"],
+          ["03 May",   "SANDALWOOD SUPP · RTGS",            "RTGS245001",  "₹6,18,000", "—",          "₹13,48,000"],
+          ["05 May",   "AMAZON IND PVT · POS settlement",   "AMZN26050501","—",         "₹1,80,000",  "₹15,28,000"],
+          ["05 May",   "PAYTM BANK · UPI inflow",           "UPI51234567", "—",         "₹14,200",    "₹15,42,200"],
+          ["… +136 more lines …", "—",                     "—",          "—",         "—",          "—"],
+          ["31 May",   "Closing balance",                   "—",          "—",         "—",          "₹8,42,000"],
+        ]}
+      />
+    </div>
+  );
+}
+
+function BankMatchedSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Matched · 124 of 142 lines"
+        subtitle="UTR-first, then amount + date + party-history match"
+      />
+      <DataTable
+        headers={["Date", "Narration", "Amount", "Matched to", "Voucher"]}
+        rightAlign={[2]}
+        rows={[
+          ["02 May", "NYKAA settlement",       "₹5,24,000", "INV-2026-04-2841 (Nykaa)",     { value: "Receipt drafted", tone: "good" }],
+          ["03 May", "SANDALWOOD SUPP RTGS",   "₹6,18,000", "BILL-2026-04-0087",            { value: "Payment drafted", tone: "good" }],
+          ["05 May", "AMAZON settlement",      "₹1,80,000", "INV-2026-04-2856 (Amazon)",    { value: "Receipt drafted", tone: "good" }],
+          ["+ 121 more matched", "—",          "—",         "—",                            { value: "Drafts ready", tone: "good" }],
+        ]}
+      />
+      <TotalRow label="Total matched value" value="₹54,82,000" tone="good" />
+    </div>
+  );
+}
+
+function BankUnmatchedSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Unmatched · 18 lines need your call"
+        subtitle="12 bank charges (auto-postable if you enable the rule) · 6 unknown remitters"
+      />
+      <DataTable
+        headers={["Date", "Narration", "Amount", "Reason"]}
+        rightAlign={[2]}
+        rows={[
+          ["08 May", "HDFC ACH CHARGES",                 "₹118",       { value: "Bank charge · auto-post off", tone: "warn" }],
+          ["12 May", "RTGS Charges 12 May",              "₹462",       { value: "Bank charge · auto-post off", tone: "warn" }],
+          ["+10 more charges", "—",                       "₹3,240",     { value: "Bank charge · auto-post off", tone: "warn" }],
+          ["15 May", "UPI · UNKNOWN REMITTER",           "₹1,40,000",  { value: "No party match", tone: "bad" }],
+          ["18 May", "NEFT · INWARD · MASK****",         "₹84,000",    { value: "Masked remitter", tone: "bad" }],
+          ["22 May", "CREDIT · UNKNOWN REF",             "₹12,40,000", { value: "Large · needs your call", tone: "bad" }],
+          ["+3 more unknowns", "—",                       "₹1,96,000",  { value: "No party match", tone: "bad" }],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+        <strong>Recommendation:</strong> The ₹12.4L unknown credit on 22-May is the largest — likely a customer not yet in your party master. Add the party and re-run, OR ask in chat for help identifying.
+      </p>
+    </div>
+  );
+}
+
+/* ─── Bulk Invoice Extraction ─── */
+function ExtractedInvoicesSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Extracted Invoices · 45 of 47 files"
+        subtitle="Per-file extraction · confidence chip · vendor + ledger memory applied"
+      />
+      <DataTable
+        headers={["File", "Vendor", "Amount", "Date", "Confidence"]}
+        rightAlign={[2]}
+        rows={[
+          ["Patel-Traders-INV-2026-04-122.pdf",        "Patel Traders Pvt Ltd",         "₹12,40,000", "12 Apr",  { value: "0.96 high", tone: "good" }],
+          ["Sandalwood-Suppliers-Bill-887.pdf",         "Sandalwood Suppliers Pvt Ltd",  "₹6,18,000",  "14 Apr",  { value: "0.95 high", tone: "good" }],
+          ["Jio-Fiber-Apr-2026.pdf",                    "Reliance Jio Infocomm Ltd",     "₹2,124",     "01 May",  { value: "0.98 high", tone: "good" }],
+          ["Razorpay-Software-Invoice-Q4.pdf",          "Razorpay Software Pvt Ltd",     "₹2,18,000",  "10 May",  { value: "0.94 high", tone: "good" }],
+          ["BoxFit-Logistics-INV-04.pdf",               "BoxFit Logistics",              "₹84,000",    "18 May",  { value: "0.97 high", tone: "good" }],
+          ["+ 36 more high-confidence",                  "—",                              "—",          "—",       { value: "all ≥ 0.90", tone: "good" }],
+          ["Photo-Unknown-Vendor.heic",                 "Unknown vendor (review)",       "₹14,800",    "—",       { value: "0.81 med", tone: "warn" }],
+          ["Petty-Cash-Receipt-Apr-22.jpg",             "(no party detected)",           "₹1,240",     "22 Apr",  { value: "0.84 med", tone: "warn" }],
+          ["+ 2 more medium-confidence",                "—",                              "—",          "—",       { value: "0.78-0.89", tone: "warn" }],
+        ]}
+      />
+      <TotalRow label="Total extracted value" value="₹37,62,000" />
+    </div>
+  );
+}
+
+function FailedFilesSheet() {
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader
+        title="Failed · 2 files"
+        subtitle="Re-upload these to retry · the rest of the batch is unaffected"
+      />
+      <DataTable
+        headers={["File", "Failure reason", "Suggested action"]}
+        rows={[
+          [
+            { value: "Scanned-Bill-Corrupt.pdf", tone: "bad" },
+            "PDF file structure appears corrupted",
+            "Re-export from the source app or re-scan",
+          ],
+          [
+            { value: "IMG_2841-blurry.jpg", tone: "bad" },
+            "OCR signal below confidence threshold (text not readable)",
+            "Re-photograph with better lighting · steady hands · plain background",
+          ],
+        ]}
+      />
+    </div>
+  );
+}
 
 function DocxMemoPreview({ job }: { job: Job }) {
   return (

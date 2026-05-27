@@ -3755,7 +3755,12 @@ export type UploadKind =
   | "batch-purchase" // CSV/Excel of multiple purchase rows
   | "batch-receipt" // CSV/Excel of collection receipts
   | "batch-expense" // CSV/Excel of expense vouchers
-  | "batch-inventory"; // CSV/Excel of stock-journal rows
+  | "batch-inventory" // CSV/Excel of stock-journal rows
+  /* Addendum F — expanded upload kinds */
+  | "purchase-order" // PO PDF (outgoing to vendor, not yet billed)
+  | "gr-note" // Goods Received Note PDF (matched against PO)
+  | "salary-slip" // Single employee payroll PDF
+  | "scanned-bill-photo"; // Photo of a paper bill (image, distinct from PDF bill)
 
 export interface UploadKindMeta {
   /** Short label shown on the pill (e.g. "Purchase bill"). */
@@ -3827,6 +3832,35 @@ export const UPLOAD_KIND_META: Record<UploadKind, UploadKindMeta> = {
     description: "Every row becomes a Stock Journal — opening/closing adjustments, transfers, writeoffs.",
     hints: ["inventory", "stock", "sku", "warehouse", "transfer", "wms"],
   },
+  /* ─── Addendum F additions ─── */
+  "purchase-order": {
+    label: "Purchase order",
+    voucherType: "purchase",
+    icon: "📋",
+    description: "Pre-bill PO from us to a vendor — stays in the pending queue until matched against a GRN + Bill.",
+    hints: ["po-", "purchase-order", "p-o-"],
+  },
+  "gr-note": {
+    label: "Goods received note",
+    voucherType: "purchase",
+    icon: "📦",
+    description: "Receipt confirmation for goods against a prior PO — feeds the 3-way match procedure.",
+    hints: ["grn-", "goods-received", "delivery-note", "dn-"],
+  },
+  "salary-slip": {
+    label: "Salary slip",
+    voucherType: "payment",
+    icon: "💼",
+    description: "Per-employee payroll slip — extract net pay + TDS + components → draft a payroll JE.",
+    hints: ["salary-slip", "payslip", "pay-stub", "payroll-"],
+  },
+  "scanned-bill-photo": {
+    label: "Scanned bill (photo)",
+    voucherType: "purchase",
+    icon: "📷",
+    description: "Photo of a paper bill — perspective correction + OCR + same fields as a PDF bill.",
+    hints: [],
+  },
 };
 
 /** Heuristic: given a filename, guess the upload kind. If nothing
@@ -3837,9 +3871,19 @@ export function classifyUpload(fileName: string): UploadKind {
   const isPdf = name.endsWith(".pdf");
   const isBatch = /\.(csv|xls|xlsx)$/.test(name);
 
+  /* Image uploads → scanned-bill-photo */
+  if (/\.(jpg|jpeg|png|heic|webp)$/.test(name)) {
+    return "scanned-bill-photo";
+  }
   if (isPdf) {
     if (UPLOAD_KIND_META["bank-statement"].hints.some((h) => name.includes(h)))
       return "bank-statement";
+    if (UPLOAD_KIND_META["purchase-order"].hints.some((h) => name.includes(h)))
+      return "purchase-order";
+    if (UPLOAD_KIND_META["gr-note"].hints.some((h) => name.includes(h)))
+      return "gr-note";
+    if (UPLOAD_KIND_META["salary-slip"].hints.some((h) => name.includes(h)))
+      return "salary-slip";
     if (UPLOAD_KIND_META.invoice.hints.some((h) => name.includes(h)))
       return "invoice";
     return "bill";
@@ -3858,6 +3902,362 @@ export function classifyUpload(fileName: string): UploadKind {
   // Unknown extension — default to bill, let user confirm.
   return "bill";
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   Addendum F — Saved column-mapping templates
+   ═══════════════════════════════════════════════════════════════
+   When a user uploads a CSV/XLSX, Riko first checks against these
+   saved mappings. If one matches by filename pattern, the column
+   mapping is auto-applied. If not, the user maps it once + we save
+   it for next time.
+   See RIKO_UPLOAD_CAPABILITIES.md §5 for the full spec.        */
+
+export type CanonicalField =
+  | "party_name" | "party_gstin" | "party_pan" | "party_phone" | "party_email" | "party_address" | "party_state"
+  | "invoice_no" | "bill_no" | "po_no" | "gr_no" | "receipt_no" | "payment_voucher_no" | "reference_no"
+  | "invoice_date" | "bill_date" | "due_date" | "payment_date" | "delivery_date"
+  | "period_start" | "period_end"
+  | "gross_amount" | "discount_amount" | "taxable_amount"
+  | "cgst_amount" | "sgst_amount" | "igst_amount" | "cess_amount"
+  | "total_amount" | "net_amount" | "outstanding_amount"
+  | "rate" | "quantity" | "unit_of_measure"
+  | "sku_id" | "sku_name" | "hsn_code" | "category" | "godown"
+  | "utr" | "imps_id" | "cheque_no" | "bank_name" | "account_last4" | "ifsc"
+  | "tds_section" | "tds_rate" | "tds_amount" | "deductee_pan"
+  | "narration" | "description" | "terms";
+
+export interface ColumnMappingEntry {
+  source_column: string;
+  canonical_field: CanonicalField;
+  confidence_at_save: number;
+}
+
+export interface ColumnMappingTemplate {
+  id: string;
+  business_id: string;
+  label: string;
+  source_pattern: string; // filename regex (string for serialisation)
+  upload_kind: UploadKind;
+  mappings: ColumnMappingEntry[];
+  defaults?: {
+    place_of_supply?: string;
+    voucher_type?: string;
+  };
+  created_at: string;
+  last_used_at: string;
+  use_count: number;
+  accuracy: {
+    rows_processed: number;
+    rows_corrected: number;
+  };
+}
+
+export const SAVED_COLUMN_MAPPINGS: ColumnMappingTemplate[] = [
+  {
+    id: "tmpl-bs-nykaa-settlement",
+    business_id: "bandra-soap",
+    label: "Bandra Soap × Nykaa Settlement CSV",
+    source_pattern: "^nykaa.*settlement.*\\.csv$",
+    upload_kind: "batch-sales",
+    mappings: [
+      { source_column: "Order ID",           canonical_field: "invoice_no",      confidence_at_save: 0.95 },
+      { source_column: "Order Date",         canonical_field: "invoice_date",    confidence_at_save: 0.98 },
+      { source_column: "Customer Name",      canonical_field: "party_name",      confidence_at_save: 0.96 },
+      { source_column: "GSTIN",              canonical_field: "party_gstin",     confidence_at_save: 1.0 },
+      { source_column: "Place of Supply",    canonical_field: "party_state",     confidence_at_save: 0.92 },
+      { source_column: "SKU",                canonical_field: "sku_id",          confidence_at_save: 0.99 },
+      { source_column: "HSN",                canonical_field: "hsn_code",        confidence_at_save: 1.0 },
+      { source_column: "Qty",                canonical_field: "quantity",        confidence_at_save: 1.0 },
+      { source_column: "Selling Price",      canonical_field: "rate",            confidence_at_save: 0.97 },
+      { source_column: "Taxable Value",      canonical_field: "taxable_amount",  confidence_at_save: 0.98 },
+      { source_column: "CGST",               canonical_field: "cgst_amount",     confidence_at_save: 0.99 },
+      { source_column: "SGST",               canonical_field: "sgst_amount",     confidence_at_save: 0.99 },
+      { source_column: "IGST",               canonical_field: "igst_amount",     confidence_at_save: 0.99 },
+      { source_column: "Total Amount",       canonical_field: "total_amount",    confidence_at_save: 1.0 },
+    ],
+    defaults: { voucher_type: "Sales" },
+    created_at: "2026-02-14",
+    last_used_at: "2026-05-23",
+    use_count: 4,
+    accuracy: { rows_processed: 126, rows_corrected: 2 },
+  },
+  {
+    id: "tmpl-bs-amazon-sales",
+    business_id: "bandra-soap",
+    label: "Bandra Soap × Amazon Sales Report",
+    source_pattern: "^Amazon.*sales.*\\.xlsx$",
+    upload_kind: "batch-sales",
+    mappings: [
+      { source_column: "Amazon Order ID",     canonical_field: "invoice_no",      confidence_at_save: 0.94 },
+      { source_column: "Purchase Date",       canonical_field: "invoice_date",    confidence_at_save: 0.98 },
+      { source_column: "Buyer Name",          canonical_field: "party_name",      confidence_at_save: 0.96 },
+      { source_column: "Ship State",          canonical_field: "party_state",     confidence_at_save: 0.91 },
+      { source_column: "ASIN",                canonical_field: "sku_id",          confidence_at_save: 0.92 },
+      { source_column: "HSN Code",            canonical_field: "hsn_code",        confidence_at_save: 1.0 },
+      { source_column: "Quantity Purchased",  canonical_field: "quantity",        confidence_at_save: 0.99 },
+      { source_column: "Item Price",          canonical_field: "rate",            confidence_at_save: 0.97 },
+      { source_column: "Tax-Exclusive Total", canonical_field: "taxable_amount",  confidence_at_save: 0.98 },
+      { source_column: "GST Amount",          canonical_field: "igst_amount",     confidence_at_save: 0.85 },
+      { source_column: "Item Total",          canonical_field: "total_amount",    confidence_at_save: 1.0 },
+    ],
+    defaults: { voucher_type: "Sales" },
+    created_at: "2026-03-02",
+    last_used_at: "2026-05-20",
+    use_count: 3,
+    accuracy: { rows_processed: 84, rows_corrected: 3 },
+  },
+  {
+    id: "tmpl-bs-hdfc-stmt-csv",
+    business_id: "bandra-soap",
+    label: "Bandra Soap × HDFC Bank Statement CSV",
+    source_pattern: "^HDFC.*statement.*\\.csv$",
+    upload_kind: "bank-statement",
+    mappings: [
+      { source_column: "Date",            canonical_field: "payment_date",   confidence_at_save: 0.99 },
+      { source_column: "Narration",       canonical_field: "narration",      confidence_at_save: 1.0 },
+      { source_column: "Chq/Ref No",      canonical_field: "reference_no",   confidence_at_save: 0.96 },
+      { source_column: "Withdrawal Amt",  canonical_field: "gross_amount",   confidence_at_save: 0.98 },
+      { source_column: "Deposit Amt",     canonical_field: "gross_amount",   confidence_at_save: 0.98 },
+    ],
+    defaults: {},
+    created_at: "2026-01-22",
+    last_used_at: "2026-05-26",
+    use_count: 18,
+    accuracy: { rows_processed: 412, rows_corrected: 4 },
+  },
+  {
+    id: "tmpl-bs-vendor-payables",
+    business_id: "bandra-soap",
+    label: "Bandra Soap × Vendor Payable Ledger",
+    source_pattern: "^vendor.*payables.*\\.xlsx$",
+    upload_kind: "batch-purchase",
+    mappings: [
+      { source_column: "Vendor",          canonical_field: "party_name",     confidence_at_save: 0.98 },
+      { source_column: "Vendor GSTIN",    canonical_field: "party_gstin",    confidence_at_save: 1.0 },
+      { source_column: "Bill No",         canonical_field: "bill_no",        confidence_at_save: 0.99 },
+      { source_column: "Bill Date",       canonical_field: "bill_date",      confidence_at_save: 0.99 },
+      { source_column: "Due Date",        canonical_field: "due_date",       confidence_at_save: 0.99 },
+      { source_column: "Bill Amount",     canonical_field: "total_amount",   confidence_at_save: 0.97 },
+      { source_column: "Outstanding",     canonical_field: "outstanding_amount", confidence_at_save: 0.95 },
+    ],
+    defaults: { voucher_type: "Purchase" },
+    created_at: "2026-03-15",
+    last_used_at: "2026-05-12",
+    use_count: 5,
+    accuracy: { rows_processed: 18, rows_corrected: 0 },
+  },
+  {
+    id: "tmpl-nxtlvl-salary",
+    business_id: "nxtlvl-tech",
+    label: "NXTLVL Practice × Salary Register",
+    source_pattern: "^salary.*register.*\\.xlsx$",
+    upload_kind: "batch-expense",
+    mappings: [
+      { source_column: "Employee Name",  canonical_field: "party_name",     confidence_at_save: 0.99 },
+      { source_column: "PAN",            canonical_field: "party_pan",      confidence_at_save: 1.0 },
+      { source_column: "Net Pay",        canonical_field: "net_amount",     confidence_at_save: 0.98 },
+      { source_column: "TDS",            canonical_field: "tds_amount",     confidence_at_save: 0.97 },
+      { source_column: "Payment Date",   canonical_field: "payment_date",   confidence_at_save: 0.99 },
+    ],
+    defaults: { voucher_type: "Payment" },
+    created_at: "2026-04-01",
+    last_used_at: "2026-05-01",
+    use_count: 2,
+    accuracy: { rows_processed: 24, rows_corrected: 0 },
+  },
+];
+
+/* ═══════════════════════════════════════════════════════════════
+   Addendum F — Bank statement layout templates
+   ═══════════════════════════════════════════════════════════════
+   Pre-built layouts for the 7 most common Indian SMB banks. A
+   freshly uploaded bank statement is matched against each
+   header_signature; top match wins.
+   See RIKO_UPLOAD_CAPABILITIES.md §6 for the full spec.         */
+
+export interface BankLayoutTemplate {
+  id: string;
+  bank: string;
+  product: string;
+  formats: Array<"csv" | "pdf" | "xlsx">;
+  header_signature: string; // regex source (deserialised at use)
+  field_layout: {
+    date: { column_name?: string; format: string };
+    narration: { column_name?: string };
+    debit: { column_name?: string; sign_convention: "paired" | "signed" };
+    credit: { column_name?: string; sign_convention: "paired" | "signed" };
+    reference: { column_name?: string };
+    balance: { column_name?: string };
+  };
+  last_detected_at?: string;
+  match_count: number;
+}
+
+export const BANK_LAYOUT_TEMPLATES: BankLayoutTemplate[] = [
+  {
+    id: "bank-hdfc-current-v2",
+    bank: "HDFC",
+    product: "Current Account",
+    formats: ["csv", "pdf"],
+    header_signature: "HDFC BANK Statement of Account",
+    field_layout: {
+      date: { column_name: "Date", format: "DD/MM/YY" },
+      narration: { column_name: "Narration" },
+      debit: { column_name: "Withdrawal Amt", sign_convention: "paired" },
+      credit: { column_name: "Deposit Amt", sign_convention: "paired" },
+      reference: { column_name: "Chq/Ref No" },
+      balance: { column_name: "Closing Balance" },
+    },
+    last_detected_at: "2026-05-26",
+    match_count: 18,
+  },
+  {
+    id: "bank-icici-current-v1",
+    bank: "ICICI",
+    product: "Current Account",
+    formats: ["csv", "pdf"],
+    header_signature: "ICICI Bank · Account Statement",
+    field_layout: {
+      date: { column_name: "Value Date", format: "DD/MM/YYYY" },
+      narration: { column_name: "Transaction Remarks" },
+      debit: { column_name: "Withdrawal Amount(INR)", sign_convention: "paired" },
+      credit: { column_name: "Deposit Amount(INR)", sign_convention: "paired" },
+      reference: { column_name: "Cheque Number" },
+      balance: { column_name: "Balance(INR)" },
+    },
+    last_detected_at: "2026-05-20",
+    match_count: 6,
+  },
+  {
+    id: "bank-axis-current-v1",
+    bank: "Axis",
+    product: "Current Account",
+    formats: ["csv", "pdf"],
+    header_signature: "Axis Bank Limited · Statement of Account",
+    field_layout: {
+      date: { column_name: "Tran Date", format: "DD-MM-YYYY" },
+      narration: { column_name: "Particulars" },
+      debit: { column_name: "Debit", sign_convention: "paired" },
+      credit: { column_name: "Credit", sign_convention: "paired" },
+      reference: { column_name: "Chq No" },
+      balance: { column_name: "Balance" },
+    },
+    last_detected_at: "2026-04-30",
+    match_count: 3,
+  },
+  {
+    id: "bank-kotak-current-v1",
+    bank: "Kotak",
+    product: "Current Account",
+    formats: ["pdf", "csv"],
+    header_signature: "Kotak Mahindra Bank · Account Statement",
+    field_layout: {
+      date: { column_name: "Date", format: "DD-MM-YYYY" },
+      narration: { column_name: "Description" },
+      debit: { column_name: "Debit", sign_convention: "paired" },
+      credit: { column_name: "Credit", sign_convention: "paired" },
+      reference: { column_name: "Chq/Ref No." },
+      balance: { column_name: "Balance" },
+    },
+    last_detected_at: "2026-03-12",
+    match_count: 1,
+  },
+  {
+    id: "bank-sbi-current-v1",
+    bank: "SBI",
+    product: "Current Account",
+    formats: ["csv", "pdf"],
+    header_signature: "State Bank of India · Account Statement",
+    field_layout: {
+      date: { column_name: "Txn Date", format: "DD MMM YYYY" },
+      narration: { column_name: "Description" },
+      debit: { column_name: "Debit", sign_convention: "paired" },
+      credit: { column_name: "Credit", sign_convention: "paired" },
+      reference: { column_name: "Ref No./Cheque No." },
+      balance: { column_name: "Balance" },
+    },
+    match_count: 0,
+  },
+  {
+    id: "bank-bob-current-v1",
+    bank: "Bank of Baroda",
+    product: "Current Account",
+    formats: ["pdf"],
+    header_signature: "Bank of Baroda · Statement",
+    field_layout: {
+      date: { column_name: "Date", format: "DD/MM/YYYY" },
+      narration: { column_name: "Narration" },
+      debit: { column_name: "Debit", sign_convention: "paired" },
+      credit: { column_name: "Credit", sign_convention: "paired" },
+      reference: { column_name: "Chq No" },
+      balance: { column_name: "Balance" },
+    },
+    match_count: 0,
+  },
+  {
+    id: "bank-yes-current-v1",
+    bank: "Yes Bank",
+    product: "Current Account",
+    formats: ["csv", "pdf"],
+    header_signature: "YES Bank Limited · Account Statement",
+    field_layout: {
+      date: { column_name: "Date", format: "DD-MM-YYYY" },
+      narration: { column_name: "Description" },
+      debit: { column_name: "Debit", sign_convention: "paired" },
+      credit: { column_name: "Credit", sign_convention: "paired" },
+      reference: { column_name: "Reference No" },
+      balance: { column_name: "Running Balance" },
+    },
+    match_count: 0,
+  },
+];
+
+/* ═══════════════════════════════════════════════════════════════
+   Addendum F — Bulk invoice batch mock (the 47-file drop)
+   ═══════════════════════════════════════════════════════════════
+   Realistic mix for the BatchUploadTray demo: 40 PDFs, 5 photos,
+   2 corrupted. Each file has its own status + confidence.       */
+
+export interface BatchUploadFile {
+  id: string;
+  fileName: string;
+  size_kb: number;
+  upload_kind: UploadKind;
+  status: "queued" | "extracting" | "mapped" | "extracted" | "review" | "failed";
+  progress_pct: number; // 0-100 (for extracting state)
+  confidence?: number; // 0-1 (once extracted)
+  party_extracted?: string;
+  amount_extracted?: string;
+  failure_reason?: string;
+}
+
+export const BULK_INVOICE_BATCH: BatchUploadFile[] = [
+  // First 5 high-confidence completed
+  { id: "f-01", fileName: "Patel-Traders-INV-2026-04-122.pdf",  size_kb: 142, upload_kind: "bill", status: "extracted", progress_pct: 100, confidence: 0.96, party_extracted: "Patel Traders Pvt Ltd",         amount_extracted: "₹12,40,000" },
+  { id: "f-02", fileName: "Sandalwood-Suppliers-Bill-887.pdf",   size_kb: 88,  upload_kind: "bill", status: "extracted", progress_pct: 100, confidence: 0.95, party_extracted: "Sandalwood Suppliers Pvt Ltd",  amount_extracted: "₹6,18,000" },
+  { id: "f-03", fileName: "Jio-Fiber-Apr-2026.pdf",              size_kb: 56,  upload_kind: "bill", status: "extracted", progress_pct: 100, confidence: 0.98, party_extracted: "Reliance Jio Infocomm Ltd",     amount_extracted: "₹2,124" },
+  { id: "f-04", fileName: "Razorpay-Software-Invoice-Q4.pdf",    size_kb: 72,  upload_kind: "bill", status: "extracted", progress_pct: 100, confidence: 0.94, party_extracted: "Razorpay Software Pvt Ltd",     amount_extracted: "₹2,18,000" },
+  { id: "f-05", fileName: "BoxFit-Logistics-INV-04.pdf",         size_kb: 64,  upload_kind: "bill", status: "extracted", progress_pct: 100, confidence: 0.97, party_extracted: "BoxFit Logistics",               amount_extracted: "₹84,000" },
+  // Medium confidence
+  { id: "f-06", fileName: "Photo-Unknown-Vendor.heic",           size_kb: 1240, upload_kind: "scanned-bill-photo", status: "review", progress_pct: 100, confidence: 0.81, party_extracted: "Unknown vendor (low-confidence)", amount_extracted: "₹14,800" },
+  { id: "f-07", fileName: "Petty-Cash-Receipt-Apr-22.jpg",       size_kb: 840,  upload_kind: "scanned-bill-photo", status: "review", progress_pct: 100, confidence: 0.84, party_extracted: "(no party detected)",            amount_extracted: "₹1,240" },
+  // Failed
+  { id: "f-08", fileName: "Scanned-Bill-Corrupt.pdf",            size_kb: 12,   upload_kind: "bill", status: "failed", progress_pct: 0, failure_reason: "PDF appears corrupted — re-upload?" },
+  { id: "f-09", fileName: "IMG_2841-blurry.jpg",                 size_kb: 220,  upload_kind: "scanned-bill-photo", status: "failed", progress_pct: 30, failure_reason: "OCR signal too low — re-scan with better lighting" },
+  // Plus a few still extracting (to show animation potential)
+  { id: "f-10", fileName: "Office-Supplies-Apr.pdf",             size_kb: 48,   upload_kind: "bill", status: "extracting", progress_pct: 64 },
+  { id: "f-11", fileName: "AWS-Cloud-Mar-2026.pdf",              size_kb: 32,   upload_kind: "bill", status: "extracting", progress_pct: 22 },
+  { id: "f-12", fileName: "Google-Workspace-Apr.pdf",            size_kb: 36,   upload_kind: "bill", status: "queued",     progress_pct: 0 },
+];
+
+export const BULK_INVOICE_BATCH_SUMMARY = {
+  total: 47,
+  shown: BULK_INVOICE_BATCH.length,
+  extracted_high: 41,
+  extracted_medium: 4,
+  failed: 2,
+  total_amount_extracted: "₹38,42,000",
+};
 
 /* ── Bank statement upload sample — 14 lines, 9 matched, 5 flagged ── */
 export const BANK_STATEMENT_UPLOAD = {
@@ -3909,7 +4309,7 @@ export interface BatchUploadSample {
   rows: BatchUploadRow[]; // preview of first ~6 rows
 }
 
-export const BATCH_UPLOAD_SAMPLES: Record<Exclude<UploadKind, "bill" | "invoice" | "bank-statement">, BatchUploadSample> = {
+export const BATCH_UPLOAD_SAMPLES: Record<Exclude<UploadKind, "bill" | "invoice" | "bank-statement" | "purchase-order" | "gr-note" | "salary-slip" | "scanned-bill-photo">, BatchUploadSample> = {
   "batch-sales": {
     kind: "batch-sales",
     fileName: "Website-Orders-Mar-2026.csv",

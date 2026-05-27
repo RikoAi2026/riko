@@ -384,6 +384,29 @@ function EntryRow({
           <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
             {sourceLabel}
           </span>
+          {/* OCR confidence chip — Addendum F. Only shown for
+             upload-sourced entries that carry per-field confidence.
+             Averaging across fields gives the row-level read at a
+             glance; 1-click drilldown into the entry shows per-field. */}
+          {entry.ocr && (() => {
+            const vals = Object.values(entry.ocr.confidence);
+            const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+            const color =
+              avg >= 0.9 ? "var(--green)" : avg >= 0.78 ? "var(--orange)" : "var(--red)";
+            return (
+              <span
+                className="inline-flex items-center gap-0.5 text-[9.5px] font-bold tabular-nums px-1.5 py-0.5 rounded-full"
+                style={{
+                  color,
+                  background: `color-mix(in srgb, ${color} 12%, transparent)`,
+                  border: `1px solid color-mix(in srgb, ${color} 28%, transparent)`,
+                }}
+                title={`OCR confidence ${Math.round(avg * 100)}% averaged across ${vals.length} fields`}
+              >
+                ⚡ {Math.round(avg * 100)}%
+              </span>
+            );
+          })()}
           <span style={{ color: "var(--text-4)" }}>·</span>
           <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
             {displayDate}

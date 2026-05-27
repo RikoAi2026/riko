@@ -367,6 +367,7 @@ export const NAV_PERMISSIONS: Record<string, Permission> = {
   reports: "reports.sales",    // any report access
   settings: "settings.view",
   templates: "settings.view", // share permission with settings — admin-flavoured
+  "upload-templates": "settings.view", // same — Addendum F
   entries: "entries.view",
 };
 

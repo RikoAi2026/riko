@@ -291,6 +291,28 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
     "When MIS and P&L diverge, I pick the source whose calculation is more rigorous for the specific line (inventory-driven lean MIS, accrual-driven lean P&L). Override in Edit details for a different default.",
     "I didn't run consistency against Cash Flow — that depends on Bank Recon being current, which it may not be at scan time. Re-run after Bank Recon closes for the period.",
   ],
+  /* ─── Upload feature (Addendum F) ─── */
+  "spreadsheet-import": [
+    "I checked the filename against saved mapping templates first. If your file matched a known pattern (Nykaa Settlement, Amazon Sales, HDFC Statement, etc.) I auto-applied the saved mapping — saves you the column-mapping step.",
+    "Fuzzy header matching uses Levenshtein + token overlap. 'Invoice No' / 'Invoice Number' / 'Inv #' / 'Bill No' all map to canonical `invoice_no`. If I had to guess on a low-confidence column, I flagged it for your confirmation before drafting.",
+    "Date parsing tries DD/MM/YYYY first (Indian default). If a column has ambiguous values (e.g., 03/04/2026 could be 3 April or 4 March), I cross-check against other dates in the same file for consistency.",
+    "Duplicate detection runs against the last 90 days of posted vouchers — same party + amount + date within ±7d. Stops you from double-posting if you re-uploaded a month-end report.",
+    "If you toggled 'Save as template' during the confirmation step, the mapping is saved per-business per-source-pattern. Next month's file with a matching name auto-applies it.",
+  ],
+  "bank-statement-import": [
+    "Bank layout detection scored your file against 7 saved templates (HDFC, ICICI, Axis, Kotak, SBI, BoB, Yes). Top match wins above 0.75 confidence. If nothing matched, I'd have asked you to pick or define a custom layout.",
+    "Match logic: UTR first, then amount-within-₹1 + date-within-3d + party-in-history. Anything that needed a guess I left unmatched rather than drafting a low-confidence voucher.",
+    "FIFO matching for receipts: oldest open invoice from the same party gets the credit first. Adjust the rule in Settings if you'd prefer matching by invoice-number-on-narration first.",
+    "Bank charges under ₹500 I flagged but didn't auto-post — your AUTO_CHARGES rule defaults to OFF. Flip it on in Settings to have me handle them silently next time.",
+    "Unmatched lines stay unmatched until you confirm the party or split. I don't try to guess a new party from narration alone — too easy to mis-classify.",
+  ],
+  "bulk-invoice-extraction": [
+    "Each file ran through its own classifier first (bill / invoice / photo). The OCR tier picked itself based on the file type — text-PDF, scanned PDF, or photo. Per-tier confidence baselines differ.",
+    "Vendor + ledger memory applies BEFORE I draft. If I've seen 'Patel Trd' before and you mapped them to 'Patel Traders Pvt Ltd → Sandalwood Raw Materials ledger', that auto-applies — no question.",
+    "Confidence routing: ≥90% → auto-draft + queue for one-click approve. 78-89% → queue with field-level review flags. <78% → I'll surface in chat next time you open Entries.",
+    "Duplicate detection runs across all 47 files (intra-batch) + against the last 90 days of posted vouchers (inter-batch). Same vendor + amount + date within ±7d → duplicate flag.",
+    "Failed files don't abort the batch. Each file's failure is independent and reported in the FAILED tab. Re-upload just those once you've fixed them (re-scan, decrypt PDF, etc).",
+  ],
 };
 
 function buildAssumptionsForSlug(slug: string): string[] {
