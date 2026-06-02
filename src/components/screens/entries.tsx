@@ -38,6 +38,7 @@ import {
   type EntrySource,
 } from "@/lib/data";
 import { useRbac } from "@/lib/rbac-context";
+import { NewEntryModal } from "@/components/entries/new-entry-modal";
 import { canApproveAmount, canEntryAction } from "@/lib/rbac";
 import { EntryDetail } from "@/components/ui/entry-detail";
 import { OcrUpload } from "@/components/ui/ocr-upload";
@@ -68,6 +69,7 @@ export function EntriesScreen() {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showUpload, setShowUpload] = useState(false);
+  const [newEntryOpen, setNewEntryOpen] = useState(false);
 
   /* ── Filter entries by tab + type + source + search ────────── */
   const filteredEntries = useMemo(() => {
@@ -152,12 +154,17 @@ export function EntriesScreen() {
             Upload bill (OCR)
           </button>
           <button
+            onClick={() => setNewEntryOpen(true)}
             className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
             style={{ background: "var(--green)", color: "white" }}
           >
             <Plus size={14} />
             New entry
           </button>
+          <NewEntryModal
+            open={newEntryOpen}
+            onClose={() => setNewEntryOpen(false)}
+          />
         </div>
       </div>
 

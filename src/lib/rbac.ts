@@ -51,23 +51,18 @@ export type Permission =
  *  "A" = approve, "P" = post. Value thresholds defined separately. */
 export type EntryActionSet = ("draft" | "approve" | "post")[];
 
-export type EntryType =
-  | "sales"
-  | "purchase"
-  | "receipt"
-  | "payment"
-  | "contra"
-  | "journal"
-  | "credit-note"
-  | "debit-note"
-  | "stock-journal"
-  | "bank-recon";
+/** EntryType is the canonical Tally voucher catalog — defined in
+ *  data.ts. Re-exported here so rbac consumers can import the type
+ *  + RBAC helpers from the same module. */
+export type { EntryType } from "./data";
+import type { EntryType } from "./data";
 
 /** Fine-grained matrix: which voucher types can each role act on, and how.
  *  Used for permission checks inside the Entries screens (e.g. "should
  *  we show the Approve button on this purchase voucher to this role?"). */
 export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet>>> = {
   admin: {
+    // Full DAP on all 20 voucher types — override capability for compliance.
     sales: ["draft", "approve", "post"],
     purchase: ["draft", "approve", "post"],
     receipt: ["draft", "approve", "post"],
@@ -78,8 +73,19 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "debit-note": ["draft", "approve", "post"],
     "stock-journal": ["draft", "approve", "post"],
     "bank-recon": ["draft", "approve", "post"],
+    "physical-stock": ["draft", "approve", "post"],
+    "material-in": ["draft", "approve", "post"],
+    "material-out": ["draft", "approve", "post"],
+    "delivery-note": ["draft", "approve", "post"],
+    "receipt-note": ["draft", "approve", "post"],
+    "rejection-in": ["draft", "approve", "post"],
+    "rejection-out": ["draft", "approve", "post"],
+    "sales-order": ["draft", "approve", "post"],
+    "purchase-order": ["draft", "approve", "post"],
+    memo: ["draft", "approve", "post"],
   },
   "accounts-head": {
+    // Full DAP on everything. Senior accounting authority.
     sales: ["draft", "approve", "post"],
     purchase: ["draft", "approve", "post"],
     receipt: ["draft", "approve", "post"],
@@ -90,8 +96,20 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "debit-note": ["draft", "approve", "post"],
     "stock-journal": ["draft", "approve", "post"],
     "bank-recon": ["draft", "approve", "post"],
+    "physical-stock": ["draft", "approve", "post"],
+    "material-in": ["draft", "approve", "post"],
+    "material-out": ["draft", "approve", "post"],
+    "delivery-note": ["draft", "approve", "post"],
+    "receipt-note": ["draft", "approve", "post"],
+    "rejection-in": ["draft", "approve", "post"],
+    "rejection-out": ["draft", "approve", "post"],
+    "sales-order": ["draft", "approve", "post"],
+    "purchase-order": ["draft", "approve", "post"],
+    memo: ["draft", "approve", "post"],
   },
   accounts: {
+    // Operational accounting role. Full DAP on most types. Physical Stock
+    // posting reserved for Accounts-Head (audit-sensitive).
     sales: ["draft", "approve", "post"],
     purchase: ["draft", "approve", "post"],
     receipt: ["draft", "approve", "post"],
@@ -102,44 +120,81 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "debit-note": ["draft", "approve", "post"],
     "stock-journal": ["draft", "approve", "post"],
     "bank-recon": ["draft", "approve", "post"],
+    "physical-stock": ["draft", "approve"], // No post — needs Accounts-Head
+    "material-in": ["draft", "approve", "post"],
+    "material-out": ["draft", "approve", "post"],
+    "delivery-note": ["draft", "approve", "post"],
+    "receipt-note": ["draft", "approve", "post"],
+    "rejection-in": ["draft", "approve", "post"],
+    "rejection-out": ["draft", "approve", "post"],
+    "sales-order": ["draft", "approve", "post"],
+    "purchase-order": ["draft", "approve", "post"],
+    memo: ["draft", "approve", "post"],
   },
   "junior-accounts": {
-    // Drafts only — no approval or posting. Above threshold routes to
-    // accounts-head anyway. Entries from this role always require review.
+    // Drafts only — no approval or posting. The clerical role. Maker-checker
+    // separation means they NEVER approve their own drafts. Above threshold
+    // routes to accounts/head anyway. No Journal / Contra / Physical Stock
+    // / Bank Recon (sensitive types).
     sales: ["draft"],
     purchase: ["draft"],
     receipt: ["draft"],
     payment: ["draft"],
-    contra: ["draft"],
     "credit-note": ["draft"],
     "debit-note": ["draft"],
     "stock-journal": ["draft"],
-    // No journal (sensitive) or bank-recon
+    "material-in": ["draft"],
+    "material-out": ["draft"],
+    "delivery-note": ["draft"],
+    "receipt-note": ["draft"],
+    "rejection-in": ["draft"],
+    "rejection-out": ["draft"],
+    "sales-order": ["draft"],
+    "purchase-order": ["draft"],
+    memo: ["draft"],
   },
   manager: {
-    // Managers can post their own domain entries directly (per user decision).
-    // Approval threshold still applies: Payment >₹1L still routes to accounts.
+    // Operational role. Owns sales + receipt end-to-end (DAP). For Purchase /
+    // Payment / non-sales-receipt, approves but posting routes back to
+    // accounts. No Journal / Contra / Physical Stock / Bank Recon.
     sales: ["draft", "approve", "post"],
-    purchase: ["draft", "approve"], // approval only — posting goes to accounts
+    purchase: ["draft", "approve"],
     receipt: ["draft", "approve", "post"],
-    payment: ["draft", "approve"], // approval only, and <₹1L only
+    payment: ["draft", "approve"],
     "credit-note": ["draft", "approve"],
+    "debit-note": ["draft", "approve"],
+    "stock-journal": ["draft", "approve"],
     "bank-recon": ["draft", "approve"],
-    // No contra, journal, debit-note, stock-journal
+    "material-in": ["draft", "approve"],
+    "material-out": ["draft", "approve"],
+    "delivery-note": ["draft", "approve"],
+    "receipt-note": ["draft", "approve"],
+    "rejection-in": ["draft", "approve"],
+    "rejection-out": ["draft", "approve"],
+    "sales-order": ["draft", "approve"],
+    "purchase-order": ["draft", "approve"],
+    memo: ["draft"],
   },
   sales: {
-    // Sales lead — owns customer relationships. Drafts invoices + receipts
-    // from their customers; approvals handled by accounts.
-    sales: ["draft", "approve"], // approve small-value only
+    // Sales lead — owns customer relationships. Drafts the customer-facing
+    // types; approves small-value Sales/Receipt; orders + delivery + return
+    // tracking from the customer side.
+    sales: ["draft", "approve"],
     receipt: ["draft", "approve"],
     "credit-note": ["draft"],
+    "delivery-note": ["draft"],
+    "rejection-in": ["draft"],
+    "sales-order": ["draft"],
+    memo: ["draft"],
   },
   "field-sales": {
-    // Field sales — draft invoices + receipts from own customers only.
-    // No approval authority at all. Customer scope enforced in UI via
-    // "own customers only" filter (not modelled in data yet).
+    // Field sales — pure clerical from the field. Drafts only. Customer
+    // scope enforced in UI via "own customers only" filter.
     sales: ["draft"],
     receipt: ["draft"],
+    "delivery-note": ["draft"],
+    "sales-order": ["draft"],
+    memo: ["draft"],
   },
   viewer: {
     // Read-only. No draft / approve / post anywhere.
