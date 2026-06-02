@@ -25,6 +25,7 @@ import {
   ChevronRight,
   Search,
   UserCircle2,
+  Zap,
 } from "lucide-react";
 import { ROLES } from "@/lib/rbac";
 import {
@@ -410,7 +411,8 @@ function EntryRow({
                 }}
                 title={`OCR confidence ${Math.round(avg * 100)}% averaged across ${vals.length} fields`}
               >
-                ⚡ {Math.round(avg * 100)}%
+                <Zap size={9} />
+                {Math.round(avg * 100)}%
               </span>
             );
           })()}

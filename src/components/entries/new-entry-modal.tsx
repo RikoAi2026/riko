@@ -31,6 +31,31 @@ import {
   Send,
   CheckCircle2,
   Sparkles,
+  // Per-voucher-type icons (DESIGN.md: Lucide, never emoji)
+  Receipt,
+  ShoppingCart,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ArrowLeftRight,
+  NotebookPen,
+  Undo2,
+  Redo2,
+  Package,
+  ClipboardCheck,
+  PackagePlus,
+  PackageMinus,
+  Truck,
+  Inbox,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ClipboardList,
+  FileSignature,
+  Wrench,
+  Factory,
+  Repeat2,
+  Landmark,
+  StickyNote,
+  type LucideIcon,
 } from "lucide-react";
 import {
   ENTRY_TYPE_LABELS,
@@ -46,6 +71,37 @@ import {
   type Role,
 } from "@/lib/rbac";
 import { useRbac } from "@/lib/rbac-context";
+
+/* Per-voucher-type Lucide icon. Lives here (not in data.ts) to keep
+   the data module React-free, and because DESIGN.md mandates Lucide
+   icons with semantic colour — never emoji as functional iconography.
+   Directional pairs (receipt ↓ / payment ↑, material +/-, etc) make
+   the in/out semantics legible at icon size. */
+const VOUCHER_TYPE_ICON: Record<EntryType, LucideIcon> = {
+  sales: Receipt,
+  purchase: ShoppingCart,
+  receipt: ArrowDownToLine,
+  payment: ArrowUpFromLine,
+  contra: ArrowLeftRight,
+  journal: NotebookPen,
+  "credit-note": Undo2,
+  "debit-note": Redo2,
+  "stock-journal": Package,
+  "physical-stock": ClipboardCheck,
+  "material-in": PackagePlus,
+  "material-out": PackageMinus,
+  "delivery-note": Truck,
+  "receipt-note": Inbox,
+  "rejection-in": ArrowDownLeft,
+  "rejection-out": ArrowUpRight,
+  "sales-order": ClipboardList,
+  "purchase-order": FileSignature,
+  "job-work-in-order": Wrench,
+  "job-work-out-order": Factory,
+  "reversing-journal": Repeat2,
+  "bank-recon": Landmark,
+  memo: StickyNote,
+};
 
 interface NewEntryModalProps {
   open: boolean;
@@ -470,17 +526,16 @@ function Header({
         )}
         <div className="min-w-0">
           <h3
-            className="text-[14px] font-bold leading-tight"
+            className="text-[14px] font-bold leading-tight flex items-center gap-1.5"
             style={{
               color: "var(--text-1)",
               fontFamily: "'Space Grotesk', sans-serif",
             }}
           >
-            {selectedType && step !== "type" && (
-              <span aria-hidden className="mr-1.5">
-                {ENTRY_TYPE_META[selectedType].icon}
-              </span>
-            )}
+            {selectedType && step !== "type" && (() => {
+              const Icon = VOUCHER_TYPE_ICON[selectedType];
+              return <Icon size={15} style={{ color: "var(--green)", flexShrink: 0 }} aria-hidden />;
+            })()}
             {stepLabel}
           </h3>
           <p
@@ -605,6 +660,7 @@ function TypeSelector({
             >
               {types.map((t) => {
                 const meta = ENTRY_TYPE_META[t];
+                const Icon = VOUCHER_TYPE_ICON[t];
                 const canDraft = canEntryAction(role, t, "draft");
                 return (
                   <button
@@ -628,8 +684,16 @@ function TypeSelector({
                     title={canDraft ? meta.description : "Your role can't draft this type"}
                   >
                     <div className="flex items-center gap-2 mb-1">
-                      <span aria-hidden className="text-[18px]">
-                        {meta.icon}
+                      <span
+                        className="flex items-center justify-center rounded-md flex-shrink-0"
+                        style={{
+                          width: 26,
+                          height: 26,
+                          background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                        }}
+                        aria-hidden
+                      >
+                        <Icon size={15} style={{ color: "var(--green)" }} />
                       </span>
                       <span
                         className="text-[12.5px] font-bold leading-tight"

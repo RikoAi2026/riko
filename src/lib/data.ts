@@ -3750,37 +3750,40 @@ export type EntryFormShell =
 
 export interface EntryTypeMeta {
   category: EntryTypeCategory;
-  icon: string;                 // emoji shown in selector + row
   description: string;          // 1-line for the selector card
   formShell: EntryFormShell;    // which form to render
   prefix: string;               // voucher number prefix
   routesTo: string;             // 1-line approval routing hint
 }
 
+/* Note: per-type icons are Lucide components (per DESIGN.md — no emoji
+ *  as functional iconography). The icon map lives in
+ *  components/entries/new-entry-modal.tsx (VOUCHER_TYPE_ICON) where the
+ *  rendering happens, keeping this data module React-free. */
 export const ENTRY_TYPE_META: Record<EntryType, EntryTypeMeta> = {
-  sales:           { category: "accounting", icon: "🧾", description: "Outward supply · GST chargeable",                   formShell: "party-doc",        prefix: "SV",   routesTo: "Routes by amount · auto" },
-  purchase:        { category: "accounting", icon: "📥", description: "Inward supply · GST ITC claimable",                 formShell: "party-doc",        prefix: "PV",   routesTo: "Routes by amount · auto" },
-  receipt:         { category: "accounting", icon: "💰", description: "Money received against a debtor",                  formShell: "payment-receipt",  prefix: "RV",   routesTo: "Routes by amount · auto" },
-  payment:         { category: "accounting", icon: "💸", description: "Money paid to a creditor or expense ledger",       formShell: "payment-receipt",  prefix: "PMT",  routesTo: "Routes by amount · auto" },
-  contra:          { category: "accounting", icon: "🔄", description: "Fund transfer between own bank/cash accounts",      formShell: "contra",           prefix: "CN",   routesTo: "Accounts or above" },
-  journal:         { category: "accounting", icon: "📓", description: "Non-cash adjustments · depreciation · accruals",   formShell: "journal",          prefix: "JV",   routesTo: "Accounts or above" },
-  "credit-note":   { category: "accounting", icon: "↩️", description: "Sales return / discount given · reverses sales",   formShell: "party-doc",        prefix: "CR",   routesTo: "Routes by amount · auto" },
-  "debit-note":    { category: "accounting", icon: "↪️", description: "Purchase return / discount received · reverses",   formShell: "party-doc",        prefix: "DR",   routesTo: "Routes by amount · auto" },
-  "stock-journal": { category: "inventory",  icon: "📦", description: "Inter-godown · production · consumption",          formShell: "inventory",        prefix: "STJ",  routesTo: "Accounts or above" },
-  "physical-stock":{ category: "inventory",  icon: "🔢", description: "Physical count adjustments · year-end",            formShell: "inventory",        prefix: "PHY",  routesTo: "Accounts-Head only · audit-sensitive" },
-  "material-in":   { category: "inventory",  icon: "⚙️", description: "Material received for job-work / subcontracting",  formShell: "inventory",        prefix: "MIN",  routesTo: "Accounts or above" },
-  "material-out":  { category: "inventory",  icon: "🔧", description: "Material sent for job-work / subcontracting",      formShell: "inventory",        prefix: "MOUT", routesTo: "Accounts or above" },
-  "delivery-note": { category: "inventory",  icon: "🚚", description: "Goods dispatched · pre-invoice tracker",           formShell: "party-doc",        prefix: "DN",   routesTo: "Any role" },
-  "receipt-note":  { category: "inventory",  icon: "📬", description: "Goods received · pre-bill tracker (GRN)",          formShell: "party-doc",        prefix: "GRN",  routesTo: "Accounts or above" },
-  "rejection-in":  { category: "inventory",  icon: "↙️", description: "Customer return goods received · pre-CN",          formShell: "party-doc",        prefix: "RJI",  routesTo: "Sales or above" },
-  "rejection-out": { category: "inventory",  icon: "↗️", description: "Vendor return goods sent · pre-DN",                formShell: "party-doc",        prefix: "RJO",  routesTo: "Accounts or above" },
-  "sales-order":   { category: "order",      icon: "📋", description: "Customer commitment · pre-invoice · books-neutral", formShell: "party-doc",        prefix: "SO",   routesTo: "Sales or above" },
-  "purchase-order":{ category: "order",      icon: "📑", description: "Vendor commitment · pre-bill · books-neutral",     formShell: "party-doc",        prefix: "PO",   routesTo: "Accounts or above" },
-  "job-work-in-order":  { category: "order", icon: "🛠️", description: "Job-work received-order · subcontracting in",       formShell: "party-doc",        prefix: "JWI",  routesTo: "Accounts or above" },
-  "job-work-out-order": { category: "order", icon: "🏭", description: "Job-work sent-order · subcontracting out",          formShell: "party-doc",        prefix: "JWO",  routesTo: "Accounts or above" },
-  "reversing-journal":  { category: "accounting", icon: "♻️", description: "Auto-reverses on a future date · accruals",     formShell: "journal",          prefix: "RJV",  routesTo: "Accounts or above" },
-  "bank-recon":    { category: "other",      icon: "🏦", description: "Bank statement match · Riko layer (not a Tally voucher)", formShell: "memo",         prefix: "BR",   routesTo: "Accounts or above" },
-  memo:            { category: "other",      icon: "📝", description: "Non-accounting tracker · handshakes · reminders",   formShell: "memo",             prefix: "MEMO", routesTo: "Any role" },
+  sales:           { category: "accounting", description: "Outward supply · GST chargeable",                   formShell: "party-doc",        prefix: "SV",   routesTo: "Routes by amount · auto" },
+  purchase:        { category: "accounting", description: "Inward supply · GST ITC claimable",                 formShell: "party-doc",        prefix: "PV",   routesTo: "Routes by amount · auto" },
+  receipt:         { category: "accounting", description: "Money received against a debtor",                  formShell: "payment-receipt",  prefix: "RV",   routesTo: "Routes by amount · auto" },
+  payment:         { category: "accounting", description: "Money paid to a creditor or expense ledger",       formShell: "payment-receipt",  prefix: "PMT",  routesTo: "Routes by amount · auto" },
+  contra:          { category: "accounting", description: "Fund transfer between own bank/cash accounts",      formShell: "contra",           prefix: "CN",   routesTo: "Accounts or above" },
+  journal:         { category: "accounting", description: "Non-cash adjustments · depreciation · accruals",   formShell: "journal",          prefix: "JV",   routesTo: "Accounts or above" },
+  "credit-note":   { category: "accounting", description: "Sales return / discount given · reverses sales",   formShell: "party-doc",        prefix: "CR",   routesTo: "Routes by amount · auto" },
+  "debit-note":    { category: "accounting", description: "Purchase return / discount received · reverses",   formShell: "party-doc",        prefix: "DR",   routesTo: "Routes by amount · auto" },
+  "stock-journal": { category: "inventory",  description: "Inter-godown · production · consumption",          formShell: "inventory",        prefix: "STJ",  routesTo: "Accounts or above" },
+  "physical-stock":{ category: "inventory",  description: "Physical count adjustments · year-end",            formShell: "inventory",        prefix: "PHY",  routesTo: "Accounts-Head only · audit-sensitive" },
+  "material-in":   { category: "inventory",  description: "Material received for job-work / subcontracting",  formShell: "inventory",        prefix: "MIN",  routesTo: "Accounts or above" },
+  "material-out":  { category: "inventory",  description: "Material sent for job-work / subcontracting",      formShell: "inventory",        prefix: "MOUT", routesTo: "Accounts or above" },
+  "delivery-note": { category: "inventory",  description: "Goods dispatched · pre-invoice tracker",           formShell: "party-doc",        prefix: "DN",   routesTo: "Any role" },
+  "receipt-note":  { category: "inventory",  description: "Goods received · pre-bill tracker (GRN)",          formShell: "party-doc",        prefix: "GRN",  routesTo: "Accounts or above" },
+  "rejection-in":  { category: "inventory",  description: "Customer return goods received · pre-CN",          formShell: "party-doc",        prefix: "RJI",  routesTo: "Sales or above" },
+  "rejection-out": { category: "inventory",  description: "Vendor return goods sent · pre-DN",                formShell: "party-doc",        prefix: "RJO",  routesTo: "Accounts or above" },
+  "sales-order":   { category: "order",      description: "Customer commitment · pre-invoice · books-neutral", formShell: "party-doc",        prefix: "SO",   routesTo: "Sales or above" },
+  "purchase-order":{ category: "order",      description: "Vendor commitment · pre-bill · books-neutral",     formShell: "party-doc",        prefix: "PO",   routesTo: "Accounts or above" },
+  "job-work-in-order":  { category: "order", description: "Job-work received-order · subcontracting in",       formShell: "party-doc",        prefix: "JWI",  routesTo: "Accounts or above" },
+  "job-work-out-order": { category: "order", description: "Job-work sent-order · subcontracting out",          formShell: "party-doc",        prefix: "JWO",  routesTo: "Accounts or above" },
+  "reversing-journal":  { category: "accounting", description: "Auto-reverses on a future date · accruals",     formShell: "journal",          prefix: "RJV",  routesTo: "Accounts or above" },
+  "bank-recon":    { category: "other",      description: "Bank statement match · Riko layer (not a Tally voucher)", formShell: "memo",         prefix: "BR",   routesTo: "Accounts or above" },
+  memo:            { category: "other",      description: "Non-accounting tracker · handshakes · reminders",   formShell: "memo",             prefix: "MEMO", routesTo: "Any role" },
 };
 
 export const ENTRY_TYPE_CATEGORY_LABELS: Record<EntryTypeCategory, string> = {
