@@ -3251,6 +3251,9 @@ export type EntryType =
   | "rejection-out"
   | "sales-order"
   | "purchase-order"
+  | "job-work-in-order"
+  | "job-work-out-order"
+  | "reversing-journal"
   | "memo";
 
 export type EntryState =
@@ -3722,6 +3725,9 @@ export const ENTRY_TYPE_LABELS: Record<EntryType, string> = {
   "rejection-out": "Rejection out",
   "sales-order": "Sales order",
   "purchase-order": "Purchase order",
+  "job-work-in-order": "Job work in order",
+  "job-work-out-order": "Job work out order",
+  "reversing-journal": "Reversing journal",
   memo: "Memorandum",
 };
 
@@ -3770,7 +3776,10 @@ export const ENTRY_TYPE_META: Record<EntryType, EntryTypeMeta> = {
   "rejection-out": { category: "inventory",  icon: "↗️", description: "Vendor return goods sent · pre-DN",                formShell: "party-doc",        prefix: "RJO",  routesTo: "Accounts or above" },
   "sales-order":   { category: "order",      icon: "📋", description: "Customer commitment · pre-invoice · books-neutral", formShell: "party-doc",        prefix: "SO",   routesTo: "Sales or above" },
   "purchase-order":{ category: "order",      icon: "📑", description: "Vendor commitment · pre-bill · books-neutral",     formShell: "party-doc",        prefix: "PO",   routesTo: "Accounts or above" },
-  "bank-recon":    { category: "other",      icon: "🏦", description: "Bank statement match · Riko-generated",            formShell: "memo",             prefix: "BR",   routesTo: "Accounts or above" },
+  "job-work-in-order":  { category: "order", icon: "🛠️", description: "Job-work received-order · subcontracting in",       formShell: "party-doc",        prefix: "JWI",  routesTo: "Accounts or above" },
+  "job-work-out-order": { category: "order", icon: "🏭", description: "Job-work sent-order · subcontracting out",          formShell: "party-doc",        prefix: "JWO",  routesTo: "Accounts or above" },
+  "reversing-journal":  { category: "accounting", icon: "♻️", description: "Auto-reverses on a future date · accruals",     formShell: "journal",          prefix: "RJV",  routesTo: "Accounts or above" },
+  "bank-recon":    { category: "other",      icon: "🏦", description: "Bank statement match · Riko layer (not a Tally voucher)", formShell: "memo",         prefix: "BR",   routesTo: "Accounts or above" },
   memo:            { category: "other",      icon: "📝", description: "Non-accounting tracker · handshakes · reminders",   formShell: "memo",             prefix: "MEMO", routesTo: "Any role" },
 };
 

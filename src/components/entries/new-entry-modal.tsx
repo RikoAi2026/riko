@@ -1220,23 +1220,34 @@ function computeLedgerImpact(
   const party = form.party || "(party)";
   const bank = form.bankLedger || "Bank";
 
-  // Sales — Dr Debtor / Cr Sales + GST
+  // Sales — Dr Debtor / Cr Sales + GST.
+  // Tally default is GST-EXCLUSIVE: the line total (qty × rate) is the
+  // TAXABLE value; GST is added ON TOP; the debtor is billed the grossed-up
+  // total. (Inclusive-of-tax is a separate opt-in mode in Tally — see
+  // RIKO_TALLY_VOUCHER_TYPES.md audit appendix.) Intra-state shown here as
+  // CGST 9% + SGST 9%; place-of-supply would switch this to IGST 18%.
   if (type === "sales") {
-    const taxable = Math.round(amount / 1.18);
-    const tax = amount - taxable;
+    const taxable = amount;
+    const cgst = Math.round(taxable * 0.09);
+    const sgst = Math.round(taxable * 0.09);
+    const total = taxable + cgst + sgst;
     return [
-      { ledger: `${party} (Debtors)`, debit: amount },
+      { ledger: `${party} (Debtors)`, debit: total },
       { ledger: "Sales A/c", credit: taxable },
-      { ledger: "Output GST 18%", credit: tax },
+      { ledger: "Output CGST 9%", credit: cgst },
+      { ledger: "Output SGST 9%", credit: sgst },
     ];
   }
   if (type === "purchase") {
-    const taxable = Math.round(amount / 1.18);
-    const tax = amount - taxable;
+    const taxable = amount;
+    const cgst = Math.round(taxable * 0.09);
+    const sgst = Math.round(taxable * 0.09);
+    const total = taxable + cgst + sgst;
     return [
       { ledger: "Indirect Expenses", debit: taxable },
-      { ledger: "Input GST 18%", debit: tax },
-      { ledger: `${party} (Creditors)`, credit: amount },
+      { ledger: "Input CGST 9%", debit: cgst },
+      { ledger: "Input SGST 9%", debit: sgst },
+      { ledger: `${party} (Creditors)`, credit: total },
     ];
   }
   if (type === "receipt") {
@@ -1263,18 +1274,30 @@ function computeLedgerImpact(
       { ledger: "Credit ledger", credit: amount },
     ];
   }
+  // Credit Note reverses a Sales — same GST-exclusive grossing as Sales.
   if (type === "credit-note") {
+    const taxable = amount;
+    const cgst = Math.round(taxable * 0.09);
+    const sgst = Math.round(taxable * 0.09);
+    const total = taxable + cgst + sgst;
     return [
-      { ledger: "Sales A/c", debit: Math.round(amount / 1.18) },
-      { ledger: "Output GST 18%", debit: amount - Math.round(amount / 1.18) },
-      { ledger: `${party} (Debtors)`, credit: amount },
+      { ledger: "Sales A/c", debit: taxable },
+      { ledger: "Output CGST 9%", debit: cgst },
+      { ledger: "Output SGST 9%", debit: sgst },
+      { ledger: `${party} (Debtors)`, credit: total },
     ];
   }
+  // Debit Note reverses a Purchase.
   if (type === "debit-note") {
+    const taxable = amount;
+    const cgst = Math.round(taxable * 0.09);
+    const sgst = Math.round(taxable * 0.09);
+    const total = taxable + cgst + sgst;
     return [
-      { ledger: `${party} (Creditors)`, debit: amount },
-      { ledger: "Indirect Expenses", credit: Math.round(amount / 1.18) },
-      { ledger: "Input GST 18%", credit: amount - Math.round(amount / 1.18) },
+      { ledger: `${party} (Creditors)`, debit: total },
+      { ledger: "Indirect Expenses", credit: taxable },
+      { ledger: "Input CGST 9%", credit: cgst },
+      { ledger: "Input SGST 9%", credit: sgst },
     ];
   }
   // Inventory + Order + Memo vouchers — no accounting impact

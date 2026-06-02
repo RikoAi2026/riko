@@ -1,10 +1,10 @@
 # Riko Tally Voucher Types — Spec
 
-**Status:** v1 spec. Source of truth for the voucher catalog + the per-role, per-type push hierarchy used by the New Entry flow + the Entries screen approval queue.
+**Status:** v1 spec, **audited against TallyPrime documentation 2026-06** (see §13). Source of truth for the voucher catalog + the per-role, per-type push hierarchy used by the New Entry flow + the Entries screen approval queue.
 **Owner:** Bhaskara
 **Reviewers:** Harsh (product), Susse (tech), Sunil (accounts-head review)
 **Companion docs:** `RIKO_COMMUNICATION_TEMPLATES.md` (outbound sends), `RIKO_UPLOAD_CAPABILITIES.md` (file ingest), `procedures.ts` (drafted vouchers + entries)
-**Last updated:** 2026-05-27
+**Last updated:** 2026-06 (post-verification)
 
 ---
 
@@ -771,14 +771,73 @@ CREATE TABLE entry_audit (
 
 ## Appendix · Catalog summary
 
+Post-verification (§13), the catalog is 22 modelled Tally voucher types + 1 Riko-layer entry + 2 deliberately deferred:
+
 | Category | Types | Phase 1 status |
 |---|---|---|
-| Accounting | 8 (Sales, Purchase, Receipt, Payment, Contra, Journal, CN, DN) | **All built** |
+| Accounting | 9 (Sales, Purchase, Receipt, Payment, Contra, Journal, CN, DN, Reversing Journal) | **All built** |
 | Inventory | 8 (Stock Journal, Physical Stock, Material In/Out, Delivery Note, Receipt Note, Rejection In/Out) | **All built** |
-| Order | 2 (Sales Order, Purchase Order) | **All built** |
-| Other | 2 (Bank Recon, Memo) | **All built** |
-| **Total** | **20** | **All built in Phase 1** |
+| Order | 4 (Sales Order, Purchase Order, Job Work In Order, Job Work Out Order) | **All built** |
+| Non-accounting | 1 (Memorandum) | **Built** |
+| Riko-layer | 1 (Bank Recon — not a Tally voucher type; see §13.2) | **Built** |
+| Deferred (Tally) | 2 (Payroll, Attendance — need employee module) | **Deferred** |
+| **Total modelled** | **22 Tally types + 1 Riko entry** | **Built in Phase 1** |
 
 ---
 
-*End of spec. The prototype implementation covers all 20 voucher types via 6 reusable form shells + extended ENTRY_MATRIX + full NewEntryModal flow. Production-bound features (Optional / Reversing / Recurring / E-invoice / E-way bill) are spec'd here as the roadmap for the parallel implementation session.*
+*End of spec body. The prototype implementation covers 22 voucher types via 6 reusable form shells + extended ENTRY_MATRIX + full NewEntryModal flow. Production-bound features (Optional / Recurring / E-invoice / E-way bill / Payroll) are spec'd as roadmap.*
+
+---
+
+## 13. Verification audit — checked against TallyPrime docs (2026-06)
+
+This section records the external verification pass. The voucher model, RBAC hierarchy, and approval routing were checked against TallyPrime's official documentation and current GST rules. **Headline: the core design is practically workable and maps directly onto how TallyPrime actually behaves** — with four corrections applied (logged below).
+
+### 13.1 ✅ Validated against Tally docs
+
+**Maker-checker is NATIVE to TallyPrime — not a Riko invention.**
+TallyPrime's **Transaction Authorisation** model is exactly what we built:
+- "Every transaction created by one user (the **maker**) is sent for approval by another user (the **checker / authoriser**)."
+- "Voucher approval with **value-based limits**, **role-wise verification**, and controlled posting to accounts. If a voucher exceeds the assigned limit, it is automatically routed to a verifier/authoriser before it is posted."
+- Voucher marked **Pending for Authorisation** → authoriser approves/rejects → on approval "becomes part of books."
+- **Segregation of Duties (SoD)** is an explicit Tally concept: "no single person can control an entire process."
+- Native roles: **Owner/Administrator**, **Data Entry Operator**, **Tally Auditor** (the "Tally Audit" feature marks vouchers verified/flagged).
+
+Our `ENTRY_MATRIX` (per-role × per-type × draft/approve/post), `APPROVAL_THRESHOLDS` (value-based routing), maker ≠ checker filter, and draft → pending → approved → posted lifecycle are a faithful model of this. Riko's 8 roles are a finer-grained expansion of Tally's Owner / Data-Entry / Auditor trichotomy — defensible and realistic.
+*Source: help.tallysolutions.com (Manage Users, Access Control), antraweb.com (Transaction Authorisation Module), brillianttechnologies.net (SoD on Tally).*
+
+**18 of our voucher types are genuine TallyPrime default types.** TallyPrime ships **24 default voucher types** across accounting / inventory / order / non-accounting / payroll. Our accounting 8 (Sales, Purchase, Receipt, Payment, Contra, Journal, Credit Note, Debit Note) and inventory 8 (Stock Journal, Physical Stock, Material In, Material Out, Delivery Note, Receipt Note, Rejections In, Rejections Out) match exactly.
+*Source: tallysolutions.com (Accounting, Inventory & Order Vouchers in TallyPrime).*
+
+**E-invoice threshold ₹5 Cr — correct** (deferred-features section). Confirmed current as of 2026: any business with AATO > ₹5 Cr in any FY from 2017-18 onward must generate IRNs. **Added nuance:** businesses > ₹10 Cr must report invoices within a **30-day window** (effective 1 Apr 2025). A reduction to ₹2 Cr is proposed but not yet in force.
+*Source: tallysolutions.com (E-Invoicing Limit in India), einvoice6.gst.gov.in.*
+
+**E-way bill ₹50K, MSME 45-day payment window — both correct** as modelled.
+
+### 13.2 ⚠️ Corrections applied after verification
+
+**Correction 1 — GST is exclusive-of-tax by default (code bug, fixed).**
+The original `computeLedgerImpact()` treated the entered amount as GST-**inclusive** (divided by 1.18 to back-out taxable value). TallyPrime's **default** is GST-**exclusive**: the line total (qty × rate) IS the taxable value, and GST is added **on top** — "Inclusive of Tax" is a separate opt-in mode (Enable Item Rate Inclusive of Tax).
+**Fix:** ledger-impact preview now treats the items sub-total as taxable, adds CGST 9% + SGST 9% on top, and bills the debtor/creditor the grossed-up total. Applied to Sales, Purchase, Credit Note, Debit Note.
+*Source: help.tallysolutions.com (Record Sales Under GST; Enable Rate Inclusive of Tax).*
+
+**Correction 2 — "Bank Recon" is NOT a Tally voucher type (reclassified).**
+Bank Reconciliation is a TallyPrime *feature* (the Bank Reconciliation Statement), not a voucher type. The catalog now labels `bank-recon` explicitly as "Riko layer (not a Tally voucher)" so the team doesn't expect it to post as a voucher. The actual reconciliation still produces real Receipt/Payment vouchers (via the `bank-statement-import` procedure in Addendum F).
+
+**Correction 3 — added 3 missing transactional types (now 22 modelled).**
+The catalog was missing **Job Work In Order**, **Job Work Out Order** (order vouchers), and **Reversing Journal** (non-accounting). All three are now in the EntryType union, ENTRY_TYPE_META, and ENTRY_MATRIX. Job-work orders reuse the party-doc form shell; Reversing Journal reuses the journal shell with a post reserved for Accounts-Head.
+
+**Correction 4 — Payroll + Attendance deliberately deferred (documented gap).**
+TallyPrime's remaining 2 default types — **Payroll** and **Attendance** — require an employee master + attendance-tracking data model that Riko doesn't have yet. These are out of Phase 1 scope by design, not oversight. They'd land alongside a future Payroll module.
+
+### 13.3 Notes on what's illustrative vs canonical
+
+- **Voucher number prefixes** (SV / PV / RV / etc.) are **Riko conventions, not Tally defaults.** TallyPrime's default auto-numbering is plain sequential (1, 2, 3…) per voucher type per FY; prefixed formats require a numbering-method customisation (Auto (Manual Override) / prefix-suffix config). Our prefixes are a readable demo choice — flagged so nobody assumes Tally ships them.
+- **The 4-tier amount thresholds** (₹10K / ₹1L / ₹10L) are Riko defaults. Tally's Transaction Authorisation lets each business set its own value bands — our tiers are a sensible starting config, configurable per §9.
+- **Ledger names** in the impact previews ("Indirect Expenses", "Sundry Debtors") are standard Tally groups, but the exact ledger a voucher hits is per-business — production resolves it from the company's actual ledger master + vendor/ledger memory (Addendum F §7).
+
+### 13.4 Practical-workability verdict
+
+**Workable.** The maker-checker hierarchy, value-based approval routing, voucher-state lifecycle, and segregation-of-duties model are not just plausible — they mirror TallyPrime's own Transaction Authorisation feature, which thousands of Indian SMBs already run. The write-back target (drafted voucher → approval chain → post to Tally) aligns with how Tally expects vouchers to flow. The main production dependencies are: (1) the Tally Connector for actual write-back, (2) per-business ledger/numbering config, (3) GST place-of-supply resolution for CGST+SGST vs IGST. None of these contradict the model — they're the wiring the spec already anticipates.
+
+*Verification performed 2026-06 against: help.tallysolutions.com, tallysolutions.com, antraweb.com, brillianttechnologies.net, einvoice6.gst.gov.in. Re-verify GST thresholds before any production launch — they change with Finance Act cycles.*

@@ -82,6 +82,9 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "rejection-out": ["draft", "approve", "post"],
     "sales-order": ["draft", "approve", "post"],
     "purchase-order": ["draft", "approve", "post"],
+    "job-work-in-order": ["draft", "approve", "post"],
+    "job-work-out-order": ["draft", "approve", "post"],
+    "reversing-journal": ["draft", "approve", "post"],
     memo: ["draft", "approve", "post"],
   },
   "accounts-head": {
@@ -105,6 +108,9 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "rejection-out": ["draft", "approve", "post"],
     "sales-order": ["draft", "approve", "post"],
     "purchase-order": ["draft", "approve", "post"],
+    "job-work-in-order": ["draft", "approve", "post"],
+    "job-work-out-order": ["draft", "approve", "post"],
+    "reversing-journal": ["draft", "approve", "post"],
     memo: ["draft", "approve", "post"],
   },
   accounts: {
@@ -129,6 +135,9 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "rejection-out": ["draft", "approve", "post"],
     "sales-order": ["draft", "approve", "post"],
     "purchase-order": ["draft", "approve", "post"],
+    "job-work-in-order": ["draft", "approve", "post"],
+    "job-work-out-order": ["draft", "approve", "post"],
+    "reversing-journal": ["draft", "approve"], // post reserved for Accounts-Head — like Physical Stock
     memo: ["draft", "approve", "post"],
   },
   "junior-accounts": {
@@ -151,6 +160,9 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "rejection-out": ["draft"],
     "sales-order": ["draft"],
     "purchase-order": ["draft"],
+    "job-work-in-order": ["draft"],
+    "job-work-out-order": ["draft"],
+    // No reversing-journal (sensitive, like journal)
     memo: ["draft"],
   },
   manager: {
@@ -173,6 +185,9 @@ export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet
     "rejection-out": ["draft", "approve"],
     "sales-order": ["draft", "approve"],
     "purchase-order": ["draft", "approve"],
+    "job-work-in-order": ["draft", "approve"],
+    "job-work-out-order": ["draft", "approve"],
+    // No reversing-journal (accounting judgment)
     memo: ["draft"],
   },
   sales: {
