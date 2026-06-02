@@ -104,6 +104,10 @@ function ApprovalBadge({
 
 export function TemplateCard({ template }: TemplateCardProps) {
   const toneColor = TONE_COLORS[template.tone];
+  const ChannelIcon = CHANNEL_ICONS[template.channel];
+  const CategoryIcon = template.category
+    ? CATEGORY_ICONS[template.category]
+    : null;
   return (
     <motion.div
       initial={{ opacity: 0, y: 4 }}
@@ -135,14 +139,14 @@ export function TemplateCard({ template }: TemplateCardProps) {
                   border: `1px solid color-mix(in srgb, ${CATEGORY_COLORS[template.category]} 28%, transparent)`,
                 }}
               >
-                <span aria-hidden>{CATEGORY_ICONS[template.category]}</span>
+                {CategoryIcon && <CategoryIcon size={11} aria-hidden />}
                 {CATEGORY_LABELS[template.category]}
               </span>
               <span style={{ color: "var(--text-4)" }}>·</span>
             </>
           )}
-          <span className="text-[14px]" aria-hidden>
-            {CHANNEL_ICONS[template.channel]}
+          <span className="inline-flex items-center" aria-hidden>
+            <ChannelIcon size={13} style={{ color: "var(--text-3)" }} />
           </span>
           <span
             className="text-[10px] font-semibold uppercase tracking-wider"

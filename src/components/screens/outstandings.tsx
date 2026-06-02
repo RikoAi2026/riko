@@ -17,6 +17,7 @@ import {
   CalendarClock,
   Activity,
   Workflow,
+  ArrowLeftRight,
 } from "lucide-react";
 import { Pill } from "@/components/ui/pill";
 import { WhatsAppModal } from "@/components/ui/whatsapp-modal";
@@ -1060,7 +1061,7 @@ export default function OutstandingsScreen() {
             <AgentInResidence
               config={{
                 header: {
-                  icon: "📊",
+                  icon: ArrowLeftRight,
                   title: "AR / AP agent",
                   subtitle:
                     "Watches every party · ranks the next calls by recoverable cash · drafts the reminders so you don't.",

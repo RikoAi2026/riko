@@ -34,12 +34,10 @@ import {
   TONE_LABELS,
   TONE_COLORS,
   CHANNEL_LABELS,
-  CHANNEL_ICONS,
   APPROVAL_LABELS,
   APPROVAL_COLORS,
   CATEGORY_LABELS,
   CATEGORY_COLORS,
-  CATEGORY_ICONS,
   type TemplateTone,
   type TemplateChannel,
   type ApprovalStatus,
@@ -221,7 +219,7 @@ export function TemplatesScreen() {
                 key={c}
                 active={category === c}
                 onClick={() => setCategory(c)}
-                label={`${CATEGORY_ICONS[c]} ${CATEGORY_LABELS[c]} · ${count}`}
+                label={`${CATEGORY_LABELS[c]} · ${count}`}
                 accentColor={CATEGORY_COLORS[c]}
               />
             );
@@ -261,7 +259,7 @@ export function TemplatesScreen() {
                 key={c}
                 active={channel === c}
                 onClick={() => setChannel(c)}
-                label={`${CHANNEL_ICONS[c]} ${CHANNEL_LABELS[c]} · ${count}`}
+                label={`${CHANNEL_LABELS[c]} · ${count}`}
               />
             );
           })}

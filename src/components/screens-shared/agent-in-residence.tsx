@@ -21,7 +21,7 @@
    ~/.claude/plans/how-do-you-start-jazzy-diffie.md.
    ═══════════════════════════════════════════════════════════════ */
 
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, Sparkles, type LucideIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import {
   type AgentProposal,
@@ -37,8 +37,9 @@ import {
 import { RikoMark } from "@/components/ui/riko-mark";
 
 export interface AgentInResidenceConfig {
-  /** Generic header — title + subtitle one-liner, no character name. */
-  header: { title: string; subtitle: string; icon?: string };
+  /** Generic header — title + subtitle one-liner, no character name.
+   *  icon is a Lucide component (per DESIGN.md — no emoji for icons). */
+  header: { title: string; subtitle: string; icon?: LucideIcon };
   /** Optional custom body region rendered between the header and the
    *  proposals row. Used by Outstanding to host the reminder ON/OFF +
    *  bucket-count + cadence body that previously lived inside
@@ -117,26 +118,26 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
 function Header({
   header,
 }: {
-  header: { title: string; subtitle: string; icon?: string };
+  header: { title: string; subtitle: string; icon?: LucideIcon };
 }) {
+  const Icon = header.icon;
   return (
     <div
       className="flex items-center gap-3 px-4 py-3"
       style={{ borderBottom: "1px solid var(--border)" }}
     >
-      {header.icon && (
+      {Icon && (
         <span
           className="flex items-center justify-center rounded-full flex-shrink-0"
           style={{
             width: 36,
             height: 36,
-            background: "color-mix(in srgb, var(--text-1) 6%, transparent)",
-            border: "1px solid var(--border)",
-            fontSize: 18,
+            background: "color-mix(in srgb, var(--green) 10%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--green) 22%, transparent)",
           }}
           aria-hidden
         >
-          {header.icon}
+          <Icon size={18} style={{ color: "var(--green)" }} />
         </span>
       )}
       <div className="flex-1 min-w-0">

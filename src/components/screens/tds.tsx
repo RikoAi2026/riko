@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { AlertTriangle, Search, FileDown, Download, Receipt, FileText, Activity, Workflow, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Search, FileDown, Download, Receipt, FileText, Activity, Workflow, ShieldCheck, Scale } from "lucide-react";
 import {
   TDS_SECTIONS,
   TDS_UPCOMING,
@@ -234,7 +234,7 @@ export function TdsScreen() {
         <AgentInResidence
           config={{
             header: {
-              icon: "⚖️",
+              icon: Scale,
               title: "TDS agent",
               subtitle:
                 "Tracks deductions + deadlines · drafts your returns · issues every Form 16A on time.",

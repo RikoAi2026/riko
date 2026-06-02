@@ -9,6 +9,7 @@ import {
   Clock,
   MessageCircle,
   Check,
+  BarChart3,
 } from "lucide-react";
 import { R, K, fL, fCr, RECEIVABLES } from "@/lib/data";
 import { ComplianceCalendar } from "@/components/ui/compliance-calendar";
@@ -681,7 +682,7 @@ export function ReportsScreen() {
         <AgentInResidence
           config={{
             header: {
-              icon: "📊",
+              icon: BarChart3,
               title: "Reports agent",
               subtitle:
                 "Knows which reports are stale, what to read first, and what to share with whom.",

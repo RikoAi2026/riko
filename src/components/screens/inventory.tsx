@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Search, Filter, Upload, AlertTriangle, Lock, ArrowRight, Info } from "lucide-react";
+import { Search, Filter, Upload, AlertTriangle, Lock, ArrowRight, Info, Package } from "lucide-react";
 import {
   INVENTORY,
   DEAD_STOCK,
@@ -27,7 +27,7 @@ import {
 // pattern from Addendum 2 (persona layer reverted in Addendum 3).
 const INVENTORY_AGENT_CONFIG: AgentInResidenceConfig = {
   header: {
-    icon: "📦",
+    icon: Package,
     title: "Inventory agent",
     subtitle:
       "Tracks every SKU's velocity · flags reorder triggers + dead stock before it locks up cash.",

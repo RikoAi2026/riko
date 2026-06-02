@@ -3857,8 +3857,6 @@ export interface UploadKindMeta {
   label: string;
   /** Tally voucher this upload type becomes. */
   voucherType: EntryType;
-  /** Emoji icon for the card header. */
-  icon: string;
   /** One-liner Riko shows describing what it'll do. */
   description: string;
   /** Filename hints that match this kind. Keep lowercased. */
@@ -3869,56 +3867,48 @@ export const UPLOAD_KIND_META: Record<UploadKind, UploadKindMeta> = {
   bill: {
     label: "Purchase bill",
     voucherType: "purchase",
-    icon: "🧾",
     description: "Extract vendor, GSTIN, line items, and tax → draft a Purchase voucher.",
     hints: ["bill", "invoice-in", "purchase", "vendor", "shiprocket", "amazon", "google"],
   },
   invoice: {
     label: "Outward invoice",
     voucherType: "sales",
-    icon: "📄",
     description: "Extract buyer, HSN codes, and tax → draft a Sales voucher.",
     hints: ["sales", "invoice-out", "outward", "tax-invoice"],
   },
   "bank-statement": {
     label: "Bank statement",
     voucherType: "bank-recon",
-    icon: "🏦",
     description: "Match debits → Payment vouchers, credits → Receipt vouchers, flag unmatched for review.",
     hints: ["statement", "hdfc", "icici", "axis", "sbi", "passbook", "bank-stmt"],
   },
   "batch-sales": {
     label: "Sales batch",
     voucherType: "sales",
-    icon: "📊",
     description: "Every row becomes a Sales voucher. Party-master matched + HSN-coded.",
     hints: ["sales-batch", "invoices", "orders", "website", "shopify", "d2c"],
   },
   "batch-purchase": {
     label: "Purchase batch",
     voucherType: "purchase",
-    icon: "📥",
     description: "Every row becomes a Purchase voucher. Flagged if GSTIN fails GSTN lookup.",
     hints: ["purchases", "purchase-batch", "vendor-bills"],
   },
   "batch-receipt": {
     label: "Receipts batch",
     voucherType: "receipt",
-    icon: "💰",
     description: "Every row becomes a Receipt voucher against the matching Debtor.",
     hints: ["receipts", "collections", "payments-in", "razorpay", "paytm", "stripe"],
   },
   "batch-expense": {
     label: "Expense batch",
     voucherType: "payment",
-    icon: "💸",
     description: "Every row becomes a Payment voucher under the matched expense ledger.",
     hints: ["expense", "expenses", "petty-cash", "reimbursement"],
   },
   "batch-inventory": {
     label: "Inventory update",
     voucherType: "stock-journal",
-    icon: "📦",
     description: "Every row becomes a Stock Journal — opening/closing adjustments, transfers, writeoffs.",
     hints: ["inventory", "stock", "sku", "warehouse", "transfer", "wms"],
   },
@@ -3926,28 +3916,24 @@ export const UPLOAD_KIND_META: Record<UploadKind, UploadKindMeta> = {
   "purchase-order": {
     label: "Purchase order",
     voucherType: "purchase",
-    icon: "📋",
     description: "Pre-bill PO from us to a vendor — stays in the pending queue until matched against a GRN + Bill.",
     hints: ["po-", "purchase-order", "p-o-"],
   },
   "gr-note": {
     label: "Goods received note",
     voucherType: "purchase",
-    icon: "📦",
     description: "Receipt confirmation for goods against a prior PO — feeds the 3-way match procedure.",
     hints: ["grn-", "goods-received", "delivery-note", "dn-"],
   },
   "salary-slip": {
     label: "Salary slip",
     voucherType: "payment",
-    icon: "💼",
     description: "Per-employee payroll slip — extract net pay + TDS + components → draft a payroll JE.",
     hints: ["salary-slip", "payslip", "pay-stub", "payroll-"],
   },
   "scanned-bill-photo": {
     label: "Scanned bill (photo)",
     voucherType: "purchase",
-    icon: "📷",
     description: "Photo of a paper bill — perspective correction + OCR + same fields as a PDF bill.",
     hints: [],
   },

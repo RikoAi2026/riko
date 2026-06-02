@@ -36,6 +36,8 @@ import {
   X,
   AlertTriangle,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { UPLOAD_KIND_ICON } from "@/components/upload/upload-kind-icon";
 import {
   RECEIVABLES,
   PAYABLES,
@@ -3794,14 +3796,14 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
    ═══════════════════════════════════════════════════════════════ */
 
 function UploadResultHero({
-  icon,
+  icon: Icon,
   filename,
   subtitle,
   headline,
   headlineColor = "var(--green)",
   accentColor = "var(--green)",
 }: {
-  icon: string;
+  icon: LucideIcon;
   filename: string;
   subtitle: string;
   headline: string;
@@ -3818,7 +3820,7 @@ function UploadResultHero({
       }}
     >
       <div className="flex items-center gap-2 mb-2">
-        <span style={{ fontSize: 20 }}>{icon}</span>
+        <Icon size={20} style={{ color: accentColor, flexShrink: 0 }} />
         <div className="min-w-0">
           <p className="text-xs font-semibold truncate" style={{ color: "var(--text-2)" }}>
             {filename}
@@ -3895,7 +3897,7 @@ function UploadBillResult() {
   return (
     <div className="space-y-3">
       <UploadResultHero
-        icon="🧾"
+        icon={UPLOAD_KIND_ICON["bill"]}
         filename={b.fileName}
         subtitle={`${b.vendorName} · ${b.gstin} · ${b.invoiceDate}`}
         headline={`₹${b.total.toLocaleString("en-IN")}`}
@@ -3948,7 +3950,7 @@ function UploadInvoiceResult() {
   return (
     <div className="space-y-3">
       <UploadResultHero
-        icon="📄"
+        icon={UPLOAD_KIND_ICON["invoice"]}
         filename={inv.fileName}
         subtitle={`${inv.buyerName} · ${inv.gstin} · ${inv.invoiceDate}`}
         headline={`₹${(inv.total / 1e5).toFixed(1)}L`}
@@ -3994,7 +3996,7 @@ function UploadBankReconResult() {
   return (
     <div className="space-y-3">
       <UploadResultHero
-        icon="🏦"
+        icon={UPLOAD_KIND_ICON["bank-statement"]}
         filename={s.fileName}
         subtitle={`${s.accountNumber} · ${s.period}`}
         headline={`${s.matched}/${s.totalLines} matched`}
@@ -4073,7 +4075,7 @@ function UploadBatchResult({ kind }: { kind: UploadKind }) {
   return (
     <div className="space-y-3">
       <UploadResultHero
-        icon={meta.icon}
+        icon={UPLOAD_KIND_ICON[kind]}
         filename={sample.fileName}
         subtitle={`${sample.totalRows} rows · ${sample.columns.length} columns · → ${ENTRY_TYPE_LABELS[meta.voucherType]}`}
         headline={
@@ -4296,7 +4298,12 @@ function InputBar({
             border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
           }}
         >
-          <span style={{ fontSize: 16 }}>{UPLOAD_KIND_META[attachment.kind].icon}</span>
+          <span className="inline-flex items-center" aria-hidden>
+            {(() => {
+              const Icon = UPLOAD_KIND_ICON[attachment.kind];
+              return <Icon size={16} style={{ color: "var(--text-2)" }} />;
+            })()}
+          </span>
           <div className="flex-1 min-w-0">
             <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
               {attachment.fileName}

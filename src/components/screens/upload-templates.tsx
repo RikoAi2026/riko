@@ -19,6 +19,7 @@ import {
   Trash2,
   CheckCircle2,
   AlertCircle,
+  Settings2,
 } from "lucide-react";
 import {
   SAVED_COLUMN_MAPPINGS,
@@ -26,6 +27,7 @@ import {
   UPLOAD_KIND_META,
 } from "@/lib/data";
 import { RikoMark } from "@/components/ui/riko-mark";
+import { UPLOAD_KIND_ICON } from "@/components/upload/upload-kind-icon";
 
 export function UploadTemplatesScreen() {
   return (
@@ -84,7 +86,7 @@ export function UploadTemplatesScreen() {
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span aria-hidden className="text-[14px]">⚙️</span>
+            <Settings2 size={14} style={{ color: "var(--text-3)" }} aria-hidden />
             <h2
               className="text-[13px] font-bold leading-tight"
               style={{
@@ -190,8 +192,13 @@ export function UploadTemplatesScreen() {
                     background: "color-mix(in srgb, var(--green) 4%, transparent)",
                   }}
                 >
-                  <span aria-hidden className="text-[14px]">
-                    {meta.icon}
+                  <span aria-hidden className="inline-flex items-center">
+                    {(() => {
+                      const Icon = UPLOAD_KIND_ICON[t.upload_kind];
+                      return (
+                        <Icon size={14} style={{ color: "var(--text-3)" }} />
+                      );
+                    })()}
                   </span>
                   <span
                     className="text-[10px] font-semibold uppercase tracking-wider"

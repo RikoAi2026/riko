@@ -19,6 +19,7 @@ import {
   Percent,
   Check,
   X as XIcon,
+  Landmark,
 } from "lucide-react";
 import {
   GSTINS,
@@ -888,7 +889,7 @@ export function GstScreen() {
           <AgentInResidence
             config={{
               header: {
-                icon: "🏛️",
+                icon: Landmark,
                 title: "GST agent",
                 subtitle:
                   "Recons every invoice · drafts your filings · keeps ITC clean before the window closes.",

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { TrendingUp } from "lucide-react";
 import {
   R,
   K,
@@ -276,7 +277,7 @@ export function SalesScreen() {
       <AgentInResidence
         config={{
           header: {
-            icon: "📈",
+            icon: TrendingUp,
             title: "Sales agent",
             subtitle:
               "Watches the channel mix + customer cadence for the swings worth a call.",

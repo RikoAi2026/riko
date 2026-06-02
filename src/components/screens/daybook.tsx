@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Search, Plus, Upload, ArrowRight, FileSpreadsheet, MessageSquare, Flag, Workflow, Eye } from "lucide-react";
+import { Search, Plus, Upload, ArrowRight, FileSpreadsheet, MessageSquare, Flag, Workflow, Eye, BookOpen } from "lucide-react";
 import { DAYBOOK, ENTRIES } from "@/lib/data";
 import { Pill } from "@/components/ui/pill";
 import { OcrUpload } from "@/components/ui/ocr-upload";
@@ -195,7 +195,7 @@ export function DaybookScreen() {
         <AgentInResidence
           config={{
             header: {
-              icon: "📋",
+              icon: BookOpen,
               title: "Day Book agent",
               subtitle:
                 "Sweeps every posted voucher for anomalies, GST gaps, and bank-matched write-backs.",

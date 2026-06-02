@@ -806,8 +806,13 @@ function TemplatePickPanel() {
             Riko picked
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[12px]" aria-hidden>
-            {CHANNEL_ICONS[pick.template.channel]}
+          <span className="inline-flex items-center" aria-hidden>
+            {(() => {
+              const ChannelIcon = CHANNEL_ICONS[pick.template.channel];
+              return (
+                <ChannelIcon size={12} style={{ color: "var(--green)" }} />
+              );
+            })()}
           </span>
           <span
             className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"

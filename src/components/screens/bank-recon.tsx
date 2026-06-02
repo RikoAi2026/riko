@@ -16,6 +16,7 @@ import {
   Flag,
   Copy as CopyIcon,
   Workflow,
+  Banknote,
 } from "lucide-react";
 import {
   BANK_ACCOUNTS,
@@ -171,7 +172,7 @@ export function BankReconScreen() {
         <AgentInResidence
           config={{
             header: {
-              icon: "🏦",
+              icon: Banknote,
               title: "Bank Recon agent",
               subtitle:
                 "Watches every account · auto-posts the safe matches · escalates only what needs your call.",

@@ -28,6 +28,21 @@
    The selection logic lives in `template-selector.ts`.
    ═══════════════════════════════════════════════════════════════ */
 
+import {
+  type LucideIcon,
+  MessageCircle,
+  Mail,
+  Smartphone,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Package,
+  Factory,
+  Bell,
+  Headset,
+  Scale,
+  ShoppingCart,
+} from "lucide-react";
+
 export type TemplateChannel = "whatsapp" | "email" | "sms";
 
 export type TemplateTone = "friendly" | "neutral" | "firm" | "final";
@@ -1891,10 +1906,10 @@ export const CHANNEL_LABELS: Record<TemplateChannel, string> = {
   sms: "SMS",
 };
 
-export const CHANNEL_ICONS: Record<TemplateChannel, string> = {
-  whatsapp: "💬",
-  email: "✉️",
-  sms: "📱",
+export const CHANNEL_ICONS: Record<TemplateChannel, LucideIcon> = {
+  whatsapp: MessageCircle,
+  email: Mail,
+  sms: Smartphone,
 };
 
 export const PROVIDER_LABELS: Record<TemplateProvider, string> = {
@@ -1939,15 +1954,15 @@ export const CATEGORY_COLORS: Record<MessageCategory, string> = {
   marketplace: "var(--yellow)",
 };
 
-export const CATEGORY_ICONS: Record<MessageCategory, string> = {
-  receivables: "📥",
-  payables: "📤",
-  reorder: "📦",
-  inventory: "🏭",
-  internal: "🔔",
-  "customer-service": "🤝",
-  compliance: "⚖️",
-  marketplace: "🛒",
+export const CATEGORY_ICONS: Record<MessageCategory, LucideIcon> = {
+  receivables: ArrowDownToLine,
+  payables: ArrowUpFromLine,
+  reorder: Package,
+  inventory: Factory,
+  internal: Bell,
+  "customer-service": Headset,
+  compliance: Scale,
+  marketplace: ShoppingCart,
 };
 
 export function templatesByCategory(
