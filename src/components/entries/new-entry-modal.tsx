@@ -38,7 +38,6 @@ import {
   ENTRY_TYPE_CATEGORY_LABELS,
   type EntryType,
   type EntryTypeCategory,
-  type EntryFormShell,
 } from "@/lib/data";
 import {
   canEntryAction,
@@ -70,10 +69,243 @@ interface FormState {
   godown?: string;
   // Inline items array — common to party-doc + inventory shells
   items: { sku: string; qty: number; rate: number }[];
+  // Type-specific fields keyed by field key (bill_no, delivery_date,
+  // expected_return_date, against_so, reason, payment_mode, utr, etc).
+  // Driven by VOUCHER_FIELDS so each voucher type surfaces exactly the
+  // fields Tally expects for it.
+  extra: Record<string, string>;
 }
 
 const todayIsoDate = () =>
   new Date("2026-05-27").toISOString().slice(0, 10);
+
+/* ═══════════════════════════════════════════════════════════════
+   Per-type field schema — each voucher type renders EXACTLY the
+   fields Tally expects for it (correct labels, correct controls).
+   This replaces the generic 6-shell rendering with type-specific
+   forms. Mirrors RIKO_TALLY_VOUCHER_TYPES.md §3.
+   ═══════════════════════════════════════════════════════════════ */
+
+type FieldKind =
+  | "party"          // party autocomplete (label varies: customer / vendor / job-worker)
+  | "ledger"         // single ledger picker (bank / expense)
+  | "from-to-ledger" // contra: two bank/cash ledger pickers
+  | "amount"         // currency input
+  | "text"           // free text input
+  | "select"         // dropdown
+  | "items"          // line-items table
+  | "godown"         // godown dropdown
+  | "paired-ledger"  // journal Dr/Cr lines
+  | "narration";     // textarea
+
+interface FieldDescriptor {
+  kind: FieldKind;
+  /** FormState key (party/amount/etc) OR an `extra` key for type-specific fields. */
+  key: string;
+  label: string;
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];          // for select
+  ledgerCategory?: "bank" | "expense";
+  showRate?: boolean;          // for items
+  /** Optional date-input hint — renders the text field as a date picker. */
+  asDate?: boolean;
+}
+
+/* Shorthand builders keep the schema readable. */
+const f = {
+  date: (): FieldDescriptor => ({ kind: "text", key: "date", label: "Date *", required: true, asDate: true }),
+  party: (label: string, required = true): FieldDescriptor => ({ kind: "party", key: "party", label, required }),
+  amount: (label = "Amount (₹) *", required = true): FieldDescriptor => ({ kind: "amount", key: "amount", label, required }),
+  bank: (label = "Bank / cash ledger *"): FieldDescriptor => ({ kind: "ledger", key: "bankLedger", label, required: true, ledgerCategory: "bank" }),
+  items: (showRate: boolean): FieldDescriptor => ({ kind: "items", key: "items", label: "Items", showRate }),
+  godown: (): FieldDescriptor => ({ kind: "godown", key: "godown", label: "Godown *", required: true }),
+  contra: (): FieldDescriptor => ({ kind: "from-to-ledger", key: "fromToLedger", label: "" }),
+  journal: (): FieldDescriptor => ({ kind: "paired-ledger", key: "journalLines", label: "Ledger lines (debit + credit must balance)" }),
+  text: (key: string, label: string, placeholder?: string, asDate?: boolean): FieldDescriptor => ({ kind: "text", key, label, placeholder, asDate }),
+  select: (key: string, label: string, options: string[]): FieldDescriptor => ({ kind: "select", key, label, options }),
+  narration: (required = false, placeholder = "Optional notes"): FieldDescriptor => ({ kind: "narration", key: "narration", label: required ? "Narration *" : "Narration", required, placeholder }),
+};
+
+const PAYMENT_MODES = ["Cash", "Cheque", "NEFT", "RTGS", "IMPS", "UPI", "Card"];
+
+export const VOUCHER_FIELDS: Record<EntryType, FieldDescriptor[]> = {
+  sales: [
+    f.date(),
+    f.party("Customer / party *"),
+    f.text("place_of_supply", "Place of supply", "Auto from party state · drives CGST+SGST vs IGST"),
+    f.items(true),
+    f.text("discount", "Discount % (optional)", "0"),
+    f.text("terms", "Payment terms (optional)", "Net 30 / 50% advance / etc"),
+    f.narration(),
+  ],
+  purchase: [
+    f.date(),
+    f.text("bill_no", "Vendor bill no *", "Vendor's own bill number"),
+    f.text("bill_date", "Bill date *", undefined, true),
+    f.party("Vendor / supplier *"),
+    f.items(true),
+    f.text("tds_section", "TDS section (optional)", "194Q / 194J / 194C …"),
+    f.narration(),
+  ],
+  receipt: [
+    f.date(),
+    f.party("Customer / party *"),
+    f.amount("Amount received (₹) *"),
+    f.select("payment_mode", "Payment mode *", PAYMENT_MODES),
+    f.bank("Deposited to bank *"),
+    f.text("utr", "UTR / reference (optional)", "For NEFT / RTGS / IMPS"),
+    f.text("against_invoices", "Against invoice(s) (optional)", "FIFO-matched if blank"),
+    f.narration(),
+  ],
+  payment: [
+    f.date(),
+    f.party("Vendor / payee *"),
+    f.amount("Amount paid (₹) *"),
+    f.select("payment_mode", "Payment mode *", PAYMENT_MODES),
+    f.bank("Paid from bank *"),
+    f.text("utr", "UTR / reference (optional)", "For NEFT / RTGS / IMPS"),
+    f.text("tds_section", "TDS deduction section (optional)", "194Q / 194J / 194C …"),
+    f.text("against_bills", "Against bill(s) (optional)", "FIFO-matched if blank"),
+    f.narration(),
+  ],
+  contra: [
+    f.date(),
+    f.contra(),
+    f.amount(),
+    f.select("mode", "Mode *", ["Bank transfer", "Cheque deposit", "Cash deposit", "Cash withdrawal"]),
+    f.text("reference", "Reference (optional)", "Cheque no / UTR"),
+    f.narration(),
+  ],
+  journal: [
+    f.date(),
+    f.journal(),
+    f.narration(true, "Why this adjustment? (mandatory for journals — auditor requirement)"),
+  ],
+  "credit-note": [
+    f.date(),
+    f.party("Customer / party *"),
+    f.text("original_invoice_ref", "Original invoice ref *", "The Sales voucher being reversed"),
+    f.select("reason", "Reason *", ["Sales return", "Discount given", "Rate revision", "Damaged goods", "Other"]),
+    f.items(true),
+    f.narration(),
+  ],
+  "debit-note": [
+    f.date(),
+    f.party("Vendor / supplier *"),
+    f.text("original_bill_ref", "Original bill ref *", "The Purchase voucher being reversed"),
+    f.select("reason", "Reason *", ["Purchase return", "Discount received", "Rate revision", "Short delivery", "Other"]),
+    f.items(true),
+    f.narration(),
+  ],
+  "stock-journal": [
+    f.date(),
+    f.select("movement_type", "Movement type *", ["Inter-godown transfer", "Material consumption", "Production output"]),
+    { kind: "godown", key: "godown", label: "Source godown *", required: true },
+    f.text("destination_godown", "Destination godown", "For transfers / production"),
+    f.items(false),
+    f.narration(),
+  ],
+  "physical-stock": [
+    f.date(),
+    f.godown(),
+    f.items(false),
+    f.select("variance_treatment", "Variance treatment *", ["Write-off (loss)", "Discrepancy account", "Adjust opening"]),
+    f.narration(true, "Count context — auditor requirement (who counted, when, why)"),
+  ],
+  "material-in": [
+    f.date(),
+    f.party("Job worker (returning material) *"),
+    f.text("original_material_out_ref", "Original Material Out ref *", "Links to when we sent the material"),
+    f.items(false),
+    f.narration(),
+  ],
+  "material-out": [
+    f.date(),
+    f.party("Job worker (receiving material) *"),
+    f.text("expected_return_date", "Expected return date (optional)", undefined, true),
+    f.items(false),
+    f.narration(),
+  ],
+  "delivery-note": [
+    f.date(),
+    f.party("Customer / party *"),
+    f.text("against_sales_order", "Against sales order (optional)", "Link to the SO if it exists"),
+    f.items(false),
+    f.text("lr_no", "Lorry receipt no (optional)"),
+    f.text("vehicle_no", "Vehicle no (optional)"),
+    f.text("eway_bill_no", "E-way bill no (optional)", "Required above ₹50K"),
+    f.narration(),
+  ],
+  "receipt-note": [
+    f.date(),
+    f.party("Vendor / supplier *"),
+    f.text("against_purchase_order", "Against purchase order (optional)", "Link to the PO if it exists"),
+    f.items(false),
+    f.select("quality_check", "Quality check (optional)", ["Pass", "Partial", "Fail", "Pending"]),
+    f.narration(),
+  ],
+  "rejection-in": [
+    f.date(),
+    f.party("Customer / party *"),
+    f.text("against_delivery", "Against original delivery (optional)", "Original DN / invoice"),
+    f.items(false),
+    f.narration(),
+  ],
+  "rejection-out": [
+    f.date(),
+    f.party("Vendor / supplier *"),
+    f.text("against_receipt", "Against original receipt (optional)", "Original GRN / bill"),
+    f.items(false),
+    f.narration(),
+  ],
+  "sales-order": [
+    f.date(),
+    f.party("Customer / party *"),
+    f.items(true),
+    f.text("delivery_date", "Expected delivery date *", undefined, true),
+    f.text("payment_terms", "Payment terms (optional)", "Net 30 / 50% advance / etc"),
+    f.narration(),
+  ],
+  "purchase-order": [
+    f.date(),
+    f.party("Vendor / supplier *"),
+    f.items(true),
+    f.text("delivery_date", "Expected delivery date *", undefined, true),
+    f.text("payment_terms", "Payment terms (optional)"),
+    f.narration(),
+  ],
+  "job-work-in-order": [
+    f.date(),
+    f.party("Principal (gave us the work) *"),
+    f.items(false),
+    f.text("expected_completion", "Expected completion date (optional)", undefined, true),
+    f.narration(),
+  ],
+  "job-work-out-order": [
+    f.date(),
+    f.party("Job worker (we send to) *"),
+    f.items(false),
+    f.text("expected_return_date", "Expected return date (optional)", undefined, true),
+    f.narration(),
+  ],
+  "reversing-journal": [
+    f.date(),
+    f.journal(),
+    f.text("reversal_date", "Auto-reverse on *", "The date this entry reverses itself", true),
+    f.narration(true, "Why this accrual / provision? (mandatory)"),
+  ],
+  "bank-recon": [
+    f.date(),
+    f.narration(true, "Reconciliation note (Riko-generated — usually auto-filled)"),
+  ],
+  memo: [
+    f.date(),
+    f.party("Related party (optional)", false),
+    f.amount("Reference amount (₹, optional)", false),
+    f.narration(true, "What are you tracking? (this IS the voucher — handshakes, reminders, pre-decisions)"),
+  ],
+};
 
 export function NewEntryModal({ open, onClose }: NewEntryModalProps) {
   const { role } = useRbac();
@@ -83,13 +315,14 @@ export function NewEntryModal({ open, onClose }: NewEntryModalProps) {
   const [form, setForm] = useState<FormState>({
     date: todayIsoDate(),
     items: [],
+    extra: {},
   });
 
   const reset = () => {
     setStep("type");
     setSelectedType(null);
     setSearch("");
-    setForm({ date: todayIsoDate(), items: [] });
+    setForm({ date: todayIsoDate(), items: [], extra: {} });
   };
 
   const handleClose = () => {
@@ -457,38 +690,75 @@ function VoucherForm({
   form: FormState;
   onChange: (f: FormState) => void;
 }) {
-  const shell = ENTRY_TYPE_META[type].formShell;
+  const fields = VOUCHER_FIELDS[type];
   return (
     <div className="p-5 flex flex-col gap-3">
-      {/* Common fields all shells share */}
-      <FormField label="Date *">
-        <input
-          type="date"
-          value={form.date}
-          onChange={(e) => onChange({ ...form, date: e.target.value })}
-          className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md"
-          style={{
-            color: "var(--text-1)",
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border)",
-          }}
+      {/* Per-type field schema — each voucher type renders exactly its
+          own fields with correct labels (Tally-faithful). */}
+      {fields.map((field) => (
+        <FieldRenderer
+          key={field.key}
+          field={field}
+          form={form}
+          onChange={onChange}
         />
-      </FormField>
+      ))}
 
-      {shellHasParty(shell) && (
-        <FormField
-          label={shell === "payment-receipt" || type === "purchase" || type === "purchase-order" || type === "debit-note" || type === "receipt-note" || type === "rejection-out" || type === "material-in"
-            ? "Vendor / supplier *"
-            : "Customer / party *"}
-        >
+      {/* Live approval routing hint */}
+      <ApprovalRoutingHint amount={parseAmount(form, type)} />
+
+      {/* Live ledger impact preview */}
+      <LedgerImpactPreview type={type} form={form} />
+    </div>
+  );
+}
+
+/* Renders a single field per its descriptor. Common fields (date,
+   party, amount, bankLedger, fromLedger, toLedger, godown, items,
+   narration) map to dedicated FormState slots; everything else lands
+   in form.extra keyed by the descriptor's key. */
+function FieldRenderer({
+  field,
+  form,
+  onChange,
+}: {
+  field: FieldDescriptor;
+  form: FormState;
+  onChange: (f: FormState) => void;
+}) {
+  const setExtra = (key: string, v: string) =>
+    onChange({ ...form, extra: { ...form.extra, [key]: v } });
+
+  const inputStyle = {
+    color: "var(--text-1)",
+    background: "var(--bg-surface)",
+    border: "1px solid var(--border)",
+  } as const;
+
+  switch (field.kind) {
+    case "party":
+      return (
+        <FormField label={field.label}>
           <PartyPicker
             value={form.party}
             onChange={(v) => onChange({ ...form, party: v })}
           />
         </FormField>
-      )}
+      );
 
-      {shell === "contra" && (
+    case "ledger":
+      return (
+        <FormField label={field.label}>
+          <LedgerPicker
+            value={form.bankLedger}
+            onChange={(v) => onChange({ ...form, bankLedger: v })}
+            category={field.ledgerCategory ?? "bank"}
+          />
+        </FormField>
+      );
+
+    case "from-to-ledger":
+      return (
         <>
           <FormField label="From bank / cash ledger *">
             <LedgerPicker
@@ -505,41 +775,11 @@ function VoucherForm({
             />
           </FormField>
         </>
-      )}
+      );
 
-      {shell === "payment-receipt" && (
-        <FormField label="Bank ledger *">
-          <LedgerPicker
-            value={form.bankLedger}
-            onChange={(v) => onChange({ ...form, bankLedger: v })}
-            category="bank"
-          />
-        </FormField>
-      )}
-
-      {shell === "inventory" && (
-        <FormField label="Godown *">
-          <select
-            value={form.godown ?? ""}
-            onChange={(e) => onChange({ ...form, godown: e.target.value })}
-            className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md cursor-pointer"
-            style={{
-              color: "var(--text-1)",
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border)",
-            }}
-          >
-            <option value="">Pick a godown…</option>
-            <option>Mumbai Central Godown</option>
-            <option>Pune Godown</option>
-            <option>Bangalore Godown</option>
-          </select>
-        </FormField>
-      )}
-
-      {/* Amount field — for non-item-based types */}
-      {(shell === "payment-receipt" || shell === "contra" || shell === "memo") && (
-        <FormField label="Amount (₹) *">
+    case "amount":
+      return (
+        <FormField label={field.label}>
           <input
             type="text"
             inputMode="decimal"
@@ -547,48 +787,56 @@ function VoucherForm({
             value={form.amount ?? ""}
             onChange={(e) => onChange({ ...form, amount: e.target.value })}
             className="w-full text-[12px] tabular-nums bg-transparent outline-none px-3 py-2 rounded-md"
-            style={{
-              color: "var(--text-1)",
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border)",
-              fontFamily: "'Space Grotesk', sans-serif",
-            }}
+            style={{ ...inputStyle, fontFamily: "'Space Grotesk', sans-serif" }}
           />
         </FormField>
-      )}
+      );
 
-      {/* Items table — for party-doc + inventory shells */}
-      {(shell === "party-doc" || shell === "inventory") && (
+    case "godown":
+      return (
+        <FormField label={field.label}>
+          <select
+            value={form.godown ?? ""}
+            onChange={(e) => onChange({ ...form, godown: e.target.value })}
+            className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md cursor-pointer"
+            style={inputStyle}
+          >
+            <option value="">Pick a godown…</option>
+            <option>Mumbai Central Godown</option>
+            <option>Pune Godown</option>
+            <option>Bangalore Godown</option>
+          </select>
+        </FormField>
+      );
+
+    case "items":
+      return (
         <ItemsTable
           items={form.items}
           onChange={(items) => onChange({ ...form, items })}
-          showRate={shell === "party-doc"}
+          showRate={field.showRate ?? false}
         />
-      )}
+      );
 
-      {/* Journal-specific paired ledger lines */}
-      {shell === "journal" && (
-        <FormField label="Ledger lines (debit + credit must balance)">
+    case "paired-ledger":
+      return (
+        <FormField label={field.label}>
           <div className="flex flex-col gap-2">
             <input
               type="text"
               placeholder="Debit ledger · amount"
+              value={form.extra["jv_debit"] ?? ""}
+              onChange={(e) => setExtra("jv_debit", e.target.value)}
               className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md"
-              style={{
-                color: "var(--text-1)",
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-              }}
+              style={inputStyle}
             />
             <input
               type="text"
               placeholder="Credit ledger · amount"
+              value={form.extra["jv_credit"] ?? ""}
+              onChange={(e) => setExtra("jv_credit", e.target.value)}
               className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md"
-              style={{
-                color: "var(--text-1)",
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-              }}
+              style={inputStyle}
             />
             <button
               type="button"
@@ -599,41 +847,62 @@ function VoucherForm({
             </button>
           </div>
         </FormField>
-      )}
+      );
 
-      {/* Narration — common to all */}
-      <FormField label={shell === "journal" || shell === "memo" ? "Narration *" : "Narration"}>
-        <textarea
-          rows={3}
-          placeholder={
-            shell === "journal"
-              ? "Why this adjustment? (mandatory for journals)"
-              : shell === "memo"
-                ? "What are you tracking? (this IS the voucher)"
-                : "Optional notes"
-          }
-          value={form.narration ?? ""}
-          onChange={(e) => onChange({ ...form, narration: e.target.value })}
-          className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md resize-none"
-          style={{
-            color: "var(--text-1)",
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border)",
-          }}
-        />
-      </FormField>
+    case "select":
+      return (
+        <FormField label={field.label}>
+          <select
+            value={form.extra[field.key] ?? ""}
+            onChange={(e) => setExtra(field.key, e.target.value)}
+            className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md cursor-pointer"
+            style={inputStyle}
+          >
+            <option value="">Select…</option>
+            {field.options?.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
+        </FormField>
+      );
 
-      {/* Live approval routing hint */}
-      <ApprovalRoutingHint amount={parseAmount(form, type)} />
+    case "narration":
+      return (
+        <FormField label={field.label}>
+          <textarea
+            rows={3}
+            placeholder={field.placeholder ?? "Optional notes"}
+            value={form.narration ?? ""}
+            onChange={(e) => onChange({ ...form, narration: e.target.value })}
+            className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md resize-none"
+            style={inputStyle}
+          />
+        </FormField>
+      );
 
-      {/* Live ledger impact preview */}
-      <LedgerImpactPreview type={type} form={form} />
-    </div>
-  );
-}
-
-function shellHasParty(shell: EntryFormShell): boolean {
-  return shell === "party-doc" || shell === "payment-receipt";
+    case "text":
+    default: {
+      // The shared Date field is a "text" descriptor with key "date" +
+      // asDate — route it to the dedicated form.date slot. Every other
+      // text/date field lands in form.extra.
+      const isDate = field.key === "date";
+      const value = isDate ? form.date : form.extra[field.key] ?? "";
+      const onValue = (v: string) =>
+        isDate ? onChange({ ...form, date: v }) : setExtra(field.key, v);
+      return (
+        <FormField label={field.label}>
+          <input
+            type={field.asDate ? "date" : "text"}
+            placeholder={field.placeholder}
+            value={value}
+            onChange={(e) => onValue(e.target.value)}
+            className="w-full text-[12px] bg-transparent outline-none px-3 py-2 rounded-md"
+            style={inputStyle}
+          />
+        </FormField>
+      );
+    }
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════
