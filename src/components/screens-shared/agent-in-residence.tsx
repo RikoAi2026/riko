@@ -21,7 +21,42 @@
    ~/.claude/plans/how-do-you-start-jazzy-diffie.md.
    ═══════════════════════════════════════════════════════════════ */
 
-import { ArrowRight, Sparkles, type LucideIcon } from "lucide-react";
+import {
+  ArrowRight,
+  Sparkles,
+  Phone,
+  Landmark,
+  Smartphone,
+  Package,
+  PenLine,
+  MessageCircle,
+  BarChart3,
+  Flame,
+  TrendingUp,
+  Gift,
+  PackagePlus,
+  Search,
+  Turtle,
+  HeartCrack,
+  Banknote,
+  TrendingDown,
+  Shuffle,
+  Undo2,
+  Target,
+  AlertTriangle,
+  Send,
+  Scale,
+  FileText,
+  Siren,
+  Repeat,
+  RefreshCw,
+  AlarmClock,
+  User,
+  Microscope,
+  Copy,
+  CheckCircle2,
+  type LucideIcon,
+} from "lucide-react";
 import { motion } from "framer-motion";
 import {
   type AgentProposal,
@@ -35,6 +70,44 @@ import {
   getProcedure,
 } from "@/lib/procedures";
 import { RikoMark } from "@/components/ui/riko-mark";
+
+/** Proposal emoji → Lucide (per DESIGN.md — no emoji as icons). The emoji
+ *  authored in AGENT_PROPOSALS act as semantic keys; we render the Lucide
+ *  equivalent. FE0F variation selectors are stripped before lookup, and
+ *  anything unmapped falls back to Sparkles — so no emoji ever renders. */
+const PROPOSAL_EMOJI_ICON: Record<string, LucideIcon> = {
+  "📞": Phone,
+  "🏛": Landmark,
+  "📲": Smartphone,
+  "📦": Package,
+  "✍": PenLine,
+  "💬": MessageCircle,
+  "📊": BarChart3,
+  "🔥": Flame,
+  "📈": TrendingUp,
+  "🎁": Gift,
+  "🪵": PackagePlus,
+  "🔍": Search,
+  "🐢": Turtle,
+  "💔": HeartCrack,
+  "💰": Banknote,
+  "📉": TrendingDown,
+  "🔀": Shuffle,
+  "↩": Undo2,
+  "🎯": Target,
+  "⚠": AlertTriangle,
+  "📤": Send,
+  "⚖": Scale,
+  "📄": FileText,
+  "🚨": Siren,
+  "🔁": Repeat,
+  "🔄": RefreshCw,
+  "⏰": AlarmClock,
+  "👤": User,
+  "🔬": Microscope,
+  "🪢": Copy,
+  "✅": CheckCircle2,
+};
 
 export interface AgentInResidenceConfig {
   /** Generic header — title + subtitle one-liner, no character name.
@@ -204,6 +277,9 @@ function ProposalRow({ proposals }: { proposals: AgentProposal[] }) {
 function ProposalMiniCard({ proposal }: { proposal: AgentProposal }) {
   const pColor = urgencyColor[proposal.urgency];
   const hasProcedure = !!proposal.procedure_slug;
+  const PIcon = proposal.icon
+    ? PROPOSAL_EMOJI_ICON[proposal.icon.replace(/️/g, "")] ?? Sparkles
+    : null;
 
   const handleAction = () => {
     if (hasProcedure) {
@@ -244,10 +320,8 @@ function ProposalMiniCard({ proposal }: { proposal: AgentProposal }) {
             className="w-1.5 h-1.5 rounded-full flex-shrink-0"
             style={{ background: pColor }}
           />
-          {proposal.icon && (
-            <span className="text-[12px]" aria-hidden>
-              {proposal.icon}
-            </span>
+          {PIcon && (
+            <PIcon size={12} aria-hidden style={{ color: pColor }} />
           )}
           <span
             className="text-[9.5px] uppercase tracking-wider font-bold"
