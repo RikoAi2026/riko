@@ -21,8 +21,9 @@ import {
   CheckCircle2,
   Clock,
   XCircle,
-  AlertCircle,
   ChevronRight,
+  ChevronDown,
+  Check,
   Search,
   UserCircle2,
   Zap,
@@ -43,6 +44,7 @@ import { NewEntryModal } from "@/components/entries/new-entry-modal";
 import { canApproveAmount, canEntryAction } from "@/lib/rbac";
 import { EntryDetail } from "@/components/ui/entry-detail";
 import { OcrUpload } from "@/components/ui/ocr-upload";
+import { StatCard } from "@/components/ui/stat-card";
 
 /* ── Format money compactly ─────────────────────────────────── */
 function fmt(v: number): string {
@@ -116,6 +118,49 @@ export function EntriesScreen() {
 
   const selected = selectedId ? ENTRIES.find((e) => e.id === selectedId) ?? null : null;
 
+  /* ── Summary stat cards — money + counts at a glance, each a shortcut
+     to its tab. Awaiting-approval leads (yellow when there's a queue). */
+  const sumAmt = (arr: Entry[]) => arr.reduce((s, e) => s + e.amount, 0);
+  const postedEntries = ENTRIES.filter((e) => e.state === "posted");
+  const statCards: {
+    label: string;
+    value: string;
+    sub?: string;
+    accent?: string;
+    tab: EntryState | "all";
+  }[] = [
+    {
+      label: "Awaiting your approval",
+      value: String(myApprovalQueue.length),
+      sub: myApprovalQueue.length
+        ? `${fmt(sumAmt(myApprovalQueue))} to review`
+        : "All clear",
+      accent: myApprovalQueue.length ? "var(--yellow)" : "var(--text-4)",
+      tab: "pending",
+    },
+    {
+      label: "Drafts",
+      value: String(tabCounts.draft),
+      sub: tabCounts.draft ? "in progress" : "none",
+      accent: "var(--text-3)",
+      tab: "draft",
+    },
+    {
+      label: "Posted to Tally",
+      value: fmt(sumAmt(postedEntries)),
+      sub: `${postedEntries.length} ${postedEntries.length === 1 ? "voucher" : "vouchers"}`,
+      accent: "var(--green)",
+      tab: "posted",
+    },
+    {
+      label: "Rejected",
+      value: String(tabCounts.rejected),
+      sub: tabCounts.rejected ? "need rework" : "none",
+      accent: tabCounts.rejected ? "var(--red)" : "var(--text-4)",
+      tab: "rejected",
+    },
+  ];
+
   if (showUpload) {
     return <OcrUpload onClose={() => setShowUpload(false)} />;
   }
@@ -169,30 +214,30 @@ export function EntriesScreen() {
         </div>
       </div>
 
-      {/* Approval queue callout for approvers */}
-      {myApprovalQueue.length > 0 && activeTab !== "pending" && (
-        <motion.button
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          onClick={() => setActiveTab("pending")}
-          className="w-full flex items-center gap-3 px-4 py-3 rounded-md text-left cursor-pointer transition-opacity hover:opacity-90"
-          style={{
-            background: "color-mix(in srgb, var(--yellow) 10%, transparent)",
-            border: "1px solid color-mix(in srgb, var(--yellow) 30%, transparent)",
-          }}
-        >
-          <AlertCircle size={18} style={{ color: "var(--yellow)", flexShrink: 0 }} />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
-              {myApprovalQueue.length} {myApprovalQueue.length === 1 ? "entry" : "entries"} awaiting your approval
-            </p>
-            <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
-              Review and approve or reject — entries below ₹{(myApprovalQueue.reduce((s, e) => s + e.amount, 0) / 1e5).toFixed(1)}L total
-            </p>
-          </div>
-          <ChevronRight size={16} style={{ color: "var(--yellow)" }} />
-        </motion.button>
-      )}
+      {/* Summary stat cards — lead with money + counts (like the rest of
+          the app); each card is a shortcut to its tab, and the active
+          tab's card gets a soft ring. Replaces the old conditional
+          yellow approval banner — the urgent card now always carries the
+          "awaiting your approval" signal. */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {statCards.map((c) => (
+          <button
+            key={c.label}
+            onClick={() => setActiveTab(c.tab)}
+            className="text-left cursor-pointer rounded-md transition-transform hover:-translate-y-0.5"
+            style={{
+              outline:
+                activeTab === c.tab
+                  ? "2px solid color-mix(in srgb, var(--green) 40%, transparent)"
+                  : "none",
+              outlineOffset: 2,
+            }}
+            aria-label={`${c.label}: ${c.value}. Show ${c.tab} entries.`}
+          >
+            <StatCard label={c.label} value={c.value} sub={c.sub} accent={c.accent} />
+          </button>
+        ))}
+      </div>
 
       {/* State tabs */}
       <div
@@ -250,36 +295,18 @@ export function EntriesScreen() {
             style={{ color: "var(--text-1)" }}
           />
         </div>
-        <select
+        <FilterSelect
+          allLabel="All types"
           value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as EntryType | "all")}
-          className="text-[12px] font-medium px-3 py-2 rounded-lg cursor-pointer"
-          style={{
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border)",
-            color: "var(--text-2)",
-          }}
-        >
-          <option value="all">All types</option>
-          {Object.entries(ENTRY_TYPE_LABELS).map(([k, v]) => (
-            <option key={k} value={k}>{v}</option>
-          ))}
-        </select>
-        <select
+          options={Object.entries(ENTRY_TYPE_LABELS).map(([k, v]) => ({ value: k, label: v }))}
+          onChange={(v) => setTypeFilter(v as EntryType | "all")}
+        />
+        <FilterSelect
+          allLabel="All sources"
           value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value as EntrySource | "all")}
-          className="text-[12px] font-medium px-3 py-2 rounded-lg cursor-pointer"
-          style={{
-            background: "var(--bg-surface)",
-            border: "1px solid var(--border)",
-            color: "var(--text-2)",
-          }}
-        >
-          <option value="all">All sources</option>
-          {Object.entries(ENTRY_SOURCE_LABELS).map(([k, v]) => (
-            <option key={k} value={k}>{v}</option>
-          ))}
-        </select>
+          options={Object.entries(ENTRY_SOURCE_LABELS).map(([k, v]) => ({ value: k, label: v }))}
+          onChange={(v) => setSourceFilter(v as EntrySource | "all")}
+        />
         <span
           className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md"
           style={{ color: "var(--text-4)" }}
@@ -371,8 +398,9 @@ function EntryRow({
     <motion.button
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
+      whileHover={{ y: -1 }}
       onClick={onClick}
-      className="w-full flex items-center gap-3 px-4 py-3 rounded-md text-left cursor-pointer transition-colors hover:opacity-90"
+      className="w-full flex items-center gap-3 px-4 py-3 rounded-md text-left cursor-pointer transition-colors"
       style={{
         background: "var(--bg-surface)",
         border: `1px solid ${canApprove ? "color-mix(in srgb, var(--yellow) 30%, transparent)" : "var(--border)"}`,
@@ -490,5 +518,110 @@ function EntryRow({
         <ChevronRight size={14} style={{ color: "var(--text-4)" }} />
       </div>
     </motion.button>
+  );
+}
+
+/* ── FilterSelect — custom dropdown replacing native <select>, so the
+   filter controls match the app's control language (button + popover +
+   check) instead of OS-default chrome. Same options, same behaviour. */
+function FilterOption({
+  active,
+  label,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex items-center gap-2 w-full text-left px-3 py-1.5 text-[12px] cursor-pointer transition-colors"
+      style={{ color: active ? "var(--green)" : "var(--text-2)" }}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+    >
+      <Check
+        size={13}
+        style={{ opacity: active ? 1 : 0, color: "var(--green)", flexShrink: 0 }}
+      />
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+function FilterSelect({
+  allLabel,
+  value,
+  options,
+  onChange,
+}: {
+  allLabel: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const active = value !== "all";
+  const current =
+    value === "all"
+      ? allLabel
+      : options.find((o) => o.value === value)?.label ?? allLabel;
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg cursor-pointer transition-colors"
+        style={{
+          background: "var(--bg-surface)",
+          border: `1px solid ${active ? "color-mix(in srgb, var(--green) 35%, transparent)" : "var(--border)"}`,
+          color: active ? "var(--green)" : "var(--text-2)",
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        {current}
+        <ChevronDown
+          size={13}
+          style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 150ms" }}
+        />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div
+            className="absolute left-0 top-full mt-1 z-40 py-1 rounded-lg overflow-y-auto"
+            style={{
+              minWidth: 190,
+              maxHeight: 320,
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border)",
+              boxShadow: "0 12px 32px rgba(0,0,0,0.18)",
+            }}
+            role="listbox"
+          >
+            <FilterOption
+              active={value === "all"}
+              label={allLabel}
+              onClick={() => {
+                onChange("all");
+                setOpen(false);
+              }}
+            />
+            {options.map((o) => (
+              <FilterOption
+                key={o.value}
+                active={value === o.value}
+                label={o.label}
+                onClick={() => {
+                  onChange(o.value);
+                  setOpen(false);
+                }}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
