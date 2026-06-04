@@ -25,6 +25,8 @@ import {
   FileText,
 } from "lucide-react";
 import { StatCardRow } from "@/components/ui/stat-card";
+import { ReasoningEntryCard } from "@/components/entries/reasoning-entry-card";
+import type { LedgerImpact } from "@/lib/data";
 import {
   type JobDeliverable,
   type Job,
@@ -1669,51 +1671,67 @@ function BankExceptionsSheet() {
 }
 
 function ProposedVouchersSheet() {
-  const rows = [
-    [
-      "V-PROP-001",
-      "Receipt voucher · Nykaa E-Retail",
-      "₹4,82,000",
-      "INV-1204 settlement · UTR matched",
-      "Cr Nykaa · Dr HDFC Bank",
-      { value: "READY", tone: "good" },
-    ],
-    [
-      "V-PROP-002",
-      "Payment voucher · Klaviyo",
-      "₹84,000",
-      "May subscription · auto-debit",
-      "Dr Software Subscription · Cr HDFC Bank",
-      { value: "READY", tone: "good" },
-    ],
-    [
-      "V-PROP-003",
-      "Journal voucher · Bank Charges",
-      "₹620",
-      "HDFC service charge for May",
-      "Dr Bank Charges · Cr HDFC Bank",
-      { value: "READY", tone: "good" },
-    ],
-    [
-      "V-PROP-004",
-      "Journal voucher · GST on Bank Charges",
-      "₹125",
-      "GST on HDFC charge",
-      "Dr Bank Charges (GST portion) · Cr HDFC Bank",
-      { value: "READY", tone: "good" },
-    ],
+  const vouchers: {
+    id: string;
+    title: string;
+    why: string;
+    impact: LedgerImpact[];
+  }[] = [
+    {
+      id: "V-PROP-001",
+      title: "Receipt voucher · Nykaa E-Retail",
+      why: "INV-1204 settlement · UTR matched on the HDFC feed",
+      impact: [
+        { ledger: "HDFC Bank", debit: 482000 },
+        { ledger: "Nykaa E-Retail (Debtors)", credit: 482000 },
+      ],
+    },
+    {
+      id: "V-PROP-002",
+      title: "Payment voucher · Klaviyo",
+      why: "May subscription · auto-debit on card",
+      impact: [
+        { ledger: "Software Subscription", debit: 84000 },
+        { ledger: "HDFC Bank", credit: 84000 },
+      ],
+    },
+    {
+      id: "V-PROP-003",
+      title: "Journal voucher · Bank Charges",
+      why: "HDFC service charge for May",
+      impact: [
+        { ledger: "Bank Charges", debit: 620 },
+        { ledger: "HDFC Bank", credit: 620 },
+      ],
+    },
+    {
+      id: "V-PROP-004",
+      title: "Journal voucher · GST on Bank Charges",
+      why: "GST on the HDFC charge · ITC eligible",
+      impact: [
+        { ledger: "Input CGST + SGST", debit: 125 },
+        { ledger: "HDFC Bank", credit: 125 },
+      ],
+    },
   ];
   return (
     <div className="max-w-3xl">
       <SheetHeader
         title="Proposed Vouchers · 4 ready to post"
-        subtitle="Review-only · nothing posts to Tally without your one-click confirm"
+        subtitle="Review-only · nothing posts to Tally without your one-click confirm. Each entry shows the balanced Dr/Cr and why Riko coded it."
       />
-      <DataTable
-        headers={["Voucher ID", "Type", "Amount", "Description", "Ledger entries", "Status"]}
-        rows={rows}
-        rightAlign={[2]}
-      />
+      <div className="flex flex-col gap-2">
+        {vouchers.map((v, i) => (
+          <ReasoningEntryCard
+            key={v.id}
+            title={v.title}
+            why={v.why}
+            impact={v.impact}
+            voucherNo={v.id}
+            defaultOpen={i === 0}
+          />
+        ))}
+      </div>
       <div
         className="mt-3 rounded-md p-3 flex items-center justify-between gap-2"
         style={{
@@ -1725,6 +1743,13 @@ function ProposedVouchersSheet() {
           All 4 vouchers are within your draft-only thresholds. Approve to post to Tally.
         </span>
         <button
+          onClick={() =>
+            window.dispatchEvent(
+              new CustomEvent("riko:toast", {
+                detail: "Posted all 4 vouchers to Tally",
+              }),
+            )
+          }
           className="text-[11px] font-semibold px-3 py-1.5 rounded cursor-pointer"
           style={{ background: "var(--green)", color: "white" }}
         >

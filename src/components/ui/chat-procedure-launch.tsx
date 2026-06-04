@@ -43,7 +43,7 @@ import {
   getProcedure,
 } from "@/lib/procedures";
 import { useChatProcedureJob } from "@/lib/use-chat-procedure-job";
-import { ProcedureIntakeModal } from "@/components/work/procedure-intake-modal";
+import { ProcedureIntakeWizard } from "@/components/work/procedure-intake-wizard";
 import { RikoMark } from "@/components/ui/riko-mark";
 import {
   pickTemplate,
@@ -183,11 +183,12 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
         </AnimatePresence>
       </motion.div>
 
-      {/* Edit-details escape hatch — reuses the existing full intake modal */}
-      <ProcedureIntakeModal
-        procedure={intakeOpen ? procedure : null}
-        onClose={() => setIntakeOpen(false)}
-        onStart={() => {
+      {/* Edit-details escape hatch — confirm-first paginated wizard (Addendum I) */}
+      <ProcedureIntakeWizard
+        procedure={procedure}
+        open={intakeOpen}
+        onCancel={() => setIntakeOpen(false)}
+        onConfirm={() => {
           setIntakeOpen(false);
           start();
         }}
