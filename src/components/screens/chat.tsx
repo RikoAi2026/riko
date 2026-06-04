@@ -35,6 +35,11 @@ import {
   FileText,
   X,
   AlertTriangle,
+  Plus,
+  Upload,
+  Files,
+  Cloud,
+  HardDrive,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { UPLOAD_KIND_ICON } from "@/components/upload/upload-kind-icon";
@@ -4296,6 +4301,53 @@ const PROMPT_CATEGORIES = [
    the visual viewport but doesn't fire window resize. We listen
    to window.visualViewport so the sticky input stays visible above
    the keyboard instead of vanishing behind it. */
+/** One row in the "+" add-source menu. */
+function AddSourceItem({
+  icon: Icon,
+  label,
+  sub,
+  badge,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  sub?: string;
+  badge?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full flex items-center gap-2.5 px-3 py-2 text-left cursor-pointer transition-colors"
+      style={{ background: "transparent" }}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+    >
+      <Icon size={15} style={{ color: "var(--text-2)", flexShrink: 0 }} />
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
+            {label}
+          </span>
+          {badge && (
+            <span
+              className="text-[8.5px] font-bold uppercase tracking-wider px-1 py-0.5 rounded"
+              style={{ color: "var(--text-4)", background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+            >
+              {badge}
+            </span>
+          )}
+        </div>
+        {sub && (
+          <p className="text-[10px] mt-0.5 truncate" style={{ color: "var(--text-4)" }}>
+            {sub}
+          </p>
+        )}
+      </div>
+    </button>
+  );
+}
+
 function InputBar({
   value,
   onChange,
@@ -4318,6 +4370,8 @@ function InputBar({
   const [attachment, setAttachment] = useState<{ fileName: string; kind: UploadKind } | null>(null);
   // Drag-over visual state
   const [dragOver, setDragOver] = useState(false);
+  // "+" add-source menu (upload / connect Drive / Tally)
+  const [menuOpen, setMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -4445,9 +4499,11 @@ function InputBar({
           border: "1px solid var(--border)",
         }}
       >
-        {/* Attach button (only shown if onSendFile is wired in) */}
+        {/* "+" add-source menu (only shown if onSendFile is wired in).
+            Upload from device, batch upload, or connect a source —
+            the Claude / Ramp pattern. */}
         {onSendFile && (
-          <>
+          <div className="relative flex-shrink-0">
             <input
               ref={fileInputRef}
               type="file"
@@ -4461,22 +4517,94 @@ function InputBar({
               }}
             />
             <button
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => setMenuOpen((o) => !o)}
               className="rounded-lg cursor-pointer transition-colors flex items-center justify-center flex-shrink-0"
               style={{
                 width: 36,
                 height: 36,
-                color: attachment ? "var(--green)" : "var(--text-3)",
-                background: attachment
-                  ? "color-mix(in srgb, var(--green) 12%, transparent)"
-                  : "transparent",
+                color: attachment || menuOpen ? "var(--green)" : "var(--text-3)",
+                background:
+                  attachment || menuOpen
+                    ? "color-mix(in srgb, var(--green) 12%, transparent)"
+                    : "transparent",
               }}
-              aria-label="Attach file"
-              title="Attach PDF, CSV or Excel — Riko drafts Tally entries"
+              aria-label="Add a file or connect a source"
+              title="Upload a file or connect a source"
             >
-              <Paperclip size={16} />
+              <Plus
+                size={18}
+                style={{
+                  transform: menuOpen ? "rotate(45deg)" : "none",
+                  transition: "transform 150ms",
+                }}
+              />
             </button>
-          </>
+
+            {menuOpen && (
+              <>
+                {/* click-away catcher */}
+                <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+                <div
+                  className="absolute left-0 z-50 rounded-lg py-1"
+                  style={{
+                    bottom: "calc(100% + 8px)",
+                    minWidth: 248,
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border)",
+                    boxShadow: "0 12px 32px rgba(0,0,0,0.32)",
+                  }}
+                >
+                  <AddSourceItem
+                    icon={Upload}
+                    label="Upload from device"
+                    sub="PDF bill, bank statement, CSV / Excel"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                  />
+                  <AddSourceItem
+                    icon={Files}
+                    label="Upload a batch"
+                    sub="A whole folder of bills or receipts"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent("riko:open-batch-tray"));
+                    }}
+                  />
+                  <div className="my-1 h-px" style={{ background: "var(--border)" }} />
+                  <AddSourceItem
+                    icon={Cloud}
+                    label="Connect Google Drive"
+                    sub="Pull statements + invoices"
+                    badge="Demo"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      window.dispatchEvent(
+                        new CustomEvent("riko:toast", {
+                          detail: "Google Drive connects in Settings — demo only",
+                        }),
+                      );
+                    }}
+                  />
+                  <AddSourceItem
+                    icon={HardDrive}
+                    label="Browse Tally documents"
+                    sub="Riko already reads your Tally"
+                    badge="Demo"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      window.dispatchEvent(
+                        new CustomEvent("riko:toast", {
+                          detail: "Riko reads Tally today — write-back is a labelled preview",
+                        }),
+                      );
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </div>
         )}
 
         <input
@@ -5029,7 +5157,7 @@ export function ChatScreen({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.4 }}
-        className="flex flex-col flex-1 w-full"
+        className="flex flex-col flex-1 min-h-0 w-full"
       >
         {/* pb-[140px] on mobile leaves room for the fixed InputBar
             (~70px) sitting above the 60px bottom-nav. Desktop keeps
@@ -5149,7 +5277,7 @@ export function ChatScreen({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.3 }}
-      className="flex flex-1 w-full"
+      className="flex flex-1 min-h-0 w-full"
     >
       {/* Thread — single column, content centered. Right border only
           appears when the canvas is open. */}

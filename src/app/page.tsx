@@ -137,9 +137,9 @@ export default function Home() {
     <div className="flex h-screen overflow-hidden">
       <Sidebar activeTab={tab} onTabChange={(id) => setTab(id as TabId)} />
 
-      <main className="flex-1 overflow-y-auto pb-[calc(60px+env(safe-area-inset-bottom,0px))] md:pb-0 md:pl-[72px]">
+      <main className="flex-1 flex flex-col min-h-0 overflow-hidden md:pl-[72px]">
         <header
-          className="sticky top-0 z-40 flex items-center justify-between px-4 py-3 backdrop-blur-lg md:px-6"
+          className="sticky top-0 z-40 flex-shrink-0 flex items-center justify-between px-4 py-3 backdrop-blur-lg md:px-6"
           style={{
             background: "color-mix(in srgb, var(--bg-secondary) 80%, transparent)",
             borderBottom: "1px solid var(--border)",
@@ -199,32 +199,40 @@ export default function Home() {
 
         <SimulatedDataBanner />
 
-        <div className="p-4 md:p-6">
-          {tab === "today" && <Today onAskRiko={askRiko} />}
-          {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}
-          {tab === "chat" && (
+        {/* Chat owns the full height below the header so its composer
+            pins to the bottom (Ramp / Claude style). Every other screen
+            keeps the padded, vertically-scrolling content area. */}
+        {tab === "chat" ? (
+          <div className="flex flex-1 min-h-0">
             <Chat
               initialQuestion={pendingChatQuestion}
               onQuestionConsumed={() => setPendingChatQuestion(null)}
               onOpenTab={(id) => setTab(id as TabId)}
             />
-          )}
-          {tab === "work" && <Work />}
-          {tab === "knowledge" && <KnowledgeScreen onAskRiko={askRiko} />}
-          {tab === "clients" && <Clients />}
-          {tab === "gst" && <Gst />}
-          {tab === "tds" && <Tds />}
-          {tab === "bankrecon" && <BankRecon />}
-          {tab === "outstanding" && <Outstandings />}
-          {tab === "entries" && <Entries />}
-          {tab === "daybook" && <DayBook />}
-          {tab === "sales" && <Sales />}
-          {tab === "inventory" && <Inventory />}
-          {tab === "reports" && <Reports />}
-          {tab === "settings" && <Settings />}
-          {tab === "templates" && <Templates />}
-          {tab === "upload-templates" && <UploadTemplates />}
-        </div>
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(60px+env(safe-area-inset-bottom,0px))] md:pb-0">
+            <div className="p-4 md:p-6">
+              {tab === "today" && <Today onAskRiko={askRiko} />}
+              {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}
+              {tab === "work" && <Work />}
+              {tab === "knowledge" && <KnowledgeScreen onAskRiko={askRiko} />}
+              {tab === "clients" && <Clients />}
+              {tab === "gst" && <Gst />}
+              {tab === "tds" && <Tds />}
+              {tab === "bankrecon" && <BankRecon />}
+              {tab === "outstanding" && <Outstandings />}
+              {tab === "entries" && <Entries />}
+              {tab === "daybook" && <DayBook />}
+              {tab === "sales" && <Sales />}
+              {tab === "inventory" && <Inventory />}
+              {tab === "reports" && <Reports />}
+              {tab === "settings" && <Settings />}
+              {tab === "templates" && <Templates />}
+              {tab === "upload-templates" && <UploadTemplates />}
+            </div>
+          </div>
+        )}
       </main>
 
       <BottomNav
