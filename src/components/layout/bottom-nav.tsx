@@ -29,7 +29,7 @@ const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
   today: { label: "Today", icon: Sun },
   dashboard: { label: "Dashboard", icon: LayoutDashboard },
   chat: { label: "Chat", icon: MessageSquare },
-  work: { label: "Library", icon: Workflow },
+  work: { label: "Work", icon: Workflow },
   outstanding: { label: "AR/AP", icon: ArrowDownToLine },
   reports: { label: "Reports", icon: FileText },
   entries: { label: "Entries", icon: FileSpreadsheet },

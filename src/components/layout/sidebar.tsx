@@ -39,7 +39,7 @@ const navGroups: NavItem[][] = [
     { id: "today", label: "Today", icon: Sun },
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "chat", label: "Chat", icon: MessageSquare },
-    { id: "work", label: "Library", icon: Workflow },
+    { id: "work", label: "Work", icon: Workflow },
   ],
   // Operations
   [

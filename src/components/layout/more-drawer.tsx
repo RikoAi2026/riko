@@ -30,7 +30,7 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "today", label: "Today", icon: Sun, description: "Morning brief · what to run today" },
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, description: "KPIs, health score, this week" },
   { id: "chat", label: "Chat", icon: MessageSquare, description: "Ask Riko anything" },
-  { id: "work", label: "Library", icon: Workflow, description: "Procedures · Skills · Jobs · Files" },
+  { id: "work", label: "Work", icon: Workflow, description: "Procedures · Skills · Jobs · Files" },
   { id: "clients", label: "Clients", icon: Users, description: "Multi-client portfolio" },
   { id: "entries", label: "Entries", icon: FileSpreadsheet, description: "Tally entries · draft, approve, post" },
   { id: "outstanding", label: "Outstanding", icon: ArrowDownToLine, description: "Receivables & payables" },
