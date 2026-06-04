@@ -53,7 +53,7 @@ export function UploadTemplatesScreen() {
               fontFamily: "'Space Grotesk', sans-serif",
             }}
           >
-            Upload templates.
+            Import templates.
             <span style={{ color: "var(--text-3)" }}>
               {" "}Riko's memory of how YOUR files are shaped.
             </span>

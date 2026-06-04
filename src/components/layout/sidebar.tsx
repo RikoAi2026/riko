@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
@@ -20,6 +21,7 @@ import {
   Send,
   Upload,
   GraduationCap,
+  MoreHorizontal,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { RikoMark } from "@/components/ui/riko-mark";
@@ -65,8 +67,8 @@ const navGroups: NavItem[][] = [
   ],
   // Admin
   [
-    { id: "templates", label: "Templates", icon: Send },
-    { id: "upload-templates", label: "Uploads", icon: Upload },
+    { id: "templates", label: "Messages", icon: Send },
+    { id: "upload-templates", label: "Imports", icon: Upload },
     { id: "settings", label: "Settings", icon: Settings },
   ],
 ];
@@ -74,6 +76,11 @@ const navGroups: NavItem[][] = [
 const navItems: readonly NavItem[] = navGroups.flat();
 
 export type TabId = (typeof navItems)[number]["id"];
+
+/* The short, always-visible primary rail. Everything else collapses
+   under "More" so the first impression is ~6 doors, not 18 — the
+   desktop mirror of the mobile bottom-nav's 4+More model. */
+const PRIMARY_IDS = ["today", "chat", "work", "entries", "outstanding"] as const;
 
 interface SidebarProps {
   activeTab: string;
@@ -83,11 +90,6 @@ interface SidebarProps {
 export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
   const { canSee, role, roleConfig } = useRbac();
 
-  /* Filter each group, then drop empty groups */
-  const visibleGroups = navGroups
-    .map((g) => g.filter((n) => canSee(n.id)))
-    .filter((g) => g.length > 0);
-
   /* Count of entries pending my approval — drives the red Entries badge. */
   const pendingApprovalCount = ENTRIES.filter(
     (e) =>
@@ -96,6 +98,89 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
       canEntryAction(role, e.type, "approve") &&
       e.createdByRole !== role,
   ).length;
+
+  /* Primary rail — the short, calm, always-visible set. */
+  const primaryItems = PRIMARY_IDS.map((id) =>
+    navItems.find((n) => n.id === id),
+  ).filter((n): n is NavItem => !!n && canSee(n.id));
+
+  /* More — everything else, still grouped + RBAC-filtered. */
+  const moreGroups = navGroups
+    .map((g) =>
+      g.filter(
+        (n) =>
+          !(PRIMARY_IDS as readonly string[]).includes(n.id) && canSee(n.id),
+      ),
+    )
+    .filter((g) => g.length > 0);
+  const moreIds = new Set(moreGroups.flat().map((n) => n.id));
+
+  const [moreExpanded, setMoreExpanded] = useState(false);
+  /* Auto-open More whenever the active screen lives there, so users
+     never lose track of where they are (e.g. the sales role lands on
+     "sales", which sits in More). */
+  useEffect(() => {
+    if (moreIds.has(activeTab)) setMoreExpanded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  const renderItem = ({ id, label, icon: Icon }: NavItem) => {
+    const active = activeTab === id;
+    return (
+      <button
+        key={id}
+        onClick={() => onTabChange(id)}
+        className="relative flex flex-col items-center justify-center w-full py-1.5 rounded-lg transition-colors cursor-pointer"
+        style={{
+          background: active
+            ? "color-mix(in srgb, var(--green) 15%, transparent)"
+            : "transparent",
+        }}
+        title={label}
+        onMouseEnter={(e) => {
+          if (!active)
+            (e.currentTarget as HTMLElement).style.background =
+              "var(--bg-hover)";
+        }}
+        onMouseLeave={(e) => {
+          if (!active)
+            (e.currentTarget as HTMLElement).style.background = "transparent";
+        }}
+      >
+        {active && (
+          <div
+            className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 rounded-r"
+            style={{ background: "var(--green)" }}
+          />
+        )}
+        <div className="relative">
+          <Icon
+            size={20}
+            style={{ color: active ? "var(--green)" : "var(--text-3)" }}
+          />
+          {id === "entries" && pendingApprovalCount > 0 && (
+            <span
+              className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center text-[9px] font-bold"
+              style={{
+                background: "var(--red)",
+                color: "white",
+                fontFamily: "'Space Grotesk', sans-serif",
+              }}
+              aria-label={`${pendingApprovalCount} entries pending your approval`}
+            >
+              {pendingApprovalCount}
+            </span>
+          )}
+        </div>
+        <span
+          className="text-[9.5px] mt-0.5 leading-none font-medium"
+          style={{ color: active ? "var(--green)" : "var(--text-4)" }}
+        >
+          {label}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <aside
@@ -124,79 +209,64 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
         }}
       >
         <style>{`nav::-webkit-scrollbar { display: none; }`}</style>
-        {visibleGroups.map((group, gi) => (
-          <div key={gi} className="w-full flex flex-col items-center gap-0.5">
-            {group.map(({ id, label, icon: Icon }) => {
-              const active = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  onClick={() => onTabChange(id)}
-                  className="relative flex flex-col items-center justify-center w-full py-1.5 rounded-lg transition-colors cursor-pointer"
-                  style={{
-                    background: active
-                      ? "color-mix(in srgb, var(--green) 15%, transparent)"
-                      : "transparent",
-                  }}
-                  title={label}
-                  onMouseEnter={(e) => {
-                    if (!active)
-                      (e.currentTarget as HTMLElement).style.background =
-                        "var(--bg-hover)";
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!active)
-                      (e.currentTarget as HTMLElement).style.background =
-                        "transparent";
-                  }}
+        {/* Primary rail — short + calm */}
+        <div className="w-full flex flex-col items-center gap-0.5">
+          {primaryItems.map(renderItem)}
+        </div>
+
+        {/* More — everything else, one tap away */}
+        {moreGroups.length > 0 && (
+          <>
+            <div
+              className="my-1"
+              style={{ width: "70%", height: 1, background: "var(--border)" }}
+              aria-hidden
+            />
+            <button
+              onClick={() => setMoreExpanded((v) => !v)}
+              className="flex flex-col items-center justify-center w-full py-1.5 rounded-lg transition-colors cursor-pointer"
+              style={{ background: "transparent" }}
+              title={moreExpanded ? "Show fewer sections" : "More sections"}
+              aria-expanded={moreExpanded}
+              onMouseEnter={(e) =>
+                ((e.currentTarget as HTMLElement).style.background =
+                  "var(--bg-hover)")
+              }
+              onMouseLeave={(e) =>
+                ((e.currentTarget as HTMLElement).style.background =
+                  "transparent")
+              }
+            >
+              <MoreHorizontal size={20} style={{ color: "var(--text-3)" }} />
+              <span
+                className="text-[9.5px] mt-0.5 leading-none font-medium"
+                style={{ color: "var(--text-4)" }}
+              >
+                {moreExpanded ? "Less" : "More"}
+              </span>
+            </button>
+            {moreExpanded &&
+              moreGroups.map((group, gi) => (
+                <div
+                  key={gi}
+                  className="w-full flex flex-col items-center gap-0.5"
                 >
-                  {active && (
+                  {group.map(renderItem)}
+                  {gi < moreGroups.length - 1 && (
                     <div
-                      className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 rounded-r"
-                      style={{ background: "var(--green)" }}
+                      className="my-1"
+                      style={{
+                        width: "70%",
+                        height: 1,
+                        background: "var(--border)",
+                      }}
+                      aria-hidden
                     />
                   )}
-                  <div className="relative">
-                    <Icon
-                      size={20}
-                      style={{ color: active ? "var(--green)" : "var(--text-3)" }}
-                    />
-                    {id === "entries" && pendingApprovalCount > 0 && (
-                      <span
-                        className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center text-[9px] font-bold"
-                        style={{
-                          background: "var(--red)",
-                          color: "white",
-                          fontFamily: "'Space Grotesk', sans-serif",
-                        }}
-                        aria-label={`${pendingApprovalCount} entries pending your approval`}
-                      >
-                        {pendingApprovalCount}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className="text-[9.5px] mt-0.5 leading-none font-medium"
-                    style={{ color: active ? "var(--green)" : "var(--text-4)" }}
-                  >
-                    {label}
-                  </span>
-                </button>
-              );
-            })}
-            {gi < visibleGroups.length - 1 && (
-              <div
-                className="my-1"
-                style={{
-                  width: "70%",
-                  height: 1,
-                  background: "var(--border)",
-                }}
-                aria-hidden
-              />
-            )}
-          </div>
-        ))}
+                </div>
+              ))}
+          </>
+        )}
       </nav>
 
       {/* Role badge — anchored at bottom, never scrolls with the nav */}

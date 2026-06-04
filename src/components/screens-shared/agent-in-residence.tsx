@@ -21,8 +21,10 @@
    ~/.claude/plans/how-do-you-start-jazzy-diffie.md.
    ═══════════════════════════════════════════════════════════════ */
 
+import { useState } from "react";
 import {
   ArrowRight,
+  ChevronDown,
   Sparkles,
   Phone,
   Landmark,
@@ -137,7 +139,7 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
     bodySlot,
     proposalIds,
     procedureSlugs,
-    maxProposals = 4,
+    maxProposals = 2,
   } = config;
 
   // Look up proposals by explicit ID list, preserve sort order from
@@ -156,7 +158,21 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
 
   const procedures = procedureSlugs
     .map((s) => getProcedure(s))
-    .filter((p): p is Procedure => !!p);
+    .filter((p): p is Procedure => !!p)
+    .slice(0, 2);
+
+  // The suggestion cards (proposals + quick-launch) collapse behind a
+  // one-line summary by default. The strip used to stack a header + 4
+  // proposal cards + 3 launch cards on every operational screen, which
+  // read as clutter. A stateful bodySlot (e.g. Outstanding's
+  // auto-reminder controls) is NOT a suggestion, so it stays visible.
+  const expandable = visibleProposals.length > 0 || procedures.length > 0;
+  const [expanded, setExpanded] = useState(false);
+  const summary = expandable
+    ? `${visibleProposals.length} ${
+        visibleProposals.length === 1 ? "suggestion" : "suggestions"
+      }${procedures.length ? ` · ${procedures.length} can run` : ""}`
+    : undefined;
 
   return (
     <motion.section
@@ -170,16 +186,23 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
         border: "1px solid var(--border)",
       }}
     >
-      <Header header={header} />
+      <Header
+        header={header}
+        summary={summary}
+        expanded={expanded}
+        onToggle={expandable ? () => setExpanded((v) => !v) : undefined}
+      />
       {bodySlot && (
         <div style={{ borderBottom: "1px solid var(--border)" }}>
           {bodySlot}
         </div>
       )}
-      {visibleProposals.length > 0 && (
+      {expanded && visibleProposals.length > 0 && (
         <ProposalRow proposals={visibleProposals} />
       )}
-      {procedures.length > 0 && <ProcedureQuickLaunch procedures={procedures} />}
+      {expanded && procedures.length > 0 && (
+        <ProcedureQuickLaunch procedures={procedures} />
+      )}
     </motion.section>
   );
 }
@@ -190,14 +213,28 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
 
 function Header({
   header,
+  summary,
+  expanded,
+  onToggle,
 }: {
   header: { title: string; subtitle: string; icon?: LucideIcon };
+  /** One-line "N suggestions · M can run" shown when collapsed. */
+  summary?: string;
+  expanded?: boolean;
+  /** When set, the whole header toggles the suggestion cards. */
+  onToggle?: () => void;
 }) {
   const Icon = header.icon;
+  const clickable = !!onToggle;
   return (
     <div
-      className="flex items-center gap-3 px-4 py-3"
+      className={`flex items-center gap-3 px-4 py-3 ${
+        clickable ? "cursor-pointer" : ""
+      }`}
       style={{ borderBottom: "1px solid var(--border)" }}
+      onClick={onToggle}
+      role={clickable ? "button" : undefined}
+      aria-expanded={clickable ? expanded : undefined}
     >
       {Icon && (
         <span
@@ -235,6 +272,34 @@ function Header({
           {header.subtitle}
         </p>
       </div>
+      {clickable && (
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {!expanded && summary && (
+            <span
+              className="hidden sm:inline text-[10.5px] font-semibold px-2 py-1 rounded-full whitespace-nowrap"
+              style={{
+                background: "color-mix(in srgb, var(--green) 10%, transparent)",
+                color: "var(--green)",
+              }}
+            >
+              {summary}
+            </span>
+          )}
+          <span
+            className="flex items-center gap-1 text-[11px] font-semibold"
+            style={{ color: "var(--text-3)" }}
+          >
+            <span className="hidden sm:inline">{expanded ? "Hide" : "Show"}</span>
+            <ChevronDown
+              size={15}
+              style={{
+                transform: expanded ? "rotate(180deg)" : "none",
+                transition: "transform 150ms",
+              }}
+            />
+          </span>
+        </div>
+      )}
     </div>
   );
 }

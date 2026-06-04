@@ -20,6 +20,7 @@ import {
   Check,
   X as XIcon,
   Landmark,
+  ChevronDown,
 } from "lucide-react";
 import {
   GSTINS,
@@ -537,6 +538,11 @@ export function GstScreen() {
   });
 
   /* --- Tab config --- */
+  // Summary-first: the build roadmap strip + the 12-month filing
+  // tracker are secondary chrome, collapsed by default so the screen
+  // opens calm (health score + work tabs).
+  const [showDetail, setShowDetail] = useState(false);
+
   const TABS: Array<{ key: TabKey; label: string }> = [
     { key: "recon", label: "Reconciliation" },
     { key: "gstr1", label: "GSTR-1 Filing" },
@@ -597,6 +603,36 @@ export function GstScreen() {
         </div>
       </motion.div>
 
+      {/* Disclosure toggle for the secondary filing chrome below. */}
+      <button
+        type="button"
+        onClick={() => setShowDetail((v) => !v)}
+        className="inline-flex items-center gap-1.5 text-[11px] font-semibold mb-5 px-3 py-1.5 rounded-full cursor-pointer transition-colors"
+        style={{
+          background: "transparent",
+          border: "1px solid var(--border)",
+          color: "var(--text-2)",
+        }}
+        aria-expanded={showDetail}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.background = "var(--bg-hover)";
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.background = "transparent";
+        }}
+      >
+        <ChevronDown
+          size={13}
+          style={{
+            transform: showDetail ? "rotate(180deg)" : "none",
+            transition: "transform 150ms",
+          }}
+        />
+        {showDetail
+          ? "Hide filing detail"
+          : "Filing detail · build status + 12-month tracker"}
+      </button>
+
       {/* ================================================== */}
       {/*  2. Build Phase Status Strip (desktop only)        */}
       {/* ================================================== */}
@@ -605,7 +641,7 @@ export function GstScreen() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.35, delay: 0.03 }}
-        className="hidden md:block mb-5"
+        className={`${showDetail ? "hidden md:block" : "hidden"} mb-5`}
       >
         <div className="flex items-center gap-2 mb-2">
           <Info size={12} style={{ color: "var(--text-4)" }} />
@@ -826,7 +862,7 @@ export function GstScreen() {
       {/*      this FY?". Every cell status is derivable from   */}
       {/*      INFINI's GSP GST Return Filing history.          */}
       {/* ================================================== */}
-      <FilingTrackerCard />
+      {showDetail && <FilingTrackerCard />}
 
       {/* ================================================== */}
       {/*  5. Active Workflow Tabs                           */}

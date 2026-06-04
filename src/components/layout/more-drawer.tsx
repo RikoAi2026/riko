@@ -43,8 +43,8 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "sales", label: "Sales Analytics", icon: TrendingUp, description: "Growth & channel mix" },
   { id: "inventory", label: "Inventory", icon: Package, description: "Stock & reorder alerts" },
   { id: "reports", label: "Reports", icon: FileText, description: "MIS, P&L, exports" },
-  { id: "templates", label: "Templates", icon: Send, description: "Approved send templates · WABA, SMS, Email" },
-  { id: "upload-templates", label: "Upload templates", icon: Upload, description: "Saved column mappings + bank layouts" },
+  { id: "templates", label: "Messages", icon: Send, description: "Approved send templates · WABA, SMS, Email" },
+  { id: "upload-templates", label: "Imports", icon: Upload, description: "Saved column mappings + bank layouts" },
   { id: "settings", label: "Settings", icon: Settings, description: "Team, profile, billing" },
 ];
 

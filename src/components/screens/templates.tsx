@@ -136,7 +136,7 @@ export function TemplatesScreen() {
               fontFamily: "'Space Grotesk', sans-serif",
             }}
           >
-            Templates
+            Message templates
             <span style={{ color: "var(--text-3)" }}> · what Riko sends, before Riko sends.</span>
           </h1>
           <p
