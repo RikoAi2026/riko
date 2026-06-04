@@ -2266,6 +2266,9 @@ export const I18N = {
     healthy: "Healthy",
     critical: "Critical",
     warning: "Needs attention",
+    working: "Working…",
+    stepActive: "doing this now",
+    workingNote: "No streaming tokens. Riko surfaces named sub-tasks as they finish.",
   },
   hi: {
     thisWeek: "इस हफ्ते",
@@ -2283,6 +2286,9 @@ export const I18N = {
     healthy: "ठीक",
     critical: "गंभीर",
     warning: "ध्यान दें",
+    working: "काम चल रहा है…",
+    stepActive: "अभी कर रहा हूँ",
+    workingNote: "कोई streaming नहीं। Riko हर sub-task पूरा होते ही दिखाता है।",
   },
 } as const;
 

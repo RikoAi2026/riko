@@ -24,6 +24,7 @@ import {
   FileSpreadsheet,
   FileText,
 } from "lucide-react";
+import { StatCardRow } from "@/components/ui/stat-card";
 import {
   type JobDeliverable,
   type Job,
@@ -2378,6 +2379,15 @@ function GstRecon2bvs3bSheet() {
         title="2B vs 3B Reconciliation"
         subtitle="Tying our ITC claim back to portal's 2B match results"
       />
+      <StatCardRow
+        className="mb-4"
+        cards={[
+          { label: "Claimable ITC", value: "₹6.79L", sub: "matched + RCM", accent: "var(--green)" },
+          { label: "Fully matched", value: "₹5.97L", sub: "187 inv · 88%", accent: "var(--green)" },
+          { label: "Held", value: "₹16,800", sub: "3 inv · GSTIN typo", accent: "var(--orange)" },
+          { label: "Excluded", value: "₹4,200", sub: "2 inv · supplier unfiled", accent: "var(--red)" },
+        ]}
+      />
       <DataTable
         headers={["Match status", "Invoices", "ITC value", "% of claim"]}
         rightAlign={[1, 2, 3]}
@@ -3151,6 +3161,15 @@ function BankMatchedSheet() {
       <SheetHeader
         title="Matched · 124 of 142 lines"
         subtitle="UTR-first, then amount + date + party-history match"
+      />
+      <StatCardRow
+        className="mb-4"
+        cards={[
+          { label: "Matched", value: "124 / 142", sub: "lines · UTR-first", accent: "var(--green)" },
+          { label: "Matched value", value: "₹54.82L", sub: "drafts ready", accent: "var(--blue)" },
+          { label: "Unmatched", value: "18", sub: "need your call", accent: "var(--orange)" },
+          { label: "High-value flag", value: "₹12.4L", sub: "unknown 22-May credit", urgent: true },
+        ]}
       />
       <DataTable
         headers={["Date", "Narration", "Amount", "Matched to", "Voucher"]}

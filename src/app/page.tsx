@@ -5,6 +5,7 @@ import { Sidebar, type TabId } from "@/components/layout/sidebar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { MoreDrawer } from "@/components/layout/more-drawer";
 import { RikoMark } from "@/components/ui/riko-mark";
+import { SimulatedDataBanner } from "@/components/ui/simulated-data-banner";
 import Dashboard from "@/components/screens/dashboard";
 import { ChatScreen as Chat } from "@/components/screens/chat";
 import Outstandings from "@/components/screens/outstandings";
@@ -194,6 +195,8 @@ export default function Home() {
             </div>
           </div>
         </header>
+
+        <SimulatedDataBanner />
 
         <div className="p-4 md:p-6">
           {tab === "today" && <Today onAskRiko={askRiko} />}

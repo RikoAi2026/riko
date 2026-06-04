@@ -13,6 +13,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState } from "react";
+import { useI18n } from "@/lib/i18n-context";
 import {
   ArrowLeft,
   Pencil,
@@ -32,11 +33,20 @@ import {
   MessageCircle,
   PanelRightOpen,
   RotateCw,
+  Activity,
+  Database,
+  Banknote,
+  Landmark,
+  HardDrive,
+  Cpu,
+  CheckCircle2,
+  type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   type Job,
   type JobStepTrace,
+  type JobActivity,
   STATUS_LABELS,
   STATUS_COLORS,
   DELIVERABLE_COLORS,
@@ -258,6 +268,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
    ─────────────────────────────────────────────────────────── */
 
 function WorkingView({ job }: { job: Job }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-col items-center justify-center py-12 min-h-[400px]">
       <div className="mb-4" style={{ color: "var(--text-1)" }}>
@@ -267,7 +278,7 @@ function WorkingView({ job }: { job: Job }) {
         className="text-[15px] font-bold mb-4"
         style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
       >
-        Working…
+        {t.working}
       </p>
       <ul className="flex flex-col gap-2 max-w-md mx-auto w-full">
         {job.steps.map((s) => (
@@ -311,6 +322,12 @@ function WorkingView({ job }: { job: Job }) {
               }}
             >
               {s.title}
+              {s.state === "in_flight" && (
+                <span style={{ color: "var(--text-4)", fontWeight: 400 }}>
+                  {" · "}
+                  {t.stepActive}
+                </span>
+              )}
             </span>
           </li>
         ))}
@@ -319,9 +336,138 @@ function WorkingView({ job }: { job: Job }) {
         className="text-[10.5px] mt-6 max-w-sm text-center"
         style={{ color: "var(--text-4)" }}
       >
-        No streaming tokens. Riko surfaces named sub-tasks as they finish.
+        {t.workingNote}
       </p>
     </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ActivityTimeline — timestamped trail of what Riko did, with the
+   source each action touched. Ramp-informed (Addendum I): the audit
+   trail is the trust spine. Derives from steps + deliverables when
+   the Job carries no hand-authored `activity`.
+   ─────────────────────────────────────────────────────────── */
+
+const ACTIVITY_ICON: Record<NonNullable<JobActivity["source"]>, LucideIcon> = {
+  tally: Database,
+  bank: Banknote,
+  gst: Landmark,
+  drive: HardDrive,
+  compute: Cpu,
+  render: FileSpreadsheet,
+  post: CheckCircle2,
+};
+
+function activityClock(totalMin: number): string {
+  const h24 = Math.floor(totalMin / 60) % 24;
+  const m = totalMin % 60;
+  const h12 = ((h24 + 11) % 12) + 1;
+  return `${h12}:${m.toString().padStart(2, "0")} ${h24 < 12 ? "am" : "pm"}`;
+}
+
+function activitySource(title: string): NonNullable<JobActivity["source"]> {
+  const t = title.toLowerCase();
+  if (/tally|day ?book|ledger|voucher|chart of accounts/.test(t)) return "tally";
+  if (/bank|utr|statement|recon|feed/.test(t)) return "bank";
+  if (/gst|2b|3b|itc|return|tds/.test(t)) return "gst";
+  if (/drive|upload|file|csv|xlsx|sheet|workbook/.test(t)) return "drive";
+  if (/render|memo|draft|compose|format|propos/.test(t)) return "render";
+  if (/post|sync/.test(t)) return "post";
+  return "compute";
+}
+
+function deriveActivity(job: Job): JobActivity[] {
+  if (job.activity && job.activity.length > 0) return job.activity;
+  const base = 9 * 60 + 50; // 09:50 IST
+  const done = job.steps.filter((s) => s.state === "done");
+  const rows: JobActivity[] = done.map((s, i) => ({
+    ts: activityClock(base + i * 2),
+    verb: s.title,
+    source: activitySource(s.title),
+  }));
+  job.deliverables.forEach((d, i) => {
+    rows.push({
+      ts: activityClock(base + done.length * 2 + i),
+      verb: `Created ${d.filename}`,
+      source: "drive",
+      file: d.filename,
+    });
+  });
+  return rows;
+}
+
+function ActivityTimeline({ job }: { job: Job }) {
+  const rows = deriveActivity(job);
+  if (rows.length === 0) return null;
+  return (
+    <section
+      className="rounded-lg p-4"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      <div className="flex items-center gap-2 mb-3">
+        <Activity size={14} style={{ color: "var(--text-2)" }} />
+        <p className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
+          Activity
+        </p>
+        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+          · every step traces to its source
+        </span>
+      </div>
+      <ul className="flex flex-col">
+        {rows.map((r, i) => {
+          const Icon = ACTIVITY_ICON[r.source ?? "compute"];
+          return (
+            <li
+              key={`${r.ts}-${i}`}
+              className="flex items-start gap-2.5 py-1.5"
+              style={{ borderTop: i === 0 ? "none" : "1px solid var(--border)" }}
+            >
+              <span
+                className="flex items-center justify-center rounded-md flex-shrink-0 mt-0.5"
+                style={{
+                  width: 22,
+                  height: 22,
+                  background: "color-mix(in srgb, var(--text-1) 6%, transparent)",
+                }}
+              >
+                <Icon size={12} style={{ color: "var(--text-3)" }} />
+              </span>
+              <div className="flex-1 min-w-0">
+                <p
+                  className="text-[11.5px] leading-snug"
+                  style={{ color: "var(--text-2)" }}
+                >
+                  {r.verb}
+                </p>
+                {r.file && (
+                  <span
+                    className="inline-flex items-center gap-1 mt-1 text-[10px] px-1.5 py-0.5 rounded"
+                    style={{
+                      background: "var(--bg-primary)",
+                      border: "1px solid var(--border)",
+                      color: "var(--text-3)",
+                    }}
+                  >
+                    <FileSpreadsheet size={10} />
+                    {r.file}
+                  </span>
+                )}
+              </div>
+              <span
+                className="text-[10px] tabular-nums flex-shrink-0 mt-0.5"
+                style={{
+                  color: "var(--text-4)",
+                  fontFamily: "'Space Grotesk', sans-serif",
+                }}
+              >
+                {r.ts}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -363,6 +509,8 @@ function NarrativeBody({
           {job.procedure_name}
         </p>
       </section>
+
+      <ActivityTimeline job={job} />
 
       {/* Needs-attention banner */}
       {needsAttention && job.pending_question && (
@@ -632,6 +780,7 @@ function StepsDrawer({ job, onClose }: { job: Job; onClose: () => void }) {
 
 function StepRow({ step, index }: { step: JobStepTrace; index: number }) {
   const [open, setOpen] = useState(false);
+  const { t } = useI18n();
   const hasReasoning = !!step.reasoning;
 
   return (
@@ -679,6 +828,12 @@ function StepRow({ step, index }: { step: JobStepTrace; index: number }) {
           >
             <span style={{ color: "var(--text-4)", marginRight: 4 }}>{index + 1}.</span>
             {step.title}
+            {step.state === "in_flight" && (
+              <span style={{ color: "var(--text-4)", fontWeight: 400 }}>
+                {" · "}
+                {t.stepActive}
+              </span>
+            )}
           </p>
         </div>
 

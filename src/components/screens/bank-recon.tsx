@@ -18,6 +18,7 @@ import {
   Workflow,
   Banknote,
 } from "lucide-react";
+import { StatCardRow } from "@/components/ui/stat-card";
 import {
   BANK_ACCOUNTS,
   BANK_RECON_LINES,
@@ -259,47 +260,8 @@ export function BankReconScreen() {
         {/* -------------------------------------------------------- */}
         {/*  Summary stat cards                                       */}
         {/* -------------------------------------------------------- */}
-        <motion.div
-          {...sectionAnim}
-          className="grid grid-cols-2 md:grid-cols-4 gap-3"
-        >
-          {summaryCards.map((card) => (
-            <div
-              key={card.label}
-              className="rounded-md overflow-hidden"
-              style={{
-                background: card.urgent
-                  ? "color-mix(in srgb, var(--red) 8%, var(--bg-surface))"
-                  : "var(--bg-surface)",
-                border: `1px solid ${card.urgent ? "color-mix(in srgb, var(--red) 30%, transparent)" : "var(--border)"}`,
-              }}
-            >
-              <div className="h-1" style={{ background: card.accent }} />
-              <div className="px-3 py-3">
-                <p
-                  className="text-[10px] uppercase tracking-wider font-medium mb-1"
-                  style={{ color: "var(--text-4)" }}
-                >
-                  {card.label}
-                </p>
-                <p
-                  className="text-sm font-bold tabular-nums leading-tight"
-                  style={{
-                    color: card.urgent ? "var(--red)" : "var(--text-1)",
-                    fontFamily: "'Space Grotesk', sans-serif",
-                  }}
-                >
-                  {card.value}
-                </p>
-                <p
-                  className="text-[10px] mt-1"
-                  style={{ color: "var(--text-4)" }}
-                >
-                  {card.sub}
-                </p>
-              </div>
-            </div>
-          ))}
+        <motion.div {...sectionAnim}>
+          <StatCardRow cards={summaryCards} />
         </motion.div>
 
         {/* -------------------------------------------------------- */}

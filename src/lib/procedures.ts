@@ -100,6 +100,15 @@ export interface JobKeyResult {
   value: string;
 }
 
+/** Timestamped agent action for the Job-detail activity timeline.
+ *  Ramp-informed (Addendum I): every output traces back to its source. */
+export interface JobActivity {
+  ts: string;
+  verb: string;
+  source?: "tally" | "bank" | "gst" | "drive" | "compute" | "render" | "post";
+  file?: string;
+}
+
 export interface Job {
   id: string;
   procedure_slug: string;
@@ -117,6 +126,9 @@ export interface Job {
   assumptions?: string[];
   /** Steps for the right drawer (in detail view) and Working… checklist. */
   steps: JobStepTrace[];
+  /** Optional hand-authored activity feed; if absent the Job-detail
+   *  timeline derives one from steps + deliverables. */
+  activity?: JobActivity[];
   /** If status === 'needs_attention'. */
   pending_question?: string;
   /** Lock icon state. */
