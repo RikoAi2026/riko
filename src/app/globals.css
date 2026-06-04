@@ -123,6 +123,23 @@ body {
   font-feature-settings: "tnum", "cv11";
 }
 
+/* ── Dynamic viewport height (mobile Safari fix) ─────────────────────
+   On iOS Safari, 100vh is the toolbar-EXCLUDED height, so the bottom of
+   a 100vh shell sits *under* the browser chrome — the bottom nav, the
+   chat composer, and primary action buttons (Start / Next / Post) become
+   unreachable. That reads to a user as "the task doesn't go any further
+   on mobile". 100dvh tracks the actually-visible height instead. The
+   100vh line is a fallback for the few browsers without dvh support;
+   browsers that understand dvh use the second declaration. */
+.app-h-screen {
+  height: 100vh;
+  height: 100dvh;
+}
+.app-min-h-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 
 /* ── Accessibility: visible focus for keyboard users ─────────────────

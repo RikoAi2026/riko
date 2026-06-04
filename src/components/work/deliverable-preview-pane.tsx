@@ -13,7 +13,7 @@
    to handle the "-->" suffix).
    ═══════════════════════════════════════════════════════════════ */
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
@@ -27,6 +27,7 @@ import {
   Check,
   Share2,
   Database,
+  Pencil,
 } from "lucide-react";
 import { StatCardRow } from "@/components/ui/stat-card";
 import { ReasoningEntryCard } from "@/components/entries/reasoning-entry-card";
@@ -45,6 +46,24 @@ interface DeliverablePreviewPaneProps {
   deliverableKey: string | null;
   onClose: () => void;
 }
+
+/* ───────────────────────────────────────────────────────────────
+   Inline edit mode. The pane can flip the preview into an editable
+   state so a founder can make a minor correction — a number, a label,
+   a sentence in a memo — right in the preview, without re-running the
+   whole job. This is Ramp's "edit the workpaper in place" pattern.
+   Honesty: edits live only in this demo session; nothing is written
+   back to Tally (write-back is a labelled preview today).
+   ─────────────────────────────────────────────────────────────── */
+const EditModeContext = createContext(false);
+
+/* Shared editable-affordance style: a dashed green ring + text cursor
+   applied to a sheet body / memo when the pane is in edit mode. */
+const EDITABLE_RING: React.CSSProperties = {
+  outline: "1.5px dashed color-mix(in srgb, var(--green) 50%, transparent)",
+  outlineOffset: -2,
+  cursor: "text",
+};
 
 /* Deliverables that contain entries/vouchers Riko can write back to
    Tally get a "Post to Tally" action (Riko's equivalent of Ramp's "Post
@@ -71,6 +90,13 @@ export function DeliverablePreviewPane({
   const open = !!(job && deliverable);
   const postable =
     !!job && !!deliverable && deliverable.type === "xlsx" && POSTABLE_SLUGS.has(job.procedure_slug);
+
+  // Inline edit mode — lets a founder make a minor correction right in
+  // the preview. Reset whenever the open deliverable changes.
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    setEditing(false);
+  }, [jobId, deliverableKey]);
 
   return (
     <AnimatePresence>
@@ -133,12 +159,46 @@ export function DeliverablePreviewPane({
                     className="text-[10px]"
                     style={{ color: "var(--text-4)" }}
                   >
-                    {deliverable.label} · {deliverable.size_kb} KB · read-only
-                    preview
+                    {deliverable.label} · {deliverable.size_kb} KB ·{" "}
+                    {editing
+                      ? "editing — changes are local to this demo"
+                      : "read-only preview"}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
+                {/* Inline edit toggle — make minor corrections in place */}
+                <button
+                  onClick={() =>
+                    setEditing((e) => {
+                      const next = !e;
+                      paneToast(
+                        next
+                          ? "Inline edit on — make minor changes; they stay in this demo"
+                          : `Saved your edits to ${deliverable.filename} · local to this demo`,
+                      );
+                      return next;
+                    })
+                  }
+                  className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors mr-0.5"
+                  style={
+                    editing
+                      ? {
+                          color: "var(--green)",
+                          border: "1px solid color-mix(in srgb, var(--green) 40%, transparent)",
+                          background: "color-mix(in srgb, var(--green) 10%, transparent)",
+                        }
+                      : {
+                          color: "var(--text-2)",
+                          border: "1px solid var(--border)",
+                          background: "var(--bg-surface)",
+                        }
+                  }
+                  title={editing ? "Finish editing" : "Edit values inline"}
+                >
+                  {editing ? <Check size={13} /> : <Pencil size={13} />}
+                  <span className="hidden sm:inline">{editing ? "Done" : "Edit"}</span>
+                </button>
                 <PreviewIconBtn
                   icon={Search}
                   label="Search in sheet"
@@ -166,13 +226,15 @@ export function DeliverablePreviewPane({
             </header>
 
             {/* Body — workbook table or memo preview */}
-            <div className="flex-1 overflow-y-auto">
-              {deliverable.type === "xlsx" ? (
-                <XlsxWorkbookPreview job={job} deliverable={deliverable} />
-              ) : (
-                <DocxMemoPreview job={job} />
-              )}
-            </div>
+            <EditModeContext.Provider value={editing}>
+              <div className="flex-1 overflow-y-auto">
+                {deliverable.type === "xlsx" ? (
+                  <XlsxWorkbookPreview job={job} deliverable={deliverable} />
+                ) : (
+                  <DocxMemoPreview job={job} />
+                )}
+              </div>
+            </EditModeContext.Provider>
 
             {/* Export footer — Open in Sheets / Save to Drive / Download,
                 + Post to Tally where the output has entries to post. */}
@@ -382,6 +444,7 @@ function XlsxWorkbookPreview({
 }) {
   const procedure = getProcedure(job.procedure_slug) ?? null;
   const tabs = tabsForDeliverable(procedure, deliverable);
+  const editing = useContext(EditModeContext);
 
   // Default to SUMMARY if present, otherwise first non-INDEX tab,
   // otherwise the first tab. Resets when the deliverable changes.
@@ -402,8 +465,17 @@ function XlsxWorkbookPreview({
       {/* Workbook header strip (mimics Excel cell-meta band) */}
       <WorkbookHeaderStrip job={job} />
 
-      {/* Sheet body */}
-      <div className="flex-1 overflow-y-auto p-4">
+      {/* Sheet body — becomes a single editable region in edit mode so
+          any cell, label, or number can be corrected in place. Works
+          uniformly across every sheet renderer (DataTable, stat cards,
+          custom P&L / bridge layouts). */}
+      <div
+        className="flex-1 overflow-y-auto p-4"
+        {...(editing
+          ? { contentEditable: true, suppressContentEditableWarning: true, spellCheck: false }
+          : {})}
+        style={editing ? EDITABLE_RING : undefined}
+      >
         <SheetRouter
           tabName={activeTab}
           tabs={tabs}
@@ -3457,10 +3529,24 @@ function FailedFilesSheet() {
 }
 
 function DocxMemoPreview({ job }: { job: Job }) {
+  const editing = useContext(EditModeContext);
   return (
     <article
+      {...(editing
+        ? { contentEditable: true, suppressContentEditableWarning: true, spellCheck: false }
+        : {})}
       className="max-w-2xl mx-auto p-8 my-6 rounded"
-      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      style={{
+        background: "var(--bg-surface)",
+        border: "1px solid var(--border)",
+        ...(editing
+          ? {
+              outline: "1.5px dashed color-mix(in srgb, var(--green) 50%, transparent)",
+              outlineOffset: 4,
+              cursor: "text",
+            }
+          : {}),
+      }}
     >
       <p
         className="text-[10px] uppercase tracking-wider font-semibold mb-1"

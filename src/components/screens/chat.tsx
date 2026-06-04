@@ -40,6 +40,7 @@ import {
   Files,
   Cloud,
   HardDrive,
+  List,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { UPLOAD_KIND_ICON } from "@/components/upload/upload-kind-icon";
@@ -4493,7 +4494,7 @@ function InputBar({
       )}
 
       <div
-        className="flex items-center gap-2 rounded-md px-2 py-1.5"
+        className="flex items-center gap-2 rounded-2xl px-2.5 py-2"
         style={{
           background: "var(--bg-surface)",
           border: "1px solid var(--border)",
@@ -4639,6 +4640,98 @@ function InputBar({
           />
         </button>
       </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ChatOutline — a "jump to" navigator for long conversations.
+   Modeled on the session-chapter table-of-contents pattern: each
+   user turn is a chapter heading you can jump straight to. Floats at
+   the top-right of the thread and only appears once the conversation
+   is long enough to be worth navigating (>= 4 turns).
+   ═══════════════════════════════════════════════════════════════ */
+function ChatOutline({
+  turns,
+  onJump,
+}: {
+  turns: { id: string; text: string }[];
+  onJump: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (turns.length < 4) return null;
+  return (
+    <div className="absolute top-2 right-2 z-20">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1.5 rounded-full cursor-pointer transition-opacity hover:opacity-90 px-2.5 py-1.5"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border)",
+          color: "var(--text-2)",
+          boxShadow: "0 2px 10px rgba(0,0,0,0.08)",
+        }}
+        aria-label="Jump to a question in this conversation"
+        aria-expanded={open}
+        title="Jump to a question"
+      >
+        <List size={14} />
+        <span className="text-[11px] font-semibold hidden sm:inline">Jump to</span>
+        <span
+          className="text-[10px] font-mono rounded-full px-1.5 tabular-nums"
+          style={{ background: "var(--bg-hover)", color: "var(--text-3)" }}
+        >
+          {turns.length}
+        </span>
+      </button>
+
+      {open && (
+        <>
+          {/* click-away catcher */}
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div
+            className="absolute right-0 z-50 mt-2 rounded-xl overflow-hidden"
+            style={{
+              top: "100%",
+              width: 300,
+              maxWidth: "80vw",
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border)",
+              boxShadow: "0 16px 44px rgba(0,0,0,0.22)",
+            }}
+          >
+            <div
+              className="px-3 py-2 text-[10px] font-bold uppercase tracking-widest"
+              style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}
+            >
+              In this conversation
+            </div>
+            <div className="max-h-[52vh] overflow-y-auto py-1">
+              {turns.map((t, i) => (
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    onJump(t.id);
+                    setOpen(false);
+                  }}
+                  className="flex items-start gap-2.5 w-full px-3 py-2 text-left cursor-pointer transition-colors"
+                  style={{ color: "var(--text-2)" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                >
+                  <span
+                    className="text-[10px] font-mono mt-0.5 flex-shrink-0 tabular-nums"
+                    style={{ color: "var(--text-4)" }}
+                  >
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span className="text-[12px] leading-snug line-clamp-2">{t.text}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -5148,6 +5241,33 @@ export function ChatScreen({
   const canvasVisible = currentHasOutput && !canvasDismissed;
   const currentLabel = currentIntent ? INTENT_LABELS[currentIntent] : "Result";
 
+  /* Outline of user turns for the long-conversation "jump to" navigator.
+     Each user message is a chapter; clicking one smooth-scrolls the
+     thread to that turn (anchored by its `chat-msg-<id>` element). */
+  const userTurns = useMemo(
+    () =>
+      messages
+        .filter(
+          (m): m is Extract<ChatMessage, { role: "user" }> => m.role === "user",
+        )
+        .map((m) => ({ id: m.id, text: m.text })),
+    [messages],
+  );
+  const jumpToTurn = (id: string) => {
+    const scroller = scrollerRef.current;
+    const el =
+      typeof document !== "undefined"
+        ? document.getElementById(`chat-msg-${id}`)
+        : null;
+    if (!scroller || !el) return;
+    const top =
+      el.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top +
+      scroller.scrollTop -
+      12;
+    scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  };
+
 
   /* ── Empty state ── */
   if (messages.length === 0) {
@@ -5157,7 +5277,7 @@ export function ChatScreen({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.4 }}
-        className="flex flex-col flex-1 min-h-0 w-full"
+        className="flex flex-col flex-1 min-h-0 w-full max-w-[1600px] mx-auto"
       >
         {/* pb-[140px] on mobile leaves room for the fixed InputBar
             (~70px) sitting above the 60px bottom-nav. Desktop keeps
@@ -5277,14 +5397,15 @@ export function ChatScreen({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.3 }}
-      className="flex flex-1 min-h-0 w-full"
+      className="flex flex-1 min-h-0 w-full max-w-[1600px] mx-auto"
     >
       {/* Thread — single column, content centered. Right border only
           appears when the canvas is open. */}
       <div
-        className={`flex flex-col flex-1 min-w-0 ${canvasVisible ? "md:border-r" : ""}`}
+        className={`relative flex flex-col flex-1 min-w-0 ${canvasVisible ? "md:border-r" : ""}`}
         style={{ borderColor: "var(--border)" }}
       >
+        <ChatOutline turns={userTurns} onJump={jumpToTurn} />
         <div
           ref={scrollerRef}
           role="log"
@@ -5294,10 +5415,18 @@ export function ChatScreen({
           // underneath the fixed InputBar (see InputBar comment).
           className="flex-1 overflow-y-auto px-4 pt-4 pb-[140px] md:pb-4"
         >
-          <div className={`mx-auto w-full ${threadMax}`}>
+          <div
+            className={`mx-auto w-full ${threadMax} ${
+              userTurns.length >= 4 ? "pt-11" : ""
+            }`}
+          >
             {messages.map((m) => {
               if (m.role === "user") {
-                return <UserBubble key={m.id} text={m.text} attachment={m.attachment} />;
+                return (
+                  <div key={m.id} id={`chat-msg-${m.id}`}>
+                    <UserBubble text={m.text} attachment={m.attachment} />
+                  </div>
+                );
               }
               // Procedure runs render their own widget. Skip the thinking
               // chip + analytical exchange renderer — the widget is the
