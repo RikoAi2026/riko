@@ -22,6 +22,7 @@ import { TemplatesScreen as Templates } from "@/components/screens/templates";
 import { UploadTemplatesScreen as UploadTemplates } from "@/components/screens/upload-templates";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
+import { KnowledgeScreen } from "@/components/screens/knowledge";
 import { TodayScreen as Today } from "@/components/screens/today";
 import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
@@ -209,6 +210,7 @@ export default function Home() {
             />
           )}
           {tab === "work" && <Work />}
+          {tab === "knowledge" && <KnowledgeScreen onAskRiko={askRiko} />}
           {tab === "clients" && <Clients />}
           {tab === "gst" && <Gst />}
           {tab === "tds" && <Tds />}

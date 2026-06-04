@@ -19,6 +19,7 @@ import {
   Sun,
   Send,
   Upload,
+  GraduationCap,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { RikoMark } from "@/components/ui/riko-mark";
@@ -38,6 +39,7 @@ const navGroups: NavItem[][] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "chat", label: "Chat", icon: MessageSquare },
     { id: "work", label: "Work", icon: Workflow },
+    { id: "knowledge", label: "Skills", icon: GraduationCap },
   ],
   // Operations
   [

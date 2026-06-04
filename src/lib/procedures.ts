@@ -78,6 +78,61 @@ export interface Procedure {
   input_schema: ProcedureInputSlot[];
   output_schema: ProcedureOutput[];
   step_plan: ProcedureStep[];
+  /** Ramp-informed editable-SOP layer (Addendum J). A Skill is this
+   *  Procedure viewed as an editable playbook. Optional — when absent,
+   *  skills.ts derives a baseline from the fields above. */
+  skill?: SkillDoc;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Skills — Procedures viewed as editable SOPs (Addendum J).
+   The 9-section blueprint Ramp Stack confirmed (Addendum H). The
+   sections NOT already covered by description / input_schema /
+   step_plan / output_schema live here.
+   ─────────────────────────────────────────────────────────── */
+
+/** One short happy-path or edge-case exchange. */
+export interface SkillExample {
+  /** What the founder / CA says. */
+  user: string;
+  /** How Riko responds or what it does. */
+  riko: string;
+}
+
+/** Per-client override — a Skill is firm IP; each client can carry
+ *  its own particulars (different GL accounts, GST treatment, tone). */
+export interface SkillClientNote {
+  /** Matches a CLIENTS name in data.ts. */
+  client: string;
+  notes: string[];
+}
+
+export interface SkillDoc {
+  /** Positive scope — when this skill should fire. */
+  use_when: string[];
+  /** Negative scope — when it should NOT fire. */
+  do_not_use_when: string[];
+  /** Other skills that compose with this one (names). */
+  composes_with?: string[];
+  /** Explicit constraints + decision criteria with concrete
+   *  thresholds (GST rates, TDS sections, e-invoice limits, GSTIN
+   *  format). The part a CA reads, edits, and trusts. */
+  key_rules: string[];
+  /** Boundaries — what this skill deliberately does not attempt. */
+  not_supported: string[];
+  /** 1-2 short conversations showing the happy path / an edge case. */
+  examples: SkillExample[];
+  /** Concrete observable exit conditions. Falls back to output_schema. */
+  done_when?: string[];
+  /** Grows over time as production issues are discovered. */
+  known_issues?: string[];
+  /** Per-client variants — firm IP, scoped per client. */
+  client_notes?: SkillClientNote[];
+  /** Provenance: Riko default vs the firm's own customisation. */
+  source?: "riko-default" | "firm-custom";
+  /** Mockup edit-state metadata (local-demo only). */
+  edited_by?: string;
+  edited_at?: string;
 }
 
 export interface JobDeliverable {
@@ -192,6 +247,57 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "draft_brief", title: "Drafting your briefing in founder voice", order: 6, kind: "compose" },
       { step_key: "render", title: "Rendering 1-page brief", order: 7, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-05-30",
+      use_when: [
+        "The founder's first look of the day — a 5-minute read before meetings start.",
+        "Someone asks 'where do I stand?' and wants the answer in one breath, not a workbook.",
+        "Scheduled 6 AM IST as the daily touchpoint.",
+      ],
+      do_not_use_when: [
+        "Deep financial analysis is needed — that's the Monthly MIS Pack.",
+        "Building an investor or board pack — separate skill, longer form.",
+        "Briefing a CA firm across its whole client book — that's the Portfolio Morning Brief.",
+      ],
+      composes_with: ["Monthly MIS Pack", "Cash Runway Scenarios"],
+      key_rules: [
+        "Cash position is the lifeline metric. Lead with it and the 7-day delta, always.",
+        "Surface at most 3 actions, ranked by impact × urgency. Never a longer list — the founder has four minutes.",
+        "Founder voice: declarative, Indian context (lakhs / crores), no corporate jargon, no AI cosplay.",
+        "Only surface approvals that are actually within the founder's authority to clear.",
+        "One forward-looking nudge, not five. Pick the single thing worth thinking about today.",
+      ],
+      not_supported: [
+        "Sending the brief over WhatsApp itself (Riko drafts; dispatch is a labelled preview today).",
+        "Personalised investment or financing advice — Riko states the numbers, it does not advise.",
+        "Multi-company roll-ups in one brief — one company per brief.",
+      ],
+      examples: [
+        {
+          user: "what's my morning brief?",
+          riko: "Cash ₹38.2L, down ₹4.1L over 7 days. Top 3: approve the Pinehill payable batch, chase Nykaa's ₹4.8L promise (due today), file GSTR-3B before the 20th. One nudge: runway is 24 days — worth a pricing look this week.",
+        },
+        {
+          user: "why is hiring flagged?",
+          riko: "Runway is 24 days. A ₹1.2L/month hire pulls it to 19. Deferring the start by a month keeps you above your 21-day floor — your call.",
+        },
+      ],
+      known_issues: [
+        "The 7-day delta needs at least 7 days of synced Tally data; new companies show 'building baseline' instead.",
+        "Overnight approvals only appear if the team acted inside Riko — actions taken straight in Tally aren't captured yet.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Runway is the headline — Yogesh reads this number first.",
+            "Cash floor is ₹10L; flag amber the moment projected balance dips below it.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "monthly-receivables-dunning",
@@ -257,6 +363,57 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "render_xlsx", title: "Rendering aged debtors workbook", order: 7, kind: "render" },
       { step_key: "render_docx", title: "Rendering dunning summary memo", order: 8, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-05-26",
+      use_when: [
+        "Month-end receivables ageing with per-party reminder drafts.",
+        "A party tips into a new ageing bucket and needs a nudge.",
+        "The founder asks 'who's overdue?' or 'send today's reminders'.",
+      ],
+      do_not_use_when: [
+        "Dispatching reminders at scale — that's the template-bound Send Bulk Reminders pipeline.",
+        "Legal or recovery action on a defaulting party.",
+        "Writing off a bad debt — that's a journal entry, not a dunning run.",
+      ],
+      composes_with: ["Send Bulk Reminders", "Top Customer Health Scan"],
+      key_rules: [
+        "Age on the invoice due date, not the invoice date.",
+        "Buckets are 0-30 / 31-60 / 61-90 / 90+ days. Tone escalates with the bucket: Friendly → Firm → Final.",
+        "Never auto-escalate a party flagged promise-to-pay within the last 14 days — hold at the current tone.",
+        "Reminders are template-bound (DLT for SMS, WABA for WhatsApp). Riko picks and fills an approved template; it does not free-draft message bodies.",
+        "Top-tier customers stay on a relationship-aware tone even past 60 days unless the founder says otherwise.",
+      ],
+      not_supported: [
+        "Actually sending the messages (read-only today; drafts are a labelled preview).",
+        "Issuing legal notices or filing in MSME Samadhaan.",
+        "Settling a disputed invoice — that needs a human decision.",
+      ],
+      examples: [
+        {
+          user: "run dunning for May",
+          riko: "Ages 47 parties, drafts 23 reminders across Friendly / Firm / Final tones, and flags Maharashtra-Pune-Premium (₹12L, just crossed 91 days) for a call before the reminder fires.",
+        },
+        {
+          user: "skip Nykaa this round",
+          riko: "Excluded. They promised payment by the 24th — I'll hold and re-check after.",
+        },
+      ],
+      known_issues: [
+        "A party with multiple GSTINs can double-count across buckets; pick the billing GSTIN if it looks doubled.",
+        "Manually-raised credit notes aren't netted before ageing yet — verify large 90+ balances.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Nykaa E-Retail is top-tier — keep a Friendly tone even past 60 days.",
+            "Distributor parties (Pune, Nagpur) are fine on the standard escalation ladder.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "monthly-payables",
@@ -338,6 +495,58 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "draft_filing", title: "Drafting filing entries", order: 5, kind: "compose" },
       { step_key: "render_xlsx", title: "Rendering match report", order: 6, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-05-28",
+      use_when: [
+        "Reconciling purchase ITC against the GSTR-2B for a return period.",
+        "Before filing GSTR-3B, to confirm how much input credit is actually claimable.",
+        "Investigating a gap between book ITC and the portal ITC figure.",
+      ],
+      do_not_use_when: [
+        "Filing the return on the GST portal — Riko drafts the figures, it does not file.",
+        "Reconciling outward supplies — that is GSTR-1 prep, a separate skill.",
+        "Chasing a supplier who hasn't filed — that's the receivables / vendor-follow-up skill.",
+      ],
+      composes_with: ["GSTR-3B Summary Prep", "Vendor GSTIN Validation"],
+      key_rules: [
+        "Match on GSTIN + invoice number first. Only then fuzzy-match the remainder by date + amount within ₹100 tolerance.",
+        "Claim ITC strictly as it appears in 2B. Rule 36(4) provisional credit was removed from Jan 2022 — no claiming ahead of the supplier's filing.",
+        "Exclude reverse-charge self-invoices from the 2B match — they need a separate eligibility check.",
+        "The return period must equal the 2B period exactly. A May return reconciles against May 2B, never April. This off-by-one is the single most common error.",
+        "GSTIN must be 15 characters and active. Cancelled or mismatched GSTINs are flagged for review, never auto-matched.",
+        "Vendor names under 80% string similarity are flagged as partial, not auto-matched.",
+      ],
+      not_supported: [
+        "Filing on the GST portal (Riko is read-only on Tally today; figures are a labelled preview).",
+        "Amending a filed GSTR-1 or raising credit notes.",
+        "Cross-period carry-forward of unclaimed ITC (manual call for now).",
+      ],
+      examples: [
+        {
+          user: "run 2b recon for May",
+          riko: "Confirms the GSTIN (27AABCS1234L1Z5) and period (May 2026), pulls 2B via INFINI, matches invoice-by-invoice, and returns a match report: ₹6.79L claimable, 124 matched, 18 unmatched, 2 self-invoices excluded.",
+        },
+        {
+          user: "why is ₹6,790 being held?",
+          riko: "That invoice from Sandalwood Suppliers isn't in your 2B yet — they haven't filed their GSTR-1 for the period. It's not claimable until they do. I've flagged it to chase.",
+        },
+      ],
+      known_issues: [
+        "Fuzzy matching can over-match when two invoices share the same amount and date — review the PARTIAL MATCH tab before posting.",
+        "Multi-GSTIN companies must have the GSTIN picked explicitly in intake; Riko won't guess which registration.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "27AABCS1234L1Z5 is the active Maharashtra GSTIN — reconcile against this one.",
+            "Ignore the dormant Gujarat registration; it carries no inward supplies.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "monthly-mis",
@@ -432,6 +641,57 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "propose_vouchers", title: "Proposing corrective vouchers", order: 5, kind: "compose" },
       { step_key: "render", title: "Rendering deliverables", order: 6, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-01",
+      use_when: [
+        "Monthly bank reconciliation — statement against the Tally bank ledger.",
+        "Unmatched transactions need classifying and explaining.",
+        "Before month-end close, to confirm the bank balance ties out.",
+      ],
+      do_not_use_when: [
+        "Posting the corrective vouchers in bulk — those are review-only proposals; Quick Post Adjustments handles the safe ones.",
+        "A multi-bank treasury snapshot across HDFC + ICICI + Axis — separate skill.",
+        "Categorising fresh bank-feed lines into ledgers — that's voucher proposal / day book.",
+      ],
+      composes_with: ["Quick Post Adjustments", "Voucher Proposal from Documents"],
+      key_rules: [
+        "Match on UTR / cheque reference first, then by amount + date within a ₹1 rounding tolerance.",
+        "The statement opening balance must tie to last period's reconciled closing balance before matching starts.",
+        "Classify every unmatched line: bank-only, book-only, timing difference, or error. Never leave one uncategorised.",
+        "Proposed vouchers are review-only. Nothing posts to Tally without a one-click human confirm (maker ≠ checker).",
+        "Any unmatched line above ₹5L is flagged for the founder's call — never auto-proposed.",
+      ],
+      not_supported: [
+        "Posting to Tally (read-only today; proposed vouchers are a labelled preview).",
+        "Pulling the statement from net-banking — the statement file is an input.",
+        "FX conversion on foreign-currency credits (manual rate for now).",
+      ],
+      examples: [
+        {
+          user: "reconcile HDFC for May",
+          riko: "124 of 142 lines matched, 18 unmatched, matched value ₹54.82L. One high-value credit (₹12.4L, 22-May) has no matching invoice — flagged for your call before I propose anything.",
+        },
+        {
+          user: "what's the ₹12.4L?",
+          riko: "A credit landed on 22-May with no invoice or UTR I can tie it to. Could be an advance or an inter-company transfer — I need your call before drafting a voucher.",
+        },
+      ],
+      known_issues: [
+        "PDF statements with merged narration columns can mis-parse; reconcile against the CSV when net-banking offers one.",
+        "Two lines with the same amount on the same day can cross-match — check the EXCEPTIONS tab.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "HDFC Current 4521 is the primary operating account — reconcile this monthly.",
+            "ICICI is used only for inter-company transfers; expect matched pairs, not third-party activity.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "voucher-proposal",
@@ -1125,6 +1385,58 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "render_xlsx", title: "Rendering GSTR-3B workbook", order: 8, kind: "render" },
       { step_key: "render_docx", title: "Rendering filing memo", order: 9, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-02",
+      use_when: [
+        "Drafting the GSTR-3B summary before filing for a return period.",
+        "Computing net GST payable for the month.",
+        "Tying the 2B input credit into the 3B bridge.",
+      ],
+      do_not_use_when: [
+        "Filing or paying on the GST portal — Riko drafts the figures only.",
+        "Preparing outward supplies — that's GSTR-1 Outward Prep.",
+        "Reconciling 2B invoice-by-invoice — that's GSTR-2B Reconciliation (this skill consumes its result).",
+      ],
+      composes_with: ["GSTR-2B Reconciliation", "GSTR-1 Outward Supplies Prep"],
+      key_rules: [
+        "Filing deadline is the 20th of the following month for monthly filers. Surface it on every run.",
+        "Compute output tax by rate slab: 0 / 5 / 12 / 18 / 28%. Keep the slab breakdown visible.",
+        "ITC claimed comes strictly from the 2B reconciliation result, never raw book ITC.",
+        "Net payable = output tax − eligible ITC. It never goes below zero in cash — excess ITC carries forward as credit.",
+        "Reverse-charge liability is added to output tax and to ITC separately, not netted.",
+        "Round to the rupee per portal convention.",
+      ],
+      not_supported: [
+        "Filing or making the challan payment on the portal.",
+        "Late-fee or interest computation (manual for now).",
+        "The QRMP quarterly variant — monthly filers only today.",
+      ],
+      examples: [
+        {
+          user: "prep 3b for May",
+          riko: "Output tax ₹8.21L, eligible ITC ₹6.79L (from the May 2B recon), net payable ₹1.42L, due 20 Jun. The 2B-vs-3B tab shows ₹0.47L held against unfiled suppliers.",
+        },
+        {
+          user: "why is net payable higher than last month?",
+          riko: "ITC dropped — 3 suppliers haven't filed their GSTR-1, so ₹0.47L isn't claimable yet. Chase them before the 20th and your net payable falls.",
+        },
+      ],
+      known_issues: [
+        "Depends on the 2B reconciliation having run for the same period; if the 2B is stale, the ITC figure lags.",
+        "Amendments to prior-period returns aren't folded into the current bridge.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Monthly filer on 27AABCS1234L1Z5 — deadline the 20th.",
+            "No reverse-charge exposure except inbound freight; flag any other RCM line for review.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "gstr-1-outward-prep",
@@ -1249,6 +1561,57 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "render_xlsx", title: "Rendering TDS return workbook", order: 6, kind: "render" },
       { step_key: "render_pdf", title: "Rendering filing draft", order: 7, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-02",
+      use_when: [
+        "Drafting a quarterly TDS return (24Q / 26Q / 27Q).",
+        "Validating deductions and deductee PANs before filing.",
+        "Preparing challan-wise summaries for the quarter.",
+      ],
+      do_not_use_when: [
+        "Filing on TRACES or the income-tax portal — Riko drafts only.",
+        "Issuing Form 16A certificates — that's the Batch Form 16A skill.",
+        "Depositing the TDS challan.",
+      ],
+      composes_with: ["Batch Form 16A Issuance"],
+      key_rules: [
+        "Form maps to deduction type: 24Q = salary (sec 192), 26Q = resident non-salary (194 series), 27Q = non-resident.",
+        "Due dates: 31 Jul (Q1), 31 Oct (Q2), 31 Jan (Q3), 31 May (Q4). Surface the deadline on every run.",
+        "PAN must be a valid 10-character format. An invalid or missing PAN attracts 20% deduction under 206AA — flag it, never silently fix.",
+        "Enforce section thresholds: 194C ₹30k single / ₹1L aggregate, 194J ₹30k, 194Q ₹50L purchase YTD.",
+        "Challan summary groups by section + month. Tie deducted against deposited; any gap is flagged.",
+      ],
+      not_supported: [
+        "Filing on TRACES or the income-tax portal.",
+        "Making the challan payment.",
+        "Form 16A issuance (use Batch Form 16A) and lower-deduction certificates under section 197.",
+      ],
+      examples: [
+        {
+          user: "draft Q4 TDS return",
+          riko: "24Q for ₹2.3L across 18 deductees, challan ₹2.3L, due 31 May. One deductee PAN is invalid — flagged on the VALIDATIONS tab (206AA risk) before you file.",
+        },
+        {
+          user: "what about the 194Q threshold?",
+          riko: "Reliance crossed ₹50L of purchases YTD on 18-May. TDS at 0.1% applies from that invoice onward — I've picked it up in the SECTIONS tab.",
+        },
+      ],
+      known_issues: [
+        "PAN-Aadhaar inoperative status isn't checked yet — that would also trigger 206AA higher deduction.",
+        "Lower-deduction certificates (sec 197) aren't modelled; deductions assume the standard rate.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Mostly 194C (contractors) and 194J (professional fees) — expect 26Q.",
+            "One non-resident vendor needs a 27Q; keep it on a separate challan.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "batch-form-16a",

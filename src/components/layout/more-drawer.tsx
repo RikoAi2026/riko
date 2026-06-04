@@ -19,6 +19,7 @@ import {
   Sun,
   Send,
   Upload,
+  GraduationCap,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -31,6 +32,7 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, description: "KPIs, health score, this week" },
   { id: "chat", label: "Chat", icon: MessageSquare, description: "Ask Riko anything" },
   { id: "work", label: "Work", icon: Workflow, description: "Procedures · Jobs · Files" },
+  { id: "knowledge", label: "Skills", icon: GraduationCap, description: "Editable SOPs · how Riko runs each procedure" },
   { id: "clients", label: "Clients", icon: Users, description: "Multi-client portfolio" },
   { id: "entries", label: "Entries", icon: FileSpreadsheet, description: "Tally entries · draft, approve, post" },
   { id: "outstanding", label: "Outstanding", icon: ArrowDownToLine, description: "Receivables & payables" },
