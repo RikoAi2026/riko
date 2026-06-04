@@ -20,6 +20,7 @@ import { JobsKanban } from "../work/jobs-kanban";
 import { FilesView } from "../work/files-view";
 import { JobDetail } from "../work/job-detail";
 import { ProcedureIntakeModal } from "../work/procedure-intake-modal";
+import { KnowledgeScreen } from "./knowledge";
 import { getProcedure } from "@/lib/procedures";
 import {
   findJobAcrossSources,
@@ -37,10 +38,11 @@ function openDeliverable(jobId: string, deliverableKey: string) {
   );
 }
 
-type SubTab = "library" | "jobs" | "files";
+type SubTab = "library" | "skills" | "jobs" | "files";
 
 const SUB_TABS: { id: SubTab; label: string }[] = [
-  { id: "library", label: "Library" },
+  { id: "library", label: "Procedures" },
+  { id: "skills", label: "Skills" },
   { id: "jobs", label: "Jobs" },
   { id: "files", label: "Files" },
 ];
@@ -68,6 +70,18 @@ export function WorkScreen() {
     };
     window.addEventListener("riko:open-job", handler as EventListener);
     return () => window.removeEventListener("riko:open-job", handler as EventListener);
+  }, []);
+
+  // riko:open-skills — Skills merged into this hub. Anything that used
+  // to navigate to the standalone "knowledge" route (e.g. Job detail's
+  // "Edit in Skills") now lands here and we switch to the Skills sub-tab.
+  useEffect(() => {
+    const handler = () => {
+      setActiveJobId(null);
+      setSub("skills");
+    };
+    window.addEventListener("riko:open-skills", handler);
+    return () => window.removeEventListener("riko:open-skills", handler);
   }, []);
 
   const activeJob = activeJobId ? (findJobAcrossSources(activeJobId) ?? null) : null;
@@ -132,6 +146,15 @@ export function WorkScreen() {
           {/* Sub-tab content */}
           {sub === "library" && (
             <LibraryView onStartProcedure={(slug) => setIntakeSlug(slug)} />
+          )}
+          {sub === "skills" && (
+            <KnowledgeScreen
+              onAskRiko={(q) =>
+                window.dispatchEvent(
+                  new CustomEvent("riko:ask-riko", { detail: q }),
+                )
+              }
+            />
           )}
           {sub === "jobs" && <JobsKanban onOpenJob={(id) => setActiveJobId(id)} />}
           {sub === "files" && (

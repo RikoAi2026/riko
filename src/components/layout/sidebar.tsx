@@ -20,7 +20,6 @@ import {
   Sun,
   Send,
   Upload,
-  GraduationCap,
   MoreHorizontal,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
@@ -40,8 +39,7 @@ const navGroups: NavItem[][] = [
     { id: "today", label: "Today", icon: Sun },
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "chat", label: "Chat", icon: MessageSquare },
-    { id: "work", label: "Work", icon: Workflow },
-    { id: "knowledge", label: "Skills", icon: GraduationCap },
+    { id: "work", label: "Library", icon: Workflow },
   ],
   // Operations
   [

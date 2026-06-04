@@ -22,7 +22,6 @@ import { TemplatesScreen as Templates } from "@/components/screens/templates";
 import { UploadTemplatesScreen as UploadTemplates } from "@/components/screens/upload-templates";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
-import { KnowledgeScreen } from "@/components/screens/knowledge";
 import { TodayScreen as Today } from "@/components/screens/today";
 import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
@@ -78,9 +77,18 @@ export default function Home() {
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<string>).detail;
-      if (typeof detail === "string") {
-        setTab(detail as TabId);
+      if (typeof detail !== "string") return;
+      // Skills merged into the Work / Library hub — redirect the legacy
+      // "knowledge" route to Work and open its Skills sub-tab.
+      if (detail === "knowledge") {
+        setTab("work");
+        window.setTimeout(
+          () => window.dispatchEvent(new CustomEvent("riko:open-skills")),
+          80,
+        );
+        return;
       }
+      setTab(detail as TabId);
     };
     window.addEventListener("riko:navigate", handler as EventListener);
     return () => window.removeEventListener("riko:navigate", handler as EventListener);
@@ -217,7 +225,6 @@ export default function Home() {
               {tab === "today" && <Today onAskRiko={askRiko} />}
               {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}
               {tab === "work" && <Work />}
-              {tab === "knowledge" && <KnowledgeScreen onAskRiko={askRiko} />}
               {tab === "clients" && <Clients />}
               {tab === "gst" && <Gst />}
               {tab === "tds" && <Tds />}

@@ -15,7 +15,6 @@ import {
   Users,
   Workflow,
   Sun,
-  GraduationCap,
   type LucideIcon,
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
@@ -30,8 +29,7 @@ const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
   today: { label: "Today", icon: Sun },
   dashboard: { label: "Dashboard", icon: LayoutDashboard },
   chat: { label: "Chat", icon: MessageSquare },
-  work: { label: "Work", icon: Workflow },
-  knowledge: { label: "Skills", icon: GraduationCap },
+  work: { label: "Library", icon: Workflow },
   outstanding: { label: "AR/AP", icon: ArrowDownToLine },
   reports: { label: "Reports", icon: FileText },
   entries: { label: "Entries", icon: FileSpreadsheet },

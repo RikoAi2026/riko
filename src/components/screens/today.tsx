@@ -166,6 +166,21 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
             <span style={{ color: "var(--orange)" }}>Health 48</span>
             <span style={{ color: "var(--text-4)" }}> · runway 24 days</span>
           </p>
+          {/* Drill-in to the deep analytical view. Today is the home;
+              the full dashboard (KPIs, causal chain, ratios) is one
+              click away rather than a competing second home screen. */}
+          <button
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("riko:navigate", { detail: "dashboard" }),
+              )
+            }
+            className="inline-flex items-center gap-1 mt-2.5 text-[11.5px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+            style={{ color: "var(--green)" }}
+          >
+            Open full dashboard
+            <ArrowRight size={12} />
+          </button>
         </div>
         <div style={{ color: "var(--text-1)", flexShrink: 0 }}>
           <RikoMark size={44} mode="idle" />
