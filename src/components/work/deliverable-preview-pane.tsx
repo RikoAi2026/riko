@@ -28,6 +28,19 @@ import {
   Share2,
   Database,
   Pencil,
+  Bold,
+  Italic,
+  Underline,
+  Palette,
+  Highlighter,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  List,
+  ListOrdered,
+  RemoveFormatting,
+  ChevronDown,
+  type LucideIcon,
 } from "lucide-react";
 import { StatCardRow } from "@/components/ui/stat-card";
 import { ReasoningEntryCard } from "@/components/entries/reasoning-entry-card";
@@ -64,6 +77,262 @@ const EDITABLE_RING: React.CSSProperties = {
   outlineOffset: -2,
   cursor: "text",
 };
+
+/* ───────────────────────────────────────────────────────────────
+   Formatting toolbar for the inline editor.
+
+   The preview's editable regions are plain contentEditable, so by
+   default a user can only retype text. This toolbar gives the real
+   thing — bold / colour / font / size / alignment / lists — using the
+   browser's built-in rich-text editing. It's a mockup-grade editor:
+   execCommand is deprecated but universally supported and needs no
+   library, which suits a UX prototype. Every control uses
+   onMouseDown→preventDefault so pressing a button doesn't collapse the
+   text selection in the editable region it's formatting.
+   ─────────────────────────────────────────────────────────────── */
+function applyFormat(cmd: string, value?: string) {
+  try {
+    // styleWithCSS makes colour / size apply as inline CSS (cleaner,
+    // theme-friendly) rather than legacy <font> tags.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    document.execCommand("styleWithCSS", false, "true");
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    document.execCommand(cmd, false, value);
+  } catch {
+    /* best-effort in this mock editor */
+  }
+}
+
+const TEXT_COLORS: { label: string; value: string }[] = [
+  { label: "Ink", value: "#0B1F12" },
+  { label: "Green", value: "#16A34A" },
+  { label: "Red", value: "#DC2626" },
+  { label: "Blue", value: "#2563EB" },
+  { label: "Amber", value: "#F59E0B" },
+  { label: "Muted", value: "#6B7280" },
+];
+
+const FONT_OPTIONS: { label: string; value: string }[] = [
+  { label: "Sans (Inter)", value: "Inter, sans-serif" },
+  { label: "Display (Space Grotesk)", value: "'Space Grotesk', sans-serif" },
+  { label: "Mono (JetBrains)", value: "'JetBrains Mono', monospace" },
+  { label: "Serif", value: "Georgia, 'Times New Roman', serif" },
+];
+
+const SIZE_OPTIONS: { label: string; value: string }[] = [
+  { label: "Small", value: "2" },
+  { label: "Normal", value: "3" },
+  { label: "Large", value: "5" },
+  { label: "Heading", value: "6" },
+];
+
+function ToolBtn({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className="p-1.5 rounded-md cursor-pointer flex-shrink-0 transition-colors"
+      style={{ color: "var(--text-2)" }}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+    >
+      <Icon size={14} />
+    </button>
+  );
+}
+
+function ToolDivider() {
+  return (
+    <div
+      className="w-px h-5 mx-1 flex-shrink-0"
+      style={{ background: "var(--border)" }}
+    />
+  );
+}
+
+/** A compact text-triggered dropdown (Font / Size). Each option is a
+ *  button that preserves the selection and runs a format command. */
+function ToolMenu({
+  label,
+  options,
+  onPick,
+}: {
+  label: string;
+  options: { label: string; value: string }[];
+  onPick: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative flex-shrink-0">
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((o) => !o)}
+        title={label}
+        className="flex items-center gap-0.5 px-1.5 py-1 rounded-md cursor-pointer transition-colors"
+        style={{ color: "var(--text-2)" }}
+        onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+        onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+      >
+        <span className="text-[11px] font-medium">{label}</span>
+        <ChevronDown size={11} />
+      </button>
+      {open && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setOpen(false);
+            }}
+          />
+          <div
+            className="absolute left-0 top-full mt-1 z-50 py-1 rounded-lg min-w-[160px]"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border)",
+              boxShadow: "0 10px 28px rgba(0,0,0,0.18)",
+            }}
+          >
+            {options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onPick(o.value);
+                  setOpen(false);
+                }}
+                className="block w-full text-left px-3 py-1.5 text-[12px] cursor-pointer transition-colors"
+                style={{ color: "var(--text-2)" }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function EditToolbar() {
+  const [colorOpen, setColorOpen] = useState(false);
+  return (
+    <div
+      className="flex items-center gap-0.5 px-3 py-1.5 flex-shrink-0 overflow-x-auto"
+      style={{
+        borderBottom: "1px solid var(--border)",
+        background: "var(--bg-secondary)",
+      }}
+    >
+      <ToolBtn icon={Bold} label="Bold" onClick={() => applyFormat("bold")} />
+      <ToolBtn icon={Italic} label="Italic" onClick={() => applyFormat("italic")} />
+      <ToolBtn
+        icon={Underline}
+        label="Underline"
+        onClick={() => applyFormat("underline")}
+      />
+      <ToolDivider />
+      <ToolMenu label="Font" options={FONT_OPTIONS} onPick={(v) => applyFormat("fontName", v)} />
+      <ToolMenu label="Size" options={SIZE_OPTIONS} onPick={(v) => applyFormat("fontSize", v)} />
+      <ToolDivider />
+      {/* Text colour */}
+      <div className="relative flex-shrink-0">
+        <ToolBtn
+          icon={Palette}
+          label="Text colour"
+          onClick={() => setColorOpen((o) => !o)}
+        />
+        {colorOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setColorOpen(false);
+              }}
+            />
+            <div
+              className="absolute left-0 top-full mt-1 z-50 flex gap-1.5 p-2 rounded-lg"
+              style={{
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+                boxShadow: "0 10px 28px rgba(0,0,0,0.18)",
+              }}
+            >
+              {TEXT_COLORS.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  title={c.label}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    applyFormat("foreColor", c.value);
+                    setColorOpen(false);
+                  }}
+                  className="w-5 h-5 rounded-full cursor-pointer"
+                  style={{ background: c.value, border: "1px solid var(--border)" }}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+      <ToolBtn
+        icon={Highlighter}
+        label="Highlight"
+        onClick={() => applyFormat("hiliteColor", "#FEF08A")}
+      />
+      <ToolDivider />
+      <ToolBtn
+        icon={AlignLeft}
+        label="Align left"
+        onClick={() => applyFormat("justifyLeft")}
+      />
+      <ToolBtn
+        icon={AlignCenter}
+        label="Align center"
+        onClick={() => applyFormat("justifyCenter")}
+      />
+      <ToolBtn
+        icon={AlignRight}
+        label="Align right"
+        onClick={() => applyFormat("justifyRight")}
+      />
+      <ToolDivider />
+      <ToolBtn
+        icon={List}
+        label="Bulleted list"
+        onClick={() => applyFormat("insertUnorderedList")}
+      />
+      <ToolBtn
+        icon={ListOrdered}
+        label="Numbered list"
+        onClick={() => applyFormat("insertOrderedList")}
+      />
+      <ToolDivider />
+      <ToolBtn
+        icon={RemoveFormatting}
+        label="Clear formatting"
+        onClick={() => applyFormat("removeFormat")}
+      />
+    </div>
+  );
+}
 
 /* Deliverables that contain entries/vouchers Riko can write back to
    Tally get a "Post to Tally" action (Riko's equivalent of Ramp's "Post
@@ -224,6 +493,9 @@ export function DeliverablePreviewPane({
                 </button>
               </div>
             </header>
+
+            {/* Formatting toolbar — only in edit mode */}
+            {editing && <EditToolbar />}
 
             {/* Body — workbook table or memo preview */}
             <EditModeContext.Provider value={editing}>
