@@ -26,6 +26,7 @@ import {
   Cloud,
   Check,
   Share2,
+  Database,
 } from "lucide-react";
 import { StatCardRow } from "@/components/ui/stat-card";
 import { ReasoningEntryCard } from "@/components/entries/reasoning-entry-card";
@@ -45,6 +46,20 @@ interface DeliverablePreviewPaneProps {
   onClose: () => void;
 }
 
+/* Deliverables that contain entries/vouchers Riko can write back to
+   Tally get a "Post to Tally" action (Riko's equivalent of Ramp's "Post
+   to QuickBooks"). Write-back is read-only today, so the action is a
+   labelled preview. Other outputs (an MIS pack, a dunning memo) have
+   nothing to post, so the button doesn't show. */
+const POSTABLE_SLUGS = new Set<string>([
+  "bank-recon",
+  "voucher-proposal",
+  "quick-post-adjustments",
+  "spreadsheet-import",
+  "bank-statement-import",
+  "bulk-invoice-extraction",
+]);
+
 export function DeliverablePreviewPane({
   jobId,
   deliverableKey,
@@ -54,6 +69,8 @@ export function DeliverablePreviewPane({
   const deliverable =
     job?.deliverables.find((d) => d.key === deliverableKey) ?? null;
   const open = !!(job && deliverable);
+  const postable =
+    !!job && !!deliverable && deliverable.type === "xlsx" && POSTABLE_SLUGS.has(job.procedure_slug);
 
   return (
     <AnimatePresence>
@@ -128,9 +145,9 @@ export function DeliverablePreviewPane({
                   onClick={() => paneToast(`Search inside ${deliverable.filename}`)}
                 />
                 <PreviewIconBtn
-                  icon={ExternalLink}
-                  label="Open in Excel / Google Sheets"
-                  onClick={() => paneToast(`Opening ${deliverable.filename} in Google Sheets`)}
+                  icon={Share2}
+                  label="Share via WhatsApp"
+                  onClick={() => paneToast(`Sharing ${deliverable.filename} via WhatsApp`)}
                 />
                 <PreviewIconBtn
                   icon={Maximize2}
@@ -157,8 +174,9 @@ export function DeliverablePreviewPane({
               )}
             </div>
 
-            {/* Export footer — Save to Drive / Download / Share */}
-            <PreviewActionBar deliverable={deliverable} />
+            {/* Export footer — Open in Sheets / Save to Drive / Download,
+                + Post to Tally where the output has entries to post. */}
+            <PreviewActionBar deliverable={deliverable} postable={postable} />
           </motion.aside>
         </>
       )}
@@ -199,8 +217,15 @@ function paneToast(msg: string) {
 /* Ramp-style export footer — the output isn't just a preview, it's a
    finished artifact you can save to Drive, download, or share. Mockup:
    actions fire a toast; "Save to Drive" flips to a synced state. */
-function PreviewActionBar({ deliverable }: { deliverable: JobDeliverable }) {
+function PreviewActionBar({
+  deliverable,
+  postable,
+}: {
+  deliverable: JobDeliverable;
+  postable: boolean;
+}) {
   const [saved, setSaved] = useState(false);
+  const [posted, setPosted] = useState(false);
   const ext = deliverable.type.toUpperCase();
 
   const handleSave = () => {
@@ -212,13 +237,27 @@ function PreviewActionBar({ deliverable }: { deliverable: JobDeliverable }) {
     paneToast(`Saved ${deliverable.filename} to Google Drive · Riko Exports`);
   };
 
+  const handlePost = () => {
+    if (posted) {
+      paneToast("Already staged for Tally — write-back is a preview today");
+      return;
+    }
+    setPosted(true);
+    paneToast("Staged for Tally · write-back is a labelled preview, pending approval");
+  };
+
   return (
     <div
       className="flex items-center justify-between gap-2 px-4 py-2.5 flex-shrink-0"
       style={{ borderTop: "1px solid var(--border)", background: "var(--bg-secondary)" }}
     >
       <span className="text-[10.5px] flex items-center gap-1.5 min-w-0" style={{ color: "var(--text-4)" }}>
-        {saved ? (
+        {posted ? (
+          <>
+            <Check size={12} style={{ color: "var(--green)", flexShrink: 0 }} />
+            <span className="truncate">Staged for Tally · pending approval (preview)</span>
+          </>
+        ) : saved ? (
           <>
             <Check size={12} style={{ color: "var(--green)", flexShrink: 0 }} />
             <span className="truncate">Synced to Google Drive · Riko Exports</span>
@@ -230,18 +269,20 @@ function PreviewActionBar({ deliverable }: { deliverable: JobDeliverable }) {
         )}
       </span>
       <div className="flex items-center gap-1.5 flex-shrink-0">
+        {/* Open in Google Sheets — the live-sheet connection */}
         <button
-          onClick={() => paneToast(`Sharing ${deliverable.filename} via WhatsApp`)}
+          onClick={() => paneToast(`Opening ${deliverable.filename} in Google Sheets`)}
           className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
           style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
-          title="Share via WhatsApp"
+          title="Open the live sheet in Google Sheets"
         >
-          <Share2 size={13} />
-          <span className="hidden sm:inline">Share</span>
+          <ExternalLink size={13} />
+          <span className="hidden sm:inline">Open in Sheets</span>
         </button>
+        {/* Save to Google Drive */}
         <button
           onClick={handleSave}
-          className="flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+          className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
           style={{
             color: saved ? "var(--green)" : "var(--text-2)",
             border: `1px solid ${saved ? "color-mix(in srgb, var(--green) 40%, transparent)" : "var(--border)"}`,
@@ -249,16 +290,43 @@ function PreviewActionBar({ deliverable }: { deliverable: JobDeliverable }) {
           }}
         >
           {saved ? <Check size={13} /> : <Cloud size={13} />}
-          {saved ? "Saved to Drive" : "Save to Google Drive"}
+          <span className="hidden sm:inline">{saved ? "Saved" : "Save to Drive"}</span>
         </button>
+        {/* Download — visually primary only when there's nothing to post */}
         <button
           onClick={() => paneToast(`Downloading ${deliverable.filename}`)}
-          className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
-          style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}
+          className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+          style={
+            postable
+              ? { color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }
+              : { background: "var(--text-1)", color: "var(--bg-surface)" }
+          }
         >
           <Download size={13} />
           Download
         </button>
+        {/* Post to Tally — only where the output carries entries to post.
+            Honest: write-back is read-only-today, so this stages a
+            preview and respects maker != checker. */}
+        {postable && (
+          <button
+            onClick={handlePost}
+            className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+            style={
+              posted
+                ? {
+                    color: "var(--green)",
+                    border: "1px solid color-mix(in srgb, var(--green) 40%, transparent)",
+                    background: "color-mix(in srgb, var(--green) 10%, transparent)",
+                  }
+                : { background: "var(--green)", color: "#fff" }
+            }
+            title="Write these entries back to Tally (preview — maker stages, checker posts)"
+          >
+            {posted ? <Check size={13} /> : <Database size={13} />}
+            {posted ? "Staged for Tally" : "Post to Tally"}
+          </button>
+        )}
       </div>
     </div>
   );
