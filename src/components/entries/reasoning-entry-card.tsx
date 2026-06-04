@@ -35,6 +35,9 @@ export interface ReasoningEntryCardProps {
   voucherNo?: string;
   /** RBAC gate. When false, Post is disabled (needs approval first). */
   canPost?: boolean;
+  /** Called when Post is confirmed — in place of the default toast.
+   *  Used to stage a pending Entry for review (post -> Entries queue). */
+  onPost?: () => void;
   defaultOpen?: boolean;
 }
 
@@ -54,6 +57,7 @@ export function ReasoningEntryCard({
   status = "draft",
   voucherNo,
   canPost = true,
+  onPost,
   defaultOpen = false,
 }: ReasoningEntryCardProps) {
   const [open, setOpen] = useState(defaultOpen);
@@ -167,7 +171,8 @@ export function ReasoningEntryCard({
                     window.setTimeout(() => {
                       setPosting(false);
                       setPosted(true);
-                      toast(`Posted ${voucherNo ?? "voucher"} to Tally`);
+                      if (onPost) onPost();
+                      else toast(`Posted ${voucherNo ?? "voucher"} to Tally`);
                     }, 700);
                   }}
                   disabled={!canPost || posting}

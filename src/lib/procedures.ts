@@ -2819,6 +2819,47 @@ export const JOBS: Job[] = [
       { step_key: "render", title: "Rendering batch extraction workbook", state: "done" },
     ],
   },
+  // Standing voucher-proposal artifact so the chat→draft→review→post
+  // loop is demoable from the board without re-running chat. Opening
+  // its deliverable shows the PROPOSED VOUCHERS sheet (balanced Dr/Cr +
+  // gated Post-to-Tally that stages each into the Entries queue).
+  {
+    id: "job-025",
+    procedure_slug: "voucher-proposal",
+    procedure_name: "Voucher Proposal from Documents",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "25m ago",
+    triggered_by: "user",
+    period: "May 2026",
+    preview:
+      "4 vouchers drafted from this week's bills + bank feed · review-only, nothing posted to Tally yet.",
+    deliverables: [
+      { key: "proposal_batch", label: "Voucher Proposal Batch", filename: "Bandra-Soap-Voucher-Proposals-May-2026.xlsx", type: "xlsx", size_kb: 96 },
+    ],
+    summary_paragraph:
+      "Read 4 source documents (1 supplier bill, 1 marketplace settlement, 1 card auto-debit, 1 bank charge) and drafted the matching Tally vouchers with balanced Dr/Cr. Each is review-only: Post to Tally stages it into the Entries queue routed to the right approver by amount. Nothing is written to Tally — write-back is a labelled preview today.",
+    key_results: [
+      { label: "Vouchers drafted", value: "4" },
+      { label: "Total value", value: "₹18.96L" },
+      { label: "ITC eligible", value: "₹1.90L (Patel Traders bill)" },
+      { label: "Above your post limit", value: "1 (Purchase ₹12.4L → admin)" },
+    ],
+    assumptions: [
+      "Voucher type was inferred per document: supplier bill → Purchase, marketplace settlement with UTR match → Receipt, card auto-debit → Payment, bank service charge → Journal.",
+      "GST was split into Input CGST/SGST only where the GSTIN matched the party master and the bill was ITC-eligible. The Klaviyo card payment is an import of service — I flagged it but didn't auto-add RCM.",
+      "Party ledgers were matched against the Tally master. Patel Traders, Nykaa and HDFC matched exactly; no new ledgers were created.",
+      "Posting stages each voucher for review by the correct approver (amount-based). I'm the maker (junior-accounts), so I can't approve my own drafts — maker ≠ checker.",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "ocr", title: "OCR + structured field extraction", state: "done", reasoning: "4 documents read. Avg field confidence 0.96. Patel Traders bill INV-2026-04-122 and the HDFC charge line both above 0.95." },
+      { step_key: "classify", title: "Classifying voucher type", state: "done", reasoning: "Purchase / Receipt / Payment / Journal assigned by document signature + ledger pattern." },
+      { step_key: "match_party", title: "Matching party ledger", state: "done", reasoning: "3 of 4 parties matched the Tally master exactly; the bank charge is a self-ledger Journal, no party." },
+      { step_key: "draft", title: "Drafting voucher proposals", state: "done", reasoning: "4 balanced vouchers drafted. Each Dr total ties to its Cr total to the rupee." },
+      { step_key: "render", title: "Rendering review batch", state: "done" },
+    ],
+  },
 ];
 
 /* ─────────────────────────────────────────────────────────────

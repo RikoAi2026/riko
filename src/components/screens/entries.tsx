@@ -49,6 +49,7 @@ import {
   AgentInResidence,
   type AgentInResidenceConfig,
 } from "@/components/screens-shared/agent-in-residence";
+import { usePendingEntries } from "@/lib/use-pending-entries";
 
 /* ── Format money compactly ─────────────────────────────────── */
 function fmt(v: number): string {
@@ -100,9 +101,16 @@ export function EntriesScreen() {
   const [showUpload, setShowUpload] = useState(false);
   const [newEntryOpen, setNewEntryOpen] = useState(false);
 
+  // Entries Riko staged from chat (Post to Tally) sit ahead of the
+  // static seed, so a freshly-posted voucher shows up in the right
+  // approver's queue. Nothing is written to Tally — these are pending
+  // review (maker ≠ checker carried on createdByRole).
+  const pending = usePendingEntries();
+  const allEntries = useMemo(() => [...pending, ...ENTRIES], [pending.length]);
+
   /* ── Filter entries by tab + type + source + search ────────── */
   const filteredEntries = useMemo(() => {
-    return ENTRIES.filter((e) => {
+    return allEntries.filter((e) => {
       if (activeTab !== "all" && e.state !== activeTab) return false;
       if (typeFilter !== "all" && e.type !== typeFilter) return false;
       if (sourceFilter !== "all" && e.source !== sourceFilter) return false;
@@ -113,12 +121,12 @@ export function EntriesScreen() {
       }
       return true;
     });
-  }, [activeTab, typeFilter, sourceFilter, search]);
+  }, [allEntries, activeTab, typeFilter, sourceFilter, search]);
 
   /* ── My approval queue: pending entries I can approve ─────── */
   const myApprovalQueue = useMemo(
     () =>
-      ENTRIES.filter(
+      allEntries.filter(
         (e) =>
           e.state === "pending" &&
           canApproveAmount(role, e.amount) &&
@@ -126,28 +134,30 @@ export function EntriesScreen() {
           // Maker ≠ Checker: can't approve your own drafts
           e.createdByRole !== role,
       ),
-    [role],
+    [allEntries, role],
   );
 
   /* ── Tab counts for badge display ──────────────────────────── */
   const tabCounts = useMemo(
     () => ({
-      all: ENTRIES.length,
-      pending: ENTRIES.filter((e) => e.state === "pending").length,
-      draft: ENTRIES.filter((e) => e.state === "draft").length,
-      approved: ENTRIES.filter((e) => e.state === "approved").length,
-      posted: ENTRIES.filter((e) => e.state === "posted").length,
-      rejected: ENTRIES.filter((e) => e.state === "rejected").length,
+      all: allEntries.length,
+      pending: allEntries.filter((e) => e.state === "pending").length,
+      draft: allEntries.filter((e) => e.state === "draft").length,
+      approved: allEntries.filter((e) => e.state === "approved").length,
+      posted: allEntries.filter((e) => e.state === "posted").length,
+      rejected: allEntries.filter((e) => e.state === "rejected").length,
     }),
-    [],
+    [allEntries],
   );
 
-  const selected = selectedId ? ENTRIES.find((e) => e.id === selectedId) ?? null : null;
+  const selected = selectedId
+    ? allEntries.find((e) => e.id === selectedId) ?? null
+    : null;
 
   /* ── Summary stat cards — money + counts at a glance, each a shortcut
      to its tab. Awaiting-approval leads (yellow when there's a queue). */
   const sumAmt = (arr: Entry[]) => arr.reduce((s, e) => s + e.amount, 0);
-  const postedEntries = ENTRIES.filter((e) => e.state === "posted");
+  const postedEntries = allEntries.filter((e) => e.state === "posted");
   const statCards: {
     label: string;
     value: string;

@@ -53,7 +53,12 @@ import {
   getProcedure,
 } from "@/lib/procedures";
 import { useRbac } from "@/lib/rbac-context";
-import { canEntryAction, canApproveAmount } from "@/lib/rbac";
+import {
+  canEntryAction,
+  canApproveAmount,
+  requiredApproverForAmount,
+} from "@/lib/rbac";
+import { addPendingEntry } from "@/lib/use-pending-entries";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
 
 interface DeliverablePreviewPaneProps {
@@ -511,8 +516,15 @@ export function DeliverablePreviewPane({
             </EditModeContext.Provider>
 
             {/* Export footer — Open in Sheets / Save to Drive / Download,
-                + Post to Tally where the output has entries to post. */}
-            <PreviewActionBar deliverable={deliverable} postable={postable} />
+                + Post to Tally where the output has entries to post. The
+                voucher-proposal sheet carries its own per-card Post +
+                "Post all" (which stage to the Entries queue), so the
+                footer's generic Post is suppressed there to keep one
+                clear, non-contradictory post path. */}
+            <PreviewActionBar
+              deliverable={deliverable}
+              postable={postable && job?.procedure_slug !== "voucher-proposal"}
+            />
           </motion.aside>
         </>
       )}
@@ -2206,6 +2218,54 @@ function ProposedVouchersSheet() {
     canEntryAction(role, voucherType(v.title), "post") &&
     canApproveAmount(role, voucherAmount(v.impact));
 
+  // Posting stages the voucher as a PENDING Entry for review — it does
+  // NOT write to Tally (read-only today). Riko is the maker
+  // (junior-accounts tier); the entry routes to the right approver by
+  // amount, so the correct person sees it in their Entries queue.
+  const partyFromTitle = (t: string) => t.split("·").pop()?.trim() || t;
+  const approverLabel = (a: string) =>
+    a === "any"
+      ? "any approver"
+      : a === "accounts-head"
+        ? "accounts head"
+        : a === "admin"
+          ? "admin / owner"
+          : "accounts";
+  const stageEntry = (v: {
+    id: string;
+    title: string;
+    why: string;
+    impact: LedgerImpact[];
+  }) => {
+    const amount = voucherAmount(v.impact);
+    const approver = requiredApproverForAmount(amount);
+    const now = new Date().toISOString();
+    addPendingEntry({
+      id: `e-chat-${Date.now()}-${v.id}`,
+      type: voucherType(v.title),
+      state: "pending",
+      amount,
+      partyName: partyFromTitle(v.title),
+      particulars: v.why,
+      createdBy: "Riko · agent",
+      createdByRole: "junior-accounts",
+      createdAt: now,
+      source: "chat",
+      date: now,
+      ledgerImpact: v.impact,
+      requiredApprover: approver,
+      history: [
+        {
+          at: now,
+          actor: "Riko · agent",
+          actorRole: "junior-accounts",
+          action: "Drafted by Riko · staged for your review",
+        },
+      ],
+    });
+    return approver;
+  };
+
   const vouchers: {
     id: string;
     title: string;
@@ -2268,6 +2328,12 @@ function ProposedVouchersSheet() {
             impact={v.impact}
             voucherNo={v.id}
             canPost={canPostVoucher(v)}
+            onPost={() => {
+              const a = stageEntry(v);
+              paneToast(
+                `Posted ${v.id} to Entries · awaiting ${approverLabel(a)} review`,
+              );
+            }}
             defaultOpen={i === 0}
           />
         ))}
@@ -2286,14 +2352,13 @@ function ProposedVouchersSheet() {
         </span>
         <button
           disabled={!canPostAll}
-          onClick={() =>
-            canPostAll &&
-            window.dispatchEvent(
-              new CustomEvent("riko:toast", {
-                detail: "Staged 4 vouchers for Tally · pending approval (preview)",
-              }),
-            )
-          }
+          onClick={() => {
+            if (!canPostAll) return;
+            vouchers.forEach(stageEntry);
+            paneToast(
+              `Staged ${vouchers.length} vouchers in Entries · routed to the right approver for review`,
+            );
+          }}
           className="text-[11px] font-semibold px-3 py-1.5 rounded cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           style={{ background: "var(--green)", color: "white" }}
           title={canPostAll ? "Stage all 4 for Tally" : "Needs a higher approval level"}
