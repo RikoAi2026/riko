@@ -2188,14 +2188,18 @@ function ProposedVouchersSheet() {
   const { role } = useRbac();
   const voucherType = (
     title: string,
-  ): "receipt" | "payment" | "journal" | "contra" =>
-    /receipt/i.test(title)
-      ? "receipt"
-      : /payment/i.test(title)
-        ? "payment"
-        : /contra/i.test(title)
-          ? "contra"
-          : "journal";
+  ): "purchase" | "sales" | "receipt" | "payment" | "journal" | "contra" =>
+    /purchase/i.test(title)
+      ? "purchase"
+      : /sales/i.test(title)
+        ? "sales"
+        : /receipt/i.test(title)
+          ? "receipt"
+          : /payment/i.test(title)
+            ? "payment"
+            : /contra/i.test(title)
+              ? "contra"
+              : "journal";
   const voucherAmount = (impact: LedgerImpact[]) =>
     impact.reduce((s, l) => s + (l.debit ?? 0), 0);
   const canPostVoucher = (v: { title: string; impact: LedgerImpact[] }) =>
@@ -2210,6 +2214,17 @@ function ProposedVouchersSheet() {
   }[] = [
     {
       id: "V-PROP-001",
+      title: "Purchase voucher · Patel Traders Pvt Ltd",
+      why: "Bill INV-2026-04-122 · OCR 0.96 · ITC eligible · GSTIN matched",
+      impact: [
+        { ledger: "Purchases — Raw Material", debit: 1050848 },
+        { ledger: "Input CGST 9%", debit: 94576 },
+        { ledger: "Input SGST 9%", debit: 94576 },
+        { ledger: "Patel Traders Pvt Ltd (Creditors)", credit: 1240000 },
+      ],
+    },
+    {
+      id: "V-PROP-002",
       title: "Receipt voucher · Nykaa E-Retail",
       why: "INV-1204 settlement · UTR matched on the HDFC feed",
       impact: [
@@ -2218,7 +2233,7 @@ function ProposedVouchersSheet() {
       ],
     },
     {
-      id: "V-PROP-002",
+      id: "V-PROP-003",
       title: "Payment voucher · Klaviyo",
       why: "May subscription · auto-debit on card",
       impact: [
@@ -2227,21 +2242,13 @@ function ProposedVouchersSheet() {
       ],
     },
     {
-      id: "V-PROP-003",
+      id: "V-PROP-004",
       title: "Journal voucher · Bank Charges",
-      why: "HDFC service charge for May",
+      why: "HDFC service charge for May · GST split into ITC",
       impact: [
         { ledger: "Bank Charges", debit: 620 },
-        { ledger: "HDFC Bank", credit: 620 },
-      ],
-    },
-    {
-      id: "V-PROP-004",
-      title: "Journal voucher · GST on Bank Charges",
-      why: "GST on the HDFC charge · ITC eligible",
-      impact: [
-        { ledger: "Input CGST + SGST", debit: 125 },
-        { ledger: "HDFC Bank", credit: 125 },
+        { ledger: "Input CGST + SGST", debit: 112 },
+        { ledger: "HDFC Bank", credit: 732 },
       ],
     },
   ];

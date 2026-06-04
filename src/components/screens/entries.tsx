@@ -45,6 +45,10 @@ import { canApproveAmount, canEntryAction } from "@/lib/rbac";
 import { EntryDetail } from "@/components/ui/entry-detail";
 import { OcrUpload } from "@/components/ui/ocr-upload";
 import { StatCard } from "@/components/ui/stat-card";
+import {
+  AgentInResidence,
+  type AgentInResidenceConfig,
+} from "@/components/screens-shared/agent-in-residence";
 
 /* ── Format money compactly ─────────────────────────────────── */
 function fmt(v: number): string {
@@ -63,6 +67,28 @@ const TABS: { key: EntryState | "all"; label: string; icon: typeof FileText }[] 
   { key: "posted", label: "Posted", icon: CheckCircle2 },
   { key: "rejected", label: "Rejected", icon: XCircle },
 ];
+
+/* Entries agent — the operational agent that lives on this screen. Most
+   actions here post to Tally, so the agent's job is to read documents /
+   bank feed / spreadsheets and draft the balanced voucher for review.
+   Collapsed to a one-line summary by default (maxProposals 2), matching
+   every other operational screen. Each proposal carries a procedure_slug
+   so its "Run procedure" CTA launches the full draft -> review -> post
+   workflow through chat. */
+const ENTRIES_AGENT_CONFIG: AgentInResidenceConfig = {
+  header: {
+    icon: FileText,
+    title: "Entries agent",
+    subtitle:
+      "Reads your bills, bank feed and spreadsheets · drafts the voucher with a balanced Dr/Cr so you just review and post.",
+  },
+  proposalIds: ["p-ent-001", "p-ent-003", "p-ent-002", "p-wb-001"],
+  procedureSlugs: [
+    "voucher-proposal",
+    "bank-statement-import",
+    "spreadsheet-import",
+  ],
+};
 
 export function EntriesScreen() {
   const { role } = useRbac();
@@ -238,6 +264,9 @@ export function EntriesScreen() {
           </button>
         ))}
       </div>
+
+      {/* Entries agent — collapsed one-line summary by default */}
+      <AgentInResidence config={ENTRIES_AGENT_CONFIG} />
 
       {/* State tabs */}
       <div

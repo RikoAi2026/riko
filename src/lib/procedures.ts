@@ -725,7 +725,21 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
     ],
     output_schema: [
-      { key: "proposal_batch", label: "Voucher Proposal Batch", type: "xlsx" },
+      {
+        key: "proposal_batch",
+        label: "Voucher Proposal Batch",
+        type: "xlsx",
+        // Lands the deliverable directly on PROPOSED VOUCHERS so the
+        // preview pane shows the drafted purchase/receipt vouchers
+        // (balanced Dr/Cr) with the gated Post-to-Tally footer.
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "PROPOSED VOUCHERS", color_group: "purple", order: 2, sheet_purpose: "primary_statement" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 3, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [
       { step_key: "ocr", title: "OCR + structured field extraction", order: 1, kind: "compute" },
