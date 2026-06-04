@@ -429,7 +429,7 @@ export function ProcedureIntakeWizard({
                   )}
                   {isSummary ? (
                     <button
-                      onClick={onConfirm}
+                      onClick={confirmRun}
                       className="flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                       style={{ background: "var(--green)", color: "#fff" }}
                     >
