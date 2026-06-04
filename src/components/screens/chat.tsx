@@ -651,6 +651,9 @@ function ThinkingRow({
   intent: Intent;
   durationMs: number;
 }) {
+  // A no-output fallback ("I didn't quite catch that") isn't a produced
+  // result — don't stamp it with "Analyzed in Xs" / "Generated ·" chrome.
+  if (intent === "unknown") return null;
   return (
     <div className="ml-9 mb-2 flex items-center gap-2 flex-wrap">
       <ThinkingChip durationMs={durationMs} reasoning={INTENT_REASONING[intent]} />
@@ -4523,11 +4526,14 @@ function ResultPanel({
   hasMessages,
   onAsk,
   onNewChat,
+  onClose,
 }: {
   currentIntent: Intent | null;
   hasMessages: boolean;
   onAsk: (q: string) => void;
   onNewChat: () => void;
+  /** Desktop only — collapse the canvas back to a single-column thread. */
+  onClose?: () => void;
 }) {
   const intent = currentIntent;
   const Renderer = intent ? RESULT_RENDERERS[intent] : null;
@@ -4627,6 +4633,17 @@ function ResultPanel({
             <RotateCcw size={11} />
             New chat
           </button>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
+              style={{ color: "var(--text-3)" }}
+              title="Hide result"
+              aria-label="Hide result panel"
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -4969,6 +4986,31 @@ export function ChatScreen({
     return null;
   }, [messages]);
 
+  /* ── On-demand result canvas ──
+     The right canvas is NOT a permanent column. It appears only when the
+     latest answer actually produced a result (a chart / widget / job
+     state), the way Ramp opens a workpaper panel. Conversational or
+     "I didn't catch that" turns leave the thread as a single centered
+     column. The canvas auto-opens on a fresh result and can be dismissed.
+     On mobile there's no canvas — output renders inline in the thread. */
+  const currentHasOutput =
+    currentIntent != null &&
+    currentIntent !== "unknown" &&
+    !!RESULT_RENDERERS[currentIntent];
+  const [canvasDismissed, setCanvasDismissed] = useState(false);
+  const prevIntentRef = useRef<Intent | null>(null);
+  useEffect(() => {
+    if (currentIntent !== prevIntentRef.current) {
+      prevIntentRef.current = currentIntent;
+      // A fresh result re-opens the canvas even if the user had hidden it.
+      if (currentIntent && currentIntent !== "unknown" && RESULT_RENDERERS[currentIntent]) {
+        setCanvasDismissed(false);
+      }
+    }
+  }, [currentIntent]);
+  const canvasVisible = currentHasOutput && !canvasDismissed;
+  const currentLabel = currentIntent ? INTENT_LABELS[currentIntent] : "Result";
+
 
   /* ── Empty state ── */
   if (messages.length === 0) {
@@ -5087,7 +5129,11 @@ export function ChatScreen({
     );
   }
 
-  /* ── Conversation state ── */
+  /* ── Conversation state ──
+     Single centered thread by default. The result canvas (right) is
+     on-demand: it only mounts when the latest answer produced a result,
+     and it's dismissible. When it's closed the thread re-centers. */
+  const threadMax = canvasVisible ? "md:max-w-2xl" : "md:max-w-3xl";
   return (
     <MotionConfig reducedMotion="user">
     <motion.div
@@ -5096,9 +5142,10 @@ export function ChatScreen({
       transition={{ duration: 0.3 }}
       className="flex flex-1 w-full"
     >
-      {/* Left — conversation */}
+      {/* Thread — single column, content centered. Right border only
+          appears when the canvas is open. */}
       <div
-        className="flex flex-col flex-1 md:w-[45%] md:flex-none md:border-r min-w-0"
+        className={`flex flex-col flex-1 min-w-0 ${canvasVisible ? "md:border-r" : ""}`}
         style={{ borderColor: "var(--border)" }}
       >
         <div
@@ -5110,58 +5157,85 @@ export function ChatScreen({
           // underneath the fixed InputBar (see InputBar comment).
           className="flex-1 overflow-y-auto px-4 pt-4 pb-[140px] md:pb-4"
         >
-          {messages.map((m) => {
-            if (m.role === "user") {
-              return <UserBubble key={m.id} text={m.text} attachment={m.attachment} />;
-            }
-            // Procedure runs render their own widget. Skip the thinking
-            // chip + analytical exchange renderer — the widget is the
-            // whole response.
-            if (m.intent === "run-procedure" && m.procedureSpec) {
+          <div className={`mx-auto w-full ${threadMax}`}>
+            {messages.map((m) => {
+              if (m.role === "user") {
+                return <UserBubble key={m.id} text={m.text} attachment={m.attachment} />;
+              }
+              // Procedure runs render their own widget. Skip the thinking
+              // chip + analytical exchange renderer — the widget is the
+              // whole response.
+              if (m.intent === "run-procedure" && m.procedureSpec) {
+                return (
+                  <RikoMsg key={m.id}>
+                    <ChatProcedureLaunch spec={m.procedureSpec} />
+                  </RikoMsg>
+                );
+              }
+              const Renderer = EXCHANGE_RENDERERS[m.intent];
               return (
-                <RikoMsg key={m.id}>
-                  <ChatProcedureLaunch spec={m.procedureSpec} />
-                </RikoMsg>
+                <div key={m.id}>
+                  <ThinkingRow
+                    intent={m.intent}
+                    durationMs={m.thinkingDurationMs ?? 1000}
+                  />
+                  <Renderer onFollowup={handleSend} />
+                </div>
               );
-            }
-            const Renderer = EXCHANGE_RENDERERS[m.intent];
-            return (
-              <div key={m.id}>
-                <ThinkingRow
-                  intent={m.intent}
-                  durationMs={m.thinkingDurationMs ?? 1000}
-                />
-                <Renderer onFollowup={handleSend} />
+            })}
+            {thinkingStartedAt !== null && (
+              <ThinkingLive startedAt={thinkingStartedAt} />
+            )}
+            {/* Reopen affordance — there's a result, but the user hid the
+                canvas (desktop only; mobile shows output inline). */}
+            {currentHasOutput && canvasDismissed && (
+              <div className="hidden md:flex justify-center mt-3">
+                <button
+                  onClick={() => setCanvasDismissed(false)}
+                  className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-full cursor-pointer transition-opacity hover:opacity-80"
+                  style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-2)" }}
+                >
+                  Show {currentLabel} panel
+                  <ChevronRight size={12} />
+                </button>
               </div>
-            );
-          })}
-          {thinkingStartedAt !== null && (
-            <ThinkingLive startedAt={thinkingStartedAt} />
-          )}
+            )}
+          </div>
         </div>
-        <InputBar
-          value={input}
-          onChange={setInput}
-          onSend={() => handleSend()}
-          onSendFile={handleSendFile}
-        />
+        <div className={`mx-auto w-full ${threadMax}`}>
+          <InputBar
+            value={input}
+            onChange={setInput}
+            onSend={() => handleSend()}
+            onSendFile={handleSendFile}
+          />
+        </div>
       </div>
 
-      {/* Right — Result panel (desktop only).
-         FireAI pattern: big chart/widget full-width, summary + chips
-         stay on the left in conversation. On mobile this panel is
-         hidden and charts render inline in the chat. */}
-      <div
-        className="hidden md:flex md:flex-col md:w-[55%] min-w-0"
-        style={{ background: "var(--bg-secondary)" }}
-      >
-        <ResultPanel
-          currentIntent={currentIntent}
-          hasMessages={messages.length > 0}
-          onAsk={handleSend}
-          onNewChat={handleNewChat}
-        />
-      </div>
+      {/* Result canvas — desktop only, on-demand. Mounts only when the
+          latest answer produced a result (Ramp-style: the panel opens
+          for an artifact, it isn't a permanent column). Dismissible. */}
+      <AnimatePresence>
+        {canvasVisible && (
+          <motion.div
+            key="result-canvas"
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 24 }}
+            transition={{ duration: 0.22 }}
+            className="hidden md:flex md:flex-col min-w-0"
+            style={{ flexBasis: "46%", background: "var(--bg-secondary)" }}
+          >
+            <ResultPanel
+              currentIntent={currentIntent}
+              hasMessages={messages.length > 0}
+              onAsk={handleSend}
+              onNewChat={handleNewChat}
+              onClose={() => setCanvasDismissed(true)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
     </MotionConfig>
   );
