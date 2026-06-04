@@ -20,9 +20,6 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Sparkles,
-  Database,
-  Edit2,
-  ArrowRight,
   ChevronRight,
   Loader2,
   CheckCircle2,
@@ -32,11 +29,9 @@ import {
   FileSpreadsheet,
   FileText,
   FileType,
-  AlertTriangle,
 } from "lucide-react";
 import {
   type DeliverableType,
-  type ProcedureInputSlot,
   DELIVERABLE_COLORS,
   PRACTICE_LABELS,
   PRACTICE_COLORS,
@@ -80,7 +75,6 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
     start,
     resumeWithAnswer,
   } = useChatProcedureJob(spec);
-  const [intakeOpen, setIntakeOpen] = useState(false);
 
   if (!procedure) {
     return (
@@ -144,15 +138,17 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
         {/* State-specific body */}
         <AnimatePresence mode="wait">
           {state === "confirm" && (
-            <ConfirmBody
+            <ProcedureIntakeWizard
               key="confirm"
-              slug={spec.slug}
-              period={spec.period}
-              company={spec.company}
-              outputs={procedure.output_schema}
-              inputs={procedure.input_schema}
-              onStart={start}
-              onEditDetails={() => setIntakeOpen(true)}
+              inline
+              procedure={procedure}
+              onConfirm={start}
+              summaryExtras={
+                <ConfirmSummaryExtras
+                  slug={spec.slug}
+                  outputs={procedure.output_schema}
+                />
+              }
             />
           )}
 
@@ -182,17 +178,6 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
           )}
         </AnimatePresence>
       </motion.div>
-
-      {/* Edit-details escape hatch — confirm-first paginated wizard (Addendum I) */}
-      <ProcedureIntakeWizard
-        procedure={procedure}
-        open={intakeOpen}
-        onCancel={() => setIntakeOpen(false)}
-        onConfirm={() => {
-          setIntakeOpen(false);
-          start();
-        }}
-      />
     </>
   );
 }
@@ -201,74 +186,23 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
    STATE 1 — Confirm
    ─────────────────────────────────────────────────────────── */
 
-function ConfirmBody({
+function ConfirmSummaryExtras({
   slug,
-  period,
-  company,
   outputs,
-  inputs,
-  onStart,
-  onEditDetails,
 }: {
   slug: string;
-  period: string;
-  company: string;
   outputs: { key: string; label: string; type: DeliverableType }[];
-  inputs: ProcedureInputSlot[];
-  onStart: () => void;
-  onEditDetails: () => void;
 }) {
-  // Template-bound procedure detection. For send-single-reminder
-  // we show the picked template + reasoning + rendered preview
-  // INSIDE the confirm card so the user sees what would go out
-  // before they commit. This is the agentic-feel moment of Addendum D.
+  // Procedure-specific content shown on the inline wizard's summary
+  // step: the template Riko picked (sends), the column mapping or bank
+  // layout it detected (uploads), and what this run delivers. The
+  // per-question confirm flow above it is handled by the wizard.
   const isSingleSend = slug === "send-single-reminder";
-  // Upload-feature panels (Addendum F).
   const isSpreadsheetImport = slug === "spreadsheet-import";
   const isBankStatementImport = slug === "bank-statement-import";
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-      className="px-4 py-3 flex flex-col gap-3"
-    >
-      {/* Auto-resolved slots */}
-      <div className="flex flex-col gap-1.5">
-        {isSingleSend ? (
-          <>
-            <ResolvedRow label="Party" value="Smytten Pvt Ltd" pulledFromTally />
-            <ResolvedRow label="Invoice" value="INV-2026-03-0182" pulledFromTally />
-            <ResolvedRow label="Channel" value="WhatsApp" editable />
-          </>
-        ) : (
-          <ResolvedRow label="Period" value={period} editable />
-        )}
-        <ResolvedRow label="Company" value={company} pulledFromTally />
-        {inputs.some((i) => i.accepts === "file" && i.required) && (
-          <div
-            className="flex items-center gap-1.5 text-[10.5px] mt-1"
-            style={{ color: "var(--text-4)" }}
-          >
-            <AlertTriangle size={11} />
-            This procedure requires file uploads — use Edit details to attach.
-          </div>
-        )}
-      </div>
-
-      {/* Template pick + reasoning panel — send-single-reminder only.
-         This is what makes the send feel agentic instead of automated.
-         The score reasoning + runner-up panel is the transparency
-         moment of Addendum D. */}
+    <div className="flex flex-col gap-3">
       {isSingleSend && <TemplatePickPanel />}
-
-      {/* Upload-feature panels (Addendum F).
-         Spreadsheet import shows the column-mapping preview before
-         the user clicks Start. Bank statement import shows which
-         layout we detected. Both make extraction feel agentic —
-         not "Riko is about to do something to my file" but "Riko
-         has already read it and shows you the plan". */}
       {isSpreadsheetImport && <ColumnMappingPanel />}
       {isBankStatementImport && <BankLayoutPicker />}
 
@@ -298,56 +232,6 @@ function ConfirmBody({
             </span>
           );
         })}
-      </div>
-
-      {/* CTAs */}
-      <div className="flex items-center justify-between gap-2 pt-1">
-        <button
-          onClick={onEditDetails}
-          className="text-[11.5px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
-          style={{ color: "var(--text-3)" }}
-        >
-          <Edit2 size={11} />
-          Edit details
-        </button>
-        <button
-          onClick={onStart}
-          className="flex items-center gap-1.5 text-[12px] font-semibold px-4 py-2 rounded-md cursor-pointer"
-          style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}
-        >
-          Start Job
-          <ArrowRight size={12} />
-        </button>
-      </div>
-    </motion.div>
-  );
-}
-
-function ResolvedRow({
-  label,
-  value,
-  pulledFromTally,
-  editable,
-}: {
-  label: string;
-  value: string;
-  pulledFromTally?: boolean;
-  editable?: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2 text-[11.5px]">
-      <span style={{ color: "var(--text-4)" }}>{label}</span>
-      <div className="flex items-center gap-1.5">
-        {pulledFromTally && (
-          <Database size={10} style={{ color: "var(--green)" }} />
-        )}
-        <span
-          className="font-semibold"
-          style={{ color: pulledFromTally ? "var(--green)" : "var(--text-1)" }}
-        >
-          {value}
-        </span>
-        {editable && <Edit2 size={9} style={{ color: "var(--text-4)" }} />}
       </div>
     </div>
   );

@@ -6,15 +6,19 @@
    Ramp-informed (Addendum I, item 2). Instead of a single
    Required|Value table, Riko asks one question per screen, confirms
    the auto-resolved inputs, then echoes a summary before running.
-   Keyboard-navigable (Enter = next/start, Esc = cancel).
 
-   Mockup-only: onConfirm just starts the (mock) job. The India-
-   specific choice questions (single-vs-multi GSTIN, which registers)
-   are appended for the demo so the wizard has real confirm-first
-   questions to show without churning every procedure's input_schema.
+   Two render modes:
+   - inline (chat): renders the flow directly inside the procedure-
+     launch card so the questions are a visible cue in the thread, the
+     way Ramp / Claude surface them. No overlay, no global key handler.
+   - modal: the original centered overlay (kept for any non-chat use).
+
+   Questions are CONTEXTUAL per procedure (see CONTEXTUAL_QUESTIONS) —
+   a dunning run asks tone + channels, a TDS return asks which form.
+   Mockup-only: onConfirm starts the (mock) job.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
@@ -32,6 +36,40 @@ type WizardQ =
   | { kind: "choice"; key: string; label: string; options: string[]; hint?: string }
   | { kind: "multi"; key: string; label: string; options: string[]; hint?: string };
 
+/* Per-procedure decision questions. Each procedure asks only what's
+   relevant to IT — a dunning run asks about tone + channel, a GSTR-2B
+   recon asks about GSTIN scope + match tolerance, a TDS return asks
+   which form. Procedures not listed here just confirm their (already
+   contextual) input_schema slots. This is what makes each run feel
+   like its own flow instead of one generic questionnaire. */
+const CONTEXTUAL_QUESTIONS: Record<string, WizardQ[]> = {
+  "gstr-2b-recon": [
+    { kind: "choice", key: "scope", label: "Single GSTIN or multiple?", options: ["Single GSTIN", "Multiple GSTINs · consolidated"], hint: "Drives whether Riko consolidates across registrations." },
+    { kind: "choice", key: "tolerance", label: "Amount-match tolerance?", options: ["Strict — exact to the paisa", "Standard — within ₹100", "Loose — within ₹1,000"], hint: "How close amounts must be to auto-match an invoice." },
+  ],
+  "monthly-receivables-dunning": [
+    { kind: "multi", key: "channels", label: "Which channels?", options: ["WhatsApp", "Email", "SMS"], hint: "Approved templates only — toggle the ones to use." },
+  ],
+  "monthly-payables": [
+    { kind: "choice", key: "msme", label: "Prioritise MSME vendors?", options: ["Yes — MSME 45-day dues first", "No — strictly by due date"], hint: "MSME dues attract interest if paid late." },
+  ],
+  "bank-recon": [
+    { kind: "choice", key: "unmatched", label: "For unmatched lines, should I…", options: ["Propose corrective vouchers (review-only)", "Just flag them — don't draft"], hint: "Anything above ₹5L always comes to you first." },
+  ],
+  "gstr-3b-summary-prep": [
+    { kind: "choice", key: "rcm", label: "Reverse-charge this period?", options: ["Yes — add RCM liability", "No RCM this period"], hint: "RCM adds to output tax and ITC separately." },
+  ],
+  "quick-tds-return": [
+    { kind: "choice", key: "form16a", label: "Also generate Form 16A certificates?", options: ["Yes — for all deductees", "No — the return only"], hint: "Riko can batch the certificates alongside the return." },
+  ],
+  "daily-founder-briefing": [
+    { kind: "multi", key: "lead", label: "Lead the brief with…", options: ["Cash & runway", "Approvals waiting on you", "Top 3 actions", "One forward nudge"], hint: "Riko orders your brief around these." },
+  ],
+  "top-customer-health-scan": [
+    { kind: "choice", key: "action", label: "Include a suggested next action per customer?", options: ["Yes — call / discount / upsell / hold", "No — just the ranking"], hint: "Adds Riko's recommended move for each customer." },
+  ],
+};
+
 function buildQuestions(p: Procedure): WizardQ[] {
   const qs: WizardQ[] = p.input_schema.map((s) => ({
     kind: "confirm" as const,
@@ -45,35 +83,30 @@ function buildQuestions(p: Procedure): WizardQ[] {
         : s.tally_resolved ?? "—",
     hint: s.hint,
   }));
-  qs.push({
-    kind: "choice",
-    key: "scope",
-    label: "Single GSTIN or multiple?",
-    options: ["Single GSTIN", "Multiple GSTINs · consolidated"],
-    hint: "Drives whether Riko consolidates across registrations.",
-  });
-  qs.push({
-    kind: "multi",
-    key: "registers",
-    label: "Which sources feed this?",
-    options: ["Sales register", "Purchase register", "Bank feed", "GSTR-2B"],
-    hint: "Click to toggle. Riko confirms the sources before it pulls anything.",
-  });
+  // Contextual decision questions for THIS procedure (if any).
+  for (const q of CONTEXTUAL_QUESTIONS[p.slug] ?? []) qs.push(q);
   return qs;
 }
 
 interface Props {
   procedure: Procedure | null;
-  open: boolean;
+  open?: boolean;
   onConfirm: () => void;
-  onCancel: () => void;
+  onCancel?: () => void;
+  /** Render inline (inside the chat launch card) instead of as a modal. */
+  inline?: boolean;
+  /** Content shown on the summary step (deliverables, template pick,
+   *  column mapping…) — supplied by the chat launch card. */
+  summaryExtras?: ReactNode;
 }
 
 export function ProcedureIntakeWizard({
   procedure,
-  open,
+  open = false,
   onConfirm,
   onCancel,
+  inline = false,
+  summaryExtras,
 }: Props) {
   const questions = procedure ? buildQuestions(procedure) : [];
   const total = questions.length;
@@ -82,12 +115,12 @@ export function ProcedureIntakeWizard({
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
-    if (open) {
+    if (open || inline) {
       setStep(0);
       setAnswers({});
       setStarting(false);
     }
-  }, [open, procedure?.slug]);
+  }, [open, inline, procedure?.slug]);
 
   const isSummary = step >= total;
   const next = useCallback(() => setStep((s) => Math.min(s + 1, total)), [total]);
@@ -102,9 +135,12 @@ export function ProcedureIntakeWizard({
   }, [onConfirm]);
 
   useEffect(() => {
-    if (!open) return;
+    // Inline mode shares the page with the chat composer — a global
+    // Enter handler would hijack the user's typing, so keyboard nav is
+    // modal-only.
+    if (inline || !open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
+      if (e.key === "Escape") onCancel?.();
       else if (e.key === "Enter") {
         if (isSummary) confirmRun();
         else next();
@@ -112,7 +148,7 @@ export function ProcedureIntakeWizard({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, isSummary, next, confirmRun, onCancel]);
+  }, [inline, open, isSummary, next, confirmRun, onCancel]);
 
   const q = !isSummary ? questions[step] : null;
   const setChoice = (key: string, val: string) =>
@@ -128,46 +164,76 @@ export function ProcedureIntakeWizard({
 
   return (
     <AnimatePresence>
-      {open && procedure && (
+      {(open || inline) && procedure && (
         <>
+          {!inline && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="fixed inset-0 z-[80]"
+              style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(2px)" }}
+              onClick={() => onCancel?.()}
+            />
+          )}
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-[80]"
-            style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(2px)" }}
-            onClick={onCancel}
-          />
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.98 }}
+            initial={inline ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.98 }}
+            animate={inline ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={inline ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.98 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
-            className="fixed inset-0 z-[90] flex items-center justify-center p-4 pointer-events-none"
+            className={
+              inline
+                ? "w-full"
+                : "fixed inset-0 z-[90] flex items-center justify-center p-4 pointer-events-none"
+            }
           >
             <div
-              className="w-full max-w-lg rounded-lg overflow-hidden pointer-events-auto flex flex-col"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                boxShadow: "0 24px 60px rgba(0,0,0,0.5)",
-                maxHeight: "92vh",
-              }}
+              className={
+                inline
+                  ? "w-full flex flex-col"
+                  : "w-full max-w-lg rounded-lg overflow-hidden pointer-events-auto flex flex-col"
+              }
+              style={
+                inline
+                  ? { background: "transparent" }
+                  : {
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border)",
+                      boxShadow: "0 24px 60px rgba(0,0,0,0.5)",
+                      maxHeight: "92vh",
+                    }
+              }
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Header */}
+              {/* Header — modal shows the name + a close button; inline
+                  shows a slim "Confirm with Riko · X of N" cue (the chat
+                  card already carries the procedure name above this). */}
               <div
-                className="px-5 py-3 flex items-center justify-between gap-3"
-                style={{ borderBottom: "1px solid var(--border)" }}
+                className={
+                  inline
+                    ? "px-4 pt-3 pb-1 flex items-center justify-between gap-3"
+                    : "px-5 py-3 flex items-center justify-between gap-3"
+                }
+                style={inline ? undefined : { borderBottom: "1px solid var(--border)" }}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <Sparkles size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
+                  <Sparkles size={inline ? 12 : 14} style={{ color: "var(--green)", flexShrink: 0 }} />
                   <p
-                    className="text-[12px] font-bold truncate"
-                    style={{ color: "var(--text-1)" }}
+                    className={
+                      inline
+                        ? "text-[10px] font-bold uppercase tracking-wider"
+                        : "text-[12px] font-bold truncate"
+                    }
+                    style={{ color: inline ? "var(--text-4)" : "var(--text-1)" }}
                   >
-                    {procedure.name}
+                    {inline
+                      ? starting
+                        ? "Starting Riko"
+                        : isSummary
+                        ? "Review & run"
+                        : "Confirm with Riko"
+                      : procedure.name}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -177,14 +243,16 @@ export function ProcedureIntakeWizard({
                   >
                     {isSummary ? "Review" : `${step + 1} of ${total}`}
                   </span>
-                  <button
-                    onClick={onCancel}
-                    className="cursor-pointer"
-                    style={{ color: "var(--text-4)" }}
-                    aria-label="Close"
-                  >
-                    <X size={15} />
-                  </button>
+                  {!inline && (
+                    <button
+                      onClick={() => onCancel?.()}
+                      className="cursor-pointer"
+                      style={{ color: "var(--text-4)" }}
+                      aria-label="Close"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -201,7 +269,7 @@ export function ProcedureIntakeWizard({
               </div>
 
               {/* Body */}
-              <div className="px-5 py-5 overflow-y-auto">
+              <div className={inline ? "px-4 py-3" : "px-5 py-5 overflow-y-auto"}>
                 {starting ? (
                   <div className="flex flex-col items-center justify-center py-10 text-center">
                     <Sparkles
@@ -396,6 +464,9 @@ export function ProcedureIntakeWizard({
                         );
                       })}
                     </div>
+                    {summaryExtras && (
+                      <div className="mt-3">{summaryExtras}</div>
+                    )}
                   </div>
                 )}
               </div>
@@ -403,20 +474,37 @@ export function ProcedureIntakeWizard({
               {/* Footer nav — hidden during the Starting… beat */}
               {!starting && (
               <div
-                className="px-5 py-3 flex items-center justify-between gap-2"
+                className={
+                  inline
+                    ? "px-4 py-3 flex items-center justify-between gap-2"
+                    : "px-5 py-3 flex items-center justify-between gap-2"
+                }
                 style={{
                   borderTop: "1px solid var(--border)",
-                  background: "var(--bg-secondary)",
+                  background: inline ? "transparent" : "var(--bg-secondary)",
                 }}
               >
-                <button
-                  onClick={step === 0 ? onCancel : back}
-                  className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
-                  style={{ color: "var(--text-3)" }}
-                >
-                  <ChevronLeft size={13} />
-                  {step === 0 ? "Cancel" : "Back"}
-                </button>
+                {step > 0 ? (
+                  <button
+                    onClick={back}
+                    className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                    style={{ color: "var(--text-3)" }}
+                  >
+                    <ChevronLeft size={13} />
+                    Back
+                  </button>
+                ) : inline ? (
+                  <span />
+                ) : (
+                  <button
+                    onClick={() => onCancel?.()}
+                    className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                    style={{ color: "var(--text-3)" }}
+                  >
+                    <ChevronLeft size={13} />
+                    Cancel
+                  </button>
+                )}
                 <div className="flex items-center gap-2">
                   {!isSummary && (
                     <button
