@@ -3064,6 +3064,119 @@ interface ResultCtx {
   onAsk: (q: string) => void;
 }
 
+/* Desktop Result panel for a chat procedure run. Listens to the
+   lifecycle the useChatProcedureJob hook broadcasts (riko:chat-procedure-
+   state) so it resolves from "running" to a real Done state with an
+   Open-Job CTA, instead of staying frozen on "running" (Tier 0 polish).
+   Module-scoped last-state lets a remounted panel pick up where it was. */
+type RunProcState = {
+  state: "working" | "needs_attention" | "done" | "idle";
+  procedureName: string;
+  period: string;
+  deliverableCount: number;
+  jobId: string | null;
+};
+let _lastRunProcState: RunProcState = {
+  state: "working",
+  procedureName: "",
+  period: "",
+  deliverableCount: 0,
+  jobId: null,
+};
+function RunProcedureResultPane() {
+  const [st, setSt] = useState<RunProcState>(_lastRunProcState);
+  useEffect(() => {
+    const h = (e: Event) => {
+      const d = (e as CustomEvent<RunProcState>).detail;
+      if (d) {
+        _lastRunProcState = d;
+        setSt(d);
+      }
+    };
+    window.addEventListener("riko:chat-procedure-state", h as EventListener);
+    return () =>
+      window.removeEventListener("riko:chat-procedure-state", h as EventListener);
+  }, []);
+
+  if (st.state === "done") {
+    return (
+      <div
+        className="rounded-md p-5 text-center"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
+        }}
+      >
+        <div
+          className="w-9 h-9 rounded-full flex items-center justify-center mx-auto mb-2"
+          style={{ background: "color-mix(in srgb, var(--green) 15%, transparent)" }}
+        >
+          <Sparkles size={18} style={{ color: "var(--green)" }} />
+        </div>
+        <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
+          Done · {st.procedureName || "Procedure"}
+        </p>
+        <p className="text-xs mt-1" style={{ color: "var(--text-3)" }}>
+          {st.deliverableCount} deliverable{st.deliverableCount === 1 ? "" : "s"}{" "}
+          ready in the thread.
+        </p>
+        {st.jobId && (
+          <button
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("riko:open-job", { detail: st.jobId }),
+              )
+            }
+            className="mt-3 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+            style={{ background: "var(--green)", color: "#fff" }}
+          >
+            Open Job →
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (st.state === "needs_attention") {
+    return (
+      <div
+        className="rounded-md p-5 text-center"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid color-mix(in srgb, var(--orange) 30%, transparent)",
+        }}
+      >
+        <Sparkles size={20} className="mx-auto mb-2" style={{ color: "var(--orange)" }} />
+        <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
+          Paused — needs your input
+        </p>
+        <p className="text-xs mt-1" style={{ color: "var(--text-3)" }}>
+          Answer the question in the chat thread to resume.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="rounded-md p-5 text-center"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      <Sparkles
+        size={20}
+        className="mx-auto mb-2 animate-pulse"
+        style={{ color: "var(--green)" }}
+      />
+      <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
+        Running in the chat thread
+      </p>
+      <p className="text-xs mt-1" style={{ color: "var(--text-3)" }}>
+        Watch the named steps tick through on the left. Or open the Job in Work.
+      </p>
+    </div>
+  );
+}
+
 const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
   // Current ratio: migrated to ChartRenderer — switches between
   // donut / bar / treemap for the 4 components of current assets.
@@ -3751,24 +3864,7 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
   // Procedure launches render their full UX in the chat thread itself
   // (the ChatProcedureLaunch widget). The right-side result panel
   // shows a stand-in pointer instead of duplicating the working state.
-  "run-procedure": () => (
-    <div
-      className="rounded-md p-5 text-center"
-      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-    >
-      <Sparkles
-        size={20}
-        className="mx-auto mb-2"
-        style={{ color: "var(--green)" }}
-      />
-      <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
-        Procedure running in the conversation
-      </p>
-      <p className="text-xs mt-1" style={{ color: "var(--text-3)" }}>
-        Watch the step list in the chat thread. Or open the Job to see it in Work.
-      </p>
-    </div>
-  ),
+  "run-procedure": () => <RunProcedureResultPane />,
   unknown: () => (
     <div
       className="rounded-md p-5 text-center"

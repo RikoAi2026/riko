@@ -79,30 +79,40 @@ export function ProcedureIntakeWizard({
   const total = questions.length;
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     if (open) {
       setStep(0);
       setAnswers({});
+      setStarting(false);
     }
   }, [open, procedure?.slug]);
 
   const isSummary = step >= total;
   const next = useCallback(() => setStep((s) => Math.min(s + 1, total)), [total]);
   const back = useCallback(() => setStep((s) => Math.max(s - 1, 0)), []);
+  // Brief "Starting…" beat so confirming doesn't snap straight into the run.
+  const confirmRun = useCallback(() => {
+    setStarting((p) => {
+      if (p) return p;
+      window.setTimeout(() => onConfirm(), 850);
+      return true;
+    });
+  }, [onConfirm]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCancel();
       else if (e.key === "Enter") {
-        if (isSummary) onConfirm();
+        if (isSummary) confirmRun();
         else next();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, isSummary, next, onConfirm, onCancel]);
+  }, [open, isSummary, next, confirmRun, onCancel]);
 
   const q = !isSummary ? questions[step] : null;
   const setChoice = (key: string, val: string) =>
@@ -192,7 +202,27 @@ export function ProcedureIntakeWizard({
 
               {/* Body */}
               <div className="px-5 py-5 overflow-y-auto">
-                {!isSummary && q ? (
+                {starting ? (
+                  <div className="flex flex-col items-center justify-center py-10 text-center">
+                    <Sparkles
+                      size={28}
+                      className="animate-pulse mb-3"
+                      style={{ color: "var(--green)" }}
+                    />
+                    <p
+                      className="text-[14px] font-bold"
+                      style={{
+                        color: "var(--text-1)",
+                        fontFamily: "'Space Grotesk', sans-serif",
+                      }}
+                    >
+                      Starting Riko…
+                    </p>
+                    <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+                      Spinning up {procedure.name}. Watch the steps in the chat thread.
+                    </p>
+                  </div>
+                ) : !isSummary && q ? (
                   <div>
                     <p
                       className="text-[14px] font-bold mb-1"
@@ -370,7 +400,8 @@ export function ProcedureIntakeWizard({
                 )}
               </div>
 
-              {/* Footer nav */}
+              {/* Footer nav — hidden during the Starting… beat */}
+              {!starting && (
               <div
                 className="px-5 py-3 flex items-center justify-between gap-2"
                 style={{
@@ -417,6 +448,7 @@ export function ProcedureIntakeWizard({
                   )}
                 </div>
               </div>
+              )}
             </div>
           </motion.div>
         </>

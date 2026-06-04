@@ -119,6 +119,27 @@ function stepDelay(): number {
   return 700 + Math.floor(Math.random() * 500);
 }
 
+/** Broadcast the chat procedure's lifecycle so the desktop Result
+ *  panel can resolve from "running" to a real done state instead of
+ *  staying frozen on "running" (Tier 0 polish). Module-scoped so a
+ *  remounted panel can read the last state. */
+export interface ChatProcStateDetail {
+  state: "working" | "needs_attention" | "done" | "idle";
+  procedureName: string;
+  period: string;
+  deliverableCount: number;
+  jobId: string | null;
+}
+function emitProcState(detail: ChatProcStateDetail) {
+  try {
+    window.dispatchEvent(
+      new CustomEvent("riko:chat-procedure-state", { detail }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Should we pause for a needs_attention moment after a given step?
  *  Only used for bank-recon to demo the pending-question affordance.   */
 function shouldPauseFor(slug: string, stepIdx: number): boolean {
@@ -377,6 +398,13 @@ export function useChatProcedureJob(
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
     setState("working");
+    emitProcState({
+      state: "working",
+      procedureName: procedure.name,
+      period: spec.period,
+      deliverableCount: procedure.output_schema.length,
+      jobId: jobIdRef.current,
+    });
     setCurrentStepIndex(0);
     advanceStep(0, job);
   };
@@ -385,19 +413,34 @@ export function useChatProcedureJob(
   const advanceStep = (idx: number, jobAtStart: Job) => {
     if (cancelledRef.current || !procedure) return;
     if (idx >= stepsRef.current.length) {
-      // All done — finalise the Job. Synthesise first-person
-      // assumptions per the Rillet pattern (Assumptions block at top).
-      const finalJob: Job = {
-        ...jobAtStart,
-        status: "ready_for_review",
-        steps: stepsRef.current.map((s) => ({ ...s, state: "done" })),
-        deliverables: buildDeliverables(procedure),
-        assumptions: buildAssumptionsForSlug(procedure.slug),
-        preview: `Delivered ${procedure.name} for ${spec.period}.`,
-      };
-      upsertChatJob(finalJob);
-      setState("done");
-      setCurrentStepIndex(-1);
+      // All steps done. Hold on the fully-checked list for a beat so
+      // the run doesn't snap straight to the result card, THEN finalise.
+      stepsRef.current = stepsRef.current.map((s) => ({ ...s, state: "done" }));
+      upsertChatJob({ ...jobAtStart, steps: [...stepsRef.current] });
+      setCurrentStepIndex(stepsRef.current.length);
+      window.setTimeout(() => {
+        if (cancelledRef.current || !procedure) return;
+        // Finalise the Job. Synthesise first-person assumptions per the
+        // Rillet pattern (Assumptions block at top).
+        const finalJob: Job = {
+          ...jobAtStart,
+          status: "ready_for_review",
+          steps: stepsRef.current.map((s) => ({ ...s, state: "done" })),
+          deliverables: buildDeliverables(procedure),
+          assumptions: buildAssumptionsForSlug(procedure.slug),
+          preview: `Delivered ${procedure.name} for ${spec.period}.`,
+        };
+        upsertChatJob(finalJob);
+        setState("done");
+        setCurrentStepIndex(-1);
+        emitProcState({
+          state: "done",
+          procedureName: procedure.name,
+          period: spec.period,
+          deliverableCount: finalJob.deliverables.length,
+          jobId: jobIdRef.current,
+        });
+      }, 900);
       return;
     }
 
@@ -427,6 +470,13 @@ export function useChatProcedureJob(
         setPendingQuestion(q);
         setState("needs_attention");
         setCurrentStepIndex(idx);
+        emitProcState({
+          state: "needs_attention",
+          procedureName: procedure.name,
+          period: spec.period,
+          deliverableCount: procedure.output_schema.length,
+          jobId: jobIdRef.current,
+        });
         return;
       }
       // Otherwise mark done and advance
@@ -467,6 +517,13 @@ export function useChatProcedureJob(
     setPendingQuestion(null);
     jobIdRef.current = null;
     stepsRef.current = [];
+    emitProcState({
+      state: "idle",
+      procedureName: "",
+      period: "",
+      deliverableCount: 0,
+      jobId: null,
+    });
   };
 
   // Cancel timers on unmount

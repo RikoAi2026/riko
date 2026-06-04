@@ -18,6 +18,7 @@ import {
   RotateCcw,
   ExternalLink,
   Trash2,
+  Loader2,
 } from "lucide-react";
 import type { LedgerImpact } from "@/lib/data";
 
@@ -57,6 +58,7 @@ export function ReasoningEntryCard({
 }: ReasoningEntryCardProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [posted, setPosted] = useState(status === "posted");
+  const [posting, setPosting] = useState(false);
 
   const drTotal = impact.reduce((a, l) => a + (l.debit ?? 0), 0);
   const crTotal = impact.reduce((a, l) => a + (l.credit ?? 0), 0);
@@ -156,31 +158,49 @@ export function ReasoningEntryCard({
               <>
                 <button
                   onClick={() => {
+                    if (posting) return;
                     if (!canPost) {
                       toast("Needs approval before it can post (maker ≠ checker)");
                       return;
                     }
-                    setPosted(true);
-                    toast(`Posted ${voucherNo ?? "voucher"} to Tally`);
+                    setPosting(true);
+                    window.setTimeout(() => {
+                      setPosting(false);
+                      setPosted(true);
+                      toast(`Posted ${voucherNo ?? "voucher"} to Tally`);
+                    }, 700);
                   }}
+                  disabled={!canPost || posting}
                   className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
                   style={{
                     background: canPost ? "var(--green)" : "var(--bg-hover)",
                     color: canPost ? "#fff" : "var(--text-4)",
-                    cursor: canPost ? "pointer" : "not-allowed",
+                    cursor: canPost && !posting ? "pointer" : "not-allowed",
+                    opacity: posting ? 0.85 : 1,
                   }}
                 >
-                  Post to Tally
-                  <ArrowRight size={11} />
+                  {posting ? (
+                    <>
+                      <Loader2 size={11} className="animate-spin" />
+                      Posting…
+                    </>
+                  ) : (
+                    <>
+                      Post to Tally
+                      <ArrowRight size={11} />
+                    </>
+                  )}
                 </button>
-                <button
-                  onClick={() => toast("Removed from drafts")}
-                  className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
-                  style={{ color: "var(--text-3)", border: "1px solid var(--border)" }}
-                >
-                  <Trash2 size={11} />
-                  Remove
-                </button>
+                {!posting && (
+                  <button
+                    onClick={() => toast("Removed from drafts")}
+                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
+                    style={{ color: "var(--text-3)", border: "1px solid var(--border)" }}
+                  >
+                    <Trash2 size={11} />
+                    Remove
+                  </button>
+                )}
               </>
             ) : (
               <>
