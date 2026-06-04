@@ -12,7 +12,6 @@
    - ready_for_review / viewed → full narrative body + deliverables
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
 import { useI18n } from "@/lib/i18n-context";
 import {
   ArrowLeft,
@@ -23,15 +22,12 @@ import {
   ThumbsDown,
   Copy,
   ExternalLink,
-  ChevronDown,
-  X,
   Sparkles,
   FileSpreadsheet,
   FileText,
   FileType,
   Loader2,
   MessageCircle,
-  PanelRightOpen,
   RotateCw,
   Activity,
   Database,
@@ -40,12 +36,11 @@ import {
   HardDrive,
   Cpu,
   CheckCircle2,
+  GraduationCap,
   type LucideIcon,
 } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   type Job,
-  type JobStepTrace,
   type JobActivity,
   STATUS_LABELS,
   STATUS_COLORS,
@@ -59,12 +54,18 @@ interface JobDetailProps {
   onOpenDeliverable: (jobId: string, deliverableKey: string) => void;
 }
 
-export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
-  const [drawerOpen, setDrawerOpen] = useState(true);
+/** Fire a global app event (navigate / ask-riko / toast). */
+function fireEvent(name: string, detail?: unknown) {
+  try {
+    window.dispatchEvent(new CustomEvent(name, { detail }));
+  } catch {
+    /* ignore */
+  }
+}
 
+export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
   const isWorking = job.status === "in_progress";
   const needsAttention = job.status === "needs_attention";
-  const stepCount = job.steps.length;
 
   return (
     <div className="flex flex-col h-full">
@@ -114,15 +115,12 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
           {!isWorking && (
             <>
               <button
-                onClick={() => {
-                  // Synthesise "run <procedure name> for next period" and
-                  // dispatch into chat via the global event bus.
-                  window.dispatchEvent(
-                    new CustomEvent("riko:ask-riko", {
-                      detail: `Run ${job.procedure_slug.replace(/-/g, " ")} for June 2026`,
-                    }),
-                  );
-                }}
+                onClick={() =>
+                  fireEvent(
+                    "riko:ask-riko",
+                    `Run ${job.procedure_slug.replace(/-/g, " ")} for June 2026`,
+                  )
+                }
                 className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{
                   background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -135,23 +133,33 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                 Re-run for next period
               </button>
               <button
+                onClick={() => {
+                  fireEvent("riko:navigate", "knowledge");
+                  fireEvent("riko:toast", `Opening the ${job.procedure_name} skill to edit`);
+                }}
                 className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{
                   background: "var(--bg-surface)",
                   color: "var(--text-2)",
                   border: "1px solid var(--border)",
                 }}
+                title="Edit how Riko runs this — opens the skill in Knowledge"
               >
                 <Pencil size={11} />
                 Improve Procedure
               </button>
               <button
+                onClick={() => {
+                  fireEvent("riko:navigate", "knowledge");
+                  fireEvent("riko:toast", `Drafting a new skill from this ${job.procedure_name} job`);
+                }}
                 className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{
                   background: "var(--bg-surface)",
                   color: "var(--text-2)",
                   border: "1px solid var(--border)",
                 }}
+                title="Turn this one-off into a reusable skill"
               >
                 <Plus size={11} />
                 Create Procedure from Job
@@ -159,95 +167,44 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
             </>
           )}
           <button
-            onClick={() => setDrawerOpen((o) => !o)}
-            className="lg:hidden flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
-            style={{
-              background: "var(--bg-surface)",
-              color: "var(--text-2)",
-              border: "1px solid var(--border)",
-            }}
-          >
-            <PanelRightOpen size={11} />
-            Steps · {stepCount}
-          </button>
-          <button
+            onClick={() => fireEvent("riko:toast", "Rename, archive, share — coming soon")}
             className="p-1 rounded-md cursor-pointer"
             style={{ color: "var(--text-3)" }}
-            aria-label="More"
+            aria-label="More actions"
+            title="More actions"
           >
             <MoreHorizontal size={14} />
           </button>
         </div>
       </header>
 
-      {/* Two-pane body */}
-      <div className="flex-1 flex min-h-0">
-        {/* Left — narrative body */}
-        <main className="flex-1 overflow-y-auto py-4 pr-4 min-w-0">
+      {/* Single-column body — outcome-led, with the audit trail at the
+          bottom. The old right-hand Steps drawer duplicated the Activity
+          timeline (which already traces every step to its source), so
+          it's gone; the page now reads top-to-bottom: what you got,
+          then how Riko made it. */}
+      <div className="flex-1 overflow-y-auto py-4">
+        <div className="max-w-3xl mx-auto w-full">
           {isWorking ? (
             <WorkingView job={job} />
           ) : (
-            <NarrativeBody job={job} onOpenDeliverable={onOpenDeliverable} needsAttention={needsAttention} />
+            <NarrativeBody
+              job={job}
+              onOpenDeliverable={onOpenDeliverable}
+              needsAttention={needsAttention}
+            />
           )}
-        </main>
-
-        {/* Right — Steps drawer (persistent on desktop ≥1024px) */}
-        <AnimatePresence>
-          {drawerOpen && (
-            <motion.aside
-              initial={{ x: 50, opacity: 0 }}
-              animate={{ x: 0, opacity: 1 }}
-              exit={{ x: 50, opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="hidden lg:flex flex-col overflow-y-auto py-4 pl-4 flex-shrink-0"
-              style={{
-                width: 340,
-                borderLeft: "1px solid var(--border)",
-              }}
-            >
-              <StepsDrawer job={job} onClose={() => setDrawerOpen(false)} />
-            </motion.aside>
-          )}
-        </AnimatePresence>
+        </div>
       </div>
 
-      {/* Mobile drawer — full-screen overlay */}
-      <AnimatePresence>
-        {drawerOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="lg:hidden fixed inset-0 z-[80] flex items-end"
-            style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(2px)" }}
-            onClick={() => setDrawerOpen(false)}
-          >
-            <motion.div
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 300 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full rounded-t-2xl flex flex-col"
-              style={{
-                background: "var(--bg-secondary)",
-                maxHeight: "85vh",
-                paddingBottom: "env(safe-area-inset-bottom, 0px)",
-              }}
-            >
-              <div className="flex justify-center pt-2 pb-1">
-                <div className="w-10 h-1 rounded-full" style={{ background: "var(--border)" }} />
-              </div>
-              <div className="flex-1 overflow-y-auto p-4">
-                <StepsDrawer job={job} onClose={() => setDrawerOpen(false)} />
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Floating chat bubble (bottom-right) */}
+      {/* Floating chat bubble — ask a follow-up about this job */}
       <button
+        onClick={() =>
+          fireEvent(
+            "riko:ask-riko",
+            `Tell me about the ${job.procedure_name} run for ${job.client_name}`,
+          )
+        }
         className="fixed bottom-[88px] md:bottom-6 right-4 md:right-6 z-40 flex items-center justify-center rounded-full shadow-lg cursor-pointer"
         style={{
           width: 48,
@@ -485,33 +442,7 @@ function NarrativeBody({
   needsAttention: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-5 max-w-3xl">
-      {/* Procedure card summary (collapsible feel — read-only here) */}
-      <section
-        className="rounded-lg p-4"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-      >
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2">
-            <Sparkles size={14} style={{ color: "var(--text-2)" }} />
-            <p className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
-              Procedure
-            </p>
-          </div>
-          <button
-            className="text-[10.5px] font-medium cursor-pointer hover:underline"
-            style={{ color: "var(--text-3)" }}
-          >
-            See ▾
-          </button>
-        </div>
-        <p className="text-[11.5px]" style={{ color: "var(--text-2)" }}>
-          {job.procedure_name}
-        </p>
-      </section>
-
-      <ActivityTimeline job={job} />
-
+    <div className="flex flex-col gap-5">
       {/* Needs-attention banner */}
       {needsAttention && job.pending_question && (
         <section
@@ -723,159 +654,39 @@ function NarrativeBody({
           </div>
         </section>
       )}
-    </div>
-  );
-}
 
-/* ─────────────────────────────────────────────────────────────
-   StepsDrawer — right-side persistent step list
-   ─────────────────────────────────────────────────────────── */
-
-function StepsDrawer({ job, onClose }: { job: Job; onClose: () => void }) {
-  return (
-    <div className="flex flex-col h-full">
-      <header className="flex items-center justify-between mb-3 pb-2" style={{ borderBottom: "1px solid var(--border)" }}>
-        <p
-          className="text-[12px] font-bold"
-          style={{ color: "var(--text-1)" }}
-        >
-          Steps · {job.steps.length}
-        </p>
-        <button
-          onClick={onClose}
-          className="p-1 rounded-md cursor-pointer lg:hidden"
-          style={{ color: "var(--text-3)" }}
-          aria-label="Close steps"
-        >
-          <X size={14} />
-        </button>
-      </header>
-
-      <ol className="flex flex-col gap-0.5">
-        {job.steps.map((s, i) => (
-          <StepRow key={s.step_key} step={s} index={i} />
-        ))}
-        {/* Final "Finished" marker if all done */}
-        {job.status !== "in_progress" && job.steps.every((s) => s.state === "done") && (
-          <li
-            className="flex items-center gap-2 px-2 py-1.5 mt-1"
-            style={{ borderTop: "1px dashed var(--border)" }}
-          >
-            <span
-              className="w-3 h-3 rounded-full flex-shrink-0"
-              style={{ border: "1.5px solid var(--text-3)", background: "transparent" }}
-            />
-            <span
-              className="text-[11px] font-semibold uppercase tracking-wider"
-              style={{ color: "var(--text-3)" }}
-            >
-              Finished
-            </span>
-          </li>
-        )}
-      </ol>
-    </div>
-  );
-}
-
-function StepRow({ step, index }: { step: JobStepTrace; index: number }) {
-  const [open, setOpen] = useState(false);
-  const { t } = useI18n();
-  const hasReasoning = !!step.reasoning;
-
-  return (
-    <li
-      className="rounded-md"
-      style={{
-        background:
-          step.state === "in_flight" ? "color-mix(in srgb, var(--text-1) 4%, transparent)" : "transparent",
-      }}
-    >
-      <button
-        onClick={() => hasReasoning && setOpen((o) => !o)}
-        className="w-full flex items-start gap-2 px-2 py-1.5 cursor-pointer text-left"
-        style={{ cursor: hasReasoning ? "pointer" : "default" }}
+      {/* Procedure — links to the editable skill (how Riko runs this) */}
+      <section
+        className="rounded-lg p-4 flex items-center justify-between gap-2"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
-        {/* Dot indicator */}
-        <span className="flex items-center justify-center flex-shrink-0 mt-0.5" style={{ width: 14, height: 14 }}>
-          {step.state === "done" ? (
-            <span
-              className="w-2.5 h-2.5 rounded-full"
-              style={{ background: "var(--text-1)" }}
-            />
-          ) : step.state === "in_flight" ? (
-            <Loader2 size={12} className="animate-spin" style={{ color: "var(--text-1)" }} />
-          ) : (
-            <span
-              className="w-2.5 h-2.5 rounded-full"
-              style={{ border: "1.5px solid var(--border)", background: "transparent" }}
-            />
-          )}
-        </span>
-
-        <div className="flex-1 min-w-0">
-          <p
-            className="text-[11.5px] leading-snug"
-            style={{
-              color:
-                step.state === "pending"
-                  ? "var(--text-4)"
-                  : step.state === "in_flight"
-                  ? "var(--text-1)"
-                  : "var(--text-2)",
-              fontWeight: step.state === "in_flight" ? 600 : 400,
-            }}
-          >
-            <span style={{ color: "var(--text-4)", marginRight: 4 }}>{index + 1}.</span>
-            {step.title}
-            {step.state === "in_flight" && (
-              <span style={{ color: "var(--text-4)", fontWeight: 400 }}>
-                {" · "}
-                {t.stepActive}
-              </span>
-            )}
-          </p>
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles size={14} style={{ color: "var(--text-2)", flexShrink: 0 }} />
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
+              Procedure
+            </p>
+            <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+              {job.procedure_name}
+            </p>
+          </div>
         </div>
+        <button
+          onClick={() => fireEvent("riko:navigate", "knowledge")}
+          className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex-shrink-0"
+          style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-primary)" }}
+          title="See and edit how Riko runs this"
+        >
+          <GraduationCap size={12} />
+          Open in Skills
+        </button>
+      </section>
 
-        {hasReasoning && (
-          <ChevronDown
-            size={11}
-            style={{
-              color: "var(--text-4)",
-              transform: open ? "rotate(0deg)" : "rotate(-90deg)",
-              transition: "transform 150ms",
-              flexShrink: 0,
-              marginTop: 2,
-            }}
-          />
-        )}
-      </button>
-
-      <AnimatePresence initial={false}>
-        {open && hasReasoning && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            style={{ overflow: "hidden" }}
-          >
-            <div
-              className="ml-6 mr-2 mb-2 mt-0.5 px-2.5 py-2 rounded text-[10.5px] leading-relaxed"
-              style={{
-                background: "var(--bg-primary)",
-                border: "1px solid var(--border)",
-                color: "var(--text-3)",
-              }}
-            >
-              <p className="text-[9.5px] uppercase tracking-wider font-bold mb-1" style={{ color: "var(--text-4)" }}>
-                Reasoning
-              </p>
-              {step.reasoning}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </li>
+      {/* Activity — the audit trail, last. Every step traces to its source. */}
+      <ActivityTimeline job={job} />
+    </div>
   );
 }
+
+/* StepsDrawer + StepRow removed — the job detail is now a single
+   column and the Activity timeline is the one audit trail. */
