@@ -169,6 +169,10 @@ export interface Job {
   procedure_slug: string;
   procedure_name: string;
   client_name: string;
+  /** Accounting period this job covers, e.g. "May 2026". Drives the
+   *  board's client+period grouping/filtering. Optional — jobPeriod()
+   *  falls back to parsing the job's text for legacy/seed jobs. */
+  period?: string;
   status: JobStatus;
   age: string;
   triggered_by: "user" | "schedule" | "whatsapp";
@@ -188,6 +192,20 @@ export interface Job {
   pending_question?: string;
   /** Lock icon state. */
   locked: boolean;
+}
+
+/** The accounting period a job covers — the explicit field when set,
+ *  else parsed from the job's preview/summary so seed jobs that name
+ *  "May 2026" in prose still tag correctly on the board. */
+export function jobPeriod(job: Job): string | undefined {
+  if (job.period) return job.period;
+  const text = `${job.preview} ${job.summary_paragraph ?? ""}`;
+  const month = text.match(
+    /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}\b/i,
+  );
+  if (month) return month[0];
+  const quarter = text.match(/\bQ[1-4](?:\s*FY)?\s*['-]?\s*\d{2,4}\b/i);
+  return quarter ? quarter[0].replace(/\s+/g, " ").trim() : undefined;
 }
 
 /* ─────────────────────────────────────────────────────────────

@@ -224,17 +224,30 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
       {/* ─── 3. Needs your attention ─── */}
       {needsAttention.length > 0 && (
         <section>
-          <div className="flex items-center gap-2 mb-2">
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ background: "var(--orange)" }}
-            />
-            <h2
-              className="text-[14px] font-bold leading-tight"
-              style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2">
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ background: "var(--orange)" }}
+              />
+              <h2
+                className="text-[14px] font-bold leading-tight"
+                style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+              >
+                Needs your call — {needsAttention.length}
+              </h2>
+            </div>
+            <button
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "work" }))
+              }
+              className="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
+              style={{ color: "var(--text-3)" }}
+              title="Today shows the slice that needs you; the board has every job"
             >
-              Needs your call — {needsAttention.length}
-            </h2>
+              Open the board
+              <ArrowRight size={10} />
+            </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {needsAttention.map((j) => (
@@ -273,7 +286,7 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
               className="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
               style={{ color: "var(--text-3)" }}
             >
-              See all in Work
+              See all on the board
               <ArrowRight size={10} />
             </button>
           </div>

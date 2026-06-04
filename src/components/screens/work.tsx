@@ -41,14 +41,14 @@ function openDeliverable(jobId: string, deliverableKey: string) {
 type SubTab = "library" | "skills" | "jobs" | "files";
 
 const SUB_TABS: { id: SubTab; label: string }[] = [
+  { id: "jobs", label: "Board" },
   { id: "library", label: "Procedures" },
   { id: "skills", label: "Skills" },
-  { id: "jobs", label: "Jobs" },
   { id: "files", label: "Files" },
 ];
 
 export function WorkScreen() {
-  const [sub, setSub] = useState<SubTab>("library");
+  const [sub, setSub] = useState<SubTab>("jobs");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [intakeSlug, setIntakeSlug] = useState<string | null>(null);
   // NOTE: deliverable preview state lives in page.tsx now (global) so

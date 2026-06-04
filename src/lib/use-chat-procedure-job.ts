@@ -367,6 +367,7 @@ export function useChatProcedureJob(
     procedure_slug: procedure.slug,
     procedure_name: procedure.name,
     client_name: spec.company,
+    period: spec.period,
     status: "in_progress",
     age: "just now",
     triggered_by: "user",

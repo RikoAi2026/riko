@@ -52,6 +52,8 @@ import {
   type ProcedureXlsxTab,
   getProcedure,
 } from "@/lib/procedures";
+import { useRbac } from "@/lib/rbac-context";
+import { canEntryAction, canApproveAmount } from "@/lib/rbac";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
 
 interface DeliverablePreviewPaneProps {
@@ -2179,6 +2181,27 @@ function BankExceptionsSheet() {
 }
 
 function ProposedVouchersSheet() {
+  // Maker != checker + amount thresholds gate "Post to Tally" — these
+  // are agent-drafted vouchers, so the current role acts as checker;
+  // RBAC decides whether they can post. Without this the card defaulted
+  // to canPost=true, letting any role post (an honesty gap).
+  const { role } = useRbac();
+  const voucherType = (
+    title: string,
+  ): "receipt" | "payment" | "journal" | "contra" =>
+    /receipt/i.test(title)
+      ? "receipt"
+      : /payment/i.test(title)
+        ? "payment"
+        : /contra/i.test(title)
+          ? "contra"
+          : "journal";
+  const voucherAmount = (impact: LedgerImpact[]) =>
+    impact.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const canPostVoucher = (v: { title: string; impact: LedgerImpact[] }) =>
+    canEntryAction(role, voucherType(v.title), "post") &&
+    canApproveAmount(role, voucherAmount(v.impact));
+
   const vouchers: {
     id: string;
     title: string;
@@ -2222,6 +2245,7 @@ function ProposedVouchersSheet() {
       ],
     },
   ];
+  const canPostAll = vouchers.every(canPostVoucher);
   return (
     <div className="max-w-3xl">
       <SheetHeader
@@ -2236,6 +2260,7 @@ function ProposedVouchersSheet() {
             why={v.why}
             impact={v.impact}
             voucherNo={v.id}
+            canPost={canPostVoucher(v)}
             defaultOpen={i === 0}
           />
         ))}
@@ -2248,20 +2273,25 @@ function ProposedVouchersSheet() {
         }}
       >
         <span className="text-[11px]" style={{ color: "var(--text-2)" }}>
-          All 4 vouchers are within your draft-only thresholds. Approve to post to Tally.
+          {canPostAll
+            ? "All 4 vouchers are within your posting rights. Staging posts a labelled preview to Tally."
+            : "Some vouchers are above your posting limit — Riko has staged them for your accounts-head/admin to post."}
         </span>
         <button
+          disabled={!canPostAll}
           onClick={() =>
+            canPostAll &&
             window.dispatchEvent(
               new CustomEvent("riko:toast", {
-                detail: "Posted all 4 vouchers to Tally",
+                detail: "Staged 4 vouchers for Tally · pending approval (preview)",
               }),
             )
           }
-          className="text-[11px] font-semibold px-3 py-1.5 rounded cursor-pointer"
+          className="text-[11px] font-semibold px-3 py-1.5 rounded cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           style={{ background: "var(--green)", color: "white" }}
+          title={canPostAll ? "Stage all 4 for Tally" : "Needs a higher approval level"}
         >
-          Post all 4 → Tally
+          {canPostAll ? "Post all 4 → Tally" : "Needs approval"}
         </button>
       </div>
     </div>

@@ -10,7 +10,7 @@
 
 import { Lock, Unlock, MoreHorizontal, FileSpreadsheet, FileText, FileType, Clock, MessageCircle } from "lucide-react";
 import { motion } from "framer-motion";
-import { type Job, DELIVERABLE_COLORS } from "@/lib/procedures";
+import { type Job, DELIVERABLE_COLORS, jobPeriod } from "@/lib/procedures";
 
 interface JobCardProps {
   job: Job;
@@ -18,6 +18,7 @@ interface JobCardProps {
 }
 
 export function JobCard({ job, onClick }: JobCardProps) {
+  const period = jobPeriod(job);
   return (
     <motion.button
       initial={{ opacity: 0, y: 6 }}
@@ -82,10 +83,25 @@ export function JobCard({ job, onClick }: JobCardProps) {
         {job.procedure_name}
       </h4>
 
-      {/* Client subtitle */}
-      <p className="text-[10.5px] mb-2" style={{ color: "var(--text-3)" }}>
-        {job.client_name}
-      </p>
+      {/* Client + period */}
+      <div className="flex items-center gap-1.5 mb-2 min-w-0">
+        <p className="text-[10.5px] truncate" style={{ color: "var(--text-3)" }}>
+          {job.client_name}
+        </p>
+        {period && (
+          <span
+            className="text-[8.5px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
+            style={{
+              color: "var(--text-3)",
+              background: "var(--bg-primary)",
+              border: "1px solid var(--border)",
+            }}
+            title="Period this job covers"
+          >
+            {period}
+          </span>
+        )}
+      </div>
 
       {/* 2-line preview */}
       <p
