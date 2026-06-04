@@ -26,6 +26,7 @@ import { KnowledgeScreen } from "@/components/screens/knowledge";
 import { TodayScreen as Today } from "@/components/screens/today";
 import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
+import { ToastHost } from "@/components/ui/toast-host";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
@@ -266,6 +267,10 @@ export default function Home() {
         open={batchTrayOpen}
         onClose={() => setBatchTrayOpen(false)}
       />
+
+      {/* Global toast host — renders every `riko:toast` event (save to
+          Drive, post to Tally, skill edits, …). */}
+      <ToastHost />
     </div>
   );
 }

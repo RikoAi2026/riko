@@ -23,6 +23,9 @@ import {
   Search,
   FileSpreadsheet,
   FileText,
+  Cloud,
+  Check,
+  Share2,
 } from "lucide-react";
 import { StatCardRow } from "@/components/ui/stat-card";
 import { ReasoningEntryCard } from "@/components/entries/reasoning-entry-card";
@@ -119,10 +122,21 @@ export function DeliverablePreviewPane({
                 </div>
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
-                <PreviewIconBtn icon={Search} label="Search" />
-                <PreviewIconBtn icon={Download} label="Download" />
-                <PreviewIconBtn icon={ExternalLink} label="Open in Excel / OneDrive" />
-                <PreviewIconBtn icon={Maximize2} label="Fullscreen" />
+                <PreviewIconBtn
+                  icon={Search}
+                  label="Search in sheet"
+                  onClick={() => paneToast(`Search inside ${deliverable.filename}`)}
+                />
+                <PreviewIconBtn
+                  icon={ExternalLink}
+                  label="Open in Excel / Google Sheets"
+                  onClick={() => paneToast(`Opening ${deliverable.filename} in Google Sheets`)}
+                />
+                <PreviewIconBtn
+                  icon={Maximize2}
+                  label="Fullscreen"
+                  onClick={() => paneToast("Fullscreen — demo")}
+                />
                 <button
                   onClick={onClose}
                   className="p-1.5 rounded-md cursor-pointer"
@@ -142,6 +156,9 @@ export function DeliverablePreviewPane({
                 <DocxMemoPreview job={job} />
               )}
             </div>
+
+            {/* Export footer — Save to Drive / Download / Share */}
+            <PreviewActionBar deliverable={deliverable} />
           </motion.aside>
         </>
       )}
@@ -152,19 +169,98 @@ export function DeliverablePreviewPane({
 function PreviewIconBtn({
   icon: Icon,
   label,
+  onClick,
 }: {
   icon: React.ComponentType<{ size?: number; style?: React.CSSProperties }>;
   label: string;
+  onClick?: () => void;
 }) {
   return (
     <button
-      className="p-1.5 rounded-md cursor-pointer"
+      onClick={onClick}
+      className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
       style={{ color: "var(--text-3)" }}
       title={label}
       aria-label={label}
     >
       <Icon size={13} />
     </button>
+  );
+}
+
+function paneToast(msg: string) {
+  try {
+    window.dispatchEvent(new CustomEvent("riko:toast", { detail: msg }));
+  } catch {
+    /* ignore */
+  }
+}
+
+/* Ramp-style export footer — the output isn't just a preview, it's a
+   finished artifact you can save to Drive, download, or share. Mockup:
+   actions fire a toast; "Save to Drive" flips to a synced state. */
+function PreviewActionBar({ deliverable }: { deliverable: JobDeliverable }) {
+  const [saved, setSaved] = useState(false);
+  const ext = deliverable.type.toUpperCase();
+
+  const handleSave = () => {
+    if (saved) {
+      paneToast(`Already in Google Drive · Riko Exports / ${deliverable.filename}`);
+      return;
+    }
+    setSaved(true);
+    paneToast(`Saved ${deliverable.filename} to Google Drive · Riko Exports`);
+  };
+
+  return (
+    <div
+      className="flex items-center justify-between gap-2 px-4 py-2.5 flex-shrink-0"
+      style={{ borderTop: "1px solid var(--border)", background: "var(--bg-secondary)" }}
+    >
+      <span className="text-[10.5px] flex items-center gap-1.5 min-w-0" style={{ color: "var(--text-4)" }}>
+        {saved ? (
+          <>
+            <Check size={12} style={{ color: "var(--green)", flexShrink: 0 }} />
+            <span className="truncate">Synced to Google Drive · Riko Exports</span>
+          </>
+        ) : (
+          <span className="truncate">
+            {ext} · {deliverable.size_kb} KB · not yet exported
+          </span>
+        )}
+      </span>
+      <div className="flex items-center gap-1.5 flex-shrink-0">
+        <button
+          onClick={() => paneToast(`Sharing ${deliverable.filename} via WhatsApp`)}
+          className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+          style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
+          title="Share via WhatsApp"
+        >
+          <Share2 size={13} />
+          <span className="hidden sm:inline">Share</span>
+        </button>
+        <button
+          onClick={handleSave}
+          className="flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+          style={{
+            color: saved ? "var(--green)" : "var(--text-2)",
+            border: `1px solid ${saved ? "color-mix(in srgb, var(--green) 40%, transparent)" : "var(--border)"}`,
+            background: saved ? "color-mix(in srgb, var(--green) 10%, transparent)" : "var(--bg-surface)",
+          }}
+        >
+          {saved ? <Check size={13} /> : <Cloud size={13} />}
+          {saved ? "Saved to Drive" : "Save to Google Drive"}
+        </button>
+        <button
+          onClick={() => paneToast(`Downloading ${deliverable.filename}`)}
+          className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+          style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}
+        >
+          <Download size={13} />
+          Download
+        </button>
+      </div>
+    </div>
   );
 }
 
