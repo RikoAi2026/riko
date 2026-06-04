@@ -19,6 +19,10 @@ import {
   type ChatProcedureSpec,
 } from "@/components/ui/chat-procedure-launch";
 import {
+  ChatEntryLaunch,
+  type ChatVoucherSpec,
+} from "@/components/ui/chat-entry-launch";
+import {
   Send,
   ChevronRight,
   ChevronDown,
@@ -172,6 +176,9 @@ type Intent =
   // Procedure invocation — kicks off a Job in the Work surface.
   // Always carries a `procedureSpec` on the message (slug + period).
   | "run-procedure"
+  // Voucher creation — "create a sales invoice", "record a payment".
+  // Carries a `voucherSpec` (core 6 type) → renders ChatEntryLaunch.
+  | "create-voucher"
   | "unknown";
 
 type ChatMessage =
@@ -187,6 +194,9 @@ type ChatMessage =
        *  ("run MIS for May"). The assistant's reply will render a
        *  ChatProcedureLaunch widget keyed by this spec. */
       procedureSpec?: ChatProcedureSpec;
+      /** Set when this user message is a voucher-creation request
+       *  ("create a sales invoice"). Renders ChatEntryLaunch. */
+      voucherSpec?: ChatVoucherSpec;
     }
   | {
       id: string;
@@ -202,6 +212,9 @@ type ChatMessage =
       /** Mirrors the upstream user message's attachment so the
        *  Exchange renderer + desktop result panel can read it. */
       attachment?: { fileName: string; kind: UploadKind };
+      /** Mirrors the upstream user message's voucher spec so the
+       *  ChatEntryLaunch widget renders the right voucher flow. */
+      voucherSpec?: ChatVoucherSpec;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -331,6 +344,31 @@ function classifyProcedureIntent(
       return { slug: p.slug, period: extractPeriod(q) };
     }
   }
+  return null;
+}
+
+/* Voucher-creation classifier — runs AFTER the procedure gate and
+   BEFORE classifyIntent. Detects which of the core 6 Tally voucher
+   types the user wants to create, so chat can ask the RIGHT questions
+   per type and produce the type-appropriate output. Requires an
+   imperative verb so analytical questions don't trip it. */
+function classifyVoucherIntent(text: string): ChatVoucherSpec | null {
+  const q = text.toLowerCase().trim();
+  if (!q) return null;
+  if (!/^(create|record|make|enter|draft|raise|book|add|generate|post)\b/.test(q))
+    return null;
+  // Most specific first. Receipt before payment so "payment received"
+  // routes to a receipt (money in), not a payment (money out).
+  if (/\bcontra\b|transfer\s+.*(bank|hdfc|icici|kotak|account)|move\s+(funds|money)/.test(q))
+    return { type: "contra" };
+  if (/\b(journal|depreciation|accrual|provision|write[-\s]?off|adjustment entry)\b/.test(q))
+    return { type: "journal" };
+  if (/\b(purchase|vendor bill|supplier bill)\b/.test(q)) return { type: "purchase" };
+  if (/\breceipt\b|received from|payment received|money (in|received)|collection from/.test(q))
+    return { type: "receipt" };
+  if (/\bpayment\b|\bpay(ing)?\b|paid to|remit/.test(q)) return { type: "payment" };
+  if (/\b(sales? invoice|tax invoice|invoice|sales voucher|sale to|invoice to)\b/.test(q))
+    return { type: "sales" };
   return null;
 }
 
@@ -2942,6 +2980,8 @@ const EXCHANGE_RENDERERS: Record<
   // Special-cased in the render loop (consumes assistant message's
   // procedureSpec); this entry exists only to satisfy the Record type.
   "run-procedure": () => null as unknown as JSX.Element,
+  // Likewise special-cased — renders ChatEntryLaunch from voucherSpec.
+  "create-voucher": () => null as unknown as JSX.Element,
   unknown: ExchangeUnknown,
 };
 
@@ -3024,6 +3064,8 @@ const INTENT_REASONING: Record<Intent, string> = {
     "Read SKU-level adjustments. Each row becomes a Stock Journal — writeoffs debit Cost of Goods, transfers hit the destination godown, new SKUs require Item Master creation before posting.",
   "run-procedure":
     "Matched the request to a Library procedure. Resolving period boundaries, pulling source ledgers from Tally, and queueing the deliverable build.",
+  "create-voucher":
+    "Matched the request to a Tally voucher type. Asking the per-type questions needed to post correctly, then drafting a balanced Dr/Cr for your review.",
   unknown:
     "Couldn't confidently map your query to a known topic. Showing starter questions across cash, compliance, growth, and operations.",
 };
@@ -3053,6 +3095,7 @@ const INTENT_LABELS: Record<Intent, string> = {
   "upload-batch-expense": "Expense batch drafted",
   "upload-batch-inventory": "Inventory batch drafted",
   "run-procedure": "Procedure run",
+  "create-voucher": "Voucher draft",
   "cash-flow": "Cash flow forecast",
   runway: "Runway",
   "expense-breakdown": "Expense breakdown",
@@ -3874,6 +3917,8 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
   // (the ChatProcedureLaunch widget). The right-side result panel
   // shows a stand-in pointer instead of duplicating the working state.
   "run-procedure": () => <RunProcedureResultPane />,
+  // Voucher creation renders inline (ChatEntryLaunch); no canvas pane.
+  "create-voucher": () => null as unknown as JSX.Element,
   unknown: () => (
     <div
       className="rounded-md p-5 text-center"
@@ -5018,6 +5063,10 @@ export function ChatScreen({
       // animates the long-running step list.
       case "run-procedure":
         return 500;
+      // Voucher creation — the ChatEntryLaunch widget runs its own
+      // confirm → draft → done flow, so the handoff is quick.
+      case "create-voucher":
+        return 500;
       default:
         return 700;
     }
@@ -5098,6 +5147,38 @@ export function ChatScreen({
           },
         ]);
       }, delayFor("run-procedure"));
+      return;
+    }
+
+    // Voucher-creation gate — "create a sales invoice", "record a
+    // payment" → render ChatEntryLaunch (type-aware questions → output
+    // → Post to Tally → Entries review). Runs before the analytical
+    // classifier so it isn't swallowed by the generic create-entry.
+    const voucherMatch = classifyVoucherIntent(text);
+    if (voucherMatch) {
+      const uId = nextId("u");
+      const aId = nextId("a");
+      setMessages((prev) => [
+        ...prev,
+        { id: uId, role: "user", text, intent: "create-voucher", voucherSpec: voucherMatch },
+      ]);
+      setInput("");
+      const startedAt = performance.now();
+      setThinkingStartedAt(Date.now());
+      window.setTimeout(() => {
+        const elapsed = Math.round(performance.now() - startedAt);
+        setThinkingStartedAt(null);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: aId,
+            role: "assistant",
+            intent: "create-voucher",
+            thinkingDurationMs: elapsed,
+            voucherSpec: voucherMatch,
+          },
+        ]);
+      }, delayFor("create-voucher"));
       return;
     }
 
@@ -5435,6 +5516,15 @@ export function ChatScreen({
                 return (
                   <RikoMsg key={m.id}>
                     <ChatProcedureLaunch spec={m.procedureSpec} />
+                  </RikoMsg>
+                );
+              }
+              // Voucher creation renders its own confirm → draft → done
+              // widget (the whole response), like a procedure run.
+              if (m.intent === "create-voucher" && m.voucherSpec) {
+                return (
+                  <RikoMsg key={m.id}>
+                    <ChatEntryLaunch spec={m.voucherSpec} />
                   </RikoMsg>
                 );
               }

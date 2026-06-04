@@ -2860,6 +2860,48 @@ export const JOBS: Job[] = [
       { step_key: "render", title: "Rendering review batch", state: "done" },
     ],
   },
+  // Sales invoice as a PDF document (the "output like an invoice will be
+  // a pdf" half of Addendum M). voucher-proposal drafts Sales Invoice /
+  // Receipt / Credit Note; a sales voucher produces an invoice document,
+  // not a ledger-entry card. Opening this deliverable renders the
+  // InvoiceDocument; Post-to-Tally stages the sales voucher for review.
+  {
+    id: "job-026",
+    procedure_slug: "voucher-proposal",
+    procedure_name: "Voucher Proposal from Documents",
+    client_name: "Bandra Soap",
+    status: "ready_for_review",
+    age: "12m ago",
+    triggered_by: "user",
+    period: "May 2026",
+    preview:
+      "Drafted a sales invoice to Nykaa for the May dispatch · ₹5.33L incl. GST · review-only.",
+    deliverables: [
+      { key: "sales_invoice", label: "Sales Invoice · Nykaa", filename: "Bandra-Soap-SV-2627-0042-Nykaa.pdf", type: "pdf", size_kb: 88 },
+    ],
+    summary_paragraph:
+      "Drafted the sales invoice for the May dispatch to Nykaa E-Retail (intra-state, Maharashtra → Maharashtra, so CGST + SGST). Three SKUs, taxable ₹4.52L, GST ₹81,360, grand total ₹5,33,360. The invoice is a document you can review and issue; Post to Tally stages the matching Sales voucher into Entries for the right approver.",
+    key_results: [
+      { label: "Invoice no", value: "SV/26-27/0042" },
+      { label: "Taxable value", value: "₹4,52,000" },
+      { label: "GST (CGST+SGST 18%)", value: "₹81,360" },
+      { label: "Grand total", value: "₹5,33,360" },
+    ],
+    assumptions: [
+      "Place of supply is Maharashtra (buyer GSTIN starts 27), same as the seller, so I split GST into CGST + SGST rather than IGST.",
+      "Rates are exclusive of GST; I computed tax on the taxable value, not back-calculated from an inclusive price.",
+      "HSN codes came from the item master (340111 for soaps/bars, 330499 for the face wash). Confirm if any SKU has been re-classified.",
+      "This drafts the invoice document only. Posting stages the Sales voucher for review — I'm the maker, so a different approver posts it (maker ≠ checker).",
+    ],
+    locked: false,
+    steps: [
+      { step_key: "pull_order", title: "Pulling the May dispatch + sales order", state: "done", reasoning: "Matched 3 dispatched SKUs against open Sales Order SO/26-27/0031 for Nykaa." },
+      { step_key: "price", title: "Applying price list + computing taxable value", state: "done" },
+      { step_key: "gst", title: "Splitting GST by place of supply", state: "done", reasoning: "Buyer GSTIN 27AAACN6153K1Z5 = Maharashtra = intra-state → CGST 9% + SGST 9%." },
+      { step_key: "draft", title: "Drafting the tax invoice", state: "done" },
+      { step_key: "render", title: "Rendering invoice document", state: "done" },
+    ],
+  },
 ];
 
 /* ─────────────────────────────────────────────────────────────

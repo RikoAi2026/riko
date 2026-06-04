@@ -59,6 +59,7 @@ import {
   requiredApproverForAmount,
 } from "@/lib/rbac";
 import { addPendingEntry } from "@/lib/use-pending-entries";
+import { InvoiceDocument, invoiceEntryFields } from "@/components/work/invoice-document";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
 
 interface DeliverablePreviewPaneProps {
@@ -365,7 +366,10 @@ export function DeliverablePreviewPane({
     job?.deliverables.find((d) => d.key === deliverableKey) ?? null;
   const open = !!(job && deliverable);
   const postable =
-    !!job && !!deliverable && deliverable.type === "xlsx" && POSTABLE_SLUGS.has(job.procedure_slug);
+    !!job &&
+    !!deliverable &&
+    (deliverable.type === "xlsx" || deliverable.type === "pdf") &&
+    POSTABLE_SLUGS.has(job.procedure_slug);
 
   // Inline edit mode — lets a founder make a minor correction right in
   // the preview. Reset whenever the open deliverable changes.
@@ -443,7 +447,9 @@ export function DeliverablePreviewPane({
                 </div>
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
-                {/* Inline edit toggle — make minor corrections in place */}
+                {/* Inline edit toggle — make minor corrections in place.
+                    Hidden for pdf invoices (structured document, not free-text). */}
+                {deliverable.type !== "pdf" && (
                 <button
                   onClick={() =>
                     setEditing((e) => {
@@ -475,6 +481,7 @@ export function DeliverablePreviewPane({
                   {editing ? <Check size={13} /> : <Pencil size={13} />}
                   <span className="hidden sm:inline">{editing ? "Done" : "Edit"}</span>
                 </button>
+                )}
                 <PreviewIconBtn
                   icon={Search}
                   label="Search in sheet"
@@ -509,21 +516,27 @@ export function DeliverablePreviewPane({
               <div className="flex-1 overflow-y-auto">
                 {deliverable.type === "xlsx" ? (
                   <XlsxWorkbookPreview job={job} deliverable={deliverable} />
+                ) : deliverable.type === "pdf" ? (
+                  <InvoiceDocument job={job} />
                 ) : (
                   <DocxMemoPreview job={job} />
                 )}
               </div>
             </EditModeContext.Provider>
 
-            {/* Export footer — Open in Sheets / Save to Drive / Download,
-                + Post to Tally where the output has entries to post. The
-                voucher-proposal sheet carries its own per-card Post +
-                "Post all" (which stage to the Entries queue), so the
-                footer's generic Post is suppressed there to keep one
-                clear, non-contradictory post path. */}
+            {/* Export footer — Open / Save to Drive / Download, + Post to
+                Tally where the output has entries to post. The
+                voucher-proposal XLSX batch carries its own per-card Post +
+                "Post all", so the footer's generic Post is suppressed for
+                that sheet to keep one clear path. The pdf invoice has no
+                in-sheet cards, so it keeps the footer Post (which stages
+                the Sales/Purchase voucher into Entries). */}
             <PreviewActionBar
               deliverable={deliverable}
-              postable={postable && job?.procedure_slug !== "voucher-proposal"}
+              postable={
+                postable &&
+                !(job?.procedure_slug === "voucher-proposal" && deliverable.type === "xlsx")
+              }
             />
           </motion.aside>
         </>
@@ -562,6 +575,17 @@ function paneToast(msg: string) {
   }
 }
 
+/** Friendly label for an amount-routed approver tier. */
+function approverLabel(a: string): string {
+  return a === "any"
+    ? "any approver"
+    : a === "accounts-head"
+      ? "accounts head"
+      : a === "admin"
+        ? "admin / owner"
+        : "accounts";
+}
+
 /* Ramp-style export footer — the output isn't just a preview, it's a
    finished artifact you can save to Drive, download, or share. Mockup:
    actions fire a toast; "Save to Drive" flips to a synced state. */
@@ -575,6 +599,7 @@ function PreviewActionBar({
   const [saved, setSaved] = useState(false);
   const [posted, setPosted] = useState(false);
   const ext = deliverable.type.toUpperCase();
+  const isPdf = deliverable.type === "pdf";
 
   const handleSave = () => {
     if (saved) {
@@ -588,6 +613,39 @@ function PreviewActionBar({
   const handlePost = () => {
     if (posted) {
       paneToast("Already staged for Tally — write-back is a preview today");
+      return;
+    }
+    // An invoice (pdf) stages its matching Sales/Purchase voucher into
+    // the Entries review queue, routed to the right approver by amount.
+    if (isPdf) {
+      const f = invoiceEntryFields();
+      const approver = requiredApproverForAmount(f.amount);
+      const now = new Date().toISOString();
+      addPendingEntry({
+        id: `e-inv-${Date.now()}`,
+        type: f.type,
+        state: "pending",
+        amount: f.amount,
+        partyName: f.partyName,
+        particulars: f.particulars,
+        createdBy: "Riko · agent",
+        createdByRole: "junior-accounts",
+        createdAt: now,
+        source: "chat",
+        date: now,
+        ledgerImpact: f.ledgerImpact,
+        requiredApprover: approver,
+        history: [
+          {
+            at: now,
+            actor: "Riko · agent",
+            actorRole: "junior-accounts",
+            action: "Drafted by Riko · staged for your review",
+          },
+        ],
+      });
+      setPosted(true);
+      paneToast(`Posted ${f.voucherNo} to Entries · awaiting ${approverLabel(approver)} review`);
       return;
     }
     setPosted(true);
@@ -617,15 +675,21 @@ function PreviewActionBar({
         )}
       </span>
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        {/* Open in Google Sheets — the live-sheet connection */}
+        {/* Open externally — live sheet for xlsx, PDF view for invoices */}
         <button
-          onClick={() => paneToast(`Opening ${deliverable.filename} in Google Sheets`)}
+          onClick={() =>
+            paneToast(
+              isPdf
+                ? `Opening ${deliverable.filename} as a PDF`
+                : `Opening ${deliverable.filename} in Google Sheets`,
+            )
+          }
           className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
           style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
-          title="Open the live sheet in Google Sheets"
+          title={isPdf ? "Open the invoice as a PDF" : "Open the live sheet in Google Sheets"}
         >
           <ExternalLink size={13} />
-          <span className="hidden sm:inline">Open in Sheets</span>
+          <span className="hidden sm:inline">{isPdf ? "Open PDF" : "Open in Sheets"}</span>
         </button>
         {/* Save to Google Drive */}
         <button
@@ -2223,14 +2287,6 @@ function ProposedVouchersSheet() {
   // (junior-accounts tier); the entry routes to the right approver by
   // amount, so the correct person sees it in their Entries queue.
   const partyFromTitle = (t: string) => t.split("·").pop()?.trim() || t;
-  const approverLabel = (a: string) =>
-    a === "any"
-      ? "any approver"
-      : a === "accounts-head"
-        ? "accounts head"
-        : a === "admin"
-          ? "admin / owner"
-          : "accounts";
   const stageEntry = (v: {
     id: string;
     title: string;
