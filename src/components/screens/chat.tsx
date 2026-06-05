@@ -347,28 +347,47 @@ function classifyProcedureIntent(
   return null;
 }
 
+/* Pull the counterparty the user named ("...for Amazon", "...to
+   Klaviyo") so it carries through the whole flow instead of a hardcoded
+   party. Returns undefined when there's no clear party or it's actually
+   a period ("for May"). Preserves ALL-CAPS words (HDFC), title-cases
+   the rest (amazon → Amazon). */
+function extractVoucherParty(text: string): string | undefined {
+  const m = text.match(/\b(?:for|to|from)\s+(.+?)[.?!]*\s*$/i);
+  if (!m) return undefined;
+  let p = m[1].trim().replace(/\s+(of|worth)\s+.*$/i, "").trim();
+  if (!p || p.length > 48) return undefined;
+  if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next|today|tomorrow|the\s)/i.test(p))
+    return undefined;
+  return p.replace(/\b([a-z])(\w*)/g, (_, a, b) => a.toUpperCase() + b);
+}
+
 /* Voucher-creation classifier — runs AFTER the procedure gate and
    BEFORE classifyIntent. Detects which of the core 6 Tally voucher
-   types the user wants to create, so chat can ask the RIGHT questions
-   per type and produce the type-appropriate output. Requires an
-   imperative verb so analytical questions don't trip it. */
+   types the user wants to create (and the party), so chat can ask the
+   RIGHT questions per type. Returns type:null for a generic "create an
+   entry" so the widget shows a type picker. Requires an imperative verb
+   so analytical questions don't trip it. */
 function classifyVoucherIntent(text: string): ChatVoucherSpec | null {
   const q = text.toLowerCase().trim();
   if (!q) return null;
   if (!/^(create|record|make|enter|draft|raise|book|add|generate|post)\b/.test(q))
     return null;
+  const party = extractVoucherParty(text);
   // Most specific first. Receipt before payment so "payment received"
   // routes to a receipt (money in), not a payment (money out).
   if (/\bcontra\b|transfer\s+.*(bank|hdfc|icici|kotak|account)|move\s+(funds|money)/.test(q))
-    return { type: "contra" };
+    return { type: "contra", party };
   if (/\b(journal|depreciation|accrual|provision|write[-\s]?off|adjustment entry)\b/.test(q))
-    return { type: "journal" };
-  if (/\b(purchase|vendor bill|supplier bill)\b/.test(q)) return { type: "purchase" };
+    return { type: "journal", party };
+  if (/\b(purchase|vendor bill|supplier bill)\b/.test(q)) return { type: "purchase", party };
   if (/\breceipt\b|received from|payment received|money (in|received)|collection from/.test(q))
-    return { type: "receipt" };
-  if (/\bpayment\b|\bpay(ing)?\b|paid to|remit/.test(q)) return { type: "payment" };
+    return { type: "receipt", party };
+  if (/\bpayment\b|\bpay(ing)?\b|paid to|remit/.test(q)) return { type: "payment", party };
   if (/\b(sales? invoice|tax invoice|invoice|sales voucher|sale to|invoice to)\b/.test(q))
-    return { type: "sales" };
+    return { type: "sales", party };
+  // Generic "create an entry / new voucher" with no type → show picker.
+  if (/\b(entry|voucher)\b/.test(q)) return { type: null, party };
   return null;
 }
 
