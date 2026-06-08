@@ -2255,6 +2255,7 @@ export const JOBS: Job[] = [
     client_name: "Bandra Soap",
     status: "ready_for_review",
     age: "Today 6:02 AM",
+    period: "26 May 2026",
     triggered_by: "schedule",
     preview: "Cash ₹14.2L (up ₹1.8L over 7 days). 3 actions for today. 2 approvals waiting. Watch: Nykaa AR ₹12.6L tipping into 91+.",
     deliverables: [

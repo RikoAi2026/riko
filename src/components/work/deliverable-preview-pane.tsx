@@ -60,6 +60,7 @@ import {
 } from "@/lib/rbac";
 import { addPendingEntry } from "@/lib/use-pending-entries";
 import { InvoiceDocument, invoiceEntryFields } from "@/components/work/invoice-document";
+import { DocxDocument } from "@/components/work/docx-document";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
 
 interface DeliverablePreviewPaneProps {
@@ -519,7 +520,7 @@ export function DeliverablePreviewPane({
                 ) : deliverable.type === "pdf" ? (
                   <InvoiceDocument job={job} />
                 ) : (
-                  <DocxMemoPreview job={job} />
+                  <DocxDocument job={job} editing={editing} />
                 )}
               </div>
             </EditModeContext.Provider>
