@@ -39,6 +39,12 @@ export function subscribeToPendingEntries(fn: () => void): () => void {
   };
 }
 
+/** Reset the staged-entries store — used by the demo "Reset" control. */
+export function clearPendingEntries(): void {
+  _pendingEntries.length = 0;
+  notify();
+}
+
 /** Hook — re-renders when the staged list changes. Returns the live
  *  module array (same ref); callers key memos off `.length`. */
 export function usePendingEntries(): Entry[] {

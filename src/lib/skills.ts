@@ -103,6 +103,7 @@ const PRACTICE_LABELS: Record<Practice, string> = {
   audit: "Audit",
   compliance: "Compliance",
   fpa: "FP&A",
+  banking: "Banking & Credit",
   other: "General",
 };
 

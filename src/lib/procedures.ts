@@ -10,7 +10,7 @@
    mock data to live data with minimal refactor.
    ═══════════════════════════════════════════════════════════════ */
 
-export type Practice = "cas" | "tax" | "audit" | "compliance" | "fpa" | "other";
+export type Practice = "cas" | "tax" | "audit" | "compliance" | "fpa" | "banking" | "other";
 
 export type JobStatus =
   | "in_progress"
@@ -2080,6 +2080,112 @@ export const PROCEDURES: Procedure[] = [
     output_schema: [],
     step_plan: [],
   },
+
+  // ───── BANKING & CREDIT (ICICI demo) ─────
+  {
+    slug: "icici-stock-book-debt",
+    name: "CC/OD Stock & Book-Debt Statement",
+    description: "ICICI format · drawing power ₹1.82Cr vs ₹2Cr limit · ready to submit",
+    tags: ["Banking", "ICICI", "CC/OD", "Monthly"],
+    practice: "banking",
+    tier: 1,
+    last_run: "Submitted May · due again 7 Jun",
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "period", label: "Statement month", required: true, accepts: "value", tally_resolved: "June 2026" },
+      { slot_key: "facility", label: "Facility", required: true, accepts: "tally", tally_resolved: "ICICI CC/OD ····4021 · ₹2Cr limit" },
+    ],
+    output_schema: [
+      { key: "stock_statement", label: "ICICI Stock & Book-Debt Statement", type: "xlsx" },
+    ],
+    step_plan: [
+      { step_key: "pull_stock", title: "Pulling paid-for stock from Tally", order: 1, kind: "tally_pull" },
+      { step_key: "pull_debtors", title: "Ageing book debts (<90d eligible)", order: 2, kind: "tally_pull" },
+      { step_key: "compute_dp", title: "Computing drawing power (25% margins)", order: 3, kind: "compute" },
+      { step_key: "render", title: "Rendering ICICI-format statement", order: 4, kind: "render" },
+    ],
+  },
+  {
+    slug: "icici-credit-pack",
+    name: "ICICI Credit / Underwriting Pack",
+    description: "RM-facing underwriting pack: ratios, GST-vs-books + bank-vs-books recon, debtor concentration, a deterministic risk score and a 1-page memo.",
+    tags: ["Banking", "ICICI", "Underwriting", "RM"],
+    practice: "banking",
+    tier: 1,
+    input_schema: [
+      { slot_key: "borrower", label: "Borrower", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "basis", label: "Basis", required: true, accepts: "value", tally_resolved: "FY 2024-25 audited + May 2026 MTD" },
+    ],
+    output_schema: [
+      { key: "credit_pack", label: "ICICI Credit Pack", type: "xlsx" },
+      { key: "credit_memo", label: "1-page Credit Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull_financials", title: "Pulling P&L, balance sheet, bank + GST", order: 1, kind: "tally_pull" },
+      { step_key: "ratios", title: "Computing ratios (DSCR, interest cover, leverage)", order: 2, kind: "compute" },
+      { step_key: "recon", title: "GST-vs-books + bank-vs-books reconciliation", order: 3, kind: "compute" },
+      { step_key: "score", title: "Scoring risk + drafting memo", order: 4, kind: "compose" },
+      { step_key: "render", title: "Rendering credit pack + memo", order: 5, kind: "render" },
+    ],
+  },
+  {
+    slug: "drawing-power-monitor",
+    name: "Drawing Power Monitor",
+    description: "₹38L of book debt crossed 90 days — effective DP dropped to ₹1.54Cr vs ₹2Cr limit. Watch headroom before your next drawdown.",
+    tags: ["Banking", "ICICI", "Alert", "Daily"],
+    practice: "banking",
+    tier: 1,
+    last_run: "Today, 7:10 AM",
+    input_schema: [
+      { slot_key: "facility", label: "Facility", required: true, accepts: "tally", tally_resolved: "ICICI CC/OD ····4021 · ₹2Cr limit" },
+    ],
+    output_schema: [
+      { key: "dp_monitor", label: "Drawing Power Monitor", type: "xlsx" },
+    ],
+    step_plan: [
+      { step_key: "age", title: "Ageing book debts", order: 1, kind: "tally_pull" },
+      { step_key: "recompute", title: "Recomputing drawing power", order: 2, kind: "compute" },
+      { step_key: "render", title: "Flagging the headroom change", order: 3, kind: "render" },
+    ],
+  },
+  {
+    slug: "portfolio-early-warning",
+    name: "Portfolio Early-Warning Monitor",
+    description: "RM-facing — 3 of 5 accounts show early stress this month: DP erosion, GST turnover dips, ageing receivables.",
+    tags: ["Banking", "ICICI", "RM", "Portfolio"],
+    practice: "banking",
+    tier: 1,
+    input_schema: [
+      { slot_key: "portfolio", label: "Portfolio", required: true, accepts: "value", tally_resolved: "5 ICICI accounts" },
+    ],
+    output_schema: [
+      { key: "early_warning", label: "Portfolio Early-Warning", type: "xlsx" },
+    ],
+    step_plan: [
+      { step_key: "scan", title: "Scanning portfolio signals", order: 1, kind: "tally_pull" },
+      { step_key: "score", title: "Scoring stress per account", order: 2, kind: "compute" },
+      { step_key: "render", title: "Ranking the watchlist", order: 3, kind: "render" },
+    ],
+  },
+  {
+    slug: "wc-gap-financing-scan",
+    name: "Working-Capital Gap & Financing Scan",
+    description: "Detects the cash gap (₹45L stuck >60d, ₹30L payables due in 15) and proposes buyer-backed financing to bridge it.",
+    tags: ["Banking", "Working Capital", "FP&A"],
+    practice: "banking",
+    tier: 1,
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "wc_scan", label: "Working-Capital Gap Scan", type: "xlsx" },
+    ],
+    step_plan: [
+      { step_key: "ar", title: "Ageing receivables + payables", order: 1, kind: "tally_pull" },
+      { step_key: "gap", title: "Sizing the cash gap", order: 2, kind: "compute" },
+      { step_key: "match", title: "Matching a financing instrument", order: 3, kind: "compose" },
+    ],
+  },
 ];
 
 /* ─────────────────────────────────────────────────────────────
@@ -2087,6 +2193,66 @@ export const PROCEDURES: Procedure[] = [
    ─────────────────────────────────────────────────────────── */
 
 export const JOBS: Job[] = [
+  // ─── BANKING & CREDIT (ICICI demo) — ready deliverables ───
+  {
+    id: "job-icici-stmt-seed",
+    procedure_slug: "icici-stock-book-debt",
+    procedure_name: "CC/OD Stock & Book-Debt Statement",
+    client_name: "Bandra Soap",
+    period: "June 2026",
+    status: "ready_for_review",
+    age: "1h ago",
+    triggered_by: "schedule",
+    preview: "Drawing power ₹1.82Cr vs ₹2Cr limit · ICICI format · ready to submit.",
+    deliverables: [
+      { key: "stock_statement", label: "ICICI Stock & Book-Debt Statement", filename: "Bandra-Soap-ICICI-Stock-BookDebt-Jun-2026.xlsx", type: "xlsx", size_kb: 96 },
+    ],
+    summary_paragraph:
+      "Drawing power for June is ₹1.82Cr against the ₹2Cr CC limit — ₹18L of unused headroom. Paid stock contributes ₹55L of drawing value and eligible (<90-day) book debts ₹1.27Cr, both after the standard 25% margin. ₹38L of book debt is approaching 90 days; once it ages out, drawing power falls to ₹1.54Cr.",
+    key_results: [
+      { label: "Drawing power", value: "₹1.82Cr" },
+      { label: "Sanctioned limit", value: "₹2.00Cr" },
+      { label: "Headroom", value: "₹18L" },
+      { label: "DP at risk next cycle", value: "−₹28L" },
+    ],
+    assumptions: [
+      "25% margin on both paid stock and eligible book debts, per the ICICI sanction terms.",
+      "Only book debts under 90 days are eligible; ₹38L is approaching that cut-off.",
+      "Stock valued at cost (lower of cost / NRV); unpaid-for stock (creditors) is excluded.",
+    ],
+    locked: false,
+    steps: [],
+  },
+  {
+    id: "job-icici-pack-seed",
+    procedure_slug: "icici-credit-pack",
+    procedure_name: "ICICI Credit / Underwriting Pack",
+    client_name: "Bandra Soap",
+    period: "FY 2024-25",
+    status: "ready_for_review",
+    age: "2h ago",
+    triggered_by: "user",
+    preview: "Risk score 39/100 (B− · Caution). Negative EBITDA → DSCR <1; fit is buyer-backed discounting.",
+    deliverables: [
+      { key: "credit_pack", label: "ICICI Credit Pack", filename: "Bandra-Soap-ICICI-Credit-Pack.xlsx", type: "xlsx", size_kb: 142 },
+      { key: "credit_memo", label: "1-page Credit Memo", filename: "Bandra-Soap-ICICI-Credit-Memo.docx", type: "docx", size_kb: 48 },
+    ],
+    summary_paragraph:
+      "Honest read: strong gross margin (73.5%) and clean compliance, but the company is loss-making (EBITDA −₹20.4L), so DSCR is below 1 and interest cover is negative. Unsecured exposure is not advised on current cash flows. The fit is buyer-backed bill discounting on blue-chip receivables (Amazon, Nykaa), underwritten on the buyer's credit rather than the borrower's P&L.",
+    key_results: [
+      { label: "Risk score", value: "39 / 100 · B−" },
+      { label: "DSCR", value: "0.0x" },
+      { label: "Interest cover", value: "−3.1x" },
+      { label: "Current ratio", value: "1.32x" },
+    ],
+    assumptions: [
+      "Ratios on FY 2024-25 audited + May 2026 MTD; EBITDA is negative this period.",
+      "Risk score is a deterministic weighted model (liquidity, debt service, profitability, leverage, margin, compliance).",
+      "All figures indicative, subject to ICICI review.",
+    ],
+    locked: false,
+    steps: [],
+  },
   // ─── IN PROGRESS ───
   {
     id: "job-001",
@@ -2998,6 +3164,7 @@ export const PRACTICE_LABELS: Record<Practice, string> = {
   audit: "Audit",
   compliance: "Compliance",
   fpa: "FP&A",
+  banking: "Banking & Credit",
   other: "Other",
 };
 
@@ -3007,6 +3174,7 @@ export const PRACTICE_COLORS: Record<Practice, string> = {
   audit: "var(--blue)",
   compliance: "var(--orange)",
   fpa: "var(--yellow)",
+  banking: "var(--banking)",
   other: "var(--text-3)",
 };
 

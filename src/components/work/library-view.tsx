@@ -33,7 +33,7 @@ interface LibraryViewProps {
   onStartProcedure: (slug: string) => void;
 }
 
-const PRACTICE_FILTERS: ("all" | Practice)[] = ["all", "cas", "fpa", "compliance", "audit", "tax"];
+const PRACTICE_FILTERS: ("all" | Practice)[] = ["all", "cas", "fpa", "banking", "compliance", "audit", "tax"];
 
 /** A Procedure (+ its resolved Skill) → the card's normalised shape. */
 function procedureToItem(p: Procedure): LibraryItem {

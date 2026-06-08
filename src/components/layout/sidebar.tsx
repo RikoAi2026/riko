@@ -14,6 +14,7 @@ import {
   Landmark,
   Receipt,
   Building,
+  Banknote,
   Settings,
   FileSpreadsheet,
   Workflow,
@@ -59,9 +60,10 @@ const navGroups: NavItem[][] = [
     { id: "tds", label: "TDS", icon: Receipt },
     { id: "bankrecon", label: "Bank Recon", icon: Building },
   ],
-  // CA
+  // CA + Banking
   [
     { id: "clients", label: "Clients", icon: Users },
+    { id: "icici", label: "ICICI Desk", icon: Banknote },
   ],
   // Admin
   [

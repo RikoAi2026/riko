@@ -11,7 +11,8 @@ export type Role =
   | "manager"
   | "sales"
   | "field-sales"
-  | "viewer";
+  | "viewer"
+  | "icici-rm";
 
 export type Permission =
   | "dashboard.view"
@@ -45,7 +46,8 @@ export type Permission =
   | "entries.post"                // Can post approved entries to Tally
   | "entries.override"            // Can bypass approval chain
   | "entries.approve.high"        // Can approve >₹1L entries
-  | "entries.upload";             // Can use OCR upload
+  | "entries.upload"              // Can use OCR upload
+  | "icici.view";                 // ICICI RM desk (banking-side persona)
 
 /** Per-entry-type action a role is allowed to perform. "D" = draft,
  *  "A" = approve, "P" = post. Value thresholds defined separately. */
@@ -61,6 +63,8 @@ import type { EntryType } from "./data";
  *  Used for permission checks inside the Entries screens (e.g. "should
  *  we show the Approve button on this purchase voucher to this role?"). */
 export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet>>> = {
+  // ICICI RM is a banking-side viewer — no voucher actions on the client's books.
+  "icici-rm": {},
   admin: {
     // Full DAP on all 20 voucher types — override capability for compliance.
     sales: ["draft", "approve", "post"],
@@ -411,6 +415,20 @@ export const ROLES: Record<Role, {
     ],
     homeTab: "today",
   },
+  "icici-rm": {
+    name: "ICICI RM",
+    description: "Relationship Manager view — credit pack generator + portfolio early-warning. Banking-side; read-only on the client's books.",
+    color: "var(--banking)",
+    badgeColor: "#AE275F",
+    icon: "🏦",
+    permissions: [
+      "icici.view",
+      "clients.view",
+      "chat.full",
+      "dashboard.view",
+    ],
+    homeTab: "icici",
+  },
 };
 
 export const ROLE_LIST: Role[] = [
@@ -422,6 +440,7 @@ export const ROLE_LIST: Role[] = [
   "sales",
   "field-sales",
   "viewer",
+  "icici-rm",
 ];
 
 /* Nav tab → required permission(s) */
@@ -439,6 +458,7 @@ export const NAV_PERMISSIONS: Record<string, Permission> = {
   templates: "settings.view", // share permission with settings — admin-flavoured
   "upload-templates": "settings.view", // same — Addendum F
   entries: "entries.view",
+  icici: "icici.view",
 };
 
 export function hasPerm(role: Role, perm: Permission): boolean {

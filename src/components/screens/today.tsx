@@ -34,6 +34,7 @@ import {
 } from "@/lib/procedures";
 import {
   useAllJobsByStatus,
+  runStockBookDebtStatement,
 } from "@/lib/use-chat-procedure-job";
 import { SuggestedProcedureCard } from "@/components/today/suggested-procedure-card";
 import { JobCard } from "@/components/work/job-card";
@@ -61,6 +62,24 @@ const SUGGESTIONS: { slug: string; reason: string; period: string }[] = [
     slug: "monthly-mis",
     reason:
       "Month-end close is days away — last MIS was 2h ago, but you'll want a fresh one before the partners' review.",
+    period: "May 2026",
+  },
+  {
+    slug: "icici-stock-book-debt",
+    reason:
+      "ICICI format · drawing power ₹1.82Cr vs ₹2Cr limit · ready to submit. ₹38L of book debt is about to age past 90 days — file June's statement before it does.",
+    period: "June 2026",
+  },
+  {
+    slug: "drawing-power-monitor",
+    reason:
+      "Alert · ₹38L of book debt just crossed 90 days — your effective drawing power dropped to ₹1.54Cr against the ₹2Cr ICICI limit. Mind the headroom before your next drawdown.",
+    period: "Today",
+  },
+  {
+    slug: "wc-gap-financing-scan",
+    reason:
+      "₹45L stuck in receivables >60 days and ₹30L of payables due in 15. Riko can bridge the gap with buyer-backed financing on a blue-chip invoice.",
     period: "May 2026",
   },
   {
@@ -124,6 +143,22 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
   }).filter((x): x is { procedure: Procedure; reason: string; period: string } => x !== null);
 
   const handleRun = (slug: string, period: string) => {
+    // Banking (A1): the CC/OD statement adds a ready deliverable AND an
+    // approval-queue item, both visible in the lists below — no chat hop.
+    if (slug === "icici-stock-book-debt") {
+      runStockBookDebtStatement(COMPANY.shortName, period);
+      window.dispatchEvent(
+        new CustomEvent("riko:toast", {
+          detail: "CC/OD statement ready · queued for your sign-off to ICICI",
+        }),
+      );
+      return;
+    }
+    // WC-Gap scan (A5): route into the chat financing flow (the offer card).
+    if (slug === "wc-gap-financing-scan") {
+      onAskRiko?.("Explore financing to bridge the working-capital gap");
+      return;
+    }
     onAskRiko?.(`Run ${slug.replace(/-/g, " ")} for ${period}`);
   };
 

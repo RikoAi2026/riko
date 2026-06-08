@@ -189,6 +189,13 @@ export const RECEIVABLES: Receivable[] = [
   // automation-first instead of red-noise-first.
   //
   // The 4 fresh parties are AUTO-ENROLL candidates (clean active relationships).
+  // Amazon — current (not overdue) ₹18L invoice on 60-day terms. This is the
+  // receivable that backs the ICICI bill-discounting offer in chat; kept as a
+  // real row so tapping through from the offer shows the actual invoice in AR.
+  { name: "Amazon Seller Services Pvt Ltd", amount: 1800000, days: 14, bills: 1, priority: "P3",
+    onAccount: 0,      avgPayDays: 58, daysSinceLastActivity: 14,
+    lastPaymentDate: "2026-03-20", paymentTermsDays: 60,
+    remark: "Inv BSP/SV/26-27/0042 · due 11 Jul · ICICI bill-discounting candidate" },
   { name: "Mehra Trading Co",            amount:  85000, days:  18, bills:  4, priority: "P3",
     onAccount: 0,      avgPayDays: 22, daysSinceLastActivity:   8,
     lastPaymentDate: "2026-04-22", paymentTermsDays: 30 },

@@ -23,8 +23,10 @@ import { UploadTemplatesScreen as UploadTemplates } from "@/components/screens/u
 import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
 import { TodayScreen as Today } from "@/components/screens/today";
+import { ICICIDeskScreen as ICICIDesk } from "@/components/screens/icici-rm";
 import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
+import { FinancingLeadModal } from "@/components/banking/financing-lead-modal";
 import { ToastHost } from "@/components/ui/toast-host";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
@@ -226,6 +228,7 @@ export default function Home() {
               {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}
               {tab === "work" && <Work />}
               {tab === "clients" && <Clients />}
+              {tab === "icici" && <ICICIDesk />}
               {tab === "gst" && <Gst />}
               {tab === "tds" && <Tds />}
               {tab === "bankrecon" && <BankRecon />}
@@ -274,6 +277,10 @@ export default function Home() {
         open={batchTrayOpen}
         onClose={() => setBatchTrayOpen(false)}
       />
+
+      {/* Global ICICI bill-discounting lead modal — opened from the chat
+          financing offer card via the `riko:open-financing-lead` event. */}
+      <FinancingLeadModal />
 
       {/* Global toast host — renders every `riko:toast` event (save to
           Drive, post to Tally, skill edits, …). */}

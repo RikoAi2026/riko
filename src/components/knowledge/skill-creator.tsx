@@ -17,7 +17,7 @@ import { X, Sparkles, ArrowRight, ArrowLeft, Wand2 } from "lucide-react";
 import { PRACTICE_LABELS, PRACTICE_COLORS, type Practice } from "@/lib/procedures";
 import { type ResolvedSkill } from "@/lib/skills";
 
-const PRACTICE_OPTIONS: Practice[] = ["cas", "fpa", "compliance", "audit", "tax", "other"];
+const PRACTICE_OPTIONS: Practice[] = ["cas", "fpa", "banking", "compliance", "audit", "tax", "other"];
 
 function slugify(s: string): string {
   return s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "untitled";

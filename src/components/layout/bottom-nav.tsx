@@ -12,6 +12,7 @@ import {
   BookOpen,
   Landmark,
   Building,
+  Banknote,
   Users,
   Workflow,
   Sun,
@@ -39,6 +40,7 @@ const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
   gst: { label: "GST", icon: Landmark },
   bankrecon: { label: "Bank", icon: Building },
   clients: { label: "Clients", icon: Users },
+  icici: { label: "ICICI", icon: Banknote },
 };
 
 /** Role-aware preference order for the quick tabs. The role's
@@ -53,6 +55,7 @@ const FALLBACK_ORDER: Record<string, string[]> = {
   sales:            ["today", "chat", "outstanding", "sales"],
   "field-sales":    ["today", "chat", "outstanding", "sales"],
   viewer:           ["today", "chat", "work", "outstanding"],
+  "icici-rm":       ["icici", "clients", "chat", "dashboard"],
 };
 
 /** Pick 4 quick tabs for a role — homeTab first, then fill from the

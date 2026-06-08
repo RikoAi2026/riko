@@ -2,9 +2,11 @@
 
 import { useState, useRef, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, RotateCcw } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
 import { ROLES, ROLE_LIST, type Role } from "@/lib/rbac";
+import { clearChatJobs } from "@/lib/use-chat-procedure-job";
+import { clearPendingEntries } from "@/lib/use-pending-entries";
 
 export function RoleSwitcher() {
   const { role, setRole } = useRbac();
@@ -37,6 +39,16 @@ export function RoleSwitcher() {
   const handlePick = (r: Role) => {
     setRole(r);
     setOpen(false);
+  };
+
+  /* Reset demo — clears spawned jobs + staged entries and reloads so a
+     run-through (CC/OD statement, credit pack, posted vouchers, chat
+     financing flow) can be replayed cleanly. Keeps role + theme. */
+  const resetDemo = () => {
+    clearChatJobs();
+    clearPendingEntries();
+    setOpen(false);
+    if (typeof window !== "undefined") window.location.reload();
   };
 
   return (
@@ -179,6 +191,21 @@ export function RoleSwitcher() {
                 );
               })}
             </div>
+
+            {/* Reset demo control */}
+            <button
+              type="button"
+              onClick={resetDemo}
+              role="menuitem"
+              className="flex items-center gap-2 w-full px-3 py-2.5 text-left cursor-pointer"
+              style={{ borderTop: "1px solid var(--border)" }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--bg-hover)"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+            >
+              <RotateCcw size={14} style={{ color: "var(--text-3)", flexShrink: 0 }} />
+              <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-2)" }}>Reset demo</span>
+              <span className="text-[10px] ml-auto" style={{ color: "var(--text-4)" }}>clears runs + staged entries</span>
+            </button>
 
             {/* Footer help text */}
             <div

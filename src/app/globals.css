@@ -63,6 +63,8 @@
   --blue-bg: #EFF6FF;
   --orange: #F59E0B;               /* alias warn so old refs still work */
   --purple: #7C3AED;               /* used by some screens — brand-adjacent */
+  --banking: #AE275F;              /* ICICI maroon — Banking & Credit accent, distinct from the 6 practice colours */
+  --banking-bg: #FBEAF1;
 
   /* ── Component radii (per brand manual one-pager) ── */
   --radius-button: 9px;
@@ -87,6 +89,7 @@
   --red-bg: rgba(220, 38, 38, .14);
   --yellow-bg: rgba(245, 158, 11, .14);
   --blue-bg: rgba(37, 99, 235, .14);
+  --banking-bg: rgba(174, 39, 95, .16);
 }
 
 html {

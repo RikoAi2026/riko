@@ -171,6 +171,68 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
   return id;
 }
 
+/** Reset the chat-spawned job store — used by the demo "Reset" control
+ *  so a run-through can be replayed cleanly. */
+export function clearChatJobs(): void {
+  _chatJobs.length = 0;
+  notify();
+}
+
+/** Banking demo (A1): run the CC/OD Stock & Book-Debt Statement.
+ *  Immediately adds (1) a ready-for-review deliverable and (2) a
+ *  needs-attention approval item "Submit June stock & book-debt
+ *  statement to ICICI?". Returns the deliverable job id. */
+export function runStockBookDebtStatement(company: string, period: string): string {
+  const stamp = Date.now();
+  const deliverableId = `job-icici-stmt-${stamp}`;
+  upsertChatJob({
+    id: deliverableId,
+    procedure_slug: "icici-stock-book-debt",
+    procedure_name: "CC/OD Stock & Book-Debt Statement",
+    client_name: company,
+    period,
+    status: "ready_for_review",
+    age: "just now",
+    triggered_by: "user",
+    preview: "Drawing power ₹1.82Cr vs ₹2Cr limit · ICICI format · ready to submit.",
+    deliverables: [
+      {
+        key: "stock_statement",
+        label: "ICICI Stock & Book-Debt Statement",
+        filename: `${company.replace(/\s+/g, "-")}-ICICI-Stock-BookDebt-${period.replace(/\s+/g, "-")}.xlsx`,
+        type: "xlsx",
+        size_kb: 96,
+      },
+    ],
+    summary_paragraph:
+      "Drawing power is ₹1.82Cr against the ₹2Cr CC limit (₹18L headroom). Paid stock contributes ₹55L and eligible (<90-day) book debts ₹1.27Cr, after the standard 25% margin. ₹38L of book debt is approaching 90 days; once it ages out, DP falls to ₹1.54Cr.",
+    key_results: [
+      { label: "Drawing power", value: "₹1.82Cr" },
+      { label: "Sanctioned limit", value: "₹2.00Cr" },
+      { label: "Headroom", value: "₹18L" },
+    ],
+    assumptions: buildAssumptionsForSlug("icici-stock-book-debt"),
+    locked: false,
+    steps: [],
+  });
+  upsertChatJob({
+    id: `job-icici-appr-${stamp}`,
+    procedure_slug: "icici-stock-book-debt",
+    procedure_name: "CC/OD Stock & Book-Debt Statement",
+    client_name: company,
+    period,
+    status: "needs_attention",
+    age: "just now",
+    triggered_by: "user",
+    preview: "Statement ready in ICICI format. Your sign-off needed before it goes to the bank.",
+    pending_question: "Submit June stock & book-debt statement to ICICI?",
+    deliverables: [],
+    locked: false,
+    steps: [],
+  });
+  return deliverableId;
+}
+
 /* ─── The hook ──────────────────────────────────────────────── */
 
 interface UseChatProcedureJobReturn {
@@ -405,6 +467,16 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
     "Confidence routing: ≥90% → auto-draft + queue for one-click approve. 78-89% → queue with field-level review flags. <78% → I'll surface in chat next time you open Entries.",
     "Duplicate detection runs across all 47 files (intra-batch) + against the last 90 days of posted vouchers (inter-batch). Same vendor + amount + date within ±7d → duplicate flag.",
     "Failed files don't abort the batch. Each file's failure is independent and reported in the FAILED tab. Re-upload just those once you've fixed them (re-scan, decrypt PDF, etc).",
+  ],
+  "icici-stock-book-debt": [
+    "Drawing power uses a 25% margin on both paid stock and eligible book debts, per the ICICI sanction.",
+    "Only book debts under 90 days are eligible. ₹38L is approaching the cut-off and will drop DP from ₹1.82Cr to ₹1.54Cr next cycle.",
+    "Stock is at cost (lower of cost / NRV); creditors for unpaid-for stock are excluded.",
+  ],
+  "icici-credit-pack": [
+    "Ratios are on FY 2024-25 audited + May 2026 MTD. EBITDA is negative, so DSCR is below 1 and interest cover is negative — stated plainly, not smoothed.",
+    "The risk score is a deterministic weighted model (liquidity, debt service, profitability, leverage, margin, compliance); components are shown in the pack.",
+    "All credit figures are indicative, subject to ICICI review. Discounting eligibility is buyer-backed (Amazon), not the borrower's P&L.",
   ],
 };
 

@@ -19,6 +19,7 @@ import {
   Sun,
   Send,
   Upload,
+  Banknote,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -32,6 +33,7 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "chat", label: "Chat", icon: MessageSquare, description: "Ask Riko anything" },
   { id: "work", label: "Work", icon: Workflow, description: "Board · Skills · Files" },
   { id: "clients", label: "Clients", icon: Users, description: "Multi-client portfolio" },
+  { id: "icici", label: "ICICI Desk", icon: Banknote, description: "Credit pack · portfolio early-warning" },
   { id: "entries", label: "Entries", icon: FileSpreadsheet, description: "Tally entries · draft, approve, post" },
   { id: "outstanding", label: "Outstanding", icon: ArrowDownToLine, description: "Receivables & payables" },
   { id: "gst", label: "GST Agent", icon: Landmark, description: "Reconciliation & filing" },

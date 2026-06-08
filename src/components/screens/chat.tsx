@@ -18,6 +18,7 @@ import {
   ChatProcedureLaunch,
   type ChatProcedureSpec,
 } from "@/components/ui/chat-procedure-launch";
+import { ChatFinancingFlow } from "@/components/ui/chat-financing-flow";
 import {
   ChatEntryLaunch,
   type ChatVoucherSpec,
@@ -179,6 +180,8 @@ type Intent =
   // Voucher creation — "create a sales invoice", "record a payment".
   // Carries a `voucherSpec` (core 6 type) → renders ChatEntryLaunch.
   | "create-voucher"
+  // Working-capital / lending nudge — renders ChatFinancingFlow.
+  | "financing"
   | "unknown";
 
 type ChatMessage =
@@ -261,6 +264,11 @@ const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   { slug: "weekly-sales-pulse", rx: /weekly.*sales|sales.*pulse|weekly.*pulse/i },
   { slug: "channel-performance-memo", rx: /channel.*performance|channel.*memo|performance.*memo/i },
   { slug: "sales-forecast-update", rx: /sales.*forecast|forecast.*update|forecast.*refresh/i },
+  // Banking & Credit (ICICI demo).
+  { slug: "icici-stock-book-debt", rx: /stock.*book.?debt|book.?debt.*statement|cc.?\/?.?od.*statement|drawing.?power.*statement|stock.*statement/i },
+  { slug: "icici-credit-pack", rx: /credit.*pack|underwriting.*pack|credit.*memo|icici.*(credit|underwrit)/i },
+  { slug: "drawing-power-monitor", rx: /drawing.?power.*monitor|dp.*monitor|monitor.*drawing/i },
+  { slug: "portfolio-early-warning", rx: /portfolio.*(early.?warning|stress|monitor)|early.?warning.*monitor/i },
   // Original procedures missing patterns.
   { slug: "cash-flow-13w", rx: /13.?week.*cash|cash.*flow.*projection|rolling.*cash|cash.*forecast.*13/i },
   { slug: "monthly-mis", rx: /\bmis\b|monthly.*report|board.*deck|month.?end/i },
@@ -446,7 +454,8 @@ function classifyIntent(text: string): Intent {
   if (/revenue.*trend|sales.*trend|revenue.*month|monthly.*revenue|growth/.test(q))
     return "revenue-trend";
   if (/health.*score|business.*health/.test(q)) return "health-score";
-  if (/\bmis\b|report|board.*deck|investor/.test(q)) return "mis";
+  if (/\bmis\b|report|board.*deck|investor|how.*business|business.*(month|doing|going)|how.*we.*doing/.test(q)) return "mis";
+  if (/financ|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q)) return "financing";
 
   return "unknown";
 }
@@ -3001,6 +3010,8 @@ const EXCHANGE_RENDERERS: Record<
   "run-procedure": () => null as unknown as JSX.Element,
   // Likewise special-cased — renders ChatEntryLaunch from voucherSpec.
   "create-voucher": () => null as unknown as JSX.Element,
+  // Special-cased in the render loop — renders ChatFinancingFlow.
+  financing: () => null as unknown as JSX.Element,
   unknown: ExchangeUnknown,
 };
 
@@ -3085,6 +3096,8 @@ const INTENT_REASONING: Record<Intent, string> = {
     "Matched the request to a Library skill. Resolving period boundaries, pulling source ledgers from Tally, and queueing the deliverable build.",
   "create-voucher":
     "Matched the request to a Tally voucher type. Asking the per-type questions needed to post correctly, then drafting a balanced Dr/Cr for your review.",
+  financing:
+    "Spotted a working-capital gap. Sizing the receivable, computing an indicative advance from your own books, and matching it to a buyer-backed instrument.",
   unknown:
     "Couldn't confidently map your query to a known topic. Showing starter questions across cash, compliance, growth, and operations.",
 };
@@ -3115,6 +3128,7 @@ const INTENT_LABELS: Record<Intent, string> = {
   "upload-batch-inventory": "Inventory batch drafted",
   "run-procedure": "Skill run",
   "create-voucher": "Voucher draft",
+  financing: "Financing",
   "cash-flow": "Cash flow forecast",
   runway: "Runway",
   "expense-breakdown": "Expense breakdown",
@@ -3938,6 +3952,7 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
   "run-procedure": () => <RunProcedureResultPane />,
   // Voucher creation renders inline (ChatEntryLaunch); no canvas pane.
   "create-voucher": () => null as unknown as JSX.Element,
+  financing: () => null as unknown as JSX.Element,
   unknown: () => (
     <div
       className="rounded-md p-5 text-center"
@@ -5016,7 +5031,11 @@ export function ChatScreen({
   onOpenTab,
 }: ChatScreenProps = {}) {
   const { current: COMPANY } = useCompany();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    // Proactive: Riko opens with the working-capital gap nudge so the
+    // banking/lending flow is one tap away (ICICI demo, step 2).
+    { id: "seed-wc-gap", role: "assistant", intent: "financing" },
+  ]);
   const [input, setInput] = useState("");
   // Track WHEN thinking started so we can show a live timer AND compute
   // the final duration to persist on the assistant message for the
@@ -5086,6 +5105,8 @@ export function ChatScreen({
       // confirm → draft → done flow, so the handoff is quick.
       case "create-voucher":
         return 500;
+      case "financing":
+        return 400;
       default:
         return 700;
     }
@@ -5544,6 +5565,15 @@ export function ChatScreen({
                 return (
                   <RikoMsg key={m.id}>
                     <ChatEntryLaunch spec={m.voucherSpec} />
+                  </RikoMsg>
+                );
+              }
+              // Working-capital / lending flow renders its own inline
+              // nudge → offer card → lead-modal trigger.
+              if (m.intent === "financing") {
+                return (
+                  <RikoMsg key={m.id}>
+                    <ChatFinancingFlow />
                   </RikoMsg>
                 );
               }
