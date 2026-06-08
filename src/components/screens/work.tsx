@@ -25,6 +25,7 @@ import { getProcedure } from "@/lib/procedures";
 import {
   findJobAcrossSources,
   useChatJobsList,
+  spawnProcedureJob,
 } from "@/lib/use-chat-procedure-job";
 
 /** Fire the global open-deliverable event. The preview pane is
@@ -87,14 +88,21 @@ export function WorkScreen() {
   const activeJob = activeJobId ? (findJobAcrossSources(activeJobId) ?? null) : null;
   const intakeProcedure = intakeSlug ? (getProcedure(intakeSlug) ?? null) : null;
 
-  // When a procedure starts from the Library, drop the user into the Jobs tab
-  // and simulate a new in-progress job by pinning job-001 (the live MIS run).
+  // Starting a procedure from the Library spawns a real job into the
+  // shared store and animates it through to ready_for_review with
+  // deliverables (the same lifecycle the chat path drives), then opens
+  // the job detail so the user watches it run to the output — instead
+  // of the old no-op that just flipped to the board and stalled.
   const handleStartProcedure = (slug: string) => {
     setIntakeSlug(null);
+    const proc = getProcedure(slug);
+    const periodSlot = proc?.input_schema.find((s) =>
+      /period|as[_-]?of|week|quarter|month|fy|date/i.test(s.slot_key),
+    );
+    const period = periodSlot?.tally_resolved ?? "May 2026";
+    const id = spawnProcedureJob({ slug, period, company: "Bandra Soap" });
     setSub("jobs");
-    // In a real implementation, this would POST to procedure-run and return
-    // a new job id. For the mockup we just navigate to Jobs and pretend.
-    void slug;
+    if (id) setActiveJobId(id);
   };
 
   return (

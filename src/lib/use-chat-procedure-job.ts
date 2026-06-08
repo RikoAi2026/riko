@@ -34,7 +34,7 @@ import {
 
 export type ChatProcedureState = "confirm" | "working" | "done" | "needs_attention";
 
-interface ChatProcedureSpec {
+export interface ChatProcedureSpec {
   slug: string;
   period: string;
   company: string;
@@ -97,6 +97,78 @@ function upsertChatJob(job: Job) {
   if (i >= 0) _chatJobs[i] = job;
   else _chatJobs.unshift(job); // newest first
   notify();
+}
+
+/* ─── Spawn a procedure run WITHOUT chat ─────────────────────────
+   The Library "Start" button (and any non-chat launcher) used to be a
+   no-op that just navigated to the board. This drives the SAME job
+   lifecycle the chat ChatProcedureLaunch does — in_progress → animate
+   the step_plan → ready_for_review with deliverables + assumptions —
+   but against the shared store directly (no React hook), so a caller
+   can spawn a job and open it, and the kanban / job detail (which
+   subscribe via useChatJobsList) animate it through to the output.
+   Returns the new job id. Runs straight to done (no needs_attention
+   pause) so the flow always reaches the deliverables.                */
+export function spawnProcedureJob(spec: ChatProcedureSpec): string {
+  const procedure = getProcedure(spec.slug);
+  if (!procedure) return "";
+  const id = `job-run-${Date.now()}`;
+  const company = spec.company;
+  const period = spec.period;
+  const steps: JobStepTrace[] = procedure.step_plan.map((s) => ({
+    step_key: s.step_key,
+    title: s.title,
+    state: "pending",
+  }));
+  const deliverables = procedure.output_schema.map((o, i) => ({
+    key: o.key,
+    label: o.label,
+    filename: `${company.replace(/\s+/g, "-")}-${procedure.slug}-${period.replace(/\s+/g, "-")}.${o.type}`,
+    type: o.type,
+    size_kb: 80 + i * 40,
+  }));
+  const base: Job = {
+    id,
+    procedure_slug: procedure.slug,
+    procedure_name: procedure.name,
+    client_name: company,
+    period,
+    status: "in_progress",
+    age: "just now",
+    triggered_by: "user",
+    preview: `${procedure.name} for ${period}…`,
+    deliverables: [],
+    locked: false,
+    steps,
+  };
+  upsertChatJob(base);
+
+  // If a step_plan is missing (some procedures declare none), still
+  // finalise so the job reaches output rather than hanging.
+  let idx = 0;
+  const run = () => {
+    if (idx >= steps.length) {
+      upsertChatJob({
+        ...base,
+        status: "ready_for_review",
+        steps: steps.map((s) => ({ ...s, state: "done" })),
+        deliverables,
+        assumptions: buildAssumptionsForSlug(procedure.slug),
+        preview: `Delivered ${procedure.name} for ${period}.`,
+      });
+      return;
+    }
+    steps[idx] = { ...steps[idx], state: "in_flight" };
+    upsertChatJob({ ...base, steps: [...steps] });
+    window.setTimeout(() => {
+      steps[idx] = { ...steps[idx], state: "done" };
+      upsertChatJob({ ...base, steps: [...steps] });
+      idx += 1;
+      window.setTimeout(run, 90);
+    }, stepDelay());
+  };
+  window.setTimeout(run, 250);
+  return id;
 }
 
 /* ─── The hook ──────────────────────────────────────────────── */
