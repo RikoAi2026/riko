@@ -1051,7 +1051,21 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "as_of", label: "As-of date", required: true, accepts: "value", tally_resolved: "26 May 2026" },
     ],
     output_schema: [
-      { key: "risk_workbook", label: "Risk Scoring Workbook", type: "xlsx" },
+      {
+        key: "risk_workbook",
+        label: "Risk Scoring Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "RISK SCORES", color_group: "purple", order: 3, sheet_purpose: "primary_statement" },
+            { name: "WATCHLIST", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "SCORING MODEL", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [],
   },
@@ -1068,7 +1082,21 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "period", label: "Quarter", required: true, accepts: "value", tally_resolved: "Q4 FY 2024-25" },
     ],
     output_schema: [
-      { key: "tds_workbook", label: "TDS Working Workbook", type: "xlsx" },
+      {
+        key: "tds_workbook",
+        label: "TDS Working Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "SECTIONS", color_group: "purple", order: 3, sheet_purpose: "primary_statement" },
+            { name: "DEDUCTEES", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "CHALLAN", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [],
   },
@@ -1085,7 +1113,22 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "start_week", label: "Starting week", required: true, accepts: "value", tally_resolved: "Week of 26 May 2026" },
     ],
     output_schema: [
-      { key: "cashflow_workbook", label: "13-Week Cash Flow", type: "xlsx" },
+      {
+        key: "cashflow_workbook",
+        label: "13-Week Cash Flow",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "13-WEEK FORECAST", color_group: "purple", order: 3, sheet_purpose: "primary_statement" },
+            { name: "INFLOWS", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "OUTFLOWS", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "SCENARIOS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [],
   },
@@ -1102,7 +1145,21 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "May 2026" },
     ],
     output_schema: [
-      { key: "exception_workbook", label: "Three-Way Exceptions", type: "xlsx" },
+      {
+        key: "exception_workbook",
+        label: "Three-Way Exceptions",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "THREE-WAY MATCHES", color_group: "purple", order: 3, sheet_purpose: "primary_statement" },
+            { name: "MATCH EXCEPTIONS", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "MISSING DOCS", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [],
   },
@@ -1120,7 +1177,20 @@ export const PROCEDURES: Procedure[] = [
     ],
     output_schema: [
       { key: "memo", label: "Rev-Rec Memo", type: "docx" },
-      { key: "workings", label: "Allocation Workings", type: "xlsx" },
+      {
+        key: "workings",
+        label: "Allocation Workings",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "REV SCHEDULE", color_group: "purple", order: 3, sheet_purpose: "primary_statement" },
+            { name: "DEFERRED", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [],
   },
@@ -1137,7 +1207,20 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
     ],
     output_schema: [
-      { key: "je_batch", label: "Payroll JE Batch", type: "xlsx" },
+      {
+        key: "je_batch",
+        label: "Payroll JE Batch",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "JOURNAL", color_group: "purple", order: 3, sheet_purpose: "primary_statement" },
+            { name: "STATUTORY", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [],
   },

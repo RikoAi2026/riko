@@ -1501,6 +1501,96 @@ const PROCEDURE_SUMMARY: Record<
       { label: "GST gaps", value: "5" },
     ],
   },
+  "channel-performance-memo": {
+    headline:
+      "D2C is carrying the month (+15%) while B2B offline slipped 22% on one reorder. Marketplace returns are creeping. CAC payback is healthy on D2C and marketplace, watch on influencer.",
+    kpis: [
+      { label: "D2C revenue", value: "₹32.20L" },
+      { label: "Marketplace (net)", value: "₹18.40L" },
+      { label: "B2B offline", value: "₹4.52L" },
+      { label: "Blended CAC", value: "₹312" },
+    ],
+  },
+  "send-bulk-reminders": {
+    headline:
+      "Picked an approved template per overdue party by bucket + context, drafted the batch, and logged the reasoning. 23 ready to send; nothing posts without your approval.",
+    kpis: [
+      { label: "Parties", value: "23" },
+      { label: "WhatsApp", value: "14" },
+      { label: "Email", value: "9" },
+      { label: "Avg fit score", value: "8.1 / 10" },
+    ],
+  },
+  "weekly-sales-pulse": {
+    headline:
+      "Revenue is tracking 12% below the May plan with 5 days left. D2C up on the Holi push, B2B down on a slipped reorder, and Vetiver returns spiked — three things to watch.",
+    kpis: [
+      { label: "Revenue MTD", value: "₹59.08L" },
+      { label: "vs plan", value: "−12%" },
+      { label: "WoW", value: "+4%" },
+      { label: "Anomalies", value: "3" },
+    ],
+  },
+  "cash-flow-13w": {
+    headline:
+      "13-week rolling cash forecast. Two weeks dip toward the floor (W2 and W4) on payable timing. Pulling one collection forward or deferring a payable batch keeps every week positive.",
+    kpis: [
+      { label: "Opening cash", value: "₹14.2L" },
+      { label: "Lowest week", value: "₹7.7L (W4)" },
+      { label: "13-wk inflows", value: "₹2.1Cr" },
+      { label: "13-wk outflows", value: "₹2.0Cr" },
+    ],
+  },
+  "receivables-risk-scoring": {
+    headline:
+      "Scored every open party for recovery risk from aging, payment history, and promise track record. 5 high-risk parties hold ₹38.6L; the watchlist is where to focus the calls.",
+    kpis: [
+      { label: "Parties scored", value: "47" },
+      { label: "High risk", value: "5" },
+      { label: "At-risk value", value: "₹38.6L" },
+      { label: "Avg days overdue", value: "41" },
+    ],
+  },
+  "tds-working": {
+    headline:
+      "Section-wise TDS working tied to the deductee ledger. 18 deductees across 194C/194J/194Q; one 194Q threshold crossed this quarter. Challan and validations are in the workbook.",
+    kpis: [
+      { label: "Deductees", value: "18" },
+      { label: "TDS deducted", value: "₹2.30L" },
+      { label: "Sections", value: "3" },
+      { label: "194Q crossed", value: "1" },
+    ],
+  },
+  "three-way-match": {
+    headline:
+      "Matched POs to GRNs to invoices. 38 clean three-way matches; 4 exceptions (missing GRN or invoice) need a buyer's confirmation before the bill can be paid.",
+    kpis: [
+      { label: "POs checked", value: "42" },
+      { label: "Clean matches", value: "38" },
+      { label: "Exceptions", value: "4" },
+      { label: "Value held", value: "₹6.4L" },
+    ],
+  },
+  "rev-rec-memo": {
+    headline:
+      "Revenue recognised vs deferred per contract under the matching principle. ₹6.0L of subscription revenue deferred across the year; setup fees recognised on delivery.",
+    kpis: [
+      { label: "Contracts", value: "6" },
+      { label: "Recognised", value: "₹12.4L" },
+      { label: "Deferred", value: "₹6.0L" },
+      { label: "This month", value: "₹2.1L" },
+    ],
+  },
+  "payroll-je": {
+    headline:
+      "Payroll journal entry, gross to net, with statutory deductions split out (PF, ESI, TDS). Balanced and ready to post; net pay ties to the bank transfer batch.",
+    kpis: [
+      { label: "Headcount", value: "24" },
+      { label: "Gross", value: "₹8.40L" },
+      { label: "Statutory", value: "₹1.63L" },
+      { label: "Net pay", value: "₹6.77L" },
+    ],
+  },
 };
 
 function SummaryKpiGrid({
@@ -1742,6 +1832,159 @@ const TAB_SAMPLE: Record<
       ["Influencer", "₹620", "₹240", "2.6 orders", { value: "Watch", tone: "warn" }],
     ],
     note: "Payback in orders, not months — the question that decides next month's budget.",
+  },
+
+  /* ── 13-week cash flow ── */
+  "13-WEEK FORECAST": {
+    headers: ["Week", "Opening", "Inflows", "Outflows", "Closing"],
+    right: [1, 2, 3, 4],
+    rows: [
+      ["W1 (2-8 Jun)", "₹14.2L", "₹18.6L", "₹16.1L", "₹16.7L"],
+      ["W2 (9-15 Jun)", "₹16.7L", "₹12.3L", "₹19.4L", { value: "₹9.6L", tone: "warn" }],
+      ["W3 (16-22 Jun)", "₹9.6L", "₹22.1L", "₹14.8L", "₹16.9L"],
+      ["W4 (23-29 Jun)", "₹16.9L", "₹11.0L", "₹20.2L", { value: "₹7.7L", tone: "warn" }],
+      ["W5 (30-6 Jul)", "₹7.7L", "₹19.4L", "₹15.2L", "₹11.9L"],
+    ],
+    note: "Weeks 2 and 4 dip toward the floor. Pull one collection forward or defer a payable batch to stay clear.",
+  },
+  INFLOWS: {
+    headers: ["Source", "Next 4 weeks", "Confidence"],
+    right: [1],
+    rows: [
+      ["Receivables (aged, FIFO)", "₹47.0L", { value: "High", tone: "good" }],
+      ["Marketplace settlements", "₹18.4L", { value: "High", tone: "good" }],
+      ["New D2C orders (run-rate)", "₹16.8L", { value: "Medium", tone: "warn" }],
+    ],
+    note: "Modelled from receivables ageing + settlement cadence + recurring run-rate.",
+  },
+  OUTFLOWS: {
+    headers: ["Use", "Next 4 weeks", "Timing"],
+    right: [1],
+    rows: [
+      ["Vendor payables (MSME first)", "₹24.6L", "W2 batch"],
+      ["Payroll", "₹8.4L", "W1 + W3"],
+      ["GST + TDS", "₹4.6L", "W3 (by 20th)"],
+      ["Marketing (Meta/Amazon)", "₹26.3L", "spread"],
+    ],
+    note: "Statutory and payroll are fixed-date; marketing is the lever if a week gets tight.",
+  },
+  SCENARIOS: {
+    headers: ["Lever", "Lowest week", "Δ vs base"],
+    right: [1, 2],
+    rows: [
+      ["Base case", "₹7.7L (W4)", "—"],
+      ["Marketing −20%", "₹12.9L", { value: "+₹5.2L", tone: "good" }],
+      ["Defer W2 payable batch", "₹14.1L", { value: "+₹6.4L", tone: "good" }],
+      ["Hire +2 now", "₹4.1L", { value: "−₹3.6L", tone: "warn" }],
+    ],
+    note: "What-if levers on the lowest week. Two of these keep every week comfortably positive.",
+  },
+
+  /* ── Receivables risk scoring ── */
+  "RISK SCORES": {
+    headers: ["Party", "Outstanding", "Risk score", "Driver"],
+    right: [1],
+    rows: [
+      ["Maharashtra-Pune-Premium", "₹12.0L", { value: "82 / High", tone: "warn" }, "91+ days, 1st time"],
+      ["Smytten", "₹8.84L", { value: "76 / High", tone: "warn" }, "Promise broken"],
+      ["LLC Olimpiya", "₹4.52L", { value: "61 / Med", tone: "warn" }, "Export, LUT pending"],
+      ["Nykaa E-Retail", "₹4.82L", { value: "31 / Low", tone: "good" }, "Pays 9d early avg"],
+    ],
+    note: "Recovery-risk score per party from aging + payment history + promise track record.",
+  },
+  WATCHLIST: {
+    headers: ["Party", "Why on watch", "Suggested move"],
+    rows: [
+      ["Maharashtra-Pune-Premium", "Just tipped 91+", "Call today, not a reminder"],
+      ["Smytten", "Promise broken 24 May", "Escalate to Final tone"],
+      ["LLC Olimpiya", "Export terms unclear", "Confirm LUT before next invoice"],
+    ],
+    note: "The 5 highest-risk parties, ranked — where to spend the collection effort this week.",
+  },
+  "SCORING MODEL": {
+    headers: ["Factor", "Weight", "How it's measured"],
+    right: [1],
+    rows: [
+      ["Days overdue", "40%", "Current bucket vs terms"],
+      ["Payment history", "30%", "On-time rate, trailing 12m"],
+      ["Promise track record", "20%", "Kept vs broken commitments"],
+      ["Exposure", "10%", "Outstanding ÷ credit limit"],
+    ],
+    note: "Transparent, heuristic model — not a black box. Override any weight in Settings.",
+  },
+
+  /* ── Three-way match ── */
+  "THREE-WAY MATCHES": {
+    headers: ["PO", "GRN", "Invoice", "Status"],
+    rows: [
+      ["PO-1042", "GRN-887", "INV-2026-04-122", { value: "Matched", tone: "good" }],
+      ["PO-1043", "GRN-888", "INV-2026-04-125", { value: "Matched", tone: "good" }],
+      ["PO-1051", "GRN-895", "INV-2026-04-141", { value: "Matched", tone: "good" }],
+    ],
+    note: "Clean three-way matches — PO qty/price = GRN = invoice. Safe to pay.",
+  },
+  "MATCH EXCEPTIONS": {
+    headers: ["PO", "Leg that disagrees", "Detail", "Action"],
+    rows: [
+      ["PO-1044", "Price", "Invoice ₹1.2L vs PO ₹1.05L", { value: "Buyer to confirm", tone: "warn" }],
+      ["PO-1047", "Quantity", "GRN 480 vs invoice 500", { value: "Short receipt", tone: "warn" }],
+    ],
+    note: "Where a leg disagrees beyond tolerance — needs a buyer's confirmation before payment.",
+  },
+  "MISSING DOCS": {
+    headers: ["PO", "Missing", "Value held", "Since"],
+    right: [2],
+    rows: [
+      ["PO-1044", "Invoice", "₹2.4L", "12 days"],
+      ["PO-1048", "GRN", "₹1.8L", "6 days"],
+    ],
+    note: "Open commitments missing a leg — payment is held until the document arrives.",
+  },
+
+  /* ── Rev-rec ── */
+  "REV SCHEDULE": {
+    headers: ["Contract", "Total", "Recognised", "Deferred"],
+    right: [1, 2, 3],
+    rows: [
+      ["Annual subscription · Acme", "₹6.00L", "₹1.50L", "₹4.50L"],
+      ["Setup + license · LLC Olimpiya", "₹4.52L", "₹4.52L", "—"],
+      ["Retainer · NXTLVL", "₹3.60L", "₹1.20L", "₹2.40L"],
+    ],
+    note: "Per-contract recognition under Ind AS 115 — performance obligations and timing.",
+  },
+  DEFERRED: {
+    headers: ["Contract", "Deferred", "Release over"],
+    right: [1],
+    rows: [
+      ["Annual subscription · Acme", "₹4.50L", "9 months"],
+      ["Retainer · NXTLVL", "₹2.40L", "8 months"],
+    ],
+    note: "Deferred revenue and the period it unwinds over — the balance-sheet liability.",
+  },
+
+  /* ── Payroll JE ── */
+  JOURNAL: {
+    headers: ["Ledger", "Debit", "Credit"],
+    right: [1, 2],
+    rows: [
+      ["Salaries & wages", "₹8.40L", "—"],
+      ["Employer PF", "₹0.50L", "—"],
+      ["PF payable", "—", "₹1.01L"],
+      ["ESI payable", "—", "₹0.24L"],
+      ["TDS on salary", "—", "₹0.62L"],
+      ["Net pay (bank)", "—", "₹6.77L"],
+    ],
+    note: "Balanced payroll journal — gross to net with employer + employee statutory split.",
+  },
+  STATUTORY: {
+    headers: ["Head", "Amount", "Due", "Challan"],
+    right: [1],
+    rows: [
+      ["PF (EPFO)", "₹1.51L", "15 Jun", "ECR ready"],
+      ["ESI", "₹0.24L", "15 Jun", "Ready"],
+      ["TDS (192)", "₹0.62L", "7 Jul", "Ready"],
+    ],
+    note: "Statutory dues with due dates and challan readiness — nothing slips past the deadline.",
   },
 };
 
