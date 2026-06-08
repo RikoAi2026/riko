@@ -13,14 +13,18 @@
    to handle the "-->" suffix).
    ═══════════════════════════════════════════════════════════════ */
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
   Download,
   ExternalLink,
   Maximize2,
+  Minimize2,
   Search,
+  Link2,
+  Mail,
+  MessageCircle,
   FileSpreadsheet,
   FileText,
   Cloud,
@@ -375,9 +379,60 @@ export function DeliverablePreviewPane({
   // Inline edit mode — lets a founder make a minor correction right in
   // the preview. Reset whenever the open deliverable changes.
   const [editing, setEditing] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [matchCount, setMatchCount] = useState(0);
+  const [shareOpen, setShareOpen] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     setEditing(false);
+    setFullscreen(false);
+    setSearchOpen(false);
+    setQuery("");
+    setShareOpen(false);
   }, [jobId, deliverableKey]);
+
+  // Real find-in-document: highlight every match in the body using the
+  // CSS Custom Highlight API (no DOM mutation, so it's safe alongside
+  // React) and scroll the first hit into view. Disabled in edit mode
+  // (the body is contentEditable then).
+  useEffect(() => {
+    const root = bodyRef.current;
+    const CSSh = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS;
+    const highlights = CSSh?.highlights;
+    if (!highlights) return; // older browser — search box still types, just no highlight
+    highlights.delete("riko-find");
+    if (!root || !searchOpen || editing || query.trim().length < 2) {
+      setMatchCount(0);
+      return;
+    }
+    const q = query.trim().toLowerCase();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const ranges: Range[] = [];
+    let first: Range | null = null;
+    let node: Node | null = walker.nextNode();
+    while (node) {
+      const text = (node.nodeValue ?? "").toLowerCase();
+      let idx = text.indexOf(q);
+      while (idx !== -1) {
+        const r = document.createRange();
+        r.setStart(node, idx);
+        r.setEnd(node, idx + q.length);
+        ranges.push(r);
+        if (!first) first = r;
+        idx = text.indexOf(q, idx + q.length);
+      }
+      node = walker.nextNode();
+    }
+    setMatchCount(ranges.length);
+    if (ranges.length) {
+      const HL = (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
+      highlights.set("riko-find", new HL(...ranges));
+      first?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [query, searchOpen, editing, jobId, deliverableKey]);
 
   return (
     <AnimatePresence>
@@ -406,7 +461,8 @@ export function DeliverablePreviewPane({
             className="fixed top-0 right-0 bottom-0 z-[90] flex flex-col"
             style={{
               width: "100%",
-              maxWidth: 880,
+              maxWidth: fullscreen ? "100%" : 880,
+              transition: "max-width 220ms ease",
               background: "var(--bg-surface)",
               borderLeft: "1px solid var(--border)",
               boxShadow: "-12px 0 32px rgba(0,0,0,0.32)",
@@ -483,20 +539,41 @@ export function DeliverablePreviewPane({
                   <span className="hidden sm:inline">{editing ? "Done" : "Edit"}</span>
                 </button>
                 )}
+                {/* Find — opens a find-in-document box that highlights matches */}
                 <PreviewIconBtn
                   icon={Search}
-                  label="Search in sheet"
-                  onClick={() => paneToast(`Search inside ${deliverable.filename}`)}
+                  label="Find in document"
+                  active={searchOpen}
+                  onClick={() => {
+                    setShareOpen(false);
+                    setSearchOpen((o) => !o);
+                  }}
                 />
+                {/* Share — real popover: copy link / WhatsApp / email */}
+                <div className="relative">
+                  <PreviewIconBtn
+                    icon={Share2}
+                    label="Share"
+                    active={shareOpen}
+                    onClick={() => {
+                      setSearchOpen(false);
+                      setShareOpen((o) => !o);
+                    }}
+                  />
+                  {shareOpen && (
+                    <SharePopover
+                      filename={deliverable.filename}
+                      label={deliverable.label}
+                      onClose={() => setShareOpen(false)}
+                    />
+                  )}
+                </div>
+                {/* Fullscreen — expand the pane to the full viewport */}
                 <PreviewIconBtn
-                  icon={Share2}
-                  label="Share via WhatsApp"
-                  onClick={() => paneToast(`Sharing ${deliverable.filename} via WhatsApp`)}
-                />
-                <PreviewIconBtn
-                  icon={Maximize2}
-                  label="Fullscreen"
-                  onClick={() => paneToast("Fullscreen — demo")}
+                  icon={fullscreen ? Minimize2 : Maximize2}
+                  label={fullscreen ? "Exit full screen" : "Full screen"}
+                  active={fullscreen}
+                  onClick={() => setFullscreen((f) => !f)}
                 />
                 <button
                   onClick={onClose}
@@ -509,12 +586,54 @@ export function DeliverablePreviewPane({
               </div>
             </header>
 
+            {/* Find-in-document bar */}
+            {searchOpen && (
+              <div
+                className="flex items-center gap-2 px-4 py-2 flex-shrink-0"
+                style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-secondary)" }}
+              >
+                <Search size={13} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+                <input
+                  autoFocus
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setSearchOpen(false);
+                      setQuery("");
+                    }
+                  }}
+                  placeholder="Find in this document…"
+                  className="flex-1 bg-transparent text-[12px] outline-none"
+                  style={{ color: "var(--text-1)" }}
+                />
+                <span className="text-[10.5px] tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>
+                  {query.trim().length < 2
+                    ? "type 2+ chars"
+                    : editing
+                      ? "finish editing to search"
+                      : `${matchCount} ${matchCount === 1 ? "match" : "matches"}`}
+                </span>
+                <button
+                  onClick={() => {
+                    setSearchOpen(false);
+                    setQuery("");
+                  }}
+                  className="p-1 rounded cursor-pointer flex-shrink-0"
+                  style={{ color: "var(--text-4)" }}
+                  aria-label="Close find"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
             {/* Formatting toolbar — only in edit mode */}
             {editing && <EditToolbar />}
 
             {/* Body — workbook table or memo preview */}
             <EditModeContext.Provider value={editing}>
-              <div className="flex-1 overflow-y-auto">
+              <div ref={bodyRef} className="flex-1 overflow-y-auto">
                 {deliverable.type === "xlsx" ? (
                   <XlsxWorkbookPreview job={job} deliverable={deliverable} />
                 ) : deliverable.type === "pdf" ? (
@@ -550,21 +669,129 @@ function PreviewIconBtn({
   icon: Icon,
   label,
   onClick,
+  active,
 }: {
   icon: React.ComponentType<{ size?: number; style?: React.CSSProperties }>;
   label: string;
   onClick?: () => void;
+  active?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
-      style={{ color: "var(--text-3)" }}
+      className="p-1.5 rounded-md cursor-pointer transition-colors"
+      style={
+        active
+          ? {
+              color: "var(--green)",
+              background: "color-mix(in srgb, var(--green) 12%, transparent)",
+            }
+          : { color: "var(--text-3)" }
+      }
       title={label}
       aria-label={label}
     >
       <Icon size={13} />
     </button>
+  );
+}
+
+/* Share popover — real actions: copy a shareable link to the clipboard,
+   or open WhatsApp / email prefilled. Mockup link points at a plausible
+   shared-deliverable URL. Closes on action or outside click. */
+function SharePopover({
+  filename,
+  label,
+  onClose,
+}: {
+  filename: string;
+  label: string;
+  onClose: () => void;
+}) {
+  const link =
+    (typeof window !== "undefined" ? window.location.origin : "https://rikoai.in") +
+    "/shared/" +
+    encodeURIComponent(filename);
+  const msg = `${label} from Riko: ${filename}\n${link}`;
+
+  const act = (fn: () => void) => {
+    fn();
+    onClose();
+  };
+  const Row = ({
+    icon: Icon,
+    text,
+    onClick,
+  }: {
+    icon: LucideIcon;
+    text: string;
+    onClick: () => void;
+  }) => (
+    <button
+      onClick={() => act(onClick)}
+      className="w-full flex items-center gap-2 px-3 py-2 text-[11.5px] text-left cursor-pointer hover:opacity-80"
+      style={{ color: "var(--text-2)" }}
+    >
+      <Icon size={13} style={{ color: "var(--text-3)", flexShrink: 0 }} />
+      {text}
+    </button>
+  );
+
+  return (
+    <>
+      {/* outside-click catcher */}
+      <div className="fixed inset-0 z-[95]" onClick={onClose} />
+      <div
+        className="absolute right-0 top-full mt-1 z-[96] rounded-md overflow-hidden"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border)",
+          boxShadow: "0 12px 28px rgba(0,0,0,0.28)",
+          minWidth: 180,
+        }}
+      >
+        <Row
+          icon={Link2}
+          text="Copy link"
+          onClick={() => {
+            try {
+              navigator.clipboard?.writeText(link);
+              paneToast("Link copied to clipboard");
+            } catch {
+              paneToast("Couldn't copy — link: " + link);
+            }
+          }}
+        />
+        <Row
+          icon={MessageCircle}
+          text="Share on WhatsApp"
+          onClick={() => {
+            try {
+              window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank");
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
+        <Row
+          icon={Mail}
+          text="Share via email"
+          onClick={() => {
+            try {
+              window.open(
+                "mailto:?subject=" +
+                  encodeURIComponent(`${label} · ${filename}`) +
+                  "&body=" +
+                  encodeURIComponent(msg),
+                "_blank",
+              );
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
+      </div>
+    </>
   );
 }
 

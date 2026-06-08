@@ -170,3 +170,9 @@ select:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* Find-in-document highlight (deliverable preview pane) */
+::highlight(riko-find) {
+  background: #fde68a;
+  color: #111827;
+}
