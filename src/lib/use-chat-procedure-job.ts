@@ -112,9 +112,13 @@ function upsertChatJob(job: Job) {
 export function spawnProcedureJob(spec: ChatProcedureSpec): string {
   const procedure = getProcedure(spec.slug);
   if (!procedure) return "";
-  const id = `job-run-${Date.now()}`;
   const company = spec.company;
   const period = spec.period;
+  // Stable id keyed by slug+company+period so re-running the same
+  // procedure for the same period refreshes that one job instead of
+  // spawning a duplicate card (previously keyed by Date.now()).
+  const key = `${spec.slug}-${company}-${period}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const id = `job-run-${key}`;
   const steps: JobStepTrace[] = procedure.step_plan.map((s) => ({
     step_key: s.step_key,
     title: s.title,
@@ -183,8 +187,12 @@ export function clearChatJobs(): void {
  *  needs-attention approval item "Submit June stock & book-debt
  *  statement to ICICI?". Returns the deliverable job id. */
 export function runStockBookDebtStatement(company: string, period: string): string {
-  const stamp = Date.now();
-  const deliverableId = `job-icici-stmt-${stamp}`;
+  // Stable ids keyed by company+period so clicking "Run" repeatedly
+  // REFRESHES the same deliverable + approval pair instead of piling up
+  // duplicate cards on the board (these were previously keyed by
+  // Date.now(), so every click created a new pair).
+  const key = `${company}-${period}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const deliverableId = `job-icici-stmt-${key}`;
   upsertChatJob({
     id: deliverableId,
     procedure_slug: "icici-stock-book-debt",
@@ -216,7 +224,7 @@ export function runStockBookDebtStatement(company: string, period: string): stri
     steps: [],
   });
   upsertChatJob({
-    id: `job-icici-appr-${stamp}`,
+    id: `job-icici-appr-${key}`,
     procedure_slug: "icici-stock-book-debt",
     procedure_name: "CC/OD Stock & Book-Debt Statement",
     client_name: company,
