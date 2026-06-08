@@ -938,7 +938,23 @@ interface SheetCtx {
 
 function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
   const ctx = { job, deliverable, tabs, onJumpTab, tabName };
-  switch (tabKey(tabName)) {
+  const k = tabKey(tabName);
+
+  // Slug-aware routing for tab names that are shared across procedures
+  // (the generic switch can't tell them apart). Fixes: bank-statement
+  // imports rendering the GST matched/unmatched sheets, and the sales
+  // channel memo's "B2B" rendering the GST B2B schedule.
+  if (job.procedure_slug === "bank-statement-import") {
+    if (k === "MATCHED") return <BankMatchedSheet />;
+    if (k === "UNMATCHED") return <BankUnmatchedSheet />;
+  }
+  if (job.procedure_slug === "channel-performance-memo") {
+    if (["D2C", "MARKETPLACE", "B2B", "INFLUENCER", "CAC PAYBACK"].includes(k)) {
+      return <EnhancedPlaceholder name={tabName} purpose={tabs.find((t) => t.name === tabName)?.sheet_purpose ?? "primary_statement"} slug={job.procedure_slug} />;
+    }
+  }
+
+  switch (k) {
     case "INDEX":
       return <IndexSheet {...ctx} />;
     case "SUMMARY":
@@ -1127,6 +1143,7 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
           purpose={
             tabs.find((t) => t.name === tabName)?.sheet_purpose ?? "supporting"
           }
+          slug={job.procedure_slug}
         />
       );
   }
@@ -1355,50 +1372,234 @@ function sheetPurposeLabel(p: ProcedureXlsxTab["sheet_purpose"]): string {
   }
 }
 
-function SummarySheet({ job }: SheetCtx) {
+/* Per-procedure SUMMARY content — KPIs + a headline read. Used so the
+   SUMMARY tab (the workbook's default/first sheet) is substantive even
+   for chat-spawned jobs, which carry no key_results. Procedures not
+   listed here derive a summary from the job + the procedure definition
+   (narrative + workbook contents + steps), so SUMMARY is never empty. */
+const PROCEDURE_SUMMARY: Record<
+  string,
+  { headline: string; kpis: { label: string; value: string }[] }
+> = {
+  "monthly-payables": {
+    headline:
+      "Prioritised the payables run to clear MSME dues first while keeping HDFC above your cash floor. 14 vendors selected for this batch; the rest deferred to next cycle.",
+    kpis: [
+      { label: "Total payable", value: "₹38.78L" },
+      { label: "Pay this run", value: "₹24.60L" },
+      { label: "MSME due (45d)", value: "₹6.18L" },
+      { label: "HDFC after run", value: "₹11.20L" },
+    ],
+  },
+  "monthly-mis": {
+    headline:
+      "Revenue grew 8% but the month went EBITDA-negative — marketing outran contribution. Tie-outs are clean (delta ₹0).",
+    kpis: [
+      { label: "Net revenue", value: "₹59.08L" },
+      { label: "Gross margin", value: "73.5%" },
+      { label: "CM2", value: "15.4%" },
+      { label: "EBITDA", value: "−₹20.40L" },
+    ],
+  },
+  "monthly-receivables-dunning": {
+    headline:
+      "₹2.4Cr outstanding across 47 parties. Drafted 23 reminders; 3 escalations need a call. DSO down 9 days.",
+    kpis: [
+      { label: "Outstanding", value: "₹2.40Cr" },
+      { label: "Overdue >90d", value: "₹38.6L" },
+      { label: "Reminders drafted", value: "23" },
+      { label: "DSO", value: "49 days" },
+    ],
+  },
+  "gstr-2b-recon": {
+    headline:
+      "Reconciled your purchase register against GSTR-2B. ₹4.61L of ITC confirmed; ₹0.94L sits in partial/unmatched and needs review before the 3B.",
+    kpis: [
+      { label: "Matched", value: "₹6.62L" },
+      { label: "Partial match", value: "₹0.61L" },
+      { label: "Unmatched", value: "₹0.33L" },
+      { label: "ITC at risk", value: "₹0.94L" },
+    ],
+  },
+  "bank-recon": {
+    headline:
+      "Reconciled the HDFC feed against the book. 124 lines matched, 23 exceptions, 1 high-value (₹12.4L) needs your call before posting.",
+    kpis: [
+      { label: "Lines", value: "142" },
+      { label: "Matched", value: "124" },
+      { label: "Exceptions", value: "18" },
+      { label: "Needs your call", value: "₹12.4L" },
+    ],
+  },
+  "top-customer-health-scan": {
+    headline:
+      "Ranked your top 20 customers. 4 are at churn risk (₹19.4L LTV); 6 have upsell headroom worth ₹14.2L. The call list is on SUGGESTED ACTIONS.",
+    kpis: [
+      { label: "Top-20 revenue", value: "₹2.18Cr" },
+      { label: "At churn risk", value: "4" },
+      { label: "Upsell headroom", value: "₹14.2L" },
+      { label: "AOV trend", value: "+6% QoQ" },
+    ],
+  },
+  "reorder-recommendations": {
+    headline:
+      "Flagged SKUs below reorder point against 90-day velocity and supplier lead times. Order now to avoid stock-outs on 3 fast movers.",
+    kpis: [
+      { label: "SKUs to reorder", value: "11" },
+      { label: "Order value", value: "₹8.40L" },
+      { label: "Stock-out risk", value: "3 SKUs" },
+      { label: "Avg lead time", value: "14 days" },
+    ],
+  },
+  "dead-stock-liquidation": {
+    headline:
+      "47 SKUs with 90+ days of no movement, ₹34.2L of capital locked. A liquidation plan recovers an estimated ₹19.8L over 6 weeks.",
+    kpis: [
+      { label: "Dead SKUs", value: "47" },
+      { label: "Capital locked", value: "₹34.2L" },
+      { label: "Est. recovery", value: "₹19.8L" },
+      { label: "Weeks to clear", value: "6" },
+    ],
+  },
+  "gstr-3b-summary-prep": {
+    headline:
+      "Drafted the filing-ready 3B summary. Output tax ₹10.6L, ITC ₹6.62L, net cash payable ₹3.98L. Due 20 Jun.",
+    kpis: [
+      { label: "Output tax", value: "₹10.62L" },
+      { label: "ITC claimed", value: "₹6.62L" },
+      { label: "Net payable", value: "₹3.98L" },
+      { label: "Due date", value: "20 Jun" },
+    ],
+  },
+  "gstr-1-outward-prep": {
+    headline:
+      "Mapped your sales invoices to the GSTR-1 schedules. 142 invoices: B2B, B2CS, credit notes and HSN summary all tie to the sales register.",
+    kpis: [
+      { label: "Invoices", value: "142" },
+      { label: "B2B value", value: "₹38.4L" },
+      { label: "B2C value", value: "₹20.7L" },
+      { label: "Taxable total", value: "₹59.08L" },
+    ],
+  },
+  "multi-bank-treasury": {
+    headline:
+      "Daily treasury snapshot across HDFC, ICICI, Axis and Kotak. Net position positive today; one account dips below floor by Thursday on the forecast.",
+    kpis: [
+      { label: "Total cash", value: "₹64.2L" },
+      { label: "Banks", value: "4" },
+      { label: "Net today", value: "+₹5.7L" },
+      { label: "Floor breach", value: "Thu (ICICI)" },
+    ],
+  },
+  "voucher-anomaly-scan": {
+    headline:
+      "Scanned 214 posted vouchers. 2 duplicates, 3 amount outliers, 5 missing-GST flags — all listed with the rule that fired.",
+    kpis: [
+      { label: "Vouchers scanned", value: "214" },
+      { label: "Duplicates", value: "2" },
+      { label: "Outliers", value: "3" },
+      { label: "GST gaps", value: "5" },
+    ],
+  },
+};
+
+function SummaryKpiGrid({
+  items,
+}: {
+  items: { label: string; value: string }[];
+}) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+      {items.map((kr) => (
+        <div
+          key={kr.label}
+          className="rounded-md px-3 py-2.5"
+          style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+        >
+          <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+            {kr.label}
+          </p>
+          <p className="text-[15px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
+            {kr.value}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SummarySheet({ job, tabs, onJumpTab }: SheetCtx) {
+  const proc = getProcedure(job.procedure_slug);
+  const bespoke = PROCEDURE_SUMMARY[job.procedure_slug];
+  const kpis =
+    bespoke?.kpis ??
+    (job.key_results ?? []).map((k) => ({ label: k.label, value: k.value }));
+  const narrative =
+    bespoke?.headline ?? job.summary_paragraph ?? proc?.description ?? null;
+  const contentTabs = tabs.filter(
+    (t) => !["INDEX", "SUMMARY", "ASSUMPTIONS", "DATA"].includes(tabKey(t.name)),
+  );
+  const steps = proc?.step_plan ?? [];
+
   return (
     <div className="max-w-2xl">
       <SheetHeader
         title={`Summary — ${job.client_name}`}
         subtitle={`${job.procedure_name} · ${extractPeriodFromJob(job)}`}
       />
-      {job.key_results && job.key_results.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
-          {job.key_results.map((kr) => (
-            <div
-              key={kr.label}
-              className="rounded-md px-3 py-2.5"
-              style={{
-                background: "var(--bg-primary)",
-                border: "1px solid var(--border)",
-              }}
-            >
-              <p
-                className="text-[9.5px] uppercase tracking-wider font-semibold"
-                style={{ color: "var(--text-4)" }}
-              >
-                {kr.label}
-              </p>
-              <p
-                className="text-[15px] font-bold tabular-nums mt-0.5"
-                style={{
-                  color: "var(--text-1)",
-                  fontFamily: "'Space Grotesk', sans-serif",
-                }}
-              >
-                {kr.value}
-              </p>
-            </div>
-          ))}
+
+      {kpis.length > 0 && <SummaryKpiGrid items={kpis} />}
+
+      {narrative && (
+        <p className="text-[11.5px] leading-relaxed mb-4" style={{ color: "var(--text-2)" }}>
+          {narrative}
+        </p>
+      )}
+
+      {/* Inside this workbook — every procedure gets a real contents
+          list (clickable to jump), so SUMMARY is an overview even when
+          there are no headline KPIs for this run. */}
+      {contentTabs.length > 0 && (
+        <div className="mb-4">
+          <h4 className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-3)" }}>
+            Inside this workbook
+          </h4>
+          <div className="flex flex-col gap-1">
+            {contentTabs.map((t) => {
+              const color = COLOR_BY_GROUP[t.color_group];
+              return (
+                <button
+                  key={t.name}
+                  onClick={() => onJumpTab(t.name)}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded text-[11.5px] cursor-pointer hover:opacity-80"
+                  style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+                >
+                  <span style={{ color: "var(--text-2)" }}>{t.name.replace(/\s*-->\s*$/, "")}</span>
+                  <span className="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded" style={{ color, background: `color-mix(in srgb, ${color} 10%, transparent)` }}>
+                    {sheetPurposeLabel(t.sheet_purpose)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
-      {job.summary_paragraph && (
-        <p
-          className="text-[11.5px] leading-relaxed"
-          style={{ color: "var(--text-2)" }}
-        >
-          {job.summary_paragraph}
-        </p>
+
+      {/* What Riko ran — the step plan, so the workpaper shows its work. */}
+      {steps.length > 0 && (
+        <div>
+          <h4 className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-3)" }}>
+            What Riko ran
+          </h4>
+          <ol className="flex flex-col gap-1 text-[11px]" style={{ color: "var(--text-3)" }}>
+            {steps.map((s, i) => (
+              <li key={s.step_key} className="flex items-start gap-2">
+                <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>{i + 1}.</span>
+                <span>{s.title}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
     </div>
   );
@@ -1440,35 +1641,224 @@ function AssumptionsSheet({ job }: { job: Job }) {
   );
 }
 
+/* Realistic content for tabs that don't have a dedicated renderer, so
+   the long tail of sheets shows task-relevant data instead of blank
+   "Row 1 · —". Keyed by the uppercased tab name. */
+const TAB_SAMPLE: Record<
+  string,
+  { headers: string[]; rows: (string | { value: string; tone?: string })[][]; right?: number[]; note?: string }
+> = {
+  "VALIDATION FLAGS": {
+    headers: ["Row", "Field", "Issue", "Action"],
+    right: [],
+    rows: [
+      ["Row 7", "GSTIN", "15-char check failed (14 chars)", { value: "Fix before draft", tone: "warn" }],
+      ["Row 12", "Invoice date", "Ambiguous DD/MM vs MM/DD", { value: "Confirmed DD/MM", tone: "good" }],
+      ["Row 19", "Amount", "Line-item sum ≠ total (₹2 gap)", { value: "Within tolerance", tone: "good" }],
+      ["Row 23", "Party", "No match in Tally master", { value: "Needs party", tone: "warn" }],
+      ["Row 31", "HSN", "Missing on taxable line", { value: "Lookup queued", tone: "warn" }],
+    ],
+    note: "Per-row pre-flight checks. High-severity rows block the draft until resolved.",
+  },
+  "SEND RECORDS": {
+    headers: ["Party", "Channel", "Template", "Status", "Sent"],
+    rows: [
+      ["Maharashtra-Pune-Premium", "WhatsApp", "firm-structured-wa-v2", { value: "Queued", tone: "warn" }, "—"],
+      ["Smytten", "Email", "final-escalation-em-v1", { value: "Queued", tone: "warn" }, "—"],
+      ["Nykaa E-Retail", "WhatsApp", "polite-nudge-wa-v3", { value: "Sent", tone: "good" }, "9:14 AM"],
+      ["Amazon Seller", "Email", "first-touch-em-v1", { value: "Sent", tone: "good" }, "9:14 AM"],
+    ],
+    note: "Every send is template-bound (approved IDs only) with party + variables logged for audit.",
+  },
+  "TEMPLATE PICKS": {
+    headers: ["Party", "Bucket", "Template picked", "Score", "Why"],
+    right: [3],
+    rows: [
+      ["Smytten", "31-60d", "firm-structured-wa-v2", "8.4", "Promise broken modifier"],
+      ["Maharashtra-Pune", "91+d", "final-escalation-wa", "9.1", "Pre-action tone"],
+      ["Nykaa", "0-30d", "polite-nudge-wa-v3", "7.2", "2nd reminder, top-tier"],
+    ],
+    note: "Riko scored every approved template per party and picked the top match.",
+  },
+  "RUNNERS-UP": {
+    headers: ["Party", "Template considered", "Score", "Rejected because"],
+    right: [2],
+    rows: [
+      ["Smytten", "polite-nudge-wa-v3", "5.1", "Promise-broken outweighs tone"],
+      ["Maharashtra-Pune", "firm-structured-wa-v2", "6.8", "91+ needs final, not firm"],
+    ],
+    note: "The next-best template per party, with why it lost — the selection is auditable.",
+  },
+  D2C: {
+    headers: ["Metric", "This month", "Last month", "Δ"],
+    right: [1, 2, 3],
+    rows: [
+      ["Revenue", "₹32.20L", "₹28.00L", { value: "+15%", tone: "good" }],
+      ["Orders", "821", "713", "+15%"],
+      ["AOV", "₹3,922", "₹3,927", "−0.1%"],
+      ["Gross margin", "76.2%", "75.8%", "+40 bps"],
+      ["CAC", "₹410", "₹360", { value: "+14%", tone: "warn" }],
+    ],
+    note: "Website D2C channel. Margin holding; watch CAC creep from the Holi push.",
+  },
+  MARKETPLACE: {
+    headers: ["Metric", "This month", "Last month", "Δ"],
+    right: [1, 2, 3],
+    rows: [
+      ["Revenue (net of commission)", "₹18.40L", "₹19.10L", { value: "−3.7%", tone: "warn" }],
+      ["Gross revenue", "₹22.90L", "₹23.60L", "−3.0%"],
+      ["Commission", "₹4.50L", "₹4.50L", "flat"],
+      ["Returns rate", "6.1%", "4.9%", { value: "+1.2pp", tone: "warn" }],
+    ],
+    note: "Amazon + Flipkart + Nykaa, netted of commission. Returns ticking up.",
+  },
+  INFLUENCER: {
+    headers: ["Metric", "This month", "Last month", "Δ"],
+    right: [1, 2, 3],
+    rows: [
+      ["Attributed revenue", "₹4.80L", "₹3.10L", { value: "+55%", tone: "good" }],
+      ["Spend", "₹2.10L", "₹1.40L", "+50%"],
+      ["ROAS", "2.3x", "2.2x", "+0.1x"],
+    ],
+    note: "Influencer / affiliate channel. Scaling, ROAS roughly steady.",
+  },
+  B2B: {
+    headers: ["Metric", "This month", "Last month", "Δ"],
+    right: [1, 2, 3],
+    rows: [
+      ["Revenue", "₹4.52L", "₹5.80L", { value: "−22%", tone: "warn" }],
+      ["Active accounts", "8", "9", "−1"],
+      ["Avg order value", "₹56,500", "₹64,400", "−12%"],
+      ["Reorder slipped", "1 (₹1.3L)", "0", { value: "watch", tone: "warn" }],
+    ],
+    note: "B2B / offline distributor channel. Down on one large reorder slipping to next week.",
+  },
+  "CAC PAYBACK": {
+    headers: ["Channel", "CAC", "Contribution / order", "Payback", "Verdict"],
+    right: [1, 2],
+    rows: [
+      ["D2C", "₹410", "₹298", "1.4 orders", { value: "Healthy", tone: "good" }],
+      ["Marketplace", "₹190", "₹120", "1.6 orders", { value: "Healthy", tone: "good" }],
+      ["Influencer", "₹620", "₹240", "2.6 orders", { value: "Watch", tone: "warn" }],
+    ],
+    note: "Payback in orders, not months — the question that decides next month's budget.",
+  },
+};
+
+/* Per-procedure DATA sheet for procedures that declare an xlsx output
+   without an explicit template (they fall back to a single DATA tab). */
+const DATA_BY_SLUG: Record<string, { headers: string[]; rows: (string | { value: string; tone?: string })[][]; right?: number[]; note?: string }> = {
+  "cash-flow-13w": {
+    headers: ["Week", "Opening", "Inflows", "Outflows", "Closing"],
+    right: [1, 2, 3, 4],
+    rows: [
+      ["W1 (2-8 Jun)", "₹14.2L", "₹18.6L", "₹16.1L", "₹16.7L"],
+      ["W2 (9-15 Jun)", "₹16.7L", "₹12.3L", "₹19.4L", { value: "₹9.6L", tone: "warn" }],
+      ["W3 (16-22 Jun)", "₹9.6L", "₹22.1L", "₹14.8L", "₹16.9L"],
+      ["W4 (23-29 Jun)", "₹16.9L", "₹11.0L", "₹20.2L", { value: "₹7.7L", tone: "warn" }],
+    ],
+    note: "13-week rolling cash forecast. W2 and W4 dip toward the floor — collect early or defer a payable batch.",
+  },
+  "receivables-risk-scoring": {
+    headers: ["Party", "Outstanding", "Risk score", "Driver"],
+    right: [1, 2],
+    rows: [
+      ["Maharashtra-Pune-Premium", "₹12.0L", { value: "82 / High", tone: "warn" }, "91+ days, 1st time"],
+      ["Smytten", "₹8.84L", { value: "76 / High", tone: "warn" }, "Promise broken"],
+      ["Nykaa E-Retail", "₹4.82L", { value: "31 / Low", tone: "good" }, "Pays 9d early avg"],
+    ],
+    note: "Recovery-risk score per party from aging + payment history + promise track record.",
+  },
+  "tds-working": {
+    headers: ["Section", "Deductees", "Amount", "TDS"],
+    right: [1, 2, 3],
+    rows: [
+      ["194C (contractor)", "9", "₹14.20L", "₹14,200"],
+      ["194J (professional)", "5", "₹6.80L", "₹68,000"],
+      ["194Q (goods)", "4", "₹52.00L", "₹5,200"],
+    ],
+    note: "Section-wise TDS working tied to the deductee ledger.",
+  },
+  "three-way-match": {
+    headers: ["PO", "GRN", "Invoice", "Status"],
+    rows: [
+      ["PO-1042", "GRN-887", "INV-2026-04-122", { value: "Matched", tone: "good" }],
+      ["PO-1044", "GRN-889", "—", { value: "No invoice", tone: "warn" }],
+      ["PO-1048", "—", "INV-2026-04-130", { value: "No GRN", tone: "warn" }],
+    ],
+    note: "PO ↔ GRN ↔ Invoice three-way match. Exceptions need a buyer's confirmation before payment.",
+  },
+  "rev-rec-memo": {
+    headers: ["Contract", "Total", "Recognised", "Deferred"],
+    right: [1, 2, 3],
+    rows: [
+      ["Annual subscription · Acme", "₹6.00L", "₹1.50L", "₹4.50L"],
+      ["Setup + license · LLC Olimpiya", "₹4.52L", "₹4.52L", "—"],
+    ],
+    note: "Revenue recognised vs deferred per contract under the matching principle.",
+  },
+  "payroll-je": {
+    headers: ["Component", "Debit", "Credit"],
+    right: [1, 2],
+    rows: [
+      ["Salaries & wages", "₹8.40L", "—"],
+      ["PF payable", "—", "₹1.01L"],
+      ["TDS on salary", "—", "₹62,000"],
+      ["Net pay (bank)", "—", "₹6.77L"],
+    ],
+    note: "Payroll journal entry — gross to net, with statutory deductions split out.",
+  },
+};
+
 function EnhancedPlaceholder({
   name,
   purpose,
+  slug,
 }: {
   name: string;
   purpose: ProcedureXlsxTab["sheet_purpose"];
+  slug?: string;
 }) {
-  // A useful placeholder — instead of an empty card, render mock column
-  // headers + a few blank rows so the user feels the structure even
-  // when we haven't written a specific renderer for this sheet.
+  const key = tabKey(name);
+  // Prefer a named-tab sample; for a generic DATA tab, use per-procedure
+  // content; otherwise fall back to a purpose-shaped table.
+  const sample =
+    TAB_SAMPLE[key] ?? (key === "DATA" && slug ? DATA_BY_SLUG[slug] : undefined);
+  if (sample) {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader
+          title={name.replace(/\s*-->\s*$/, "")}
+          subtitle={`${sheetPurposeLabel(purpose)} sheet`}
+        />
+        <DataTable headers={sample.headers} rows={sample.rows} rightAlign={sample.right ?? [sample.headers.length - 1]} />
+        {sample.note && (
+          <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+            {sample.note}
+          </p>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="max-w-2xl">
       <SheetHeader
-        title={name}
+        title={name.replace(/\s*-->\s*$/, "")}
         subtitle={`${sheetPurposeLabel(purpose)} sheet · sample structure shown`}
       />
       <DataTable
         headers={["Item", "Value", "Source", "Notes"]}
         rows={Array.from({ length: 6 }, (_, i) => [
-          `Row ${i + 1}`,
-          `—`,
-          `Pulled from Tally`,
-          `—`,
+          `Line ${i + 1}`,
+          "—",
+          "Pulled from Tally",
+          "—",
         ])}
         rightAlign={[1]}
       />
       <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
-        Mockup placeholder. The real {name} sheet renders the corresponding
-        live-formula data from the procedure run.
+        Mockup placeholder. The real {name} sheet renders live-formula data
+        from the procedure run.
       </p>
     </div>
   );
