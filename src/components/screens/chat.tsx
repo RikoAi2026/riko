@@ -413,6 +413,13 @@ function classifyIntent(text: string): Intent {
   if (/create.*(sales.*)?invoice|create.*voucher|record.*(payment|receipt)|bill.*from|invoice.*to\b|draft.*(entry|voucher)|new.*(entry|voucher)/.test(q))
     return "create-entry";
 
+  // Banking/lending intent — checked EARLY so a financing query that also
+  // mentions "receivable"/"invoice"/"cash" (e.g. "financing against my
+  // Amazon receivable") routes here, not to the receivables/cash intents
+  // below. \b on loan/lend so "downLOAD" (load) and "caLENDar" don't match.
+  if (/financ|\bloan|\blend|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q))
+    return "financing";
+
   // GST API parity intents checked before the more generic ones
   if (/cyclic|round.?trip|same.*party.*(customer|supplier)|both.*customer.*supplier/.test(q))
     return "cyclic-transactions";
@@ -455,8 +462,6 @@ function classifyIntent(text: string): Intent {
     return "revenue-trend";
   if (/health.*score|business.*health/.test(q)) return "health-score";
   if (/\bmis\b|report|board.*deck|investor|how.*business|business.*(month|doing|going)|how.*we.*doing/.test(q)) return "mis";
-  if (/financ|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q)) return "financing";
-
   return "unknown";
 }
 
@@ -5469,23 +5474,6 @@ export function ChatScreen({
                   </div>
                 </div>
               ))}
-            </div>
-
-            {/* Proactive nudge — BELOW the example prompts so the
-                familiar "what can I ask" grid leads, and Riko's
-                proactive working-capital insight follows as a distinct
-                "Riko also flagged" card (ICICI demo: the lending flow is
-                one scroll away). Tapping through (explore → offer → lead)
-                never sends a message, so the empty state and the prompts
-                above stay put. */}
-            <div className="mt-8 flex flex-col items-center">
-              <span
-                className="text-[10px] font-bold uppercase tracking-wider mb-2"
-                style={{ color: "var(--text-4)" }}
-              >
-                Riko also flagged
-              </span>
-              <ChatFinancingFlow />
             </div>
 
             {/* Hint */}
