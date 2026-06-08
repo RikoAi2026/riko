@@ -5340,13 +5340,17 @@ export function ChatScreen({
      "I didn't catch that" turns leave the thread as a single centered
      column. The canvas auto-opens on a fresh result and can be dismissed.
      On mobile there's no canvas — output renders inline in the thread. */
-  // run-procedure is intentionally excluded: the whole procedure flow
-  // (confirm wizard → working steps → done + deliverables) now lives
-  // inline in the chat card, so a separate canvas would just echo it.
+  // Inline-output intents are excluded: their whole flow lives inline in
+  // the chat thread, so their RESULT_RENDERERS are null and a separate
+  // canvas would open EMPTY. run-procedure = confirm wizard → steps →
+  // deliverables; create-voucher = entry launcher; financing = the
+  // working-capital nudge → offer card.
   const currentHasOutput =
     currentIntent != null &&
     currentIntent !== "unknown" &&
     currentIntent !== "run-procedure" &&
+    currentIntent !== "create-voucher" &&
+    currentIntent !== "financing" &&
     !!RESULT_RENDERERS[currentIntent];
   const [canvasDismissed, setCanvasDismissed] = useState(false);
   const prevIntentRef = useRef<Intent | null>(null);
@@ -5358,6 +5362,8 @@ export function ChatScreen({
         currentIntent &&
         currentIntent !== "unknown" &&
         currentIntent !== "run-procedure" &&
+        currentIntent !== "create-voucher" &&
+        currentIntent !== "financing" &&
         RESULT_RENDERERS[currentIntent]
       ) {
         setCanvasDismissed(false);
