@@ -66,6 +66,7 @@ import { addPendingEntry } from "@/lib/use-pending-entries";
 import { InvoiceDocument, invoiceEntryFields } from "@/components/work/invoice-document";
 import { DocxDocument } from "@/components/work/docx-document";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
+import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
 
 interface DeliverablePreviewPaneProps {
   jobId: string | null;
@@ -1180,6 +1181,18 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
       return <EnhancedPlaceholder name={tabName} purpose={tabs.find((t) => t.name === tabName)?.sheet_purpose ?? "primary_statement"} slug={job.procedure_slug} />;
     }
   }
+  // Banking & Credit (ICICI demo) — bespoke sheets with real numbers.
+  if (job.procedure_slug === "icici-stock-book-debt" || job.procedure_slug === "drawing-power-monitor") {
+    if (k === "STOCK & BOOK-DEBT") return <StockBookDebtSheet />;
+    if (k === "DRAWING POWER") return <DrawingPowerSheet />;
+    if (k === "BOOK-DEBT AGEING") return <BookDebtAgeingSheet />;
+  }
+  if (job.procedure_slug === "icici-credit-pack") {
+    if (k === "RATIOS") return <CreditRatiosSheet />;
+    if (k === "RECONCILIATION") return <CreditReconSheet />;
+    if (k === "CONCENTRATION") return <CreditConcentrationSheet />;
+    if (k === "RISK SCORE") return <CreditRiskScoreSheet />;
+  }
 
   switch (k) {
     case "INDEX":
@@ -1608,6 +1621,36 @@ const PROCEDURE_SUMMARY: Record<
   string,
   { headline: string; kpis: { label: string; value: string }[] }
 > = {
+  "icici-stock-book-debt": {
+    headline:
+      "Drawing power is ₹1.82Cr against your ₹2Cr ICICI CC/OD limit — ₹18L of headroom. The statement is in ICICI format, ready to submit. ₹38L of book debt is about to cross 90 days; once it does, DP falls to ₹1.54Cr.",
+    kpis: [
+      { label: "Drawing power", value: "₹1.82Cr" },
+      { label: "Sanctioned limit", value: "₹2.00Cr" },
+      { label: "Headroom", value: "₹18L" },
+      { label: "DP next cycle", value: "₹1.54Cr" },
+    ],
+  },
+  "drawing-power-monitor": {
+    headline:
+      "Alert — ₹38L of book debt just crossed 90 days, so effective drawing power dropped to ₹1.54Cr against the ₹2Cr limit. Only <90-day book debt backs DP; chase that ₹38L or expect tighter headroom on your next drawdown.",
+    kpis: [
+      { label: "Limit", value: "₹2.00Cr" },
+      { label: "Effective DP", value: "₹1.54Cr" },
+      { label: "Aged out", value: "₹38L" },
+      { label: "Headroom", value: "₹46L" },
+    ],
+  },
+  "icici-credit-pack": {
+    headline:
+      "Honest underwriting read: strong gross margin (73.5%) and clean compliance, but the company is loss-making (EBITDA −₹20.4L) — DSCR below 1, interest cover negative. Risk 39/100 (B−). The fit is buyer-backed bill discounting, not unsecured exposure.",
+    kpis: [
+      { label: "Risk score", value: "39/100" },
+      { label: "DSCR", value: "0.0x" },
+      { label: "Interest cover", value: "−3.1x" },
+      { label: "Gross margin", value: "73.5%" },
+    ],
+  },
   "monthly-payables": {
     headline:
       "Prioritised the payables run to clear MSME dues first while keeping HDFC above your cash floor. 14 vendors selected for this batch; the rest deferred to next cycle.",
@@ -1841,6 +1884,142 @@ function SummaryKpiGrid({
           </p>
         </div>
       ))}
+    </div>
+  );
+}
+
+/* ─── Banking & Credit (ICICI demo) sheets ───────────────────── */
+
+function StockBookDebtSheet() {
+  const s = STOCK_STATEMENT;
+  return (
+    <div>
+      <SheetHeader title="Stock & Book-Debt Statement" subtitle={`ICICI format · as on ${s.asOf} · for ${s.submitFor} submission`} />
+      <DataTable
+        headers={["Particulars", "Value (₹)", "Margin", "Drawing value (₹)"]}
+        rightAlign={[1, 2, 3]}
+        rows={[
+          ...s.rows.map((r) => [r.particular, fmtINR(r.value), `${Math.round(r.margin * 100)}%`, fmtINR(r.drawing)]),
+          [{ value: "Gross drawing power", tone: "good" }, "", "", { value: fmtINR(s.grossDP), tone: "good" }],
+          ["Sanctioned limit", "", "", fmtINR(s.limit)],
+          [{ value: "Unused headroom", tone: "good" }, "", "", { value: fmtINR(s.headroom), tone: "good" }],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+        Drawing power against the ICICI CC/OD limit. 25% margin on both paid-for stock and eligible (&lt;90-day) book debts. Indicative, subject to ICICI review.
+      </p>
+    </div>
+  );
+}
+
+function DrawingPowerSheet() {
+  const f = ICICI_FACILITY;
+  const s = STOCK_STATEMENT;
+  return (
+    <div>
+      <SheetHeader title="Drawing Power" subtitle="₹2Cr limit · headroom watch" />
+      <DataTable
+        headers={["Metric", "Value"]}
+        rightAlign={[1]}
+        rows={[
+          ["Sanctioned limit", fmtINR(f.limit)],
+          [{ value: "Current drawing power", tone: "good" }, { value: fmtINR(f.currentDP), tone: "good" }],
+          ["Utilisation", "91%"],
+          ["Unused headroom", fmtINR(s.headroom)],
+          [{ value: "Book debt crossing 90 days", tone: "warn" }, { value: fmtINR(f.agingBookDebt), tone: "warn" }],
+          [{ value: "Projected DP next cycle", tone: "warn" }, { value: fmtINR(f.projectedDP), tone: "warn" }],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+        As ₹38L of book debt ages past 90 days it drops out of eligibility — drawing power falls from ₹1.82Cr to ₹1.54Cr. Submit June&apos;s statement and chase that ₹38L before the cut-off. Indicative, subject to ICICI review.
+      </p>
+    </div>
+  );
+}
+
+function BookDebtAgeingSheet() {
+  return (
+    <div>
+      <SheetHeader title="Book-Debt Ageing" subtitle="Only book debts under 90 days back drawing power" />
+      <DataTable
+        headers={["Ageing bucket", "Amount (₹)", "DP eligible?"]}
+        rightAlign={[1]}
+        rows={[
+          ["0–30 days", "₹1.10Cr", { value: "Eligible", tone: "good" }],
+          ["31–60 days", "₹21.00L", { value: "Eligible", tone: "good" }],
+          ["61–90 days", "₹38.00L", { value: "Eligible · ageing out", tone: "warn" }],
+          ["Over 90d / disputed / aggregated", "₹71.00L", { value: "Excluded", tone: "bad" }],
+          ["Total book debts", "₹2.40Cr", ""],
+        ]}
+      />
+      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+        Eligible (&lt;90-day) book debts total ₹1.69Cr today. The ₹38L in the 61–90 bucket is about to cross 90 days; the ₹71L excluded tail is the old Nykaa dispute, the aggregated website ledger and 90+ items. Indicative, subject to ICICI review.
+      </p>
+    </div>
+  );
+}
+
+function CreditRatiosSheet() {
+  return (
+    <div>
+      <SheetHeader title="Key Ratios" subtitle={CREDIT_PACK.basis} />
+      <DataTable
+        headers={["Ratio", "Value", "Read"]}
+        rightAlign={[1]}
+        rows={CREDIT_PACK.ratios.map((r) => [r.label, { value: r.value, tone: r.tone }, r.note])}
+      />
+      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+        Honest read on a loss-making borrower — negative EBITDA drives DSCR below 1 and interest cover negative. Indicative, subject to ICICI review.
+      </p>
+    </div>
+  );
+}
+
+function CreditReconSheet() {
+  return (
+    <div>
+      <SheetHeader title="Reconciliation" subtitle="GST vs books · bank vs books" />
+      <DataTable
+        headers={["Check", "Result"]}
+        rows={[
+          ["GST vs books", CREDIT_PACK.recon.gstVsBooks],
+          ["Bank vs books", CREDIT_PACK.recon.bankVsBooks],
+        ]}
+      />
+    </div>
+  );
+}
+
+function CreditConcentrationSheet() {
+  return (
+    <div>
+      <SheetHeader title="Debtor Concentration" subtitle="Buyer mix of the receivable book" />
+      <DataTable
+        headers={["Buyer", "% of book"]}
+        rightAlign={[1]}
+        rows={CREDIT_PACK.concentration.rows.map((c) => [c.name, `${c.pct}%`])}
+      />
+      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>{CREDIT_PACK.concentration.note}</p>
+    </div>
+  );
+}
+
+function CreditRiskScoreSheet() {
+  const sc = CREDIT_PACK.score;
+  return (
+    <div>
+      <SheetHeader title="Risk Score" subtitle={`${sc.total} / 100 · ${sc.grade} · higher = safer`} />
+      <DataTable
+        headers={["Factor", "Raw /100", "Weight", "Contribution"]}
+        rightAlign={[1, 2, 3]}
+        rows={[
+          ...sc.components.map((c) => [c.factor, String(c.raw), `${Math.round(c.weight * 100)}%`, c.contribution.toFixed(1)]),
+          [{ value: "Weighted score", tone: "warn" }, "", "", { value: sc.total.toFixed(1), tone: "warn" }],
+        ]}
+      />
+      <p className="text-[11px] mt-3 leading-relaxed" style={{ color: "var(--text-2)" }}>
+        <strong>Recommendation:</strong> {CREDIT_PACK.recommendation}
+      </p>
     </div>
   );
 }

@@ -2096,7 +2096,20 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "facility", label: "Facility", required: true, accepts: "tally", tally_resolved: "ICICI CC/OD ····4021 · ₹2Cr limit" },
     ],
     output_schema: [
-      { key: "stock_statement", label: "ICICI Stock & Book-Debt Statement", type: "xlsx" },
+      {
+        key: "stock_statement",
+        label: "ICICI Stock & Book-Debt Statement",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "STOCK & BOOK-DEBT", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "DRAWING POWER", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [
       { step_key: "pull_stock", title: "Pulling paid-for stock from Tally", order: 1, kind: "tally_pull" },
@@ -2117,7 +2130,22 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "basis", label: "Basis", required: true, accepts: "value", tally_resolved: "FY 2024-25 audited + May 2026 MTD" },
     ],
     output_schema: [
-      { key: "credit_pack", label: "ICICI Credit Pack", type: "xlsx" },
+      {
+        key: "credit_pack",
+        label: "ICICI Credit Pack",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "RATIOS", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "RECONCILIATION", color_group: "green", order: 4, sheet_purpose: "supporting" },
+            { name: "CONCENTRATION", color_group: "green", order: 5, sheet_purpose: "supporting" },
+            { name: "RISK SCORE", color_group: "purple", order: 6, sheet_purpose: "primary_statement" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
       { key: "credit_memo", label: "1-page Credit Memo", type: "docx" },
     ],
     step_plan: [
@@ -2140,7 +2168,20 @@ export const PROCEDURES: Procedure[] = [
       { slot_key: "facility", label: "Facility", required: true, accepts: "tally", tally_resolved: "ICICI CC/OD ····4021 · ₹2Cr limit" },
     ],
     output_schema: [
-      { key: "dp_monitor", label: "Drawing Power Monitor", type: "xlsx" },
+      {
+        key: "dp_monitor",
+        label: "Drawing Power Monitor",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "DRAWING POWER", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "BOOK-DEBT AGEING", color_group: "amber", order: 4, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+          ],
+        },
+      },
     ],
     step_plan: [
       { step_key: "age", title: "Ageing book debts", order: 1, kind: "tally_pull" },
