@@ -37,6 +37,7 @@ import {
   Cpu,
   PenLine,
   FileOutput,
+  Settings2,
   type LucideIcon,
 } from "lucide-react";
 import { PRACTICE_LABELS, PRACTICE_COLORS } from "@/lib/procedures";
@@ -106,6 +107,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
   const [draft, setDraft] = useState("");
   const [variant, setVariant] = useState<string>("all");
   const [variantOpen, setVariantOpen] = useState(false);
+  const [playbookOpen, setPlaybookOpen] = useState(false);
   const [thread, setThread] = useState<ChatTurn[]>([]);
   const [chatInput, setChatInput] = useState("");
   const convoRef = useRef<HTMLInputElement>(null);
@@ -116,6 +118,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
     setDraft("");
     setVariant("all");
     setVariantOpen(false);
+    setPlaybookOpen(false);
     setThread([]);
     setChatInput("");
   }, [skill?.slug]);
@@ -390,140 +393,194 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                 {skill.name}
               </h2>
 
-              {/* Action row */}
-              <div className="flex items-center gap-2 flex-wrap mt-3">
+              {/* Lead — what it does + the primary Run action */}
+              <p className="text-[12.5px] leading-relaxed mt-2" style={{ color: "var(--text-2)" }}>
+                {skill.description}
+              </p>
+              <div className="flex items-center gap-3 flex-wrap mt-3">
                 <button
                   onClick={() => onRun(skill.slug)}
-                  className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                  className="flex items-center gap-1.5 text-[12px] font-semibold px-3.5 py-2 rounded-md cursor-pointer"
                   style={{ background: "var(--green)", color: "#fff" }}
                 >
-                  Run this skill
+                  Run this procedure
                   <ArrowRight size={13} />
                 </button>
-                <button
-                  onClick={() => convoRef.current?.focus()}
-                  className="flex items-center gap-1.5 text-[12px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
-                  style={{ color: "var(--text-1)", border: "1px solid var(--border)", background: "var(--bg-primary)" }}
-                >
-                  <Sparkles size={12} />
-                  Edit with Riko
-                </button>
-
-                {/* Per-client variant dropdown */}
-                <div className="relative ml-auto">
-                  <button
-                    onClick={() => setVariantOpen((o) => !o)}
-                    className="flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
-                    style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-primary)" }}
-                  >
-                    <Users size={12} />
-                    {variant === "all" ? "All clients" : variant}
-                    <ChevronDown size={12} />
-                  </button>
-                  {variantOpen && (
-                    <div className="absolute right-0 mt-1 z-10 rounded-md py-1 min-w-[200px]" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.3)" }}>
-                      {variantOptions.map((opt) => (
-                        <button
-                          key={opt}
-                          onClick={() => { setVariant(opt); setVariantOpen(false); }}
-                          className="w-full text-left text-[11.5px] px-3 py-1.5 cursor-pointer flex items-center justify-between gap-2"
-                          style={{ color: opt === variant ? "var(--text-1)" : "var(--text-2)", background: opt === variant ? "var(--bg-hover)" : "transparent" }}
-                        >
-                          {opt === "all" ? "All clients (default)" : opt}
-                          {opt === variant && <Check size={12} />}
-                        </button>
-                      ))}
-                      <button
-                        onClick={() => { setVariantOpen(false); toast("Client variants are configured per engagement (demo)"); }}
-                        className="w-full text-left text-[11.5px] px-3 py-1.5 cursor-pointer"
-                        style={{ color: "var(--text-3)", borderTop: "1px solid var(--border)" }}
-                      >
-                        + Add client variant
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <span className="text-[10.5px] leading-snug" style={{ color: "var(--text-4)", maxWidth: 280 }}>
+                  Riko confirms the details first. Nothing posts to Tally without your sign-off.
+                </span>
               </div>
-
-              <p className="text-[10px] mt-2.5 italic" style={{ color: "var(--text-4)" }}>
-                This is the firm&apos;s editable playbook. Edits here are local to this demo.
-              </p>
             </div>
 
-            {/* ── Scrollable body: 9 sections ── */}
+            {/* ── Scrollable body ── */}
             <div className="flex-1 overflow-y-auto px-5 py-4">
               <div className="flex flex-col gap-5">
-                {SKILL_SECTIONS.map((meta) => {
-                  const Icon = SECTION_ICONS[meta.icon] ?? FileText;
-                  // Single edit button for non-scope single-list sections.
-                  const singleEditField =
-                    meta.key === "description" ? "description"
-                    : meta.key === "key_rules" ? "key_rules"
-                    : meta.key === "not_supported" ? "not_supported"
-                    : meta.key === "done_when" ? "done_when"
-                    : meta.key === "known_issues" ? "known_issues"
-                    : null;
-                  const singleEditItems =
-                    meta.key === "description" ? [skill.description]
-                    : meta.key === "key_rules" ? skill.key_rules
-                    : meta.key === "not_supported" ? skill.not_supported
-                    : meta.key === "done_when" ? skill.done_when
-                    : meta.key === "known_issues" ? skill.known_issues
-                    : [];
-                  return (
-                    <section key={meta.key}>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <Icon size={15} style={{ color: accent }} />
-                          <h3 className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>{meta.title}</h3>
-                        </div>
-                        {singleEditField && <SectionEditButton field={singleEditField} items={singleEditItems} />}
+                {/* What you'll get — the run-first summary */}
+                <section>
+                  <div className="flex items-center gap-2 mb-2">
+                    <FileOutput size={15} style={{ color: accent }} />
+                    <h3 className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>What you&apos;ll get</h3>
+                  </div>
+                  <ul className="flex flex-col gap-1.5">
+                    {(skill.done_when.length ? skill.done_when : ["A reviewed deliverable, with the working shown."]).map((d, i) => (
+                      <li key={i} className="flex items-start gap-2 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                        <Check size={13} style={{ color: "var(--green)", flexShrink: 0, marginTop: 2 }} />
+                        <span>{d}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+
+                {/* How Riko runs this — the editable playbook, tucked behind a disclosure */}
+                <section>
+                  <button
+                    onClick={() => setPlaybookOpen((o) => !o)}
+                    className="w-full flex items-center justify-between gap-3 rounded-lg px-3.5 py-3 cursor-pointer text-left"
+                    style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Settings2 size={16} style={{ color: accent, flexShrink: 0, marginTop: 1 }} />
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-bold" style={{ color: "var(--text-1)" }}>How Riko runs this</p>
+                        <p className="text-[10.5px] leading-snug mt-0.5" style={{ color: "var(--text-4)" }}>
+                          The playbook Riko follows — the questions it asks, the rules it enforces, where it stops. Edit it to change how Riko runs this, every time.
+                        </p>
                       </div>
-                      <p className="text-[10.5px] mb-2" style={{ color: "var(--text-4)" }}>{meta.blurb}</p>
-                      {renderBody(meta.key)}
-                    </section>
-                  );
-                })}
-
-                {/* Conversational edit thread */}
-                {thread.length > 0 && (
-                  <section>
-                    <div className="flex items-center gap-2 mb-2">
-                      <Sparkles size={15} style={{ color: accent }} />
-                      <h3 className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>Changes you asked for</h3>
                     </div>
-                    <div className="flex flex-col gap-2">
-                      {thread.map((turn, i) => (
-                        <div key={i} className={turn.who === "user" ? "self-end max-w-[85%]" : "self-start max-w-[90%]"}>
-                          <div className="rounded-2xl px-3 py-2" style={turn.who === "user" ? { background: "var(--text-1)", color: "var(--bg-surface)", borderBottomRightRadius: 4 } : { background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-2)", borderBottomLeftRadius: 4 }}>
-                            <span className="text-[11.5px] leading-relaxed">{turn.text}</span>
-                          </div>
+                    <ChevronDown
+                      size={16}
+                      style={{ color: "var(--text-3)", flexShrink: 0, transition: "transform 0.2s", transform: playbookOpen ? "rotate(180deg)" : "none" }}
+                    />
+                  </button>
+
+                  {playbookOpen && (
+                    <div className="mt-4 flex flex-col gap-5">
+                      {/* Playbook actions — edit conversationally + per-client variant */}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          onClick={() => convoRef.current?.focus()}
+                          className="flex items-center gap-1.5 text-[12px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
+                          style={{ color: "var(--text-1)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
+                        >
+                          <Sparkles size={12} />
+                          Edit with Riko
+                        </button>
+
+                        {/* Per-client variant dropdown */}
+                        <div className="relative ml-auto">
+                          <button
+                            onClick={() => setVariantOpen((o) => !o)}
+                            className="flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                            style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
+                          >
+                            <Users size={12} />
+                            {variant === "all" ? "All clients" : variant}
+                            <ChevronDown size={12} />
+                          </button>
+                          {variantOpen && (
+                            <div className="absolute right-0 mt-1 z-10 rounded-md py-1 min-w-[200px]" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.3)" }}>
+                              {variantOptions.map((opt) => (
+                                <button
+                                  key={opt}
+                                  onClick={() => { setVariant(opt); setVariantOpen(false); }}
+                                  className="w-full text-left text-[11.5px] px-3 py-1.5 cursor-pointer flex items-center justify-between gap-2"
+                                  style={{ color: opt === variant ? "var(--text-1)" : "var(--text-2)", background: opt === variant ? "var(--bg-hover)" : "transparent" }}
+                                >
+                                  {opt === "all" ? "All clients (default)" : opt}
+                                  {opt === variant && <Check size={12} />}
+                                </button>
+                              ))}
+                              <button
+                                onClick={() => { setVariantOpen(false); toast("Client variants are configured per engagement (demo)"); }}
+                                className="w-full text-left text-[11.5px] px-3 py-1.5 cursor-pointer"
+                                style={{ color: "var(--text-3)", borderTop: "1px solid var(--border)" }}
+                              >
+                                + Add client variant
+                              </button>
+                            </div>
+                          )}
                         </div>
-                      ))}
+                      </div>
+
+                      <p className="text-[10px] italic" style={{ color: "var(--text-4)" }}>
+                        This is the firm&apos;s editable playbook. Edits here are local to this demo.
+                      </p>
+
+                      {/* The 9 sections (Description is shown in the lead above) */}
+                      {SKILL_SECTIONS.filter((meta) => meta.key !== "description").map((meta) => {
+                        const Icon = SECTION_ICONS[meta.icon] ?? FileText;
+                        // Single edit button for single-list sections.
+                        const singleEditField =
+                          meta.key === "key_rules" ? "key_rules"
+                          : meta.key === "not_supported" ? "not_supported"
+                          : meta.key === "done_when" ? "done_when"
+                          : meta.key === "known_issues" ? "known_issues"
+                          : null;
+                        const singleEditItems =
+                          meta.key === "key_rules" ? skill.key_rules
+                          : meta.key === "not_supported" ? skill.not_supported
+                          : meta.key === "done_when" ? skill.done_when
+                          : meta.key === "known_issues" ? skill.known_issues
+                          : [];
+                        return (
+                          <section key={meta.key}>
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <div className="flex items-center gap-2">
+                                <Icon size={15} style={{ color: accent }} />
+                                <h3 className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>{meta.title}</h3>
+                              </div>
+                              {singleEditField && <SectionEditButton field={singleEditField} items={singleEditItems} />}
+                            </div>
+                            <p className="text-[10.5px] mb-2" style={{ color: "var(--text-4)" }}>{meta.blurb}</p>
+                            {renderBody(meta.key)}
+                          </section>
+                        );
+                      })}
+
+                      {/* Conversational edit thread */}
+                      {thread.length > 0 && (
+                        <section>
+                          <div className="flex items-center gap-2 mb-2">
+                            <Sparkles size={15} style={{ color: accent }} />
+                            <h3 className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>Changes you asked for</h3>
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            {thread.map((turn, i) => (
+                              <div key={i} className={turn.who === "user" ? "self-end max-w-[85%]" : "self-start max-w-[90%]"}>
+                                <div className="rounded-2xl px-3 py-2" style={turn.who === "user" ? { background: "var(--text-1)", color: "var(--bg-surface)", borderBottomRightRadius: 4 } : { background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-2)", borderBottomLeftRadius: 4 }}>
+                                  <span className="text-[11.5px] leading-relaxed">{turn.text}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
                     </div>
-                  </section>
-                )}
+                  )}
+                </section>
               </div>
             </div>
 
-            {/* ── Sticky conversational editor ── */}
-            <div className="flex-shrink-0 px-5 py-3" style={{ borderTop: "1px solid var(--border)", background: "var(--bg-surface)" }}>
-              <div className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
-                <Sparkles size={14} style={{ color: "var(--text-4)", flexShrink: 0 }} />
-                <input
-                  ref={convoRef}
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
-                  placeholder="Ask or change anything about this skill…"
-                  className="flex-1 text-[12px] bg-transparent outline-none min-w-0"
-                  style={{ color: "var(--text-1)" }}
-                />
-                <button onClick={sendChat} disabled={!chatInput.trim()} className="p-1.5 rounded-md cursor-pointer flex-shrink-0" style={{ background: chatInput.trim() ? "var(--text-1)" : "var(--bg-hover)", color: chatInput.trim() ? "var(--bg-surface)" : "var(--text-4)" }} aria-label="Send">
-                  <Send size={13} />
-                </button>
+            {/* ── Sticky conversational editor (only with the playbook open) ── */}
+            {playbookOpen && (
+              <div className="flex-shrink-0 px-5 py-3" style={{ borderTop: "1px solid var(--border)", background: "var(--bg-surface)" }}>
+                <div className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
+                  <Sparkles size={14} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+                  <input
+                    ref={convoRef}
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
+                    placeholder="Ask or change how Riko runs this…"
+                    className="flex-1 text-[12px] bg-transparent outline-none min-w-0"
+                    style={{ color: "var(--text-1)" }}
+                  />
+                  <button onClick={sendChat} disabled={!chatInput.trim()} className="p-1.5 rounded-md cursor-pointer flex-shrink-0" style={{ background: chatInput.trim() ? "var(--text-1)" : "var(--bg-hover)", color: chatInput.trim() ? "var(--bg-surface)" : "var(--text-4)" }} aria-label="Send">
+                    <Send size={13} />
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </motion.div>
         </motion.div>
       )}

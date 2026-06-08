@@ -20,7 +20,6 @@ import { JobsKanban } from "../work/jobs-kanban";
 import { FilesView } from "../work/files-view";
 import { JobDetail } from "../work/job-detail";
 import { ProcedureIntakeModal } from "../work/procedure-intake-modal";
-import { KnowledgeScreen } from "./knowledge";
 import { getProcedure } from "@/lib/procedures";
 import {
   findJobAcrossSources,
@@ -39,12 +38,11 @@ function openDeliverable(jobId: string, deliverableKey: string) {
   );
 }
 
-type SubTab = "library" | "skills" | "jobs" | "files";
+type SubTab = "library" | "jobs" | "files";
 
 const SUB_TABS: { id: SubTab; label: string }[] = [
   { id: "jobs", label: "Board" },
   { id: "library", label: "Procedures" },
-  { id: "skills", label: "Skills" },
   { id: "files", label: "Files" },
 ];
 
@@ -73,27 +71,22 @@ export function WorkScreen() {
     return () => window.removeEventListener("riko:open-job", handler as EventListener);
   }, []);
 
-  // riko:open-skills — Skills merged into this hub. Anything that used
-  // to navigate to the standalone "knowledge" route (e.g. Job detail's
-  // "Edit in Skills") now lands here and we switch to the Skills sub-tab.
-  useEffect(() => {
-    const handler = () => {
-      setActiveJobId(null);
-      setSub("skills");
-    };
-    window.addEventListener("riko:open-skills", handler);
-    return () => window.removeEventListener("riko:open-skills", handler);
-  }, []);
-
-  // riko:open-procedures — the reverse cross-link, fired from the Skills
-  // hero so the two surfaces point at each other (run vs edit).
+  // riko:open-skills / riko:open-procedures — Skills and Procedures are
+  // now one merged "Procedures" library. Any legacy link that used to
+  // point at either surface (e.g. Job detail's "Edit in Skills") lands
+  // here, on the single Procedures library. Open a procedure to reach
+  // its editable "how Riko runs this" playbook.
   useEffect(() => {
     const handler = () => {
       setActiveJobId(null);
       setSub("library");
     };
+    window.addEventListener("riko:open-skills", handler);
     window.addEventListener("riko:open-procedures", handler);
-    return () => window.removeEventListener("riko:open-procedures", handler);
+    return () => {
+      window.removeEventListener("riko:open-skills", handler);
+      window.removeEventListener("riko:open-procedures", handler);
+    };
   }, []);
 
   const activeJob = activeJobId ? (findJobAcrossSources(activeJobId) ?? null) : null;
@@ -165,15 +158,6 @@ export function WorkScreen() {
           {/* Sub-tab content */}
           {sub === "library" && (
             <LibraryView onStartProcedure={(slug) => setIntakeSlug(slug)} />
-          )}
-          {sub === "skills" && (
-            <KnowledgeScreen
-              onAskRiko={(q) =>
-                window.dispatchEvent(
-                  new CustomEvent("riko:ask-riko", { detail: q }),
-                )
-              }
-            />
           )}
           {sub === "jobs" && <JobsKanban onOpenJob={(id) => setActiveJobId(id)} />}
           {sub === "files" && (
