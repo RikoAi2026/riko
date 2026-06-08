@@ -5031,11 +5031,11 @@ export function ChatScreen({
   onOpenTab,
 }: ChatScreenProps = {}) {
   const { current: COMPANY } = useCompany();
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    // Proactive: Riko opens with the working-capital gap nudge so the
-    // banking/lending flow is one tap away (ICICI demo, step 2).
-    { id: "seed-wc-gap", role: "assistant", intent: "financing" },
-  ]);
+  // Chat opens on the empty state (greeting + example-query prompts).
+  // The proactive working-capital nudge is rendered INSIDE that empty
+  // state (see below) rather than seeded as a message — so the banking
+  // flow is one tap away on open WITHOUT swallowing the example prompts.
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   // Track WHEN thinking started so we can show a live timer AND compute
   // the final duration to persist on the assistant message for the
@@ -5469,6 +5469,23 @@ export function ChatScreen({
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* Proactive nudge — BELOW the example prompts so the
+                familiar "what can I ask" grid leads, and Riko's
+                proactive working-capital insight follows as a distinct
+                "Riko also flagged" card (ICICI demo: the lending flow is
+                one scroll away). Tapping through (explore → offer → lead)
+                never sends a message, so the empty state and the prompts
+                above stay put. */}
+            <div className="mt-8 flex flex-col items-center">
+              <span
+                className="text-[10px] font-bold uppercase tracking-wider mb-2"
+                style={{ color: "var(--text-4)" }}
+              >
+                Riko also flagged
+              </span>
+              <ChatFinancingFlow />
             </div>
 
             {/* Hint */}

@@ -421,12 +421,7 @@ export const ROLES: Record<Role, {
     color: "var(--banking)",
     badgeColor: "#AE275F",
     icon: "🏦",
-    permissions: [
-      "icici.view",
-      "clients.view",
-      "chat.full",
-      "dashboard.view",
-    ],
+    permissions: ["icici.view"],
     homeTab: "icici",
   },
 };
@@ -470,6 +465,10 @@ export function hasAnyPerm(role: Role, perms: Permission[]): boolean {
 }
 
 export function canSeeTab(role: Role, tabId: string): boolean {
+  // ICICI RM is a focused banking-side cockpit — only the ICICI Desk
+  // belongs (the founder's Today / Work / TDS / Bank Recon / Clients /
+  // Chat are noise for a relationship manager).
+  if (role === "icici-rm") return tabId === "icici";
   const perm = NAV_PERMISSIONS[tabId];
   if (!perm) return true;
   // chat tab: both chat.full and chat.scoped should show it

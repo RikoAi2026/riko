@@ -80,7 +80,7 @@ export type TabId = (typeof navItems)[number]["id"];
 /* The short, always-visible primary rail. Everything else collapses
    under "More" so the first impression is ~6 doors, not 18 — the
    desktop mirror of the mobile bottom-nav's 4+More model. */
-const PRIMARY_IDS = ["today", "chat", "work", "entries", "outstanding"] as const;
+const PRIMARY_IDS = ["today", "chat", "work", "entries", "outstanding", "icici"] as const;
 
 interface SidebarProps {
   activeTab: string;
