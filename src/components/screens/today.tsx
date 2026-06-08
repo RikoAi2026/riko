@@ -73,7 +73,7 @@ const SUGGESTIONS: { slug: string; reason: string; period: string }[] = [
   {
     slug: "drawing-power-monitor",
     reason:
-      "Alert · ₹38L of book debt just crossed 90 days — your effective drawing power dropped to ₹1.54Cr against the ₹2Cr ICICI limit. Mind the headroom before your next drawdown.",
+      "Alert · ₹38L of book debt is about to cross 90 days. Once it ages out, drawing power slips from ₹1.82Cr to ₹1.54Cr — the ₹38L backs ~₹28L of DP after the 25% margin — against the ₹2Cr ICICI limit. Watch headroom before your next drawdown.",
     period: "Today",
   },
   {

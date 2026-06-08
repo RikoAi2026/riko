@@ -349,7 +349,11 @@ function classifyProcedureIntent(
   if (!hasImperative && !hasForPeriod) return null;
   for (const p of PROCEDURE_PATTERNS) {
     if (p.rx.test(q)) {
-      return { slug: p.slug, period: extractPeriod(q) };
+      // Drawing Power is a point-in-time snapshot, not a monthly statement —
+      // stamp it with the as-of date so it doesn't read like a period report.
+      const period =
+        p.slug === "drawing-power-monitor" ? "as of 9 Jun" : extractPeriod(q);
+      return { slug: p.slug, period };
     }
   }
   return null;

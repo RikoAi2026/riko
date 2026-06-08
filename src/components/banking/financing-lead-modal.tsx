@@ -82,7 +82,7 @@ export function FinancingLeadModal() {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
           className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4"
-          style={{ background: "rgba(0,0,0,0.5)" }}
+          style={{ background: "rgba(0,0,0,0.72)" }}
           onClick={() => setOpen(false)}
         >
           <motion.div

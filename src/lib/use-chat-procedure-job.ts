@@ -140,7 +140,7 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
     status: "in_progress",
     age: "just now",
     triggered_by: "user",
-    preview: `${procedure.name} for ${period}…`,
+    preview: `${procedure.name} · ${period}…`,
     deliverables: [],
     locked: false,
     steps,
@@ -158,7 +158,7 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
         steps: steps.map((s) => ({ ...s, state: "done" })),
         deliverables,
         assumptions: buildAssumptionsForSlug(procedure.slug),
-        preview: `Delivered ${procedure.name} for ${period}.`,
+        preview: `Delivered ${procedure.name} · ${period}.`,
       });
       return;
     }
@@ -300,7 +300,7 @@ const PAUSE_QUESTIONS: Record<string, string> = {
 const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
   "monthly-mis": [
     "I treated all ledgers under primary_group = 'Direct Expenses' as COGS for the GM calculation.",
-    "I excluded 7 cancelled vouchers (is_cancelled = true).",
+    "I excluded 7 cancelled vouchers.",
     "I classified marketing spend by ledger-name pattern match — three new ledgers this month I'm flagging for your review.",
   ],
   "monthly-receivables-dunning": [
@@ -492,7 +492,7 @@ function buildAssumptionsForSlug(slug: string): string[] {
   return (
     PROCEDURE_ASSUMPTIONS[slug] ?? [
       "I worked from the latest Tally sync; any voucher posted after the sync isn't reflected here.",
-      "I excluded cancelled vouchers (is_cancelled = true) from all calculations.",
+      "I excluded cancelled vouchers from all calculations.",
     ]
   );
 }
@@ -515,7 +515,11 @@ export function useChatProcedureJob(
 
   /** Synthesise the initial Job object (all steps pending). */
   const buildInitialJob = (procedure: Procedure): Job => ({
-    id: jobIdRef.current ?? `job-chat-${Date.now()}`,
+    id:
+      jobIdRef.current ??
+      `job-chat-${procedure.slug}-${spec.company}-${spec.period}`
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-"),
     procedure_slug: procedure.slug,
     procedure_name: procedure.name,
     client_name: spec.company,
@@ -523,7 +527,7 @@ export function useChatProcedureJob(
     status: "in_progress",
     age: "just now",
     triggered_by: "user",
-    preview: `${procedure.name} for ${spec.period}…`,
+    preview: `${procedure.name} · ${spec.period}…`,
     deliverables: [],
     locked: false,
     steps: procedure.step_plan.map<JobStepTrace>((s) => ({
@@ -546,7 +550,12 @@ export function useChatProcedureJob(
   const start = () => {
     if (!procedure || state !== "confirm") return;
     cancelledRef.current = false;
-    jobIdRef.current = `job-chat-${Date.now()}`;
+    // Stable id keyed by slug+company+period so a re-run (or a dev
+    // StrictMode double-invoke) refreshes the same job instead of
+    // spawning a duplicate board card.
+    jobIdRef.current = `job-chat-${procedure.slug}-${spec.company}-${spec.period}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-");
     const job = buildInitialJob(procedure);
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
@@ -581,7 +590,7 @@ export function useChatProcedureJob(
           steps: stepsRef.current.map((s) => ({ ...s, state: "done" })),
           deliverables: buildDeliverables(procedure),
           assumptions: buildAssumptionsForSlug(procedure.slug),
-          preview: `Delivered ${procedure.name} for ${spec.period}.`,
+          preview: `Delivered ${procedure.name} · ${spec.period}.`,
         };
         upsertChatJob(finalJob);
         setState("done");

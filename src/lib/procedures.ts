@@ -2159,7 +2159,7 @@ export const PROCEDURES: Procedure[] = [
   {
     slug: "drawing-power-monitor",
     name: "Drawing Power Monitor",
-    description: "₹38L of book debt crossed 90 days — effective DP dropped to ₹1.54Cr vs ₹2Cr limit. Watch headroom before your next drawdown.",
+    description: "₹38L of book debt is about to cross 90 days — once it ages out, drawing power slips from ₹1.82Cr to ₹1.54Cr (the ₹38L backs ~₹28L of DP after the 25% margin) vs the ₹2Cr limit. Watch headroom before your next drawdown.",
     tags: ["Banking", "ICICI", "Alert", "Daily"],
     practice: "banking",
     tier: 1,
@@ -2404,14 +2404,14 @@ export const JOBS: Job[] = [
     ],
     assumptions: [
       "I treated all ledgers under primary_group = 'Direct Expenses' as COGS for the GM line.",
-      "I excluded 7 cancelled vouchers (is_cancelled = true) — flag them in chat if you want them included.",
+      "I excluded 7 cancelled vouchers — flag them in chat if you want them included.",
       "I classified marketing spend by ledger-name pattern (see MARKETING_LEDGER_PATTERNS in the ASSUMPTIONS tab). Three new ledgers this month I'm flagging for your review.",
       "I assigned the new Holi Edition SKUs to D2C for the CM2 split — confirm if any of them are actually marketplace-routed.",
     ],
     locked: false,
     steps: [
       { step_key: "resolve_period", title: "Resolving period boundaries", state: "done" },
-      { step_key: "pull_revenue", title: "Pulling sales revenue ledgers", state: "done", reasoning: "Pulled 482 sales voucher rows for period 2026-05-01 to 2026-05-31, grouped by SKU and channel. Excluded 7 cancelled vouchers (is_cancelled=true)." },
+      { step_key: "pull_revenue", title: "Pulling sales revenue ledgers", state: "done", reasoning: "Pulled 482 sales voucher rows for period 2026-05-01 to 2026-05-31, grouped by SKU and channel. Excluded 7 cancelled vouchers." },
       { step_key: "compute_gm", title: "Computing gross margin by SKU and overall", state: "done", reasoning: "Used SKU-level COGS from inventory_valuation table. Overall GM 73.5% — within ±2% of last 3 months trend." },
       { step_key: "pull_variable_costs", title: "Pulling variable cost ledgers", state: "done" },
       { step_key: "build_cm1", title: "Building CM1 bridge", state: "done" },

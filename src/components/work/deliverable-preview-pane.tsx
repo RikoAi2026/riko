@@ -1633,12 +1633,12 @@ const PROCEDURE_SUMMARY: Record<
   },
   "drawing-power-monitor": {
     headline:
-      "Alert — ₹38L of book debt just crossed 90 days, so effective drawing power dropped to ₹1.54Cr against the ₹2Cr limit. Only <90-day book debt backs DP; chase that ₹38L or expect tighter headroom on your next drawdown.",
+      "Alert — ₹38L of book debt is about to cross 90 days. Once it does, only <90-day book debt backs DP, so drawing power slips from ₹1.82Cr to ₹1.54Cr — the ₹38L backs ~₹28L of DP after the 25% margin — against the ₹2Cr limit. Chase that ₹38L or expect tighter headroom on your next drawdown.",
     kpis: [
-      { label: "Limit", value: "₹2.00Cr" },
-      { label: "Effective DP", value: "₹1.54Cr" },
-      { label: "Aged out", value: "₹38L" },
-      { label: "Headroom", value: "₹46L" },
+      { label: "DP now", value: "₹1.82Cr" },
+      { label: "DP next cycle", value: "₹1.54Cr" },
+      { label: "Sanctioned limit", value: "₹2.00Cr" },
+      { label: "Aging out (<90d)", value: "₹38L" },
     ],
   },
   "icici-credit-pack": {
@@ -2104,7 +2104,7 @@ function SummarySheet({ job, tabs, onJumpTab }: SheetCtx) {
 function AssumptionsSheet({ job }: { job: Job }) {
   const list = job.assumptions ?? [
     "I worked from the latest Tally sync; any voucher posted after the sync isn't reflected here.",
-    "I excluded cancelled vouchers (is_cancelled = true) from all calculations.",
+    "I excluded cancelled vouchers from all calculations.",
   ];
   return (
     <div className="max-w-2xl">
