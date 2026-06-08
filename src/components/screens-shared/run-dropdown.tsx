@@ -87,7 +87,7 @@ export function RunDropdown({
           background: `color-mix(in srgb, ${accentColor} 10%, transparent)`,
           border: `1px solid color-mix(in srgb, ${accentColor} 28%, transparent)`,
         }}
-        title={`Run a Riko procedure for ${entityName}`}
+        title={`Run a Riko skill for ${entityName}`}
         aria-haspopup="menu"
         aria-expanded={open}
       >

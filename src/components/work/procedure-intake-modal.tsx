@@ -145,7 +145,7 @@ export function ProcedureIntakeModal({
                 {procedure.input_schema.length === 0 ? (
                   <div className="py-8 text-center">
                     <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-                      This procedure takes no inputs.
+                      This skill takes no inputs.
                     </p>
                   </div>
                 ) : (

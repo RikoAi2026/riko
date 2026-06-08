@@ -2070,9 +2070,9 @@ export const PROCEDURES: Procedure[] = [
   },
   {
     slug: "custom",
-    name: "Custom Procedure",
+    name: "Custom Skill",
     description:
-      "Empty template you fill in. Use the 'Create Procedure from Job' button on any job to seed one from an existing run.",
+      "Empty template you fill in. Use the 'Create Skill from Job' button on any job to seed one from an existing run.",
     tags: ["Custom"],
     practice: "other",
     tier: 2,
@@ -2850,7 +2850,7 @@ export const JOBS: Job[] = [
       { label: "Unmatched", value: "18 (12 charges, 6 unknown)" },
     ],
     assumptions: [
-      "Auto-matching used UTR-first then amount-within-₹1-and-date-within-3d. Tighter than my default for bank-recon procedure because the statement period is fresh.",
+      "Auto-matching used UTR-first then amount-within-₹1-and-date-within-3d. Tighter than my default for the bank-recon skill because the statement period is fresh.",
       "Bank charges under ₹500 I flagged but didn't auto-post — your AUTO_CHARGES rule is OFF in Settings. Flip it on if you want me to handle these next time.",
       "Unknown remitters (6 entries totalling ₹3.4L) likely include 1 large customer not yet in your party master. Review the UNMATCHED tab and add the party before next sync.",
     ],

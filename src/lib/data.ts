@@ -1840,7 +1840,7 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     proposedAt: "2026-05-26T06:00:00+05:30",
     expiresAt: "2026-06-20T23:59:00+05:30",
     headline: "GSTR-3B due 20 Jun · drafts ready · ₹4.61L ITC refund eligible",
-    subtitle: "Run the prep procedure, review the 2B-to-3B recon, file before the window closes.",
+    subtitle: "Run the prep skill, review the 2B-to-3B recon, file before the window closes.",
     confidence: "high",
     expectedValue: 461000,
     icon: "🏛️",
@@ -4016,7 +4016,7 @@ export const UPLOAD_KIND_META: Record<UploadKind, UploadKindMeta> = {
   "gr-note": {
     label: "Goods received note",
     voucherType: "purchase",
-    description: "Receipt confirmation for goods against a prior PO — feeds the 3-way match procedure.",
+    description: "Receipt confirmation for goods against a prior PO — feeds the 3-way match skill.",
     hints: ["grn-", "goods-received", "delivery-note", "dn-"],
   },
   "salary-slip": {

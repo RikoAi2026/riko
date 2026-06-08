@@ -354,9 +354,9 @@ export function AgentProposalCard({
                   }}
                   className="inline-flex items-center gap-0.5 cursor-pointer hover:underline font-semibold"
                   style={{ color: "var(--green)" }}
-                  title="Launch the full Procedure via chat"
+                  title="Launch the full Skill via chat"
                 >
-                  ▶ Run full Procedure
+                  ▶ Run full Skill
                 </button>
               </>
             )}

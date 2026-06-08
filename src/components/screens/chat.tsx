@@ -2887,7 +2887,7 @@ function ExchangeUnknown({ onFollowup }: { onFollowup: (q: string) => void }) {
           I didn&apos;t quite catch that.
         </p>
         <p className="text-xs mb-3" style={{ color: "var(--text-3)" }}>
-          Try one of these — I can answer questions or kick off a Procedure.
+          Try one of these — I can answer questions or kick off a Skill.
         </p>
 
         {/* Action chip — runs a Procedure end-to-end. Visually
@@ -2914,7 +2914,7 @@ function ExchangeUnknown({ onFollowup }: { onFollowup: (q: string) => void }) {
             Run Monthly MIS for May
           </span>
           <span className="text-[9.5px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
-            Procedure
+            Skill
           </span>
         </button>
 
@@ -3082,7 +3082,7 @@ const INTENT_REASONING: Record<Intent, string> = {
   "upload-batch-inventory":
     "Read SKU-level adjustments. Each row becomes a Stock Journal — writeoffs debit Cost of Goods, transfers hit the destination godown, new SKUs require Item Master creation before posting.",
   "run-procedure":
-    "Matched the request to a Library procedure. Resolving period boundaries, pulling source ledgers from Tally, and queueing the deliverable build.",
+    "Matched the request to a Library skill. Resolving period boundaries, pulling source ledgers from Tally, and queueing the deliverable build.",
   "create-voucher":
     "Matched the request to a Tally voucher type. Asking the per-type questions needed to post correctly, then drafting a balanced Dr/Cr for your review.",
   unknown:
@@ -3113,7 +3113,7 @@ const INTENT_LABELS: Record<Intent, string> = {
   "upload-batch-receipt": "Receipts batch drafted",
   "upload-batch-expense": "Expense batch drafted",
   "upload-batch-inventory": "Inventory batch drafted",
-  "run-procedure": "Procedure run",
+  "run-procedure": "Skill run",
   "create-voucher": "Voucher draft",
   "cash-flow": "Cash flow forecast",
   runway: "Runway",
@@ -3185,7 +3185,7 @@ function RunProcedureResultPane() {
           <Sparkles size={18} style={{ color: "var(--green)" }} />
         </div>
         <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
-          Done · {st.procedureName || "Procedure"}
+          Done · {st.procedureName || "Skill"}
         </p>
         <p className="text-xs mt-1" style={{ color: "var(--text-3)" }}>
           {st.deliverableCount} deliverable{st.deliverableCount === 1 ? "" : "s"}{" "}

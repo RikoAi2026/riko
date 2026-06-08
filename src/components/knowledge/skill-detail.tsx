@@ -403,7 +403,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                   className="flex items-center gap-1.5 text-[12px] font-semibold px-3.5 py-2 rounded-md cursor-pointer"
                   style={{ background: "var(--green)", color: "#fff" }}
                 >
-                  Run this procedure
+                  Run this skill
                   <ArrowRight size={13} />
                 </button>
                 <span className="text-[10.5px] leading-snug" style={{ color: "var(--text-4)", maxWidth: 280 }}>

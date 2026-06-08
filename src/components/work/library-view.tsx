@@ -128,7 +128,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
             className="text-[20px] font-bold leading-tight"
             style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
           >
-            Procedures Riko runs. With the working shown.
+            Skills Riko runs. With the working shown.
           </h2>
           <p className="text-[12.5px] mt-1.5" style={{ color: "var(--text-3)" }}>
             Reusable workflows that produce real workpapers — live-formula workbooks, memos, voucher proposals. <strong>Run</strong> one to get a reviewed output. <strong>Open</strong> one to see how Riko runs it — the questions it asks, the rules it enforces — and edit that playbook so Riko runs it your way, every time.
@@ -146,7 +146,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
             >
               run MIS for May
             </code>{" "}
-            (or any procedure name) into chat and Riko will kick it off.
+            (or any skill name) into chat and Riko will kick it off.
           </p>
         </div>
         <button
@@ -155,7 +155,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
           style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}
         >
           <Plus size={14} />
-          New procedure
+          New skill
         </button>
       </div>
 
@@ -187,7 +187,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search procedures"
+            placeholder="Search skills"
             className="text-[11.5px] bg-transparent outline-none flex-1 min-w-0"
             style={{ color: "var(--text-1)" }}
           />
@@ -226,7 +226,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
       {tier2.length > 0 && (
         <div className="mt-2">
           <p className="text-[10px] uppercase tracking-wider font-bold mb-2" style={{ color: "var(--text-4)" }}>
-            Specialist procedures
+            Specialist skills
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {tier2.map((it) => (
@@ -243,7 +243,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
           style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)" }}
         >
           <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-            No procedures match — try a different filter or search.
+            No skills match — try a different filter or search.
           </p>
         </div>
       )}

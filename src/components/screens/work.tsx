@@ -42,7 +42,7 @@ type SubTab = "library" | "jobs" | "files";
 
 const SUB_TABS: { id: SubTab; label: string }[] = [
   { id: "jobs", label: "Board" },
-  { id: "library", label: "Procedures" },
+  { id: "library", label: "Skills" },
   { id: "files", label: "Files" },
 ];
 

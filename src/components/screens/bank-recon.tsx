@@ -523,7 +523,7 @@ export function BankReconScreen() {
                               },
                               {
                                 icon: Workflow,
-                                label: "Run quick adjustments procedure",
+                                label: "Run quick adjustments skill",
                                 sub: "Heavy · all unmatched · batch propose",
                                 onClick: () =>
                                   askRiko("Run quick post bank adjustments for HDFC 4521"),

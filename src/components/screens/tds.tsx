@@ -620,7 +620,7 @@ export function TdsScreen() {
                             },
                             {
                               icon: Workflow,
-                              label: "Run full TDS return procedure",
+                              label: "Run full TDS return skill",
                               sub: "Heavy · all deductees · quarter draft",
                               onClick: () =>
                                 askRiko("Run quick TDS return for this quarter"),

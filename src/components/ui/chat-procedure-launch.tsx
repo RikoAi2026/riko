@@ -86,7 +86,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
           color: "var(--text-2)",
         }}
       >
-        Hmm — I don&apos;t recognise &ldquo;{spec.slug}&rdquo; as a procedure I can run.
+        Hmm — I don&apos;t recognise &ldquo;{spec.slug}&rdquo; as a skill I can run.
         Try one from the Library.
       </div>
     );

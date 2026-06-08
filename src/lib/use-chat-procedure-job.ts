@@ -347,7 +347,7 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
     "Tie-out compares schedule totals back to the sales register. If your sales register includes inter-company / inter-godown transfers, they'd show up as a tie-out delta — that's expected and I noted it.",
   ],
   "vendor-gstin-validation": [
-    "I called the GST portal master for each vendor GSTIN; that takes a moment per vendor so the procedure is slower on first run than re-runs (results cache for 7 days).",
+    "I called the GST portal master for each vendor GSTIN; that takes a moment per vendor so the skill is slower on first run than re-runs (results cache for 7 days).",
     "Mismatches I'd categorise as: format invalid (typo), portal status 'cancelled' (vendor lost registration), portal status 'active but different legal name' (probable wrong GSTIN entirely). Each gets a different suggested correction.",
     "I excluded composition-scheme vendors from ITC-eligibility checks — they're flagged separately. You can't claim ITC on their invoices regardless of GSTIN validity.",
   ],

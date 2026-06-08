@@ -127,7 +127,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                   color: "var(--green)",
                   border: "1px solid color-mix(in srgb, var(--green) 32%, transparent)",
                 }}
-                title="Launch this procedure again for the next period via chat"
+                title="Launch this skill again for the next period via chat"
               >
                 <RotateCw size={11} />
                 Re-run for next period
@@ -146,7 +146,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                 title="Edit how Riko runs this — opens the skill in Knowledge"
               >
                 <Pencil size={11} />
-                Improve Procedure
+                Improve Skill
               </button>
               <button
                 onClick={() => {
@@ -162,7 +162,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                 title="Turn this one-off into a reusable skill"
               >
                 <Plus size={11} />
-                Create Procedure from Job
+                Create Skill from Job
               </button>
             </>
           )}
@@ -655,7 +655,7 @@ function NarrativeBody({
         </section>
       )}
 
-      {/* Procedure — links to the editable skill (how Riko runs this) */}
+      {/* Skill — links to the editable playbook (how Riko runs this) */}
       <section
         className="rounded-lg p-4 flex items-center justify-between gap-2"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
@@ -664,7 +664,7 @@ function NarrativeBody({
           <Sparkles size={14} style={{ color: "var(--text-2)", flexShrink: 0 }} />
           <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
-              Procedure
+              Skill
             </p>
             <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
               {job.procedure_name}

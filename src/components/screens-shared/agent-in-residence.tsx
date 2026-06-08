@@ -431,7 +431,7 @@ function ProposalMiniCard({ proposal }: { proposal: AgentProposal }) {
           className="text-[10px] font-semibold flex items-center gap-0.5 ml-auto"
           style={{ color: hasProcedure ? "var(--green)" : "var(--text-3)" }}
         >
-          {hasProcedure ? "Run procedure" : "Open"}
+          {hasProcedure ? "Run skill" : "Open"}
           <ArrowRight size={10} />
         </span>
       </div>
@@ -457,7 +457,7 @@ function ProcedureQuickLaunch({ procedures }: { procedures: Procedure[] }) {
         className="text-[10px] uppercase tracking-wider font-bold"
         style={{ color: "var(--text-4)" }}
       >
-        Procedures Riko can run
+        Skills Riko can run
       </p>
       <div
         className="grid gap-2"

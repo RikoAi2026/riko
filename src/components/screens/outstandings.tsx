@@ -228,7 +228,7 @@ function RunDropdown({ partyName }: { partyName: string }) {
         },
         {
           icon: Workflow,
-          label: "Run full Receivables Procedure",
+          label: "Run full Receivables Skill",
           sub: "Heavy · all parties · drafts the batch",
           onClick: () =>
             askRiko("Run monthly receivables dunning for May 2026"),
