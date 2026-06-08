@@ -57,7 +57,18 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
           className="text-[12.5px] mt-1.5"
           style={{ color: "var(--text-3)" }}
         >
-          Reusable templates that produce real workpapers — live-formula workbooks, memos, voucher proposals. Every output tells you what was checked and what was assumed before it tells you the answer.
+          Reusable workflows that produce real workpapers — live-formula workbooks, memos, voucher proposals. <strong>Start one to run it</strong> and get a reviewed output, with the working shown.
+        </p>
+        {/* Crisp Procedure ↔ Skill distinction + cross-link */}
+        <p className="text-[11px] mt-2" style={{ color: "var(--text-4)" }}>
+          Each procedure is powered by a <strong style={{ color: "var(--text-3)" }}>Skill</strong> — the editable playbook (when it runs, the questions it asks, the rules it enforces). Run it here; change how Riko runs it in{" "}
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent("riko:open-skills"))}
+            className="font-semibold cursor-pointer hover:underline"
+            style={{ color: "var(--green)" }}
+          >
+            Skills →
+          </button>
         </p>
         <p
           className="text-[10.5px] mt-2 italic"

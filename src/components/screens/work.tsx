@@ -85,6 +85,17 @@ export function WorkScreen() {
     return () => window.removeEventListener("riko:open-skills", handler);
   }, []);
 
+  // riko:open-procedures — the reverse cross-link, fired from the Skills
+  // hero so the two surfaces point at each other (run vs edit).
+  useEffect(() => {
+    const handler = () => {
+      setActiveJobId(null);
+      setSub("library");
+    };
+    window.addEventListener("riko:open-procedures", handler);
+    return () => window.removeEventListener("riko:open-procedures", handler);
+  }, []);
+
   const activeJob = activeJobId ? (findJobAcrossSources(activeJobId) ?? null) : null;
   const intakeProcedure = intakeSlug ? (getProcedure(intakeSlug) ?? null) : null;
 

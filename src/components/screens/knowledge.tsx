@@ -84,12 +84,20 @@ export function KnowledgeScreen({ onAskRiko }: KnowledgeScreenProps) {
             </h2>
           </div>
           <p className="text-[12.5px] mt-1.5" style={{ color: "var(--text-3)" }}>
-            The editable playbooks Riko follows. Each skill spells out when it runs, the questions it asks first, the rules it enforces, and where it stops. Edit one once and Riko runs it that way every time — your firm&apos;s IP.
+            The editable playbook behind every Procedure — when it runs, the questions it asks first, the rules it enforces, where it stops. <strong>Edit a skill here to change how Riko runs it.</strong> Do it once and Riko runs it that way every time — your firm&apos;s IP.
           </p>
-          <p className="text-[10.5px] mt-2 italic" style={{ color: "var(--text-4)" }}>
-            Open any skill to read or edit it. Run it from here, or just type{" "}
+          {/* Crisp Skill ↔ Procedure distinction + cross-link */}
+          <p className="text-[11px] mt-2" style={{ color: "var(--text-4)" }}>
+            To <strong style={{ color: "var(--text-3)" }}>run</strong> one and get the workpaper, hit Run on any skill, type{" "}
             <code style={{ background: "var(--bg-surface)", padding: "1px 5px", borderRadius: 4, fontFamily: "monospace", color: "var(--text-2)" }}>run GSTR-2B recon</code>{" "}
-            into chat.
+            in chat, or open{" "}
+            <button
+              onClick={() => window.dispatchEvent(new CustomEvent("riko:open-procedures"))}
+              className="font-semibold cursor-pointer hover:underline"
+              style={{ color: "var(--green)" }}
+            >
+              Procedures →
+            </button>
           </p>
         </div>
         <button
