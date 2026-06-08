@@ -107,7 +107,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
   const [draft, setDraft] = useState("");
   const [variant, setVariant] = useState<string>("all");
   const [variantOpen, setVariantOpen] = useState(false);
-  const [playbookOpen, setPlaybookOpen] = useState(false);
+  const [playbookOpen, setPlaybookOpen] = useState(true);
   const [thread, setThread] = useState<ChatTurn[]>([]);
   const [chatInput, setChatInput] = useState("");
   const convoRef = useRef<HTMLInputElement>(null);
@@ -118,7 +118,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
     setDraft("");
     setVariant("all");
     setVariantOpen(false);
-    setPlaybookOpen(false);
+    setPlaybookOpen(true);
     setThread([]);
     setChatInput("");
   }, [skill?.slug]);

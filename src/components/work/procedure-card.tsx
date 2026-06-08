@@ -12,7 +12,7 @@
    from the Skills merge, so the firm's own playbooks read as theirs.
    ═══════════════════════════════════════════════════════════════ */
 
-import { Sparkles, ArrowRight, Pencil, BookOpen } from "lucide-react";
+import { ArrowRight, Pencil, BookOpen } from "lucide-react";
 import { motion } from "framer-motion";
 import {
   PRACTICE_LABELS,
@@ -60,9 +60,8 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
         minHeight: 220,
       }}
     >
-      {/* Top row — sparkle + provenance + practice badge */}
-      <div className="flex items-start justify-between gap-2 mb-3">
-        <Sparkles size={16} style={{ color: "var(--text-2)", flexShrink: 0, marginTop: 2 }} />
+      {/* Top row — provenance + practice badge */}
+      <div className="flex items-start justify-end gap-2 mb-3">
         <div className="flex items-center gap-1.5 flex-wrap justify-end">
           {item.isDraft ? (
             <span
