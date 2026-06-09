@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import { StatCardRow } from "@/components/ui/stat-card";
 import { ReasoningEntryCard } from "@/components/entries/reasoning-entry-card";
+import { TraceableValue } from "@/components/work/traceable-value";
 import type { LedgerImpact } from "@/lib/data";
 import {
   type JobDeliverable,
@@ -1432,7 +1433,8 @@ function DataTable({
   // tone is widened to string so inline cell objects like
   // `{ value: "PICK", tone: "good" }` don't trip TS literal-narrowing.
   // The toneColor switch below has a safe default branch.
-  rows: (string | number | { value: string; tone?: string })[][];
+  // `trace` (optional) makes the cell click-through to its provenance.
+  rows: (string | number | { value: string; tone?: string; trace?: string })[][];
   /** Column indices that should be right-aligned tabular nums. */
   rightAlign?: number[];
 }) {
@@ -1471,6 +1473,7 @@ function DataTable({
                 const isObj = typeof cell === "object";
                 const v = isObj ? cell.value : cell;
                 const tone = isObj ? cell.tone : undefined;
+                const traceId = isObj ? cell.trace : undefined;
                 const toneColor =
                   tone === "good"
                     ? "var(--green)"
@@ -1493,7 +1496,11 @@ function DataTable({
                       fontWeight: tone ? 600 : 400,
                     }}
                   >
-                    {v}
+                    {traceId ? (
+                      <TraceableValue value={String(v)} traceId={traceId} />
+                    ) : (
+                      v
+                    )}
                   </td>
                 );
               })}
@@ -1619,26 +1626,26 @@ function sheetPurposeLabel(p: ProcedureXlsxTab["sheet_purpose"]): string {
    (narrative + workbook contents + steps), so SUMMARY is never empty. */
 const PROCEDURE_SUMMARY: Record<
   string,
-  { headline: string; kpis: { label: string; value: string }[] }
+  { headline: string; kpis: { label: string; value: string; trace?: string }[] }
 > = {
   "icici-stock-book-debt": {
     headline:
       "Drawing power is ₹1.82Cr against your ₹2Cr ICICI CC/OD limit — ₹18L of headroom. The statement is in ICICI format, ready to submit. ₹38L of book debt is about to cross 90 days; once it does, DP falls to ₹1.54Cr.",
     kpis: [
-      { label: "Drawing power", value: "₹1.82Cr" },
+      { label: "Drawing power", value: "₹1.82Cr", trace: "gross-dp" },
       { label: "Sanctioned limit", value: "₹2.00Cr" },
       { label: "Headroom", value: "₹18L" },
-      { label: "DP next cycle", value: "₹1.54Cr" },
+      { label: "DP next cycle", value: "₹1.54Cr", trace: "dp-projected" },
     ],
   },
   "drawing-power-monitor": {
     headline:
       "Alert — ₹38L of book debt is about to cross 90 days. Once it does, only <90-day book debt backs DP, so drawing power slips from ₹1.82Cr to ₹1.54Cr — the ₹38L backs ~₹28L of DP after the 25% margin — against the ₹2Cr limit. Chase that ₹38L or expect tighter headroom on your next drawdown.",
     kpis: [
-      { label: "DP now", value: "₹1.82Cr" },
-      { label: "DP next cycle", value: "₹1.54Cr" },
+      { label: "DP now", value: "₹1.82Cr", trace: "gross-dp" },
+      { label: "DP next cycle", value: "₹1.54Cr", trace: "dp-projected" },
       { label: "Sanctioned limit", value: "₹2.00Cr" },
-      { label: "Aging out (<90d)", value: "₹38L" },
+      { label: "Aging out (<90d)", value: "₹38L", trace: "bookdebt-aging" },
     ],
   },
   "icici-credit-pack": {
@@ -1646,7 +1653,7 @@ const PROCEDURE_SUMMARY: Record<
       "Honest underwriting read: strong gross margin (73.5%) and clean compliance, but the company is loss-making (EBITDA −₹20.4L) — DSCR below 1, interest cover negative. Risk 39/100 (B−). The fit is buyer-backed bill discounting, not unsecured exposure.",
     kpis: [
       { label: "Risk score", value: "39/100" },
-      { label: "DSCR", value: "0.0x" },
+      { label: "DSCR", value: "0.0x", trace: "dscr" },
       { label: "Interest cover", value: "−3.1x" },
       { label: "Gross margin", value: "73.5%" },
     ],
@@ -1668,7 +1675,7 @@ const PROCEDURE_SUMMARY: Record<
       { label: "Net revenue", value: "₹59.08L" },
       { label: "Gross margin", value: "73.5%" },
       { label: "CM2", value: "15.4%" },
-      { label: "EBITDA", value: "−₹20.40L" },
+      { label: "EBITDA", value: "−₹20.40L", trace: "ebitda" },
     ],
   },
   "monthly-receivables-dunning": {
@@ -1676,7 +1683,7 @@ const PROCEDURE_SUMMARY: Record<
       "₹2.4Cr outstanding across 47 parties. Drafted 23 reminders; 3 escalations need a call. DSO down 9 days.",
     kpis: [
       { label: "Outstanding", value: "₹2.40Cr" },
-      { label: "Overdue >90d", value: "₹38.6L" },
+      { label: "Overdue >90d", value: "₹38.6L", trace: "overdue-90" },
       { label: "Reminders drafted", value: "23" },
       { label: "DSO", value: "49 days" },
     ],
@@ -1866,7 +1873,7 @@ const PROCEDURE_SUMMARY: Record<
 function SummaryKpiGrid({
   items,
 }: {
-  items: { label: string; value: string }[];
+  items: { label: string; value: string; trace?: string }[];
 }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
@@ -1880,7 +1887,7 @@ function SummaryKpiGrid({
             {kr.label}
           </p>
           <p className="text-[15px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
-            {kr.value}
+            {kr.trace ? <TraceableValue value={kr.value} traceId={kr.trace} /> : kr.value}
           </p>
         </div>
       ))}
@@ -1899,8 +1906,13 @@ function StockBookDebtSheet() {
         headers={["Particulars", "Value (₹)", "Margin", "Drawing value (₹)"]}
         rightAlign={[1, 2, 3]}
         rows={[
-          ...s.rows.map((r) => [r.particular, fmtINR(r.value), `${Math.round(r.margin * 100)}%`, fmtINR(r.drawing)]),
-          [{ value: "Gross drawing power", tone: "good" }, "", "", { value: fmtINR(s.grossDP), tone: "good" }],
+          ...s.rows.map((r, i) => [
+            r.particular,
+            fmtINR(r.value),
+            `${Math.round(r.margin * 100)}%`,
+            { value: fmtINR(r.drawing), trace: i === 0 ? "dp-stock-leg" : "dp-bookdebt-leg" },
+          ]),
+          [{ value: "Gross drawing power", tone: "good" }, "", "", { value: fmtINR(s.grossDP), tone: "good", trace: "gross-dp" }],
           ["Sanctioned limit", "", "", fmtINR(s.limit)],
           [{ value: "Unused headroom", tone: "good" }, "", "", { value: fmtINR(s.headroom), tone: "good" }],
         ]}
@@ -1923,11 +1935,11 @@ function DrawingPowerSheet() {
         rightAlign={[1]}
         rows={[
           ["Sanctioned limit", fmtINR(f.limit)],
-          [{ value: "Current drawing power", tone: "good" }, { value: fmtINR(f.currentDP), tone: "good" }],
+          [{ value: "Current drawing power", tone: "good" }, { value: fmtINR(f.currentDP), tone: "good", trace: "gross-dp" }],
           ["Utilisation", "91%"],
           ["Unused headroom", fmtINR(s.headroom)],
-          [{ value: "Book debt crossing 90 days", tone: "warn" }, { value: fmtINR(f.agingBookDebt), tone: "warn" }],
-          [{ value: "Projected DP next cycle", tone: "warn" }, { value: fmtINR(f.projectedDP), tone: "warn" }],
+          [{ value: "Book debt crossing 90 days", tone: "warn" }, { value: fmtINR(f.agingBookDebt), tone: "warn", trace: "bookdebt-aging" }],
+          [{ value: "Projected DP next cycle", tone: "warn" }, { value: fmtINR(f.projectedDP), tone: "warn", trace: "dp-projected" }],
         ]}
       />
       <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
@@ -1947,7 +1959,7 @@ function BookDebtAgeingSheet() {
         rows={[
           ["0–30 days", "₹1.10Cr", { value: "Eligible", tone: "good" }],
           ["31–60 days", "₹21.00L", { value: "Eligible", tone: "good" }],
-          ["61–90 days", "₹38.00L", { value: "Eligible · ageing out", tone: "warn" }],
+          ["61–90 days", { value: "₹38.00L", trace: "bookdebt-aging" }, { value: "Eligible · ageing out", tone: "warn" }],
           ["Over 90d / disputed / aggregated", "₹71.00L", { value: "Excluded", tone: "bad" }],
           ["Total book debts", "₹2.40Cr", ""],
         ]}
@@ -1966,7 +1978,11 @@ function CreditRatiosSheet() {
       <DataTable
         headers={["Ratio", "Value", "Read"]}
         rightAlign={[1]}
-        rows={CREDIT_PACK.ratios.map((r) => [r.label, { value: r.value, tone: r.tone }, r.note])}
+        rows={CREDIT_PACK.ratios.map((r) => [
+          r.label,
+          { value: r.value, tone: r.tone, trace: r.label === "DSCR" ? "dscr" : undefined },
+          r.note,
+        ])}
       />
       <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
         Honest read on a loss-making borrower — negative EBITDA drives DSCR below 1 and interest cover negative. Indicative, subject to ICICI review.
