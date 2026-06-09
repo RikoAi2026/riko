@@ -299,11 +299,124 @@ const QUICK_TDS_FLOW: FlowNode[] = [
   { id: "G", kind: "event", label: "Period compliant" },
 ];
 
+/* TDS certificates — Form 16A issuance, after TRACES processes the filed return. */
+const FORM_16A_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Quarter return filed" },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Return processed on TRACES yet?",
+    pass: "Processed",
+    branches: [
+      {
+        label: "Not yet",
+        nodes: [
+          {
+            id: "W1",
+            kind: "stop",
+            label: "Wait for TRACES processing",
+            sub: "certificates can't generate before this",
+          },
+        ],
+      },
+    ],
+  },
+  { id: "P1", kind: "riko", label: "Pull the processed return + deductees from TRACES" },
+  { id: "P2", kind: "riko", label: "Compile per-deductee Form 16A", sub: "non-salary · 26Q / 27Q" },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "Valid PAN for every deductee?",
+    pass: "All valid",
+    branches: [
+      {
+        label: "Invalid / missing",
+        nodes: [
+          {
+            id: "H1",
+            kind: "stop",
+            label: "Fix the PAN in the return first",
+            sub: "else a broken 16A + 206AA short-deduction",
+          },
+        ],
+        rejoinsAt: "Render certificates + ZIP",
+      },
+    ],
+  },
+  { id: "P3", kind: "riko", label: "Render certificates + ZIP" },
+  { id: "A1", kind: "human", label: "You review the batch" },
+  {
+    id: "F1",
+    kind: "external",
+    label: "You dispatch to deductees",
+    sub: "within ~15 days of the return due date",
+  },
+  { id: "E", kind: "event", label: "Certificates issued" },
+];
+
+/* TDS working paper — the section / challan tie-out that feeds the quarterly return. */
+const TDS_WORKING_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Period close · before the return" },
+  { id: "P1", kind: "riko", label: "Pull the period's TDS deductions from Tally" },
+  { id: "P2", kind: "riko", label: "Group by section + deductee" },
+  {
+    id: "P3",
+    kind: "riko",
+    label: "Tie deducted against deposited",
+    sub: "challan / CIN, per section + month",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Deducted ties to deposited?",
+    pass: "Ties",
+    branches: [
+      {
+        label: "Gap",
+        nodes: [
+          {
+            id: "H1",
+            kind: "stop",
+            label: "Flag late-deposit interest (1.5%/mo)",
+            sub: "deducted-to-deposited · 201(1A)",
+          },
+        ],
+        rejoinsAt: "Render the section-wise working",
+      },
+    ],
+  },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "Valid PAN for every deductee?",
+    pass: "All valid",
+    branches: [
+      {
+        label: "Invalid / missing",
+        nodes: [
+          {
+            id: "H2",
+            kind: "stop",
+            label: "Flag for correction",
+            sub: "else a 206AA 20% short-deduction",
+          },
+        ],
+        rejoinsAt: "Render the section-wise working",
+      },
+    ],
+  },
+  { id: "P4", kind: "riko", label: "Render the section-wise working" },
+  { id: "A1", kind: "human", label: "You review · this feeds the return" },
+  { id: "E", kind: "event", label: "Ready for the return" },
+];
+
 export const SKILL_FLOWS: Record<string, FlowNode[]> = {
   "gstr-1-outward-prep": GSTR_1_FLOW,
   "gstr-2b-recon": GSTR_2B_FLOW,
   "gstr-3b-summary-prep": GSTR_3B_FLOW,
   "quick-tds-return": QUICK_TDS_FLOW,
+  "batch-form-16a": FORM_16A_FLOW,
+  "tds-working": TDS_WORKING_FLOW,
 };
 
 /** The process map for a skill slug, or undefined if it has none (falls back to the linear step list). */
