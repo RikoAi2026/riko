@@ -42,6 +42,8 @@ import {
 } from "lucide-react";
 import { PRACTICE_LABELS, PRACTICE_COLORS } from "@/lib/procedures";
 import { SKILL_SECTIONS, sourceLabel, type ResolvedSkill, type SkillSectionKey } from "@/lib/skills";
+import { getSkillFlow } from "@/lib/skill-flows";
+import { ProcessMap } from "./process-map";
 
 const SECTION_ICONS: Record<string, LucideIcon> = {
   FileText,
@@ -281,7 +283,9 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
             ))}
           </div>
         );
-      case "workflow":
+      case "workflow": {
+        const flow = getSkillFlow(skill!.slug);
+        if (flow) return <ProcessMap nodes={flow} />;
         return (
           <ol className="flex flex-col gap-1.5">
             {skill!.workflow.map((s, i) => {
@@ -297,6 +301,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
             })}
           </ol>
         );
+      }
       case "key_rules":
         return (
           <div>

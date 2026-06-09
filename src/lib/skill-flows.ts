@@ -1,0 +1,287 @@
+/* ═══════════════════════════════════════════════════════════════
+   skill-flows — hand-authored process maps for the GST skills.
+
+   The playbook's "Core workflow" is a linear step list. GST returns
+   branch: gateways with multiple outcomes, maker-checker stops, and
+   loops (GSTR-1A). This file models those as a "spine + offshoots"
+   flow that a hand-rolled renderer (process-map.tsx) lays out
+   vertically — no graph-layout engine, mobile-first.
+
+   The happy path is the ordered node list (the spine). A gateway
+   carries `pass` (the label on the edge that continues down the
+   spine) and `branches` (the off-paths). A branch ends in a terminal
+   node (stop/event) or a `rejoinsAt` annotation naming where it
+   re-enters the spine. Branch nodes may themselves be gateways
+   (the renderer recurses).
+
+   Transcribed from riko-gst-workflows.html (the Mermaid source).
+   Honesty: maker-checker ("You approve") + external ("You file on
+   the portal") + stop nodes reinforce read-only / maker != checker.
+   ═══════════════════════════════════════════════════════════════ */
+
+export type FlowKind = "event" | "riko" | "gate" | "human" | "external" | "stop";
+
+export interface FlowBranch {
+  /** The outcome / edge label off a gateway. */
+  label: string;
+  /** The off-path nodes (may include nested gateways). */
+  nodes?: FlowNode[];
+  /** Display label of the spine node this path re-enters, if it merges back. */
+  rejoinsAt?: string;
+}
+
+export interface FlowNode {
+  id: string;
+  kind: FlowKind;
+  label: string;
+  sub?: string;
+  /** For gateways: the label on the edge that continues down the spine. */
+  pass?: string;
+  /** For gateways: the off-path outcomes. */
+  branches?: FlowBranch[];
+}
+
+const GSTR_1_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Start" },
+  {
+    id: "P1",
+    kind: "riko",
+    label: "Pull outward vouchers from Tally",
+    sub: "sales · credit / debit notes · exports · advances",
+  },
+  {
+    id: "P2",
+    kind: "riko",
+    label: "Classify the supplies",
+    sub: "B2B · B2C-large · B2C-small · exports · nil-rated",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Valid & active GSTIN on every B2B line?",
+    pass: "All valid",
+    branches: [
+      {
+        label: "Invalid / inactive",
+        nodes: [{ id: "H1", kind: "stop", label: "Hold line · flag for correction" }],
+        rejoinsAt: "Build HSN summary",
+      },
+    ],
+  },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "Above e-invoice threshold & every B2B invoice has an IRN?",
+    pass: "IRN present / NA",
+    branches: [
+      {
+        label: "Missing IRN",
+        nodes: [
+          {
+            id: "H2",
+            kind: "stop",
+            label: "Fetch / generate IRN first",
+            sub: "no IRN means an invalid B2B invoice",
+          },
+        ],
+        rejoinsAt: "Build HSN summary",
+      },
+    ],
+  },
+  { id: "P3", kind: "riko", label: "Build HSN summary", sub: "4 or 6-digit per turnover band" },
+  { id: "P4", kind: "riko", label: "Cross-check vs e-invoice & e-way-bill data" },
+  {
+    id: "G3",
+    kind: "gate",
+    label: "Missing or mismatched invoices vs books?",
+    pass: "Clean",
+    branches: [
+      {
+        label: "Discrepancy",
+        nodes: [{ id: "R1", kind: "human", label: "You review the flagged items" }],
+        rejoinsAt: "Render GSTR-1 JSON",
+      },
+    ],
+  },
+  { id: "D1", kind: "riko", label: "Render GSTR-1 JSON + filing summary" },
+  { id: "A1", kind: "human", label: "You approve" },
+  { id: "F1", kind: "external", label: "You file GSTR-1 on the portal", sub: "by the 11th" },
+  { id: "E", kind: "event", label: "Filed" },
+];
+
+const GSTR_2B_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "GSTR-2B generated", sub: "the 14th" },
+  { id: "P1", kind: "external", label: "Pull the static GSTR-2B via INFINI" },
+  { id: "P2", kind: "riko", label: "Pull book ITC / purchase register from Tally" },
+  {
+    id: "P3",
+    kind: "riko",
+    label: "Match: GSTIN + invoice no. exact",
+    sub: "then fuzzy on date + amount · ₹100 tolerance",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Match outcome?",
+    pass: "Matched",
+    branches: [
+      {
+        label: "In 2B, not in books",
+        nodes: [
+          { id: "V1", kind: "riko", label: "Draft the missing purchase voucher" },
+          { id: "WB", kind: "human", label: "You approve write-back to Tally" },
+        ],
+        rejoinsAt: "Confirm eligible ITC",
+      },
+      {
+        label: "In books, not in 2B",
+        nodes: [
+          {
+            id: "D1",
+            kind: "stop",
+            label: "Supplier hasn't filed · park it",
+            sub: "not claimable this period",
+          },
+        ],
+        rejoinsAt: "the materiality check below",
+      },
+      {
+        label: "Value mismatch over tolerance",
+        nodes: [
+          { id: "FL", kind: "riko", label: "Flag the discrepancy" },
+          {
+            id: "G3",
+            kind: "gate",
+            label: "Discrepancy over the materiality threshold?",
+            branches: [
+              {
+                label: "Yes",
+                nodes: [
+                  {
+                    id: "MH",
+                    kind: "human",
+                    label: "You dispose: receipt · refund · defer · chase",
+                  },
+                ],
+                rejoinsAt: "Confirm eligible ITC",
+              },
+              { label: "No", rejoinsAt: "Confirm eligible ITC" },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { id: "C1", kind: "riko", label: "Stage the eligible ITC" },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "Blocked credit u/s 17(5) or RCM self-invoice?",
+    pass: "No",
+    branches: [
+      {
+        label: "Yes",
+        nodes: [{ id: "X1", kind: "stop", label: "Exclude · route RCM to Table 3.1(d)" }],
+        rejoinsAt: "Confirm eligible ITC",
+      },
+    ],
+  },
+  { id: "OK", kind: "riko", label: "Confirm eligible ITC" },
+  { id: "R1", kind: "riko", label: "Render the 2B Match Report + eligible-ITC figure" },
+  { id: "A1", kind: "human", label: "You review" },
+  { id: "E", kind: "event", label: "Ready for 3B" },
+];
+
+const GSTR_3B_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "GSTR-1 & 2B done" },
+  {
+    id: "P1",
+    kind: "external",
+    label: "Pull locked outward liability from filed GSTR-1 / 1A",
+    sub: "Tables 3.1 and 3.2 · non-editable",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Liability ties to books?",
+    pass: "Ties",
+    branches: [
+      {
+        label: "Mismatch",
+        nodes: [
+          {
+            id: "G2",
+            kind: "gate",
+            label: "GSTR-1A window still open?",
+            branches: [
+              {
+                label: "Open",
+                nodes: [
+                  {
+                    id: "L1",
+                    kind: "stop",
+                    label: "Route to the GSTR-1A loop",
+                    sub: "cannot be fixed inside 3B",
+                  },
+                  { id: "E2", kind: "event", label: "Back to GSTR-1A" },
+                ],
+              },
+              {
+                label: "Closed",
+                nodes: [{ id: "L2", kind: "stop", label: "Carry forward / DRC-03 + interest" }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { id: "P2", kind: "riko", label: "Compute eligible ITC from the 2B recon · Table 4" },
+  {
+    id: "P3",
+    kind: "riko",
+    label: "Manual entry · Table 3.1(d) RCM",
+    sub: "imports + unregistered RCM, not auto-filled",
+  },
+  {
+    id: "G3",
+    kind: "gate",
+    label: "RCM ITC in 4A but Table 3.1(d) empty?",
+    pass: "Consistent",
+    branches: [
+      {
+        label: "Yes · negative RCM balance",
+        nodes: [
+          {
+            id: "H1",
+            kind: "stop",
+            label: "Portal blocks filing · pay the 3.1(d) RCM in cash first",
+          },
+        ],
+        rejoinsAt: "Net cash payable",
+      },
+    ],
+  },
+  {
+    id: "P4",
+    kind: "riko",
+    label: "Net cash payable = output − eligible ITC",
+    sub: "check cash & credit ledgers",
+  },
+  { id: "P5", kind: "riko", label: "Add interest / late fee if applicable" },
+  { id: "P6", kind: "riko", label: "Render 3B draft + recon: 1 vs 3B vs 2B" },
+  { id: "A1", kind: "human", label: "You approve the final numbers" },
+  { id: "F1", kind: "external", label: "You file 3B and pay on the portal", sub: "by the 20th" },
+  { id: "E", kind: "event", label: "Filed" },
+];
+
+export const SKILL_FLOWS: Record<string, FlowNode[]> = {
+  "gstr-1-outward-prep": GSTR_1_FLOW,
+  "gstr-2b-recon": GSTR_2B_FLOW,
+  "gstr-3b-summary-prep": GSTR_3B_FLOW,
+};
+
+/** The process map for a skill slug, or undefined if it has none (falls back to the linear step list). */
+export function getSkillFlow(slug: string): FlowNode[] | undefined {
+  return SKILL_FLOWS[slug];
+}
