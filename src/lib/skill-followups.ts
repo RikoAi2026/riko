@@ -38,6 +38,7 @@ const FOLLOWUPS: Record<string, SkillFollowUp[]> = {
     { label: "6-week cash forecast", query: "Show 6-week cash forecast" },
   ],
   "monthly-payables": [
+    { label: "Record a payment", query: "Record a payment to Sandalwood Suppliers" },
     { label: "Who do I owe?", query: "Who do I owe?" },
     { label: "6-week cash forecast", query: "Show 6-week cash forecast" },
   ],
@@ -47,20 +48,22 @@ const FOLLOWUPS: Record<string, SkillFollowUp[]> = {
     { label: "Recurring revenue %", query: "Recurring revenue %" },
   ],
   "gstr-2b-recon": [
+    { label: "Prep GSTR-3B", query: "Prep GSTR-3B for May" },
     { label: "Reconcile 2B", query: "Reconcile March 2B" },
     { label: "Filing calendar", query: "Filing delay calendar" },
   ],
   "gstr-3b-summary-prep": [
+    { label: "Prep GSTR-1", query: "Prep GSTR-1 for May" },
     { label: "Reconcile 2B", query: "Reconcile March 2B" },
     { label: "Filing calendar", query: "Filing delay calendar" },
   ],
   "gstr-1-outward-prep": [
+    { label: "Prep GSTR-3B", query: "Prep GSTR-3B for May" },
     { label: "State-wise sales", query: "State-wise sales" },
-    { label: "Filing calendar", query: "Filing delay calendar" },
   ],
   "vendor-gstin-validation": [
+    { label: "Prep GSTR-3B", query: "Prep GSTR-3B for May" },
     { label: "Related-party check", query: "Related-party transactions" },
-    { label: "Filing calendar", query: "Filing delay calendar" },
   ],
   "bank-recon": [
     { label: "Post the safe matches", query: "Post bank adjustments for May" },
@@ -79,8 +82,8 @@ const FOLLOWUPS: Record<string, SkillFollowUp[]> = {
     { label: "Top customers", query: "Top customers by revenue" },
   ],
   "customer-health-snapshot": [
+    { label: "Draft a call list", query: "Prep a call script for my top customer" },
     { label: "Top customers", query: "Top customers by revenue" },
-    { label: "LTV vs recency", query: "Customer LTV vs recency" },
   ],
   "daily-founder-briefing": [
     { label: "Cash runway", query: "What's my cash runway?" },
@@ -103,16 +106,16 @@ const FOLLOWUPS: Record<string, SkillFollowUp[]> = {
     { label: "State-wise sales", query: "State-wise sales" },
   ],
   "weekly-sales-pulse": [
+    { label: "Prep for the QBR", query: "Prep a brief for the QBR" },
     { label: "Revenue trend", query: "Revenue trend this year" },
-    { label: "State-wise sales", query: "State-wise sales" },
   ],
   "channel-performance-memo": [
+    { label: "Prep for the QBR", query: "Prep a brief for the QBR" },
     { label: "State-wise sales", query: "State-wise sales" },
-    { label: "Top customers", query: "Top customers by revenue" },
   ],
   "sales-forecast-update": [
+    { label: "Prep for the QBR", query: "Prep a brief for the QBR" },
     { label: "Revenue trend", query: "Revenue trend this year" },
-    { label: "Recurring revenue %", query: "Recurring revenue %" },
   ],
   /* Banking / ICICI demo */
   "icici-stock-book-debt": [
