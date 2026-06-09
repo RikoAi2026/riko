@@ -20,16 +20,22 @@ export interface SkillFollowUp {
 
 /* Per-skill next steps. Keys are procedure slugs (procedures.ts).
 
-   IMPORTANT: each `query` is a phrasing the chat classifier actually
-   handles (drawn from the empty-state prompt grid + seed
-   conversations), so tapping a chip produces a real answer/widget,
-   never an "I didn't catch that" fallback. Labels can be skill-flavoured;
-   queries stay on the proven set. Anything not listed → GENERIC below. */
+   IMPORTANT: each `query` is a phrasing the chat actually handles, so a
+   tap never dead-ends on "I didn't catch that". Two kinds:
+   - ACTION chips launch a real flow in chat (a procedure confirm wizard
+     or the financing flow). To fire a launch the query must pass the
+     classifier gate: start with an imperative (run/prep/post/…) OR carry
+     a trailing "for <month>", AND match a PROCEDURE_PATTERNS regex
+     (chat.tsx). Flagship skills lead with one of these.
+   - EXPLORE chips reuse the proven empty-state / seed prompts (analytical
+     widgets). Always-safe fallbacks.
+   Labels can be skill-flavoured; queries stay on the proven set.
+   Anything not listed → GENERIC below. */
 const FOLLOWUPS: Record<string, SkillFollowUp[]> = {
   "monthly-receivables-dunning": [
+    { label: "Send the reminders", query: "Send bulk reminders for May" },
     { label: "Who still owes me?", query: "Who owes me money?" },
     { label: "6-week cash forecast", query: "Show 6-week cash forecast" },
-    { label: "Top customers", query: "Top customers by revenue" },
   ],
   "monthly-payables": [
     { label: "Who do I owe?", query: "Who do I owe?" },
@@ -57,11 +63,11 @@ const FOLLOWUPS: Record<string, SkillFollowUp[]> = {
     { label: "Filing calendar", query: "Filing delay calendar" },
   ],
   "bank-recon": [
+    { label: "Post the safe matches", query: "Post bank adjustments for May" },
     { label: "Who owes me money?", query: "Who owes me money?" },
-    { label: "6-week cash forecast", query: "Show 6-week cash forecast" },
   ],
   "quick-post-adjustments": [
-    { label: "Who owes me money?", query: "Who owes me money?" },
+    { label: "Post the safe matches", query: "Post bank adjustments for May" },
     { label: "6-week cash forecast", query: "Show 6-week cash forecast" },
   ],
   "multi-bank-treasury": [
@@ -69,8 +75,8 @@ const FOLLOWUPS: Record<string, SkillFollowUp[]> = {
     { label: "6-week cash forecast", query: "Show 6-week cash forecast" },
   ],
   "top-customer-health-scan": [
+    { label: "Draft a call list", query: "Prep a call script for my top customer" },
     { label: "Top customers", query: "Top customers by revenue" },
-    { label: "LTV vs recency", query: "Customer LTV vs recency" },
   ],
   "customer-health-snapshot": [
     { label: "Top customers", query: "Top customers by revenue" },
