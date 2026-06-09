@@ -13,6 +13,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useI18n } from "@/lib/i18n-context";
+import { getSkillFollowUps } from "@/lib/skill-followups";
 import {
   ArrowLeft,
   Pencil,
@@ -649,8 +650,52 @@ function NarrativeBody({
               <Copy size={12} />
             </button>
             <p className="text-[10px] ml-2" style={{ color: "var(--text-4)" }}>
-              Asking follow-ups is disabled in shared jobs. Verify numbers before acting.
+              Verify the numbers before you act on them.
             </p>
+          </div>
+
+          {/* Continue in chat — this job is a launchpad, not a dead-end.
+              Each chip carries the job's context back into the thread so
+              the next task picks up where this left off. */}
+          <div className="mt-4 flex flex-col gap-1.5">
+            <p
+              className="text-[10px] uppercase tracking-wider font-semibold"
+              style={{ color: "var(--text-4)" }}
+            >
+              Continue in chat
+            </p>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {getSkillFollowUps(job.procedure_slug).map((f) => (
+                <button
+                  key={f.label}
+                  onClick={() => fireEvent("riko:ask-riko", f.query)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-90"
+                  style={{
+                    background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                    color: "var(--green)",
+                    border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <button
+                onClick={() =>
+                  fireEvent(
+                    "riko:ask-riko",
+                    `Ask a follow-up about the ${job.procedure_name} run for ${job.client_name}`,
+                  )
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                style={{
+                  background: "var(--bg-surface)",
+                  color: "var(--text-2)",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                Ask something else
+              </button>
+            </div>
           </div>
         </section>
       )}

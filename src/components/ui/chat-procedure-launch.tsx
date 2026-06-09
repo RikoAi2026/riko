@@ -38,6 +38,7 @@ import {
   getProcedure,
 } from "@/lib/procedures";
 import { useChatProcedureJob } from "@/lib/use-chat-procedure-job";
+import { getSkillFollowUps } from "@/lib/skill-followups";
 import { ProcedureIntakeWizard } from "@/components/work/procedure-intake-wizard";
 import { RikoMark } from "@/components/ui/riko-mark";
 import {
@@ -169,6 +170,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
             <DoneBody
               key="done"
               jobId={job.id}
+              slug={spec.slug}
               procedureName={procedure.name}
               period={spec.period}
               company={spec.company}
@@ -446,6 +448,7 @@ function NeedsAttentionPanel({
 
 function DoneBody({
   jobId,
+  slug,
   procedureName,
   period,
   company,
@@ -453,6 +456,7 @@ function DoneBody({
   assumptions,
 }: {
   jobId: string;
+  slug: string;
   procedureName: string;
   period: string;
   company: string;
@@ -465,6 +469,7 @@ function DoneBody({
   }[];
   assumptions: string[];
 }) {
+  const followUps = getSkillFollowUps(slug);
   const handleOpenJob = () => {
     window.dispatchEvent(
       new CustomEvent("riko:open-job", { detail: jobId }),
@@ -476,6 +481,11 @@ function DoneBody({
         detail: { jobId, deliverableKey },
       }),
     );
+  };
+  // Continue the work in chat — the result is a launchpad, not a
+  // terminus. Each chip drops a follow-up into the thread.
+  const handleAsk = (query: string) => {
+    window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: query }));
   };
 
   return (
@@ -498,7 +508,7 @@ function DoneBody({
 
       <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
         Delivered the workpaper set for <strong>{company}</strong>. Tap a file
-        to preview the sheets, or open the full Job for the narrative.
+        to preview the sheets, or pick a next step below to keep going.
       </p>
 
       {/* Assumptions used — Riko-voice first-person. Surfaced BEFORE
@@ -573,21 +583,62 @@ function DoneBody({
         })}
       </div>
 
-      {/* Action chips */}
-      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+      {/* Continue — next-step suggestions keep the work in the thread.
+          The result is a launchpad, not a terminus: one tap fires the
+          next task back into chat instead of ejecting to a report page. */}
+      <div className="flex flex-col gap-1.5 pt-1">
+        <p
+          className="text-[10px] uppercase tracking-wider font-semibold"
+          style={{ color: "var(--text-4)" }}
+        >
+          Continue
+        </p>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {followUps.map((f) => (
+            <button
+              key={f.label}
+              onClick={() => handleAsk(f.query)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-90"
+              style={{
+                background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                color: "var(--green)",
+                border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Utility actions — secondary. Open Job opens the audit record;
+          it's no longer the loudest button, since continuing in chat is
+          the common next step. */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <ActionChip
+          icon={RotateCw}
+          label="Re-run"
+          onClick={() => handleAsk(`Run ${procedureName} for the next period`)}
+        />
+        <ActionChip
+          icon={CalendarClock}
+          label="Schedule monthly"
+          onClick={() =>
+            handleAsk(`Schedule ${procedureName} to run automatically each month`)
+          }
+        />
         <button
           onClick={handleOpenJob}
-          className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+          className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
           style={{
-            background: "var(--text-1)",
-            color: "var(--bg-surface)",
+            background: "var(--bg-surface)",
+            color: "var(--text-2)",
+            border: "1px solid var(--border)",
           }}
         >
           Open Job
           <ChevronRight size={11} />
         </button>
-        <ActionChip icon={RotateCw} label="Re-run" />
-        <ActionChip icon={CalendarClock} label="Schedule monthly" />
       </div>
     </motion.div>
   );
