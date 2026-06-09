@@ -19,6 +19,15 @@ import {
   type ChatProcedureSpec,
 } from "@/components/ui/chat-procedure-launch";
 import { ChatFinancingFlow } from "@/components/ui/chat-financing-flow";
+import { ChatHistoryPanel } from "@/components/chat/chat-history-panel";
+import { ChatContextStrip } from "@/components/chat/chat-context-strip";
+import {
+  getConversation,
+  newConversationId,
+  getActiveId,
+  setActiveId,
+  saveConversation,
+} from "@/lib/use-chat-history";
 import {
   ChatEntryLaunch,
   type ChatVoucherSpec,
@@ -31,9 +40,7 @@ import {
   Landmark,
   TrendingUp,
   Package,
-  Sparkles,
-  RotateCcw,
-  Download,
+  Sparkles,  Download,
   Share2,
   CheckCircle2,
   Paperclip,
@@ -136,7 +143,7 @@ import {
 /* ═══════════════════════════════════════════════════════════════
    Intents — what a message can be about
    ═══════════════════════════════════════════════════════════════ */
-type Intent =
+export type Intent =
   | "current-ratio"
   | "receivables"
   | "payables"
@@ -184,7 +191,7 @@ type Intent =
   | "financing"
   | "unknown";
 
-type ChatMessage =
+export type ChatMessage =
   | {
       id: string;
       role: "user";
@@ -4834,13 +4841,11 @@ function ResultPanel({
   currentIntent,
   hasMessages,
   onAsk,
-  onNewChat,
   onClose,
 }: {
   currentIntent: Intent | null;
   hasMessages: boolean;
   onAsk: (q: string) => void;
-  onNewChat: () => void;
   /** Desktop only — collapse the canvas back to a single-column thread. */
   onClose?: () => void;
 }) {
@@ -4924,24 +4929,8 @@ function ResultPanel({
               >
                 <Share2 size={14} />
               </button>
-              <div
-                className="w-px h-4 mx-1"
-                style={{ background: "var(--border)" }}
-              />
             </>
           )}
-          <button
-            onClick={onNewChat}
-            className="text-[11px] font-semibold flex items-center gap-1 px-2 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-80"
-            style={{
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border)",
-              color: "var(--text-3)",
-            }}
-          >
-            <RotateCcw size={11} />
-            New chat
-          </button>
           {onClose && (
             <button
               onClick={onClose}
@@ -5044,7 +5033,18 @@ export function ChatScreen({
   // The proactive working-capital nudge is rendered INSIDE that empty
   // state (see below) rather than seeded as a message — so the banking
   // flow is one tap away on open WITHOUT swallowing the example prompts.
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Conversation history (use-chat-history.ts): a tab-switch remount
+  // restores the active conversation (the store module outlives this
+  // component); a full page load starts a fresh, empty chat.
+  const [activeConvoId, setActiveConvoId] = useState<string>(
+    () => getActiveId() ?? newConversationId(),
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    const id = getActiveId();
+    return id ? getConversation(id)?.messages ?? [] : [];
+  });
+  const [historyCollapsed, setHistoryCollapsed] = useState(false);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
   // Track WHEN thinking started so we can show a live timer AND compute
   // the final duration to persist on the assistant message for the
@@ -5323,10 +5323,31 @@ export function ChatScreen({
   }, [initialQuestion]);
 
   const handleNewChat = () => {
+    // The current conversation is already persisted (save effect below),
+    // so it stays in History; just start a fresh, empty one.
+    setActiveConvoId(newConversationId());
     setMessages([]);
     setInput("");
     setThinkingStartedAt(null);
   };
+
+  const loadConversation = (id: string) => {
+    const c = getConversation(id);
+    if (!c) return;
+    setActiveConvoId(id);
+    setMessages(c.messages);
+    setInput("");
+    setThinkingStartedAt(null);
+  };
+
+  // Keep the store's "active conversation" pointer in sync (survives a
+  // tab-switch) and persist the thread on every turn (no-op while empty).
+  useEffect(() => {
+    setActiveId(activeConvoId);
+  }, [activeConvoId]);
+  useEffect(() => {
+    saveConversation(activeConvoId, COMPANY.shortName, messages);
+  }, [activeConvoId, messages, COMPANY.shortName]);
 
   // Current intent = last assistant message intent
   const currentIntent: Intent | null = useMemo(() => {
@@ -5405,15 +5426,35 @@ export function ChatScreen({
   };
 
 
+  /* History rail + company-context strip wrap both chat states. */
+  const historyPanel = (
+    <ChatHistoryPanel
+      activeId={activeConvoId}
+      onSelect={loadConversation}
+      onNew={handleNewChat}
+      collapsed={historyCollapsed}
+      onToggleCollapsed={() => setHistoryCollapsed((v) => !v)}
+      mobileOpen={mobileHistoryOpen}
+      onCloseMobile={() => setMobileHistoryOpen(false)}
+    />
+  );
+  const contextStrip = (
+    <ChatContextStrip onOpenHistory={() => setMobileHistoryOpen(true)} />
+  );
+
   /* ── Empty state ── */
   if (messages.length === 0) {
     return (
       <MotionConfig reducedMotion="user">
+      <div className="flex flex-1 min-h-0 w-full">
+      {historyPanel}
+      <div className="flex flex-col flex-1 min-w-0">
+      {contextStrip}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.4 }}
-        className="flex flex-col flex-1 min-h-0 w-full max-w-[1600px] mx-auto"
+        className="flex flex-col flex-1 min-h-0 min-w-0"
       >
         {/* pb-[140px] on mobile leaves room for the fixed InputBar
             (~70px) sitting above the 60px bottom-nav. Desktop keeps
@@ -5518,6 +5559,8 @@ export function ChatScreen({
           onSendFile={handleSendFile}
         />
       </motion.div>
+      </div>
+      </div>
       </MotionConfig>
     );
   }
@@ -5529,11 +5572,15 @@ export function ChatScreen({
   const threadMax = canvasVisible ? "md:max-w-2xl" : "md:max-w-3xl";
   return (
     <MotionConfig reducedMotion="user">
+    <div className="flex flex-1 min-h-0 w-full">
+    {historyPanel}
+    <div className="flex flex-col flex-1 min-w-0">
+    {contextStrip}
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.3 }}
-      className="flex flex-1 min-h-0 w-full max-w-[1600px] mx-auto"
+      className="flex flex-1 min-h-0 min-w-0"
     >
       {/* Thread — single column, content centered. Right border only
           appears when the canvas is open. */}
@@ -5650,13 +5697,14 @@ export function ChatScreen({
               currentIntent={currentIntent}
               hasMessages={messages.length > 0}
               onAsk={handleSend}
-              onNewChat={handleNewChat}
               onClose={() => setCanvasDismissed(true)}
             />
           </motion.div>
         )}
       </AnimatePresence>
     </motion.div>
+    </div>
+    </div>
     </MotionConfig>
   );
 }
