@@ -530,16 +530,25 @@ export const PROCEDURES: Procedure[] = [
       composes_with: ["GSTR-3B Summary Prep", "Vendor GSTIN Validation"],
       key_rules: [
         "Match on GSTIN + invoice number first. Only then fuzzy-match the remainder by date + amount within ₹100 tolerance.",
-        "Claim ITC strictly as it appears in 2B. Rule 36(4) provisional credit was removed from Jan 2022 — no claiming ahead of the supplier's filing.",
-        "Exclude reverse-charge self-invoices from the 2B match — they need a separate eligibility check.",
-        "The return period must equal the 2B period exactly. A May return reconciles against May 2B, never April. This off-by-one is the single most common error.",
-        "GSTIN must be 15 characters and active. Cancelled or mismatched GSTINs are flagged for review, never auto-matched.",
-        "Vendor names under 80% string similarity are flagged as partial, not auto-matched.",
+        "Every line resolves to one of four outcomes, each handled differently: matched (stage the ITC), in-2B-not-books (draft the missing purchase voucher), in-books-not-2B (supplier hasn't filed — park, not claimable yet), value-mismatch-over-tolerance (flag for review).",
+        "Claim ITC strictly as it appears in 2B. Rule 36(4) provisional credit was removed from Jan 2022 (Sec 16(2)(aa)) — no claiming ahead of the supplier's filing.",
+        "Sec 16(2)(c): if the supplier files after the cut-off (11th, or 13th under QRMP) the invoice misses this period's 2B — defer the claim to the period it appears in.",
+        "Blocked credits u/s 17(5) and reverse-charge self-invoices leave the 2B match path — exclude them and route RCM to GSTR-3B Table 3.1(d), checked separately.",
+        "Above the materiality threshold, a human disposes the unmatched credit — receipt, refund, defer, or chase. Riko never auto-resolves a material gap.",
+        "ITC taken in 3B above the 2B figure beyond the threshold triggers a Rule 88D intimation (DRC-01C): pay with interest or explain within 7 days. Keep 3B ITC ≤ 2B unless there's a documented reason.",
+        "IMS actions (accept / reject / pending) change what lands in 2B — reconcile against the post-IMS statement, not the raw feed.",
+        "The return period must equal the 2B period exactly. A May return reconciles against May 2B, never April — the single most common error.",
+        "GSTIN must be 15 characters and active; vendor names under 80% similarity are flagged partial, never auto-matched.",
       ],
       not_supported: [
         "Filing on the GST portal (Riko is read-only on Tally today; figures are a labelled preview).",
         "Amending a filed GSTR-1 or raising credit notes.",
         "Cross-period carry-forward of unclaimed ITC (manual call for now).",
+      ],
+      done_when: [
+        "Every 2B line is matched or assigned one of the four outcomes.",
+        "Each material unmatched credit has a human disposition recorded.",
+        "The eligible-ITC figure is set and the 2B Match Report is rendered for your review.",
       ],
       examples: [
         {
@@ -554,6 +563,7 @@ export const PROCEDURES: Procedure[] = [
       known_issues: [
         "Fuzzy matching can over-match when two invoices share the same amount and date — review the PARTIAL MATCH tab before posting.",
         "Multi-GSTIN companies must have the GSTIN picked explicitly in intake; Riko won't guess which registration.",
+        "IMS is recent and still settling — if a supplier amends after you've actioned a record, the 2B can shift; re-pull before filing.",
       ],
       client_notes: [
         {
@@ -1516,17 +1526,25 @@ export const PROCEDURES: Procedure[] = [
       ],
       composes_with: ["GSTR-2B Reconciliation", "GSTR-1 Outward Supplies Prep"],
       key_rules: [
-        "Filing deadline is the 20th of the following month for monthly filers. Surface it on every run.",
-        "Compute output tax by rate slab: 0 / 5 / 12 / 18 / 28%. Keep the slab breakdown visible.",
-        "ITC claimed comes strictly from the 2B reconciliation result, never raw book ITC.",
-        "Net payable = output tax − eligible ITC. It never goes below zero in cash — excess ITC carries forward as credit.",
-        "Reverse-charge liability is added to output tax and to ITC separately, not netted.",
+        "GSTR-1 must be filed before 3B every period, and 3B is blocked while a prior-period 3B is pending. Monthly: GSTR-1 by 11th, 2B on 14th, 3B by 20th; QRMP shifts to 13th / 22nd–24th.",
+        "Since July 2025 Tables 3.1 and 3.2 (outward liability) are non-editable — they're fed from the filed GSTR-1 / 1A / IFF. A wrong outward number cannot be fixed inside 3B.",
+        "The only correction path for an outward error is the GSTR-1A loop, and it closes the moment 3B is filed. Miss the window and the liability carries forward or settles via DRC-03 with interest.",
+        "Table 3.1(d) reverse charge is NOT auto-populated — enter imports and unregistered-supplier RCM by hand. Forgetting this is the trap.",
+        "If RCM ITC appears in Table 4A(2)/(3) but 3.1(d) is empty, the RCM Liability/ITC Statement goes negative and the portal blocks 3B filing (GSTN advisory, Dec 2025). Pay the 3.1(d) RCM liability in cash first.",
+        "ITC claimed comes strictly from the 2B reconciliation result, never raw book ITC. Table 4 is still editable today but must tie to 2B; ITC hard-locking is targeted for ~July 2026.",
+        "Compute output tax by rate slab (0 / 5 / 12 / 18 / 28%) and keep the breakdown visible. Net payable = output tax − eligible ITC, never below zero in cash — excess ITC carries forward.",
+        "3B output short of GSTR-1 beyond the threshold triggers a Rule 88C intimation (DRC-01B); hard-locking since July 2025 largely prevents this.",
         "Round to the rupee per portal convention.",
       ],
       not_supported: [
-        "Filing or making the challan payment on the portal.",
+        "Filing or making the challan payment on the portal — Riko drafts the figures and the recon, you file and pay.",
+        "Editing the locked outward tables (3.1 / 3.2) — corrections route through the GSTR-1A loop, not this skill.",
         "Late-fee or interest computation (manual for now).",
-        "The QRMP quarterly variant — monthly filers only today.",
+      ],
+      done_when: [
+        "Locked 3.1 / 3.2 reconcile to books, or any gap is routed to GSTR-1A / DRC-03.",
+        "Table 3.1(d) RCM is entered and the RCM balance is non-negative (so the portal won't block filing).",
+        "Net payable is computed from the 2B-tied ITC, and the 3B draft + the 1-vs-3B-vs-2B recon are ready for your sign-off.",
       ],
       examples: [
         {
@@ -1541,13 +1559,15 @@ export const PROCEDURES: Procedure[] = [
       known_issues: [
         "Depends on the 2B reconciliation having run for the same period; if the 2B is stale, the ITC figure lags.",
         "Amendments to prior-period returns aren't folded into the current bridge.",
+        "Table 3.1(d) RCM is entered manually — if an import or unregistered-RCM line is missed upstream, the negative-balance filing block only surfaces at the portal.",
+        "Reflects the mid-2026 hard-locking regime; verify table-lock status and the QRMP variant against the latest GSTN advisory before filing.",
       ],
       client_notes: [
         {
           client: "Bandra Soap Pvt Ltd",
           notes: [
-            "Monthly filer on 27AABCS1234L1Z5 — deadline the 20th.",
-            "No reverse-charge exposure except inbound freight; flag any other RCM line for review.",
+            "Monthly filer on 27AABCS1234L1Z5 — GSTR-1 by the 11th, 3B by the 20th.",
+            "No reverse-charge exposure except inbound freight; that freight RCM must be keyed into Table 3.1(d) by hand. Flag any other RCM line for review.",
           ],
         },
       ],
@@ -1594,6 +1614,64 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "tie_out", title: "Tying schedules back to sales register", order: 5, kind: "compute" },
       { step_key: "render_xlsx", title: "Rendering GSTR-1 workbook", order: 6, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Drafting the GSTR-1 outward-supplies return before the filing deadline.",
+        "Classifying sales into B2B, B2C-large, B2C-small, exports, nil-rated, and credit/debit notes.",
+        "Checking e-invoice (IRN) coverage and GSTIN validity before a return goes out.",
+      ],
+      do_not_use_when: [
+        "Filing on the GST portal — Riko drafts the JSON and the summary; you file.",
+        "Reconciling input credit — that is GSTR-2B Reconciliation.",
+        "Amending an already-filed GSTR-1 after 3B has locked — that routes through the GSTR-1A loop, not a fresh prep.",
+      ],
+      composes_with: ["GSTR-3B Summary Prep", "Vendor GSTIN Validation"],
+      key_rules: [
+        "GSTR-1 is filed before GSTR-3B every period — monthly by the 11th, QRMP by the 13th. The period's 3B is blocked until this is in.",
+        "Gateway — GSTIN: validate format and live/active status on every B2B line. A cancelled or inactive GSTIN is held for correction, never auto-reported.",
+        "Gateway — e-invoice: above the e-invoicing turnover threshold, a B2B invoice with no IRN is invalid. Fetch or generate the IRN first; an IRN reported after the portal's time-limit is rejected.",
+        "Gateway — book vs source: cross-check against e-invoice and e-way-bill data; any missing or mismatched invoice routes to your review before drafting.",
+        "Honour the current B2C-large threshold for separate inter-state reporting — it is configurable because it has moved over time.",
+        "Link every credit / debit note to its original invoice (CDNR) before reporting.",
+        "Build the HSN summary at 4 or 6 digits per the turnover band.",
+      ],
+      not_supported: [
+        "Filing on the GST portal (Riko is read-only on Tally today; the JSON is a labelled preview).",
+        "Generating IRNs or e-way bills — it checks coverage, it does not mint them.",
+        "The GSTR-1A amendment loop — a separate correction path once 3B context exists.",
+      ],
+      examples: [
+        {
+          user: "prep GSTR-1 for May",
+          riko: "Classified 312 invoices — 184 B2B, 121 B2C, 7 CDNR. One B2B line to Sundry Retail has no IRN and you're above the e-invoice threshold, so it's held on the review tab before the JSON is final.",
+        },
+        {
+          user: "why is that Nykaa invoice flagged?",
+          riko: "Its GSTIN comes back inactive on the portal master. I won't auto-report a B2B line to a cancelled GSTIN — confirm the right registration or move it to B2C before filing.",
+        },
+      ],
+      done_when: [
+        "Every B2B line has a valid, active GSTIN and, where required, an IRN.",
+        "Schedules tie back to the sales register with no unexplained delta.",
+        "The GSTR-1 JSON + filing summary are rendered and waiting for your sign-off.",
+      ],
+      known_issues: [
+        "IRN time-limit checks assume the portal's current window; verify the band if turnover changed mid-year.",
+        "The B2C-large threshold is config-driven — confirm it matches the latest notification before relying on the split.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Above the e-invoice threshold — every B2B invoice must carry an IRN.",
+            "Marketplace sales (Amazon, Nykaa) report as B2B to the marketplace GSTIN, not B2C.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "vendor-gstin-validation",
