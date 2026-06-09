@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   skill-flows — hand-authored process maps for the GST skills.
+   skill-flows — hand-authored process maps for the GST + TDS skills.
 
    The playbook's "Core workflow" is a linear step list. GST returns
    branch: gateways with multiple outcomes, maker-checker stops, and
@@ -275,10 +275,35 @@ const GSTR_3B_FLOW: FlowNode[] = [
   { id: "E", kind: "event", label: "Filed" },
 ];
 
+/* TDS — the whole deduct -> deposit -> return -> reconcile cycle (the doc's
+   overview diagram). The monthly loop folds the quarterly return in at
+   quarter-end; the human gates (approve deduction, pay challan, file return)
+   reinforce read-only / maker != checker. */
+const QUICK_TDS_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Expense / payment / credit booked" },
+  { id: "A", kind: "riko", label: "Deduct at source", sub: "pick section · rate · check PAN" },
+  { id: "AP", kind: "human", label: "You approve", sub: "net payment + TDS post to Tally" },
+  { id: "B", kind: "riko", label: "Aggregate the month's TDS by section" },
+  { id: "BP", kind: "external", label: "You pay the challan", sub: "by the 7th · 30 Apr for March" },
+  {
+    id: "Q1",
+    kind: "gate",
+    label: "Quarter ended?",
+    pass: "Yes",
+    branches: [{ label: "No · next month", rejoinsAt: "Deduct at source (next month's payments)" }],
+  },
+  { id: "C", kind: "riko", label: "Draft the quarterly return", sub: "24Q / 26Q / 27Q" },
+  { id: "CP", kind: "external", label: "You file the return", sub: "by the 31st · e-filing / TRACES" },
+  { id: "D", kind: "riko", label: "Generate Form 16 / 16A from TRACES" },
+  { id: "E", kind: "riko", label: "Reconcile 26AS / AIS · clear TRACES defaults" },
+  { id: "G", kind: "event", label: "Period compliant" },
+];
+
 export const SKILL_FLOWS: Record<string, FlowNode[]> = {
   "gstr-1-outward-prep": GSTR_1_FLOW,
   "gstr-2b-recon": GSTR_2B_FLOW,
   "gstr-3b-summary-prep": GSTR_3B_FLOW,
+  "quick-tds-return": QUICK_TDS_FLOW,
 };
 
 /** The process map for a skill slug, or undefined if it has none (falls back to the linear step list). */

@@ -1108,7 +1108,62 @@ export const PROCEDURES: Procedure[] = [
         },
       },
     ],
-    step_plan: [],
+    step_plan: [
+      { step_key: "pull_deductions", title: "Pulling the period's TDS deductions", order: 1, kind: "tally_pull" },
+      { step_key: "group_sections", title: "Grouping by section + deductee", order: 2, kind: "compute" },
+      { step_key: "tie_challans", title: "Tying deducted against deposited (challan / CIN)", order: 3, kind: "compute" },
+      { step_key: "flag_exposure", title: "Flagging interest / short-deduction exposure", order: 4, kind: "compute" },
+      { step_key: "render_xlsx", title: "Rendering the TDS working workbook", order: 5, kind: "render" },
+    ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Building the period's TDS working paper — section-wise + deductee-wise + challan-wise summary.",
+        "Reconciling TDS deducted vs deposited before the return is drafted.",
+        "Preparing the analytical working the quarterly return draws from.",
+      ],
+      do_not_use_when: [
+        "Producing the filing-ready return + challan draft — that's Quick TDS Return Filing.",
+        "Issuing Form 16A certificates — that's Batch Form 16A.",
+        "Filing or paying on the portal.",
+      ],
+      composes_with: ["Quick TDS Return Filing"],
+      key_rules: [
+        "This is the working paper that feeds the return — section -> deductee -> challan, with deducted-vs-deposited tied out per section + month.",
+        "A deducted-but-not-deposited gap flags the late-deposit interest exposure (1.5%/month, deducted-to-deposited) before it becomes a TRACES default.",
+        "Thresholds run on the FY aggregate, not the single bill (194C ₹30k / ₹1L, 194J ₹30k, 194Q ₹50L YTD).",
+        "FY 2025-26: 194T (partner pay, 10% over ₹20k/FY) is in; 206AB / 206CCA and 206C(1H) are out — do not apply the removed checks.",
+        "Every PAN validated; an invalid PAN means a 20% short-deduction (206AA) and a downstream broken Form 16A.",
+      ],
+      not_supported: [
+        "Filing the return or making the challan payment.",
+        "Issuing certificates (Batch Form 16A) or lower-deduction certificates (sec 197).",
+      ],
+      examples: [
+        {
+          user: "build the TDS working for Q4",
+          riko: "Section-wise working for Q4: 194C ₹1.2L, 194J ₹0.8L, 194I ₹0.3L across 18 deductees. Deducted ₹2.3L vs deposited ₹2.3L — ties out. One March deduction was deposited 9 Apr, so 201(1A) interest is flagged.",
+        },
+      ],
+      done_when: [
+        "Section / deductee / challan working is compiled and deducted ties to deposited.",
+        "Interest / short-deduction exposures are flagged, ready to feed the return.",
+      ],
+      known_issues: [
+        "Lower-deduction certificates (sec 197) aren't modelled; assumes the standard rate.",
+        "From 1 Apr 2026 the Income-tax Act 2025 reports non-salary TDS by payment codes (1001-1067) under Sec 393, not section numbers; rates and dates unchanged. Verify against the latest CBDT notification.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Mostly 194C + 194J; tie the March deductions carefully — the 30 Apr deposit date is the usual slip.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "cash-flow-13w",
@@ -1759,27 +1814,37 @@ export const PROCEDURES: Procedure[] = [
       edited_by: "Riko",
       edited_at: "2026-06-02",
       use_when: [
-        "Drafting a quarterly TDS return (24Q / 26Q / 27Q).",
-        "Validating deductions and deductee PANs before filing.",
-        "Preparing challan-wise summaries for the quarter.",
+        "Running the TDS cycle for a period — deduct at source, deposit monthly, file the quarterly return.",
+        "Computing the deduction at a covered payment (section, rate, PAN, Sec 197, residency).",
+        "Drafting a quarterly TDS return (24Q / 26Q / 27Q) and the challan-wise summary before filing.",
       ],
       do_not_use_when: [
         "Filing on TRACES or the income-tax portal — Riko drafts only.",
         "Issuing Form 16A certificates — that's the Batch Form 16A skill.",
-        "Depositing the TDS challan.",
+        "Paying the challan or moving any money.",
       ],
-      composes_with: ["Batch Form 16A Issuance"],
+      composes_with: ["Batch Form 16A Issuance", "TDS Working & Return Draft"],
       key_rules: [
-        "Form maps to deduction type: 24Q = salary (sec 192), 26Q = resident non-salary (194 series), 27Q = non-resident.",
-        "Due dates: 31 Jul (Q1), 31 Oct (Q2), 31 Jan (Q3), 31 May (Q4). Surface the deadline on every run.",
-        "PAN must be a valid 10-character format. An invalid or missing PAN attracts 20% deduction under 206AA — flag it, never silently fix.",
-        "Enforce section thresholds: 194C ₹30k single / ₹1L aggregate, 194J ₹30k, 194Q ₹50L purchase YTD.",
-        "Challan summary groups by section + month. Tie deducted against deposited; any gap is flagged.",
+        "The cycle: deduct at each covered payment/credit -> deposit monthly -> file quarterly -> certificates + reconcile. Riko drafts; you approve the deduction, pay the challan, and file.",
+        "Section by nature of payment — 194C (contractors), 194J (professional/technical), 194I (rent), 194H (commission), 194Q (purchase of goods), 194T (partner pay)… or none. Form maps to type: 24Q = salary (192), 26Q = resident non-salary, 27Q = non-resident (195).",
+        "Thresholds run on the FY aggregate, not the single bill: 194C ₹30k single / ₹1L aggregate, 194J ₹30k, 194Q ₹50L purchases YTD (then 0.1%).",
+        "FY 2025-26 — 194T is NEW: 10% on partner salary/interest/commission/bonus over ₹20k per FY; even a credit to the capital account triggers it.",
+        "FY 2025-26 — 206AB / 206CCA are REMOVED: do NOT check the payee's ITR-filing status. Applying the old higher rate now over-deducts.",
+        "FY 2025-26 — 206C(1H) TCS-on-goods is REMOVED: the seller no longer collects; it's the buyer's 194Q only.",
+        "No / invalid PAN -> flat 20% under Sec 206AA. A Sec 197 lower/nil certificate overrides the normal rate. Flag, never silently fix.",
+        "Deposit by the 7th (30 Apr for March). Late deduction -> 1%/month interest (201(1A), due-to-deducted); late deposit -> 1.5%/month (deducted-to-deposited). Interest runs per month or part-month — one day late = a full month. Challan ITNS-281; capture the CIN.",
+        "Return due 31 Jul / Oct / Jan / May. Every deduction must tie to a paid challan (CIN) before filing. Late filing -> 234E fee ₹200/day (capped at the TDS); the portal blocks filing until it's paid.",
+        "Form 16 (salary) by 15 June; Form 16A (non-salary) within ~15 days of the return due date. Corrections only within 2 years of FY-end (since 1 Apr 2025); 271H penalty ₹10k–₹1L.",
       ],
       not_supported: [
-        "Filing on TRACES or the income-tax portal.",
-        "Making the challan payment.",
+        "Filing on TRACES or the income-tax portal, or making the challan payment.",
+        "Auto-posting a deduction — it's proposed; it posts to Tally only on your approval.",
         "Form 16A issuance (use Batch Form 16A) and lower-deduction certificates under section 197.",
+      ],
+      done_when: [
+        "Every deduction maps to a paid challan (CIN) and every deductee PAN is valid.",
+        "Interest and late-fee exposures (201(1A), 234E) are surfaced before you file.",
+        "The 24Q / 26Q / 27Q draft + challan summary + tie-out are rendered for your sign-off.",
       ],
       examples: [
         {
@@ -1794,6 +1859,7 @@ export const PROCEDURES: Procedure[] = [
       known_issues: [
         "PAN-Aadhaar inoperative status isn't checked yet — that would also trigger 206AA higher deduction.",
         "Lower-deduction certificates (sec 197) aren't modelled; deductions assume the standard rate.",
+        "Reflects the Income-tax Act 1961 for FY 2025-26. From 1 Apr 2026 (Tax Year 2026-27) the Income-tax Act 2025 consolidates non-salary TDS under Sec 393 (payment codes 1001-1067, not section numbers), salary under Sec 392, and renumbers forms (16->130, 16A->131, 24Q->138, 27D->133); rates, dates, interest and fees are unchanged. Verify against the latest CBDT notification before filing.",
       ],
       client_notes: [
         {
@@ -1801,6 +1867,7 @@ export const PROCEDURES: Procedure[] = [
           notes: [
             "Mostly 194C (contractors) and 194J (professional fees) — expect 26Q.",
             "One non-resident vendor needs a 27Q; keep it on a separate challan.",
+            "Watch the new 194T if any partner drawings run through the books — 10% over ₹20k/FY.",
           ],
         },
       ],
@@ -1840,6 +1907,56 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "validate", title: "Validating Form 16A formatting", order: 3, kind: "compute" },
       { step_key: "render", title: "Rendering batch workbook + certificates", order: 4, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Issuing Form 16A (non-salary TDS) certificates for a quarter, in bulk.",
+        "After a TDS return has been processed on TRACES and the certificates can be generated.",
+        "Preparing the per-deductee certificate batch + ZIP for dispatch.",
+      ],
+      do_not_use_when: [
+        "Filing the return itself — that's Quick TDS Return Filing.",
+        "Issuing Form 16 (salary) — that's annual, by 15 June, a separate flow.",
+        "Generating certificates before the return is processed on TRACES.",
+      ],
+      composes_with: ["Quick TDS Return Filing"],
+      key_rules: [
+        "Form 16A covers non-salary TDS (26Q / 27Q); Form 16 is the annual salary certificate (192, by 15 June) — different form, different cadence.",
+        "Generate only AFTER the quarter's return is filed and processed on TRACES — certificates draw from the processed return, not the books.",
+        "Due within ~15 days of the return due date. One certificate per deductee per quarter, keyed by deductee PAN + your TAN.",
+        "An invalid / missing PAN breaks the certificate — fix it in the return first (the same invalid PAN caused a 206AA short-deduction).",
+        "Each certificate ties back to the deductee's 26AS; a mismatch means the return data needs correcting, not the certificate.",
+      ],
+      not_supported: [
+        "Filing the return or downloading from TRACES on your behalf — Riko compiles the batch; you pull / dispatch.",
+        "Form 16 (salary) issuance.",
+        "Correcting PANs or deductions — that routes back through the return.",
+      ],
+      examples: [
+        {
+          user: "issue Form 16A for Q4",
+          riko: "Compiled 17 certificates for the Q4 26Q deductees, ₹2.3L total TDS, bundled as a ZIP. One deductee's PAN is flagged — its certificate is held until the return correction clears.",
+        },
+      ],
+      done_when: [
+        "Every quarter deductee has a certificate and all PANs are valid.",
+        "The per-deductee certificates + the dispatch ZIP are rendered for your review.",
+      ],
+      known_issues: [
+        "Depends on the return being processed on TRACES first; if it isn't, certificates can't be generated yet.",
+        "From 1 Apr 2026 Form 16A is renumbered 131 under the Income-tax Act 2025 — rates and dates unchanged. Verify against the latest CBDT notification.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Mostly 26Q certificates (contractors + professionals); one 27Q for the non-resident vendor.",
+          ],
+        },
+      ],
+    },
   },
 
   /* ─── Bank Recon (2 procedures) ──────────────────────────────── */
