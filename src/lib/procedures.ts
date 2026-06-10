@@ -806,6 +806,104 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "render", title: "Rendering review batch", order: 5, kind: "render" },
     ],
   },
+  {
+    slug: "post-to-tally",
+    name: "Post to Tally",
+    description:
+      "Takes approved vouchers and prepares the Tally write-back — checks the masters exist, stamps a unique ID so re-runs never duplicate, and pre-flights the entry. Maker ≠ checker. Today the post is a labelled preview; the live write-back is on the roadmap.",
+    tags: ["Tally", "Write-back", "CAS", "Posting"],
+    practice: "cas",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "source", label: "Approved vouchers", required: true, accepts: "value", tally_resolved: "From a proposal / import / chat draft" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      {
+        key: "writeback_record",
+        label: "Tally Write-back Record",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "VOUCHERS TO POST", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "MASTERS CHECK", color_group: "amber", order: 4, sheet_purpose: "review_only" },
+            { name: "IMPORT PAYLOAD", color_group: "purple", order: 5, sheet_purpose: "supporting" },
+            { name: "AUDIT LOG", color_group: "green", order: 6, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "collect", title: "Collecting the approved vouchers", order: 1, kind: "compute" },
+      { step_key: "masters", title: "Checking required masters exist (ledgers / parties)", order: 2, kind: "tally_pull" },
+      { step_key: "build_payload", title: "Building the Tally import payload (XML)", order: 3, kind: "compute" },
+      { step_key: "stamp_id", title: "Stamping a unique ID per voucher (idempotency)", order: 4, kind: "compute" },
+      { step_key: "preflight", title: "Pre-flighting · company open · Dr=Cr · date · GST", order: 5, kind: "compute" },
+      { step_key: "render", title: "Staging the write-back for approval", order: 6, kind: "render" },
+    ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Posting approved vouchers back to Tally (from a proposal, an import, or a chat draft).",
+        "Preparing a Tally-ready import payload after a human has approved the entries.",
+        "Closing the loop from 'Riko drafted it' to 'it's in the books' — with an audit trail.",
+      ],
+      do_not_use_when: [
+        "Drafting the vouchers in the first place — that's Voucher Proposal, Bank Statement Import, or a chat entry.",
+        "Posting something that hasn't been approved (maker ≠ checker is enforced).",
+        "Bypassing the firm's approval thresholds.",
+      ],
+      composes_with: ["Voucher Proposal from Documents", "Quick Post Bank Adjustments", "Bank Reconciliation"],
+      key_rules: [
+        "Riko is read-only on Tally today. This skill PREPARES the write-back (the voucher + the import-ready payload) and stages it; the live post is on the roadmap. Today the post is a labelled preview — nothing is written to Tally without that being live.",
+        "Maker ≠ checker: the person who drafted or edited a voucher cannot be the one who approves the post, and approval is gated by amount per the firm's thresholds.",
+        "Masters before vouchers: every ledger, party, and voucher type the voucher references must already exist in Tally — missing masters are created / flagged first, or the import fails.",
+        "Each voucher carries a unique ID (a GUID / REMOTEID). Re-running is idempotent — a voucher whose ID already exists in Tally is skipped, never duplicated. This is the single most common real-world write-back bug.",
+        "Pre-flight every voucher before posting: the target company is open, debits = credits, the date is in an open period, and GST / TDS tax lines compute correctly.",
+        "When the connector is live, the post is an HTTP / XML import into the open company (Tally's import gateway, port 9000); the response is captured — created, or a line-level error (LINEERROR) surfaced for a human, never silently dropped.",
+        "Every post (or staged preview) is audit-logged: who approved, when, the source, the voucher, and the Tally voucher number on success — the trail an auditor or the bank can follow.",
+      ],
+      not_supported: [
+        "Writing to Tally today (read-only); the live XML-gateway post is roadmap.",
+        "Posting without a human approval, or by the same person who drafted it.",
+        "Creating masters silently — missing ledgers / parties are surfaced for confirmation.",
+      ],
+      examples: [
+        {
+          user: "post the approved May vouchers to Tally",
+          riko: "8 approved vouchers ready, ₹6.4L. All ledgers + parties exist; each carries a unique ID so a re-run won't duplicate. Pre-flight is green (Dr=Cr, period open). Staged for the approver — today it's a labelled preview; the live write-back posts via the Tally gateway once the connector is on.",
+        },
+        {
+          user: "what if I run it twice?",
+          riko: "It's idempotent — every voucher has a unique ID, so the second run skips anything already posted. No duplicates. That's the REMOTEID rule Tally enforces.",
+        },
+      ],
+      done_when: [
+        "Every voucher's masters exist, it carries a unique ID, and pre-flight is green.",
+        "An approver (not the drafter) has signed off, within their threshold.",
+        "The write-back is posted (when live) with the Tally voucher number captured — or staged as a labelled preview today — and the audit log is written.",
+      ],
+      known_issues: [
+        "Live write-back depends on the Tally connector, which is roadmap; today the payload is a labelled preview / for manual import.",
+        "Reversals or edits after posting go back through this skill as a fresh approved voucher, not by editing in place — to keep the audit trail intact.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Posts route to the accounts-head for approval; the founder approves anything above the threshold.",
+            "Purchases + receipts are the common write-backs from the bank-recon + document flows.",
+          ],
+        },
+      ],
+    },
+  },
 
   // Top Customer Health Scan — Sketch C ship-first procedure. Monthly
   // cadence. Ranks the top-N customers by revenue over a lookback

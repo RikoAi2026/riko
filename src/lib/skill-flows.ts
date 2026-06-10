@@ -410,6 +410,116 @@ const TDS_WORKING_FLOW: FlowNode[] = [
   { id: "E", kind: "event", label: "Ready for the return" },
 ];
 
+/* Post to Tally — the write-back last mile. Honest about read-only-today:
+   Riko prepares + stages; the live XML-gateway post is roadmap (the "today"
+   branch is a labelled preview / manual import). Masters-before-vouchers,
+   REMOTEID idempotency, and the duplicate / LINEERROR responses are the real
+   Tally-import mechanics. */
+const POST_TO_TALLY_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Approved voucher(s) ready" },
+  { id: "P1", kind: "riko", label: "Collect the approved vouchers" },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Required masters exist?",
+    sub: "ledgers / parties / voucher type",
+    pass: "All exist",
+    branches: [
+      {
+        label: "Missing",
+        nodes: [
+          {
+            id: "H1",
+            kind: "stop",
+            label: "Create / flag the missing master first",
+            sub: "masters before vouchers",
+          },
+        ],
+        rejoinsAt: "Build the Tally import payload",
+      },
+    ],
+  },
+  { id: "P2", kind: "riko", label: "Build the Tally import payload (XML)" },
+  {
+    id: "P3",
+    kind: "riko",
+    label: "Stamp a unique ID per voucher",
+    sub: "REMOTEID / GUID — idempotency",
+  },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "Pre-flight green?",
+    sub: "company open · Dr = Cr · date · GST",
+    pass: "Green",
+    branches: [
+      {
+        label: "Fails",
+        nodes: [{ id: "H2", kind: "stop", label: "Fix the voucher first" }],
+        rejoinsAt: "You approve the write-back",
+      },
+    ],
+  },
+  {
+    id: "A1",
+    kind: "human",
+    label: "You approve the write-back",
+    sub: "approver ≠ the drafter (maker-checker)",
+  },
+  {
+    id: "G3",
+    kind: "gate",
+    label: "Write-back connector live?",
+    pass: "Live · roadmap",
+    branches: [
+      {
+        label: "Today · read-only",
+        nodes: [
+          {
+            id: "X1",
+            kind: "external",
+            label: "Labelled preview — you import the payload",
+            sub: "Tally · Import Data",
+          },
+        ],
+        rejoinsAt: "Audit-log the action",
+      },
+    ],
+  },
+  {
+    id: "P4",
+    kind: "external",
+    label: "Post via the Tally gateway",
+    sub: "HTTP / XML · port 9000 · into the open company",
+  },
+  {
+    id: "G4",
+    kind: "gate",
+    label: "Tally response?",
+    pass: "Created",
+    branches: [
+      {
+        label: "Duplicate (ID exists)",
+        nodes: [{ id: "D1", kind: "stop", label: "Skip — already posted (idempotent)" }],
+        rejoinsAt: "Audit-log the action",
+      },
+      {
+        label: "Line error (LINEERROR)",
+        nodes: [{ id: "H3", kind: "human", label: "You resolve the line error" }],
+        rejoinsAt: "Post via the Tally gateway",
+      },
+    ],
+  },
+  { id: "P5", kind: "riko", label: "Capture the Tally voucher number + reconcile to source" },
+  {
+    id: "P6",
+    kind: "riko",
+    label: "Audit-log the action",
+    sub: "who approved · when · source · voucher",
+  },
+  { id: "E", kind: "event", label: "Posted (or staged) · audit-logged" },
+];
+
 export const SKILL_FLOWS: Record<string, FlowNode[]> = {
   "gstr-1-outward-prep": GSTR_1_FLOW,
   "gstr-2b-recon": GSTR_2B_FLOW,
@@ -417,6 +527,7 @@ export const SKILL_FLOWS: Record<string, FlowNode[]> = {
   "quick-tds-return": QUICK_TDS_FLOW,
   "batch-form-16a": FORM_16A_FLOW,
   "tds-working": TDS_WORKING_FLOW,
+  "post-to-tally": POST_TO_TALLY_FLOW,
 };
 
 /** The process map for a skill slug, or undefined if it has none (falls back to the linear step list). */
