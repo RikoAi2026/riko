@@ -1052,7 +1052,7 @@ export const PROCEDURES: Procedure[] = [
     slug: "receivables-risk-scoring",
     name: "Receivables Risk Scoring Refresh",
     description:
-      "Re-runs the Cox PH + GBM survival model against the live ledger. Outputs per-debtor risk scores with explainers.",
+      "Scores each debtor on the live ledger by ageing severity, payment-history regularity, and broken-promise signals, and returns a per-debtor risk band with the reasons behind it. Rules + recency/severity scoring, not a survival model.",
     tags: ["Receivables", "ML", "Quarterly"],
     practice: "cas",
     tier: 2,
@@ -1505,7 +1505,7 @@ export const PROCEDURES: Procedure[] = [
     ],
     step_plan: [
       { step_key: "pull_relationship", title: "Pulling 24-month relationship arc", order: 1, kind: "tally_pull" },
-      { step_key: "read_threads", title: "Reading historical email + WhatsApp threads", order: 2, kind: "tally_pull" },
+      { step_key: "read_threads", title: "Compiling logged interactions + contact notes", order: 2, kind: "tally_pull" },
       { step_key: "compile_open", title: "Compiling open items + commitments", order: 3, kind: "compute" },
       { step_key: "infer_preferences", title: "Inferring contact preferences + sensitivities", order: 4, kind: "compute" },
       { step_key: "draft", title: "Drafting handover in respectful tone", order: 5, kind: "compose" },

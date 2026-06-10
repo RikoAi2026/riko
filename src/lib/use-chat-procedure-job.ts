@@ -369,7 +369,7 @@ const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
   "draft-call-script": [
     "I read the last 90 days of contact history — anything older I weighted lower. If the relationship had a big moment 6 months ago, I'd miss the texture of it; flag me to look further back if needed.",
     "Talking points assume a collection-leaning conversation. If the call is about dispute resolution or commercial terms, hit Edit details and I'll redraft.",
-    "The opener uses your voice based on past WhatsApp threads with this party. Keeps it specific, not corporate. Review the first line before dialling — it's the highest-leverage sentence.",
+    "The opener is built from this party's payment history and the contact Riko has logged with them, so it stays specific, not corporate. Review the first line before dialling; it's the highest-leverage sentence.",
   ],
   "meeting-prep-brief": [
     "I treated the last 90 days as the relevant window. Quarterly review meetings benefit from the longer arc; switch to 12m lookback in Edit details if you want history.",
