@@ -469,10 +469,57 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "resolve_period", title: "Resolving period boundaries", order: 1, kind: "compute" },
       { step_key: "pull_payables", title: "Pulling open purchase bills", order: 2, kind: "tally_pull" },
       { step_key: "pull_bank", title: "Pulling bank balances", order: 3, kind: "tally_pull" },
-      { step_key: "score_priority", title: "Scoring payment priority", order: 4, kind: "compute" },
+      { step_key: "score_priority", title: "Scoring payment priority · MSE 45-day first", order: 4, kind: "compute" },
       { step_key: "pick_batch", title: "Selecting payable batch under cash floor", order: 5, kind: "compute" },
       { step_key: "render_xlsx", title: "Rendering payables workbook", order: 6, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Prioritising which vendor bills to pay this cycle within a cash floor.",
+        "Protecting the tax deduction on Micro & Small enterprise (MSE) dues.",
+        "Proposing a payment batch sized to the bank balance.",
+      ],
+      do_not_use_when: [
+        "Making the payment or releasing funds — Riko drafts the batch; you pay.",
+        "Determining a vendor's legal MSE status authoritatively (confirm via Udyam).",
+      ],
+      composes_with: ["Multi-Bank Treasury Snapshot"],
+      key_rules: [
+        "Pay Micro & Small (MSE) vendors approaching their MSMED-Act limit first — 45 days with a written agreement, 15 days without. Sec 43B(h) (from 1 Apr 2024) disallows the expense in the current FY if an MSE isn't paid in time; it becomes deductible only when actually paid.",
+        "Late MSE payment also attracts compound interest at 3× the RBI bank rate (MSMED Act), and that interest is itself not tax-deductible. Flag the at-risk MSE bills explicitly.",
+        "Identify MSE vendors from the Udyam flag in the master; the buyer need not be registered for 43B(h) to bite. Where MSE status is unknown, flag for confirmation rather than assume.",
+        "After the MSE-first layer, sequence the rest by due date, early-payment discount, and supplier criticality — sized to keep the bank balance above your cash floor.",
+        "Riko proposes a payment batch for your approval; it never pays — payment is your action on the bank/portal.",
+      ],
+      not_supported: [
+        "Executing payments or scheduling bank transfers.",
+        "A definitive MSME-classification ruling.",
+      ],
+      examples: [
+        {
+          user: "who do I pay first this month?",
+          riko: "Two Udyam-registered MSE vendors cross their 45-day mark in 4 days — pay those first, or you lose the deduction this FY under 43B(h) and trigger 3× bank-rate interest. After them, the batch keeps HDFC above your ₹10L floor.",
+        },
+      ],
+      done_when: [
+        "MSE vendors at risk of the 43B(h) cut-off are surfaced first, with the at-risk amount.",
+        "The proposed batch is sequenced + sized to the cash floor and rendered for your approval.",
+      ],
+      known_issues: [
+        "MSE status depends on the Udyam flag in the vendor master; if it's missing, the 43B(h) risk can't be auto-detected — keep vendor MSE flags current.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Check which suppliers are Udyam-registered; their bills jump the queue near 45 days to protect the deduction.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "gstr-2b-recon",
@@ -983,7 +1030,7 @@ export const PROCEDURES: Procedure[] = [
     slug: "dead-stock-liquidation",
     name: "Dead Stock Liquidation Plan",
     description:
-      "For every SKU with no sales in 90+ days, proposes the best exit — discount-liquidate, bundle with a top seller, donate for tax write-off, or write off — with cash recovery estimates per option.",
+      "For every SKU with no sales in 90+ days, proposes the best exit — discount-liquidate, bundle with a top seller, donate, or write off (tax treatment per your CA) — with cash recovery estimates per option.",
     tags: ["Stock", "Dead Stock", "CAS", "Monthly"],
     practice: "cas",
     tier: 1,
@@ -1016,7 +1063,7 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "pull_dead", title: "Pulling SKUs with 90+ days no movement", order: 1, kind: "tally_pull" },
       { step_key: "compute_recovery", title: "Computing recovery estimates per option", order: 2, kind: "compute" },
       { step_key: "find_bundles", title: "Finding bundle pairs with top-sellers", order: 3, kind: "compute" },
-      { step_key: "score_donate", title: "Scoring donation candidates for tax benefit", order: 4, kind: "compute" },
+      { step_key: "score_donate", title: "Scoring donate / write-off candidates", order: 4, kind: "compute" },
       { step_key: "rank_actions", title: "Ranking options per SKU", order: 5, kind: "compute" },
       { step_key: "draft_plan", title: "Drafting liquidation plan + memo", order: 6, kind: "compose" },
       { step_key: "render", title: "Rendering deliverables", order: 7, kind: "render" },
@@ -1764,6 +1811,54 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "draft_corrections", title: "Drafting suggested corrections", order: 4, kind: "compose" },
       { step_key: "render", title: "Rendering validation workbook", order: 5, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Cross-checking vendor GSTINs in Tally against the GST portal master.",
+        "Catching cancelled / suspended supplier registrations before they cost you ITC.",
+        "Cleaning up the vendor master before a return cycle.",
+      ],
+      do_not_use_when: [
+        "Editing the GST portal or a vendor's registration — this is read-only.",
+        "Confirming ITC invoice-by-invoice — that's GSTR-2B Reconciliation.",
+      ],
+      composes_with: ["GSTR-2B Reconciliation"],
+      key_rules: [
+        "A GSTIN is 15 characters: 2-digit state code + 10-char PAN + 1 entity code + default 'Z' + 1 checksum. A structurally invalid GSTIN fails before any portal call.",
+        "Status is read live from the GST portal's public taxpayer search (via the GSP) — Active / Cancelled / Suspended, with registration + cancellation dates. Read-only; Riko never edits the portal.",
+        "A cancelled or suspended supplier GSTIN puts ITC on their invoices at risk — flag it before the next purchase, don't silently pass it.",
+        "Match the portal's legal name to the Tally vendor master; a name mismatch on the same GSTIN is a data-hygiene flag, not an auto-fix.",
+        "Flag vendors with no GSTIN where one is required (a registered supplier above the threshold).",
+      ],
+      not_supported: [
+        "Registering, amending, or cancelling a GSTIN.",
+        "Filing anything on the portal.",
+      ],
+      examples: [
+        {
+          user: "check my vendor GSTINs",
+          riko: "248 vendors checked — 3 cancelled, 1 suspended, 5 with a name mismatch vs Tally, 2 missing a GSTIN. The cancelled ones put their ITC at risk; corrections are on the SUGGESTED CORRECTIONS tab for your review.",
+        },
+      ],
+      done_when: [
+        "Every vendor GSTIN is format-checked and status-checked against the portal.",
+        "Cancelled / suspended / mismatched / missing cases are flagged with suggested corrections for your review.",
+      ],
+      known_issues: [
+        "Portal status reflects the last successful fetch; re-run before relying on it for a large purchase.",
+        "Live status is fetched via the GSP — confirm it's the same provider used elsewhere (INFINI).",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Marketplace + logistics vendors change GSTIN status periodically; re-validate before quarter-end.",
+          ],
+        },
+      ],
+    },
   },
 
   /* ─── TDS (2 procedures) ─────────────────────────────────────── */
@@ -3102,7 +3197,7 @@ export const JOBS: Job[] = [
       { step_key: "pull_dead", title: "Pulling SKUs with 90+ days no movement", state: "done" },
       { step_key: "compute_recovery", title: "Computing recovery estimates per option", state: "done" },
       { step_key: "find_bundles", title: "Finding bundle pairs with top-sellers", state: "done", reasoning: "Matched on customer-segment overlap + complementary use-case. Khus Aftershave + Vetiver Body Wash scored highest (both grooming category, masculine skew)." },
-      { step_key: "score_donate", title: "Scoring donation candidates for tax benefit", state: "done" },
+      { step_key: "score_donate", title: "Scoring donate / write-off candidates", state: "done" },
       { step_key: "rank_actions", title: "Ranking options per SKU", state: "done" },
       { step_key: "draft_plan", title: "Drafting liquidation plan + memo", state: "done" },
       { step_key: "render", title: "Rendering deliverables", state: "done" },
