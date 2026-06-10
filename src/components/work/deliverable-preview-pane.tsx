@@ -65,6 +65,7 @@ import {
 } from "@/lib/rbac";
 import { addPendingEntry } from "@/lib/use-pending-entries";
 import { InvoiceDocument, invoiceEntryFields } from "@/components/work/invoice-document";
+import { StatementDocument } from "@/components/work/statement-document";
 import { DocxDocument } from "@/components/work/docx-document";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
 import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
@@ -639,7 +640,13 @@ export function DeliverablePreviewPane({
                 {deliverable.type === "xlsx" ? (
                   <XlsxWorkbookPreview job={job} deliverable={deliverable} />
                 ) : deliverable.type === "pdf" ? (
-                  <InvoiceDocument job={job} />
+                  // pdf routes by skill: a statement is a ledger document,
+                  // not an invoice — different paper, same pipeline.
+                  job.procedure_slug === "customer-statement" ? (
+                    <StatementDocument job={job} />
+                  ) : (
+                    <InvoiceDocument job={job} />
+                  )
                 ) : (
                   <DocxDocument job={job} editing={editing} />
                 )}
@@ -1152,6 +1159,118 @@ function extractPeriodFromJob(job: Job): string {
 }
 
 /* ─────────────────────────────────────────────────────────────
+   Build slice 1 sheets — Month-End Close, Runway Scenarios, CMA.
+   Validated content per NEW_SKILLS_VALIDATION.md.
+   ─────────────────────────────────────────────────────────── */
+
+function CloseCalendarSheet() {
+  return (
+    <div>
+      <SheetHeader
+        title="Close Calendar · May 2026"
+        subtitle="Built backwards from the statutory anchors — TDS 7th · GSTR-1 11th · PF/ESI 15th · GSTR-3B 20th. T+N targets are the firm's SLA."
+      />
+      <DataTable
+        headers={["Day", "Date", "Tasks", "Status"]}
+        rows={[
+          ["T+1", "Mon 1 Jun", "Bank recs (4) · payroll tie-out", { value: "3/4 DONE", tone: "warn" }],
+          ["T+2", "Tue 2 Jun", "AR / AP control = sub-ledger · inventory tie", { value: "DONE", tone: "good" }],
+          ["T+3", "Wed 3 Jun", "Recurring JEs · depreciation · prepaids · provisions", { value: "1 PENDING", tone: "warn" }],
+          ["T+4", "Thu 4 Jun", "GST registers = books · flux review", { value: "GAP ₹40K", tone: "bad" }],
+          ["T+5", "Fri 5 Jun", "Sign-offs · lock period · MIS out", { value: "ON TRACK", tone: "good" }],
+          ["Stat", "Sun 7 Jun", "TDS deposit (May deductions)", { value: "PAID 6 Jun", tone: "good" }],
+          ["Stat", "Thu 11 Jun", "GSTR-1 filing", { value: "READY", tone: "good" }],
+          ["Stat", "Mon 15 Jun", "PF + ESI contributions", { value: "QUEUED", tone: "warn" }],
+          ["Stat", "Sat 20 Jun", "GSTR-3B filing", { value: "DRAFT", tone: "warn" }],
+        ]}
+      />
+      <TotalRow label="Close status" value="9 / 12 green · T+5 achievable" tone="warn" />
+    </div>
+  );
+}
+
+function CloseTaskStatusSheet() {
+  return (
+    <div>
+      <SheetHeader
+        title="Task Status · tie-outs"
+        subtitle="An item is green only when its tie-out is green — not when marked done. Maker ≠ checker on every sign-off."
+      />
+      <DataTable
+        headers={["Area", "Item", "Owner", "Tie-out", "Status"]}
+        rows={[
+          ["Banks", "HDFC 4521 rec", "Priya", "Diff ₹0", { value: "GREEN", tone: "good" }],
+          ["Banks", "ICICI rec", "Priya", "₹1.2L unexplained Cr", { value: "OPEN", tone: "bad" }],
+          ["Banks", "Axis + Kotak recs", "Rohan", "Diff ₹0", { value: "GREEN", tone: "good" }],
+          ["AR", "Debtors control = sub-ledger", "Rohan", "Tied", { value: "GREEN", tone: "good" }],
+          ["AP", "Creditors control = sub-ledger", "Priya", "Tied", { value: "GREEN", tone: "good" }],
+          ["JEs", "May depreciation", "Rohan", "Drafted · awaiting approval", { value: "PENDING", tone: "warn" }],
+          ["JEs", "Prepaid insurance amortisation", "Rohan", "Posted", { value: "GREEN", tone: "good" }],
+          ["GST", "GSTR-1 register vs books", "Sunil", "CN gap ₹40K", { value: "OPEN", tone: "bad" }],
+          ["GST", "ITC register vs 2B", "Sunil", "Tied", { value: "GREEN", tone: "good" }],
+          ["Payroll", "Salary JE + PF/ESI tie", "Priya", "Tied", { value: "GREEN", tone: "good" }],
+        ]}
+      />
+      <TotalRow label="Open exceptions" value="3 · owners assigned" tone="warn" />
+    </div>
+  );
+}
+
+function RunwayScenariosSheet() {
+  return (
+    <div>
+      <SheetHeader
+        title="Runway Scenarios"
+        subtitle="Base: ₹86L cash ÷ ₹20.4L avg net burn (trailing 3 months) = 4.2 months. Directional — inputs stated per scenario; re-derivable with a calculator."
+      />
+      <DataTable
+        headers={["Scenario", "Net burn / mo", "Runway", "Δ vs base", "Note"]}
+        rightAlign={[1, 2, 3]}
+        rows={[
+          ["Base case", "₹20.4L", "4.2 mo", "—", "Trailing 3-month average"],
+          [{ value: "Marketing −20%", tone: "good" }, "₹18.8L", "4.5 mo", "+0.3 mo", "Durable · from next month"],
+          ["Marketing −50%", "₹16.4L", "5.2 mo", "+1.0 mo", "Durable · growth trade-off"],
+          [{ value: "Hire +2 (₹12L CTC each)", tone: "warn" }, "₹22.4L", "3.8 mo", "−0.4 mo", "Full CTC load · from joining month"],
+          ["Price +5%", "₹19.2L", "4.5 mo", "+0.3 mo", "No elasticity assumed"],
+          ["Defer payables 15d (non-MSME)", "₹20.4L", "4.6 mo", "+0.4 mo", "One-time · strains vendor terms"],
+          [{ value: "Combined · mktg −20% + 2 hires", tone: "warn" }, "₹20.8L", "4.1 mo", "−0.1 mo", "Labelled — never silently stacked"],
+        ]}
+      />
+      <TotalRow label="Recommendation" value="Trim marketing now · hires after the ICICI renewal" tone="good" />
+    </div>
+  );
+}
+
+function MpbfSheet() {
+  return (
+    <div>
+      <SheetHeader
+        title="Form V · MPBF Computation"
+        subtitle="Tandon framework — working-capital gap = current assets − current liabilities other than bank borrowings. Method II operative (the stricter, commonly applied basis)."
+      />
+      <DataTable
+        headers={["Line", "FY26-27 (est)", "Basis"]}
+        rightAlign={[1]}
+        rows={[
+          ["Total current assets (CA)", "₹3.42Cr", "Stock + book debts + other CA"],
+          ["Current liabilities other than bank borrowings (OCL)", "₹0.86Cr", "Creditors + provisions"],
+          ["Working-capital gap (CA − OCL)", "₹2.56Cr", "What needs financing"],
+          ["Method I · 75% of the gap", "₹1.92Cr", "Margin = 25% of the gap"],
+          [{ value: "Method II · 75% of CA − OCL", tone: "warn" }, "₹1.71Cr", "Margin = 25% of TOTAL CA · operative"],
+          ["Facility ask", "₹2.00Cr", "CC renewal · ICICI"],
+          [{ value: "Gap vs ask", tone: "bad" }, "−₹29L", "Creditor days 38 → 51 shrinks the gap"],
+        ]}
+      />
+      <TotalRow label="MPBF · Method II (operative)" value="₹1.71Cr vs ₹2Cr ask" tone="warn" />
+      <p className="text-[10.5px] mt-2 leading-snug" style={{ color: "var(--text-3)" }}>
+        Indicative — every bank applies its own CMA template and margin norms; the sanction letter
+        governs. Justify the creditor build-up or trim the ask before submission.
+      </p>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────
    Sheet router — matches tab name → renderer.
    Add new sheet renderers here. Falls through to EnhancedPlaceholder
    for unknown tab names so demos never hit empty cards.
@@ -1194,6 +1313,15 @@ function SheetRouter({ tabName, tabs, job, deliverable, onJumpTab }: SheetCtx) {
     if (k === "CONCENTRATION") return <CreditConcentrationSheet />;
     if (k === "RISK SCORE") return <CreditRiskScoreSheet />;
   }
+  // Build slice 1 — Month-End Close, Runway Scenarios, CMA (validated).
+  if (job.procedure_slug === "month-end-close") {
+    if (k === "CLOSE CALENDAR") return <CloseCalendarSheet />;
+    if (k === "TASK STATUS") return <CloseTaskStatusSheet />;
+  }
+  if (job.procedure_slug === "cash-runway-scenarios" && k === "SCENARIOS")
+    return <RunwayScenariosSheet />;
+  if (job.procedure_slug === "cma-data-prep" && k === "FORM V MPBF")
+    return <MpbfSheet />;
 
   switch (k) {
     case "INDEX":

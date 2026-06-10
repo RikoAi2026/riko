@@ -905,6 +905,477 @@ export const PROCEDURES: Procedure[] = [
     },
   },
 
+  // ─── Build slice 1 (SKILLS_ROADMAP.md) — five validated skills.
+  // Validation record: NEW_SKILLS_VALIDATION.md (cited 10 Jun 2026).
+
+  // A1 — Month-End Close Checklist. The orchestrator the accountant was
+  // missing: the T+N close calendar + per-area tie-out status that runs
+  // the other skills (bank recon, GST preps, TDS, MIS).
+  {
+    slug: "month-end-close",
+    name: "Month-End Close Checklist",
+    description:
+      "Runs the close itself — builds your T+N close calendar, checks every tie-out (banks, sub-ledgers, recurring JEs, GST registers vs books), tracks sign-offs per area, and tells you exactly what's blocking the lock. The accountant's month, on one board.",
+    tags: ["Close", "Month-end", "CAS", "Checklist"],
+    practice: "cas",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "period", label: "Period to close", required: true, accepts: "value", tally_resolved: "May 2026" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "close_sla", label: "Close target", required: false, accepts: "value", tally_resolved: "T+5 working days (your SLA)" },
+    ],
+    output_schema: [
+      {
+        key: "close_pack",
+        label: "Month-End Close Pack",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "CLOSE CALENDAR", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "TASK STATUS", color_group: "green", order: 4, sheet_purpose: "primary_statement" },
+            { name: "EXCEPTIONS", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+            { name: "SIGN-OFFS", color_group: "purple", order: 6, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull", title: "Pulling close status · banks · sub-ledgers · registers", order: 1, kind: "tally_pull" },
+      { step_key: "calendar", title: "Building the T+N close calendar for the period", order: 2, kind: "compute" },
+      { step_key: "recons", title: "Checking reconciliations · 4 banks · AR / AP control ties", order: 3, kind: "compute" },
+      { step_key: "jes", title: "Checking recurring JEs · depreciation · prepaids · provisions", order: 4, kind: "compute" },
+      { step_key: "gst_tie", title: "Tying GST registers to books · GSTR-1 / 3B readiness", order: 5, kind: "compute" },
+      { step_key: "exceptions", title: "Collecting exceptions + assigning owners", order: 6, kind: "compose" },
+      { step_key: "render", title: "Rendering the close pack + sign-off sheet", order: 7, kind: "render" },
+    ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-10",
+      use_when: [
+        "Running or tracking the month-end close — 'are we ready to close May?'",
+        "Generating the close calendar and seeing what's blocking the lock.",
+        "Coordinating the close across people: who owns which tie-out, what's signed off.",
+      ],
+      do_not_use_when: [
+        "Filing the returns themselves — GSTR-1 / GSTR-3B / TDS skills do the filings; this skill checks they're ready.",
+        "Daily posting or bank matching (Quick Post Bank Adjustments / Bank Reconciliation).",
+        "The year-end / audit close — that's the Year-End Audit Pack with a different bar.",
+      ],
+      composes_with: ["Bank Reconciliation", "GSTR-1 Outward Supplies Prep", "GSTR-3B Summary Prep", "Quick TDS Return Filing", "Monthly MIS Pack", "Voucher Anomaly Scan"],
+      key_rules: [
+        "The statutory anchors are fixed: TDS deposited by the 7th of the following month; GSTR-1 by the 11th; PF and ESI contributions by the 15th; GSTR-3B by the 20th (monthly filers — QRMP dates differ); professional tax per your state. The close calendar is built backwards from these.",
+        "The T+N day targets (T+1 banks + payroll tie, T+2 sub-ledgers, T+3 recurring JEs, T+4 review + flux, T+5 lock + MIS) are YOUR firm's SLA, not law — Riko tracks them as commitments, the statutory dates as hard deadlines.",
+        "An item is done only when its tie-out is green — bank rec difference zero or explained, AR/AP control account equals the sub-ledger, GST registers equal books. 'Someone said it's done' doesn't close an item.",
+        "Lock the period in Tally after sign-off. Anything found later goes through a fresh journal in the open period — never an edit to a locked one. That keeps the audit trail intact.",
+        "Maker ≠ checker per area: whoever prepared an area's tie-out can't be its sign-off. The sign-off sheet records both names.",
+        "Riko is read-only on Tally: it checks, ties, and tracks; the JEs and the period lock are done by your team through the entries flow.",
+      ],
+      not_supported: [
+        "Filing GST / TDS returns (the filing skills do that; this tracks readiness).",
+        "Posting the recurring JEs itself — it detects what's missing and routes drafts for approval.",
+        "Changing Tally period locks — that stays a deliberate human action in Tally.",
+      ],
+      examples: [
+        {
+          user: "are we ready to close May?",
+          riko: "9 of 12 items green. Blocking: ICICI bank rec has a ₹1.2L unexplained credit, May depreciation JE not yet posted, and GSTR-1 register vs books shows a ₹40K gap on credit notes. Owners assigned; T+5 target is Friday — still achievable if the bank item resolves by Wednesday.",
+        },
+        {
+          user: "what's left before I lock the period?",
+          riko: "Two sign-offs: AR (prepared by Priya, needs a different reviewer — maker ≠ checker) and GST (waiting on the 3B tie). Once both are green, lock May in Tally and I'll mark the close done and date-stamp the pack.",
+        },
+      ],
+      done_when: [
+        "Every checklist item is green or has a named owner + date.",
+        "Each area is signed off by someone other than its preparer.",
+        "The period is locked in Tally, and the close pack + MIS are out.",
+      ],
+      known_issues: [
+        "Depends on bank feeds being current — a stale feed shows false 'unreconciled' items.",
+        "QRMP / composition-scheme filers have different GST dates; set the scheme in the client note.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Four banks (HDFC, ICICI, Axis, Kotak) — all four recs must be green before lock.",
+            "Monthly GST filer; close SLA is T+5 working days; MIS goes to Yogesh same day as lock.",
+          ],
+        },
+      ],
+    },
+  },
+
+  // C1 — CA Review & Sign-off. Turns the CA from a read-only viewer into
+  // a participant: review a Riko pack, trace figures to source, record
+  // observations, sign — with the UDIN the CA generates themselves.
+  {
+    slug: "ca-review-signoff",
+    name: "CA Review & Sign-off",
+    description:
+      "The CA's review flow on any Riko deliverable — traces key figures to source, drafts observations and queries, logs resolutions, and prepares the sign-off note. The UDIN field stays with the CA: Riko logs the number you generate on the ICAI portal, it never invents one.",
+    tags: ["CA", "Review", "Sign-off", "UDIN"],
+    practice: "audit",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "target", label: "Pack under review", required: true, accepts: "value", tally_resolved: "GSTR-3B Summary Pack · May 2026" },
+      { slot_key: "company", label: "Client", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "reviewer", label: "Reviewing CA", required: true, accepts: "value", tally_resolved: "NXTLVL & Associates" },
+    ],
+    output_schema: [
+      { key: "review_note", label: "CA Review Note & Sign-off", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "load", title: "Loading the pack under review + its stated assumptions", order: 1, kind: "compute" },
+      { step_key: "trace", title: "Tracing key figures to source · provenance check", order: 2, kind: "compute" },
+      { step_key: "observe", title: "Drafting observations + queries to the preparer", order: 3, kind: "compose" },
+      { step_key: "resolve", title: "Logging resolutions · resolved / explained / qualified", order: 4, kind: "compose" },
+      { step_key: "note", title: "Preparing the review note + sign-off block", order: 5, kind: "compose" },
+      { step_key: "render", title: "Rendering · UDIN field left for the CA", order: 6, kind: "render" },
+    ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-10",
+      use_when: [
+        "A CA is reviewing a Riko deliverable before it goes out — a GST pack, a TDS return draft, an MIS a lender will see.",
+        "Recording review observations, the client's responses, and the final sign-off in one traceable note.",
+        "Building the firm's sign-off log: what was reviewed, by whom, when, with which UDIN.",
+      ],
+      do_not_use_when: [
+        "A statutory audit or tax audit engagement — those are full engagements (Year-End Audit Pack territory), not a review note.",
+        "Drafting the underlying pack itself — the preparing skill does that; this reviews it.",
+        "Generating a UDIN — only the CA does that, on the ICAI portal.",
+      ],
+      composes_with: ["GSTR-3B Summary Prep", "Quick TDS Return Filing", "Monthly MIS Pack", "Year-End Audit Pack"],
+      key_rules: [
+        "Riko prepares, the CA signs. The sign-off block records reviewer, date, observations, and the UDIN — and the UDIN comes from the CA, generated on udin.icai.org. Riko never generates, predicts, or fabricates a UDIN.",
+        "UDIN facts (ICAI): an 18-digit number — 2 digits of the year, the 6-digit membership number, 10 system-generated characters — created at signing or within 60 days of it (ICAI Council, 405th meeting). The skill stores what the CA brings back and links it to the document.",
+        "Every review point must land in exactly one bucket: resolved (with the evidence linked), management-explained (noted in the file), or qualified (carried into the note). No silent drops.",
+        "The note separates facts from opinion: Riko drafts the facts layer (what was traced, what tied, what didn't); the professional judgement and any qualification wording are the CA's.",
+        "Maker ≠ checker at the practice level: the person who prepared the underlying pack cannot be its sign-off reviewer.",
+      ],
+      not_supported: [
+        "UDIN generation or any interaction with the ICAI portal — the CA does that.",
+        "Drafting the CA's opinion or qualification language — Riko stops at the facts.",
+        "Submitting anything to a regulator on the CA's behalf.",
+      ],
+      examples: [
+        {
+          user: "review the May GSTR-3B pack and prepare my sign-off",
+          riko: "Loaded the pack. 12 key figures traced to source — 11 tie; the ITC claimed (₹4.61L) is ₹6,200 above the 2B-eligible figure, flagged as observation 1 with the voucher list. One query to the preparer drafted. The note is ready with the sign-off block; the UDIN field is yours after you generate it on the ICAI portal.",
+        },
+        {
+          user: "the client explained the ITC gap — it's a reverse-charge entry",
+          riko: "Logged as management-explained with their note and the RCM voucher reference attached. Zero open observations. The review note is final — sign it, generate the UDIN within the 60-day window, and give me the number to log.",
+        },
+      ],
+      done_when: [
+        "Every key figure is traced to source or carries a flagged observation.",
+        "Every observation is resolved, management-explained, or qualified into the note.",
+        "The note is rendered with the sign-off block, and the CA-generated UDIN is logged against it.",
+      ],
+      known_issues: [
+        "The sign-off log is local to this demo — the real product needs the firm-level registry.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "NXTLVL & Associates reviews the monthly GST packs and the quarterly TDS returns.",
+            "MIS packs going to ICICI also route through this review before dispatch.",
+          ],
+        },
+      ],
+    },
+  },
+
+  // S1 — Customer Statement of Account. The most-asked artifact in
+  // Indian B2B: the party ledger as a clean, WhatsApp-ready statement.
+  {
+    slug: "customer-statement",
+    name: "Customer Statement of Account",
+    description:
+      "The party ledger as a clean statement — opening balance, every invoice and receipt with voucher numbers, running balance, closing, and the ageing strip. WhatsApp-ready PDF. 'Bhai, statement bhej do' — handled.",
+    tags: ["Receivables", "Statement", "CAS", "WhatsApp"],
+    practice: "cas",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "party", label: "Party", required: true, accepts: "value", tally_resolved: "Nykaa E-Retail Pvt Ltd" },
+      { slot_key: "period", label: "Period", required: true, accepts: "value", tally_resolved: "1 Apr 2026 – 10 Jun 2026" },
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+    ],
+    output_schema: [
+      { key: "statement_pdf", label: "Statement of Account (PDF)", type: "pdf" },
+    ],
+    step_plan: [
+      { step_key: "ledger", title: "Pulling the party ledger · opening balance + entries", order: 1, kind: "tally_pull" },
+      { step_key: "tie", title: "Tying invoices ↔ receipts · computing the running balance", order: 2, kind: "compute" },
+      { step_key: "ageing", title: "Computing the ageing strip · 0-30 / 31-60 / 61-90 / 90+", order: 3, kind: "compute" },
+      { step_key: "render", title: "Rendering the statement · WhatsApp-ready PDF", order: 4, kind: "render" },
+    ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-10",
+      use_when: [
+        "A party asks for their statement — the single most common ask in Indian B2B collections.",
+        "Before a collections call or a reconciliation conversation, so both sides look at the same ledger.",
+        "Month-end statements to your top accounts as a habit (statements out = fewer disputes later).",
+      ],
+      do_not_use_when: [
+        "Chasing payment with tone — that's Send Reminder (template-bound) or Draft Call Script.",
+        "A formal demand or legal notice — this is a neutral statement of facts, not a demand.",
+        "Reconciling a disputed balance — run Bank Reconciliation / ledger checks first, then send the corrected statement.",
+      ],
+      composes_with: ["Send Single Reminder", "Draft Call Script", "Monthly Receivables & Dunning Pack"],
+      key_rules: [
+        "A statement is ledger facts, neutrally stated: opening balance, dated entries with voucher numbers, running balance, closing. No tone, no demand language — the covering message carries the ask, and that goes through the approved-template flow (WhatsApp/SMS sends are template-bound in India).",
+        "Balances are per OUR books as of the last Tally sync — the statement says so, and invites the party to flag mismatches. That sentence is what starts reconciliation conversations instead of arguments.",
+        "The statement must foot: opening + debits − credits = closing, and the closing must equal the party's figure on the Outstanding screen. If they disagree, the statement does NOT go out — fix the books first.",
+        "The ageing strip (0-30 / 31-60 / 61-90 / 90+) rides along so the conversation is grounded in how old the dues actually are.",
+        "No interest or late-fee lines unless your contract terms define them — invented charges destroy trust and aren't enforceable.",
+      ],
+      not_supported: [
+        "Demand notices or legal language — neutral facts only.",
+        "Restating or guessing the party's side of the ledger.",
+        "Interest computation absent agreed contractual terms.",
+      ],
+      examples: [
+        {
+          user: "send Nykaa their statement",
+          riko: "Statement drafted for Nykaa E-Retail: opening ₹3.86L on 1 Apr, 6 invoices + 4 receipts since, closing ₹5.33L — matches the Outstanding screen. Ageing: ₹4.8L under 30 days, ₹53K in 31-60. PDF is ready; the covering WhatsApp uses your approved 'statement attached' template.",
+        },
+        {
+          user: "their accountant says the closing is wrong",
+          riko: "Then we don't argue — we reconcile. The statement carries voucher numbers, so ask them for their last three entries; the usual gap is a receipt they've posted that we haven't matched. If it's on the HDFC feed I'll find it in Bank Reconciliation and the corrected statement goes out same day.",
+        },
+      ],
+      done_when: [
+        "The statement foots and the closing equals the Outstanding screen figure.",
+        "The PDF is rendered with voucher-level detail + the ageing strip.",
+        "If dispatched, the send is logged with its template ID (the audit trail).",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Nykaa and Amazon ask for statements monthly — schedule them for the 1st.",
+            "Marketplace settlements net their commission — the statement shows gross invoice + the commission credit note so their team can tie it.",
+          ],
+        },
+      ],
+    },
+  },
+
+  // F1 — Cash Runway Scenarios. The founder's what-if: directional
+  // runway under explicit levers, never dressed up as a forecast.
+  {
+    slug: "cash-runway-scenarios",
+    name: "Cash Runway Scenarios",
+    description:
+      "What-if on your runway — base case from cash and trailing burn, then explicit levers: cut marketing, add hires (full CTC), change price, defer a payable batch. Directional answers to 'can I afford this?' — the 13-week cash flow stays the operational forecast.",
+    tags: ["Cash", "Runway", "FP&A", "Founder"],
+    practice: "fpa",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "levers", label: "Levers to model", required: false, accepts: "value", tally_resolved: "Marketing −20% / −50% · Hire +2 · Price +5% · Defer payables 15d" },
+      { slot_key: "horizon", label: "Horizon", required: false, accepts: "value", tally_resolved: "Next 6 months" },
+    ],
+    output_schema: [
+      {
+        key: "scenarios_workbook",
+        label: "Runway Scenarios Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "BASE CASE", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+            { name: "SCENARIOS", color_group: "green", order: 4, sheet_purpose: "primary_statement" },
+            { name: "LEVER DETAIL", color_group: "purple", order: 5, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 6, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+      { key: "recommendation_memo", label: "Founder's Recommendation Memo", type: "docx" },
+    ],
+    step_plan: [
+      { step_key: "pull", title: "Pulling cash balances + trailing 3-month burn", order: 1, kind: "tally_pull" },
+      { step_key: "base", title: "Computing the base case · runway = cash ÷ avg net burn", order: 2, kind: "compute" },
+      { step_key: "levers", title: "Modelling each lever · stated lags + full CTC loads", order: 3, kind: "compute" },
+      { step_key: "rank", title: "Ranking scenarios · runway delta vs base", order: 4, kind: "compute" },
+      { step_key: "memo", title: "Drafting the recommendation memo", order: 5, kind: "compose" },
+      { step_key: "render", title: "Rendering the workbook + memo", order: 6, kind: "render" },
+    ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-10",
+      use_when: [
+        "'Can I afford to hire two people?' / 'What if I cut marketing by half?' — decision questions about runway.",
+        "Before a spend commitment, a hire, or a price change — to see the runway delta first.",
+        "Monthly, as the founder's what-if companion to the 13-Week Cash Flow.",
+      ],
+      do_not_use_when: [
+        "The operational cash forecast — that's the 13-Week Cash Flow Projection (receivable-by-receivable).",
+        "Fundraise modelling (valuation, dilution, SAFE math) — out of scope.",
+        "Anything needing a probabilistic forecast — this skill is explicitly directional.",
+      ],
+      composes_with: ["13-Week Cash Flow Projection", "Multi-Bank Treasury Snapshot", "Monthly Payables Prioritisation"],
+      key_rules: [
+        "Runway = available cash ÷ average net burn over the trailing 3 months. Directional by design — one big collection or one missed marketplace settlement moves runway more than most levers, and the memo says so.",
+        "Every lever is a simple, stated delta with a stated lag: a marketing cut hits burn from next month; a hire hits from joining month at FULL CTC (employer PF and statutory load included, not take-home); a price change applies to projected billings with no elasticity assumed unless you give one.",
+        "Scenarios are independent unless explicitly combined — combined scenarios are computed and labelled separately, never silently stacked.",
+        "No probability language. Riko computes the arithmetic; the founder makes the call. 'Likely' and '70% chance' do not appear.",
+        "Every scenario states its inputs on the sheet — the founder should be able to re-derive any number with a calculator.",
+      ],
+      not_supported: [
+        "Statistical or ML forecasting — plain arithmetic on stated assumptions.",
+        "Fundraising / dilution modelling.",
+        "Hidden elasticity or growth assumptions — if it's not stated on the sheet, it's not in the number.",
+      ],
+      examples: [
+        {
+          user: "can I afford 2 hires at 12 lakh CTC each?",
+          riko: "Base: ₹86L cash ÷ ₹20.4L avg net burn = 4.2 months. Two hires at ₹12L CTC each add ₹2L/month from joining month → 3.8 months. If marketing also comes down 20% (−₹1.6L/month from next month), the combined case is 4.1 months. Directional — one Nykaa settlement (₹4.8L) shifts any of these by a week-plus.",
+        },
+        {
+          user: "what single lever buys the most runway?",
+          riko: "Deferring the non-MSME payable batch 15 days buys the most this quarter (+0.4 months one-time), but it's one-time and strains vendor terms. The durable lever is marketing −20%: +0.3 months every month. The memo ranks all five with the math shown.",
+        },
+      ],
+      done_when: [
+        "Base case + every requested lever + any combined case computed, with inputs stated per scenario.",
+        "Scenarios ranked by runway delta; the memo names a recommendation and its trade-off.",
+        "The founder picks a move or asks for a variant — the decision is logged on the job.",
+      ],
+      known_issues: [
+        "Trailing-3-month burn misreads businesses with strong seasonality — widen the window in the client note if needed.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "Marketplace settlements (Nykaa, Amazon) are lumpy — read runway with the treasury snapshot alongside.",
+            "Hiring loads: use ₹12L CTC ≈ ₹1L/month fully loaded as the default for mid-level roles.",
+          ],
+        },
+      ],
+    },
+  },
+
+  // S4 — CMA Data Preparation. The classic bank-borrowing workbook,
+  // validated against the standard six-statement format + Tandon MPBF.
+  {
+    slug: "cma-data-prep",
+    name: "CMA Data Preparation",
+    description:
+      "The bank's CMA workbook for a CC/OD renewal or enhancement — the standard six statements (limits, operating statement, balance-sheet analysis, comparative CA/CL, MPBF, fund flow) with projections that tie to your actuals. Indicative: your bank's format and sanction terms govern.",
+    tags: ["Banking", "CMA", "MPBF", "Renewal"],
+    practice: "banking",
+    tier: 1,
+    last_run: "—",
+    input_schema: [
+      { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
+      { slot_key: "facility", label: "Facility", required: true, accepts: "value", tally_resolved: "CC renewal · ₹2Cr limit · ICICI" },
+      { slot_key: "years", label: "Years covered", required: false, accepts: "value", tally_resolved: "FY24-25 + FY25-26 actuals · FY26-27 estimate · 2 projected" },
+    ],
+    output_schema: [
+      {
+        key: "cma_workbook",
+        label: "CMA Data Workbook",
+        type: "xlsx",
+        xlsx_template: {
+          tabs: [
+            { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+            { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+            { name: "FORM I LIMITS", color_group: "teal", order: 3, sheet_purpose: "supporting" },
+            { name: "FORM II OPERATING", color_group: "teal", order: 4, sheet_purpose: "primary_statement" },
+            { name: "FORM III BALANCE SHEET", color_group: "purple", order: 5, sheet_purpose: "primary_statement" },
+            { name: "FORM IV CA-CL", color_group: "purple", order: 6, sheet_purpose: "supporting" },
+            { name: "FORM V MPBF", color_group: "green", order: 7, sheet_purpose: "primary_statement" },
+            { name: "FORM VI FUND FLOW", color_group: "purple", order: 8, sheet_purpose: "supporting" },
+            { name: "ASSUMPTIONS", color_group: "amber", order: 9, sheet_purpose: "review_only" },
+          ],
+        },
+      },
+    ],
+    step_plan: [
+      { step_key: "pull", title: "Pulling 2 years of financials + current-year books", order: 1, kind: "tally_pull" },
+      { step_key: "operating", title: "Building Form II · operating statement + projections", order: 2, kind: "compute" },
+      { step_key: "bs", title: "Building Form III · balance-sheet analysis", order: 3, kind: "compute" },
+      { step_key: "cacl", title: "Building Form IV · comparative CA / CL + holding levels", order: 4, kind: "compute" },
+      { step_key: "mpbf", title: "Computing Form V · MPBF (Tandon method II)", order: 5, kind: "compute" },
+      { step_key: "fundflow", title: "Building Form VI · fund flow", order: 6, kind: "compute" },
+      { step_key: "render", title: "Rendering the CMA workbook", order: 7, kind: "render" },
+    ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-10",
+      use_when: [
+        "A CC/OD renewal or enhancement is due and the bank asks for CMA data (they ask by name).",
+        "A fresh working-capital facility application needs the standard projections workbook.",
+        "Sizing how much limit the books actually justify before you ask.",
+      ],
+      do_not_use_when: [
+        "The monthly stock statement / drawing power cycle after sanction — that's CC/OD Stock & Book-Debt Statement and Drawing Power Monitor.",
+        "Term-loan / DSCR appraisal — the Credit / Underwriting Pack covers ratio-based appraisal.",
+        "Promising eligibility — Riko proposes the working; the bank decides.",
+      ],
+      composes_with: ["CC/OD Stock & Book-Debt Statement", "ICICI Credit / Underwriting Pack", "Drawing Power Monitor"],
+      key_rules: [
+        "CMA data is the standard six-statement lender working: (I) particulars of existing + proposed limits, (II) operating statement — 2 years actuals, current-year estimate, projected years, (III) analysis of balance sheet, (IV) comparative current assets / current liabilities, (V) MPBF computation, (VI) fund flow.",
+        "MPBF per the Tandon framework: working-capital gap = current assets − current liabilities other than bank borrowings. Method I = 75% of the gap. Method II (the commonly applied basis) = borrower margin of 25% of TOTAL current assets — i.e. MPBF = 75% of current assets − other current liabilities. The workbook shows both, labels Method II as the operative one.",
+        "Projections must tie to the past: growth, margins, and holding levels (debtor days, stock days, creditor days) consistent with the actuals — a banker reads the breaks first. Any break carries a stated reason on the sheet.",
+        "The current-asset build-up is what justifies the limit: the projected CA/CL levels must support the facility being asked, or the ask gets cut to what MPBF supports.",
+        "Indicative throughout: every bank has its own CMA template and margin norms — the bank's format and the sanction letter govern. Riko produces the standard working, clearly labelled.",
+      ],
+      not_supported: [
+        "Bank-specific template replication — the standard six-statement working only.",
+        "Sanction or eligibility promises — the lender decides.",
+        "Audited-financials substitution — the CMA cites your books; the bank may ask for audited figures alongside.",
+      ],
+      examples: [
+        {
+          user: "prepare CMA data for the CC renewal",
+          riko: "Six statements built from FY24-25 + FY25-26 actuals and the FY26-27 estimate. MPBF under method II works out to ₹1.71Cr against the ₹2Cr ask — the ₹29L gap traces to creditor days lengthening (38 → 51), which cuts the working-capital gap. Either justify the creditor build-up or trim the ask; the sheet shows both paths.",
+        },
+        {
+          user: "why is method II lower than method I?",
+          riko: "Method I makes you margin 25% of the GAP; method II makes you margin 25% of TOTAL current assets — a bigger number, so the bank finances less. Banks apply method II precisely because it's stricter. Both are on Form V with the arithmetic shown.",
+        },
+      ],
+      done_when: [
+        "All six statements render and internally tie (Form III closes, Form VI foots).",
+        "MPBF is computed both ways with Method II operative, against the ask.",
+        "Projections tie to actuals or carry stated reasons for the breaks; the indicative label is on every sheet.",
+      ],
+      known_issues: [
+        "Banks differ on margin norms and on netting creditors — confirm against the sanction letter / the bank's CMA template before submission.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "ICICI CC ₹2Cr renewal due Aug 2026 — start the CMA 6 weeks ahead.",
+            "Negative EBITDA this FY: expect the RM to lean on the buyer-backed receivables story from the credit pack alongside the CMA.",
+          ],
+        },
+      ],
+    },
+  },
+
   // Top Customer Health Scan — Sketch C ship-first procedure. Monthly
   // cadence. Ranks the top-N customers by revenue over a lookback
   // window, computes churn risk + LTV opportunity per customer, and
@@ -2862,6 +3333,153 @@ export const PROCEDURES: Procedure[] = [
    ─────────────────────────────────────────────────────────── */
 
 export const JOBS: Job[] = [
+  // ─── Build slice 1 — seed jobs for the five new skills ───
+  {
+    id: "job-close-seed",
+    procedure_slug: "month-end-close",
+    procedure_name: "Month-End Close Checklist",
+    client_name: "Bandra Soap",
+    period: "May 2026",
+    status: "ready_for_review",
+    age: "2h ago",
+    triggered_by: "schedule",
+    preview: "9 of 12 items green · 3 exceptions assigned · T+5 target Friday, on track.",
+    deliverables: [
+      { key: "close_pack", label: "Month-End Close Pack", filename: "Bandra-Soap-Close-Pack-May-2026.xlsx", type: "xlsx", size_kb: 88 },
+    ],
+    summary_paragraph:
+      "May close is 9 of 12 green. All four bank recs tie except ICICI (₹1.2L unexplained credit, owner: Priya), the May depreciation JE is drafted awaiting approval, and the GSTR-1 register shows a ₹40K credit-note gap vs books. Statutory anchors ahead: TDS deposited on the 6th ✓, GSTR-1 due the 11th, PF/ESI the 15th, GSTR-3B the 20th. Lock target is T+5 (Friday) — achievable if the ICICI item resolves by Wednesday.",
+    key_results: [
+      { label: "Close status", value: "9 / 12 green" },
+      { label: "Banks reconciled", value: "3 / 4" },
+      { label: "Open exceptions", value: "3 · owners assigned" },
+      { label: "Lock target", value: "T+5 · on track" },
+    ],
+    assumptions: [
+      "Statutory dates per the monthly calendar: TDS 7th · GSTR-1 11th · PF/ESI 15th · GSTR-3B 20th (monthly filer).",
+      "T+5 is the firm's own SLA, tracked as a commitment, not law.",
+      "An item is green only when its tie-out is green — not when marked done.",
+    ],
+    locked: false,
+    steps: [],
+  },
+  {
+    id: "job-ca-signoff-seed",
+    procedure_slug: "ca-review-signoff",
+    procedure_name: "CA Review & Sign-off",
+    client_name: "Bandra Soap",
+    period: "May 2026",
+    status: "ready_for_review",
+    age: "1h ago",
+    triggered_by: "user",
+    preview: "GSTR-3B pack reviewed · 12 figures traced, 1 observation resolved · UDIN field awaits the CA.",
+    deliverables: [
+      { key: "review_note", label: "CA Review Note & Sign-off", filename: "Bandra-Soap-CA-Review-Note-GSTR3B-May-2026.docx", type: "docx", size_kb: 42 },
+    ],
+    summary_paragraph:
+      "Review of the May GSTR-3B Summary Pack for NXTLVL & Associates. 12 key figures traced to source; 11 tie cleanly. The ITC claimed (₹4.61L) ran ₹6,200 above the 2B-eligible figure — resolved as management-explained (an RCM entry, voucher linked). The review note is final with the sign-off block; the UDIN is generated by the CA on the ICAI portal (18 digits, within 60 days of signing) and logged here once provided.",
+    key_results: [
+      { label: "Figures traced", value: "12 / 12" },
+      { label: "Observations", value: "1 · resolved" },
+      { label: "Qualifications", value: "0" },
+      { label: "UDIN", value: "Awaiting CA" },
+    ],
+    assumptions: [
+      "Riko drafts the facts layer only — opinion and qualification wording stay with the CA.",
+      "The UDIN is never generated by Riko; the CA creates it on udin.icai.org and we log it.",
+      "Maker ≠ checker: the pack's preparer is not its reviewer.",
+    ],
+    locked: false,
+    steps: [],
+  },
+  {
+    id: "job-stmt-seed",
+    procedure_slug: "customer-statement",
+    procedure_name: "Customer Statement of Account",
+    client_name: "Bandra Soap",
+    period: "Apr–Jun 2026",
+    status: "ready_for_review",
+    age: "30m ago",
+    triggered_by: "user",
+    preview: "Nykaa statement · closing ₹5.33L matches Outstanding · ageing attached · WhatsApp-ready.",
+    deliverables: [
+      { key: "statement_pdf", label: "Statement of Account (PDF)", filename: "Nykaa-Statement-Apr-Jun-2026.pdf", type: "pdf", size_kb: 64 },
+    ],
+    summary_paragraph:
+      "Statement for Nykaa E-Retail, 1 Apr – 10 Jun 2026: opening ₹3.86L, 6 invoices and 4 receipts since, closing ₹5.33L — foots and matches the Outstanding screen. Ageing: ₹4.80L under 30 days, ₹53K in 31-60. Balances are per our books as of the last sync; the statement invites Nykaa to flag mismatches. Covering WhatsApp goes via the approved 'statement attached' template.",
+    key_results: [
+      { label: "Closing balance", value: "₹5.33L" },
+      { label: "Ties to Outstanding", value: "Yes ✓" },
+      { label: "Entries", value: "6 inv · 4 rcpt" },
+      { label: "90+ days", value: "₹0" },
+    ],
+    assumptions: [
+      "Statement of facts, neutral tone — the ask lives in the covering template-bound message.",
+      "Closing must equal the Outstanding figure or the statement doesn't go out.",
+      "No interest lines — contract terms don't define any.",
+    ],
+    locked: false,
+    steps: [],
+  },
+  {
+    id: "job-runway-seed",
+    procedure_slug: "cash-runway-scenarios",
+    procedure_name: "Cash Runway Scenarios",
+    client_name: "Bandra Soap",
+    period: "Jun–Nov 2026",
+    status: "ready_for_review",
+    age: "1h ago",
+    triggered_by: "user",
+    preview: "Base 4.2 months · best durable lever: marketing −20% → 4.5 · 2 hires → 3.8.",
+    deliverables: [
+      { key: "scenarios_workbook", label: "Runway Scenarios Workbook", filename: "Bandra-Soap-Runway-Scenarios-Jun-2026.xlsx", type: "xlsx", size_kb: 74 },
+      { key: "recommendation_memo", label: "Founder's Recommendation Memo", filename: "Bandra-Soap-Runway-Memo-Jun-2026.docx", type: "docx", size_kb: 38 },
+    ],
+    summary_paragraph:
+      "Base case: ₹86L available cash against ₹20.4L average net burn (trailing 3 months) = 4.2 months. Levers: marketing −20% adds 0.3 months durably; two hires at ₹12L CTC each (fully loaded, from joining month) cost 0.4 months; price +5% on projected billings adds 0.3 with no elasticity assumed; deferring the non-MSME payable batch buys 0.4 one-time. Directional, not a forecast — one Nykaa settlement moves any case by a week-plus. The memo recommends the marketing trim now and the hires after the ICICI renewal.",
+    key_results: [
+      { label: "Base runway", value: "4.2 months" },
+      { label: "Best durable lever", value: "Mktg −20% · +0.3mo" },
+      { label: "2 hires (₹12L CTC)", value: "3.8 months" },
+      { label: "Combined case", value: "4.1 months" },
+    ],
+    assumptions: [
+      "Runway = cash ÷ trailing-3-month average net burn — directional by design.",
+      "Hire cost is full CTC including employer PF / statutory load, from joining month.",
+      "Scenarios independent unless combined; the combined case is labelled separately.",
+    ],
+    locked: false,
+    steps: [],
+  },
+  {
+    id: "job-cma-seed",
+    procedure_slug: "cma-data-prep",
+    procedure_name: "CMA Data Preparation",
+    client_name: "Bandra Soap",
+    period: "FY24-25 → FY28-29",
+    status: "ready_for_review",
+    age: "3h ago",
+    triggered_by: "user",
+    preview: "Six statements built · MPBF (method II) ₹1.71Cr vs ₹2Cr ask · creditor-days break flagged.",
+    deliverables: [
+      { key: "cma_workbook", label: "CMA Data Workbook", filename: "Bandra-Soap-CMA-Data-FY26-27.xlsx", type: "xlsx", size_kb: 132 },
+    ],
+    summary_paragraph:
+      "CMA workbook for the ICICI CC renewal (₹2Cr): two years of actuals, the FY26-27 estimate, and two projected years across the six statements. MPBF under Tandon method II computes to ₹1.71Cr against the ₹2Cr ask — the ₹29L gap traces to creditor days lengthening from 38 to 51, which shrinks the working-capital gap the bank finances. Either the creditor build-up gets a stated justification or the ask trims. Indicative throughout: ICICI's CMA template and the sanction letter govern.",
+    key_results: [
+      { label: "MPBF · method II", value: "₹1.71Cr" },
+      { label: "Facility ask", value: "₹2.00Cr" },
+      { label: "Gap", value: "−₹29L" },
+      { label: "Projection breaks", value: "1 · creditor days" },
+    ],
+    assumptions: [
+      "Standard six-statement CMA working; Method II operative (margin = 25% of total current assets).",
+      "Projections tie to actuals except the flagged creditor-days break.",
+      "Indicative — the bank's format and margin norms govern.",
+    ],
+    locked: false,
+    steps: [],
+  },
   // ─── BANKING & CREDIT (ICICI demo) — ready deliverables ───
   {
     id: "job-icici-stmt-seed",

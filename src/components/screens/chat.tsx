@@ -266,6 +266,12 @@ const IMPERATIVE_RX =
   /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare)\b/i;
 
 const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
+  // Build slice 1 — five validated skills (checked early; specific phrases).
+  { slug: "month-end-close", rx: /month.?end.*close|close.*(the\s+)?books|close.*checklist|ready.*to.*close/i },
+  { slug: "ca-review-signoff", rx: /ca.*(review|sign.?off)|sign.?off.*(note|pack|review)|review.*and.*sign|udin/i },
+  { slug: "customer-statement", rx: /statement.*of.*account|customer.*statement|party.*statement|ledger.*statement|statement.*(for|of)\s+\w/i },
+  { slug: "cash-runway-scenarios", rx: /runway.*scenario|cash.*scenario|scenario.*(runway|cash)|afford.*(hire|hiring)|what.?if.*(hire|marketing|runway)/i },
+  { slug: "cma-data-prep", rx: /cma.*(data|report|prep)|prepare.*cma|credit.*monitoring.*arrangement|mpbf/i },
   // Founder + customer-health (must match before broader patterns).
   // These cover Today's primary suggestions — failing to match here
   // was the "doesn't go beyond a certain point" mobile bug.

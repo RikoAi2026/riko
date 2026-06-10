@@ -298,6 +298,31 @@ const PAUSE_QUESTIONS: Record<string, string> = {
    stating what was assumed before showing the numbers.
    Borrowed from rillet.com/product/aura-ai output structure. */
 const PROCEDURE_ASSUMPTIONS: Record<string, string[]> = {
+  "month-end-close": [
+    "I built the calendar backwards from the statutory anchors — TDS 7th, GSTR-1 11th, PF/ESI 15th, GSTR-3B 20th — and treated your T+5 target as the firm's own SLA, not law.",
+    "An item shows green only when its tie-out is green (bank rec zero/explained, control = sub-ledger, registers = books) — not when someone marked it done.",
+    "I don't post JEs or lock the period — those stay human actions; I track and chase.",
+  ],
+  "ca-review-signoff": [
+    "I drafted the facts layer only — what traced, what tied, what didn't. Opinion and qualification wording stay with the CA.",
+    "The UDIN field is blank by design: the CA generates it on udin.icai.org (18 digits, within 60 days of signing) and I log what they bring back. I never create one.",
+    "Maker ≠ checker: I checked that the pack's preparer is not its reviewer.",
+  ],
+  "customer-statement": [
+    "Balances are per OUR books as of the last Tally sync — the statement says so and invites the party to flag mismatches.",
+    "I verified the statement foots and the closing equals the Outstanding screen figure before rendering; if they disagreed I would have stopped.",
+    "Neutral facts only — no interest lines (your terms don't define any) and no demand language; the covering message uses an approved template.",
+  ],
+  "cash-runway-scenarios": [
+    "Runway = available cash ÷ average net burn over the trailing 3 months — directional, not a forecast; one large settlement moves it by a week-plus.",
+    "Hires are costed at full CTC (employer PF + statutory load) from joining month, not take-home.",
+    "Scenarios are independent unless you asked me to combine them; the combined case is labelled separately.",
+  ],
+  "cma-data-prep": [
+    "I used the standard six-statement CMA working with Tandon method II operative (borrower margin = 25% of total current assets); method I is shown alongside.",
+    "Projections tie to your actuals except the creditor-days break, which is flagged with its reason on the sheet.",
+    "Indicative throughout — your bank's CMA template and the sanction letter govern.",
+  ],
   "monthly-mis": [
     "I treated all ledgers under primary_group = 'Direct Expenses' as COGS for the GM calculation.",
     "I excluded 7 cancelled vouchers.",

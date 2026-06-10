@@ -12,6 +12,7 @@ export type Role =
   | "sales"
   | "field-sales"
   | "viewer"
+  | "ca"
   | "icici-rm";
 
 export type Permission =
@@ -65,6 +66,9 @@ import type { EntryType } from "./data";
 export const ENTRY_MATRIX: Record<Role, Partial<Record<EntryType, EntryActionSet>>> = {
   // ICICI RM is a banking-side viewer — no voucher actions on the client's books.
   "icici-rm": {},
+  // The CA is the external reviewer — they review + sign, they don't act
+  // on the client's voucher chain (maker ≠ checker stays the client's).
+  ca: {},
   admin: {
     // Full DAP on all 20 voucher types — override capability for compliance.
     sales: ["draft", "approve", "post"],
@@ -415,6 +419,25 @@ export const ROLES: Record<Role, {
     ],
     homeTab: "today",
   },
+  ca: {
+    name: "CA / Practice",
+    description: "External chartered accountant. Reviews packs, records observations, signs (UDIN logged) — and sees the practice across clients. Read-only on client entries.",
+    color: "#0F766E",
+    badgeColor: "#0D9488",
+    icon: "✍️",
+    permissions: [
+      "dashboard.view", "dashboard.finance",
+      "chat.full",
+      "items.view",
+      "outstanding.receivables", "outstanding.payables",
+      "reports.financial", "reports.statutory",
+      "sales.view",
+      "gst.view",
+      "clients.view",
+      "entries.view",
+    ],
+    homeTab: "clients",
+  },
   "icici-rm": {
     name: "ICICI RM",
     description: "Relationship Manager view — credit pack generator + portfolio early-warning. Banking-side; read-only on the client's books.",
@@ -435,6 +458,7 @@ export const ROLE_LIST: Role[] = [
   "sales",
   "field-sales",
   "viewer",
+  "ca",
   "icici-rm",
 ];
 

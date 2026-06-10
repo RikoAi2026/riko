@@ -520,6 +520,274 @@ const POST_TO_TALLY_FLOW: FlowNode[] = [
   { id: "E", kind: "event", label: "Posted (or staged) · audit-logged" },
 ];
 
+/* ── Build slice 1 — five validated skills (NEW_SKILLS_VALIDATION.md) ── */
+
+const MONTH_END_CLOSE_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Close kicks off", sub: "period ended · T+N clock starts" },
+  {
+    id: "P1",
+    kind: "riko",
+    label: "Pull close status",
+    sub: "banks · sub-ledgers · registers · recurring JEs",
+  },
+  {
+    id: "P2",
+    kind: "riko",
+    label: "Build the close calendar",
+    sub: "backwards from TDS 7th · GSTR-1 11th · PF/ESI 15th · 3B 20th",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "All reconciliations tied?",
+    sub: "bank recs zero/explained · AR/AP control = sub-ledger",
+    pass: "All green",
+    branches: [
+      {
+        label: "Open item",
+        nodes: [
+          { id: "H1", kind: "human", label: "Assign an owner + date", sub: "exception tracked on the board" },
+        ],
+        rejoinsAt: "Check recurring JEs",
+      },
+    ],
+  },
+  {
+    id: "P3",
+    kind: "riko",
+    label: "Check recurring JEs",
+    sub: "depreciation · prepaids · provisions — drafts routed for approval",
+  },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "GST registers = books?",
+    pass: "Tied",
+    branches: [
+      {
+        label: "Gap found",
+        nodes: [
+          {
+            id: "H2",
+            kind: "stop",
+            label: "Hold the close on this area",
+            sub: "fix the tie-out — never file off untied registers",
+          },
+        ],
+        rejoinsAt: "Area sign-offs",
+      },
+    ],
+  },
+  {
+    id: "H3",
+    kind: "human",
+    label: "Area sign-offs",
+    sub: "maker ≠ checker — preparer can't sign their own area",
+  },
+  {
+    id: "E1",
+    kind: "external",
+    label: "You lock the period in Tally",
+    sub: "post-lock fixes go through a fresh JE, never an edit",
+  },
+  { id: "P4", kind: "riko", label: "Render the close pack", sub: "calendar · status · exceptions · sign-offs" },
+  { id: "End", kind: "event", label: "Closed · MIS out" },
+];
+
+const CA_REVIEW_SIGNOFF_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Pack ready for review", sub: "GSTR-3B / TDS / MIS — any Riko deliverable" },
+  {
+    id: "P1",
+    kind: "riko",
+    label: "Load the pack + its assumptions",
+    sub: "what the preparer claimed, stated up front",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Every key figure traces to source?",
+    pass: "All trace",
+    branches: [
+      {
+        label: "Break found",
+        nodes: [
+          { id: "H1", kind: "human", label: "Query to the preparer", sub: "evidence requested · logged" },
+        ],
+        rejoinsAt: "Draft observations",
+      },
+    ],
+  },
+  { id: "P2", kind: "riko", label: "Draft observations", sub: "facts layer only — opinion stays with the CA" },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "Observations resolved?",
+    pass: "Resolved / explained",
+    branches: [
+      {
+        label: "Unresolved",
+        nodes: [
+          { id: "P3", kind: "riko", label: "Carry as qualification", sub: "into the note — no silent drops" },
+        ],
+        rejoinsAt: "CA signs the note",
+      },
+    ],
+  },
+  {
+    id: "H2",
+    kind: "human",
+    label: "CA signs the note",
+    sub: "maker ≠ checker — the pack's preparer can't be its reviewer",
+  },
+  {
+    id: "E1",
+    kind: "external",
+    label: "CA generates the UDIN on udin.icai.org",
+    sub: "18 digits · at signing or within 60 days · Riko never creates one",
+  },
+  { id: "P4", kind: "riko", label: "Log sign-off + UDIN", sub: "the firm's sign-off register" },
+  { id: "End", kind: "event", label: "Signed + logged" },
+];
+
+const CUSTOMER_STATEMENT_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Party asks for their statement" },
+  {
+    id: "P1",
+    kind: "riko",
+    label: "Pull the party ledger",
+    sub: "opening balance · invoices · receipts · CN/DN with voucher numbers",
+  },
+  { id: "P2", kind: "riko", label: "Tie + compute the running balance", sub: "opening + Dr − Cr = closing" },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Closing = the Outstanding screen figure?",
+    pass: "Matches",
+    branches: [
+      {
+        label: "Mismatch",
+        nodes: [
+          {
+            id: "H1",
+            kind: "stop",
+            label: "Don't send a wrong statement",
+            sub: "reconcile first (Bank Recon / ledger fix), then re-run",
+          },
+        ],
+      },
+    ],
+  },
+  { id: "P3", kind: "riko", label: "Render the PDF", sub: "voucher-level detail + the ageing strip" },
+  {
+    id: "H2",
+    kind: "human",
+    label: "You review + send",
+    sub: "covering message is template-bound (WhatsApp/SMS rules)",
+  },
+  { id: "End", kind: "event", label: "Sent + logged", sub: "template ID on the audit trail" },
+];
+
+const CASH_RUNWAY_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Founder asks a what-if", sub: "'can I afford…?'" },
+  { id: "P1", kind: "riko", label: "Pull cash + trailing burn", sub: "all banks · 3-month average net burn" },
+  { id: "P2", kind: "riko", label: "Compute the base case", sub: "runway = cash ÷ avg net burn · directional" },
+  {
+    id: "P3",
+    kind: "riko",
+    label: "Model each lever",
+    sub: "stated deltas + lags · hires at full CTC load",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Combine levers?",
+    pass: "Single levers",
+    branches: [
+      {
+        label: "Combine",
+        nodes: [
+          { id: "P4", kind: "riko", label: "Compute the combined case", sub: "labelled separately — never silently stacked" },
+        ],
+        rejoinsAt: "Rank + recommend",
+      },
+    ],
+  },
+  { id: "P5", kind: "riko", label: "Rank + recommend", sub: "runway delta vs base · inputs shown per scenario" },
+  { id: "H1", kind: "human", label: "Founder picks the move", sub: "Riko computes · you decide" },
+  { id: "End", kind: "event", label: "Decision logged" },
+];
+
+const CMA_DATA_FLOW: FlowNode[] = [
+  { id: "S", kind: "event", label: "Renewal / enhancement ask", sub: "bank requests CMA data" },
+  {
+    id: "P1",
+    kind: "riko",
+    label: "Pull the financials",
+    sub: "2 yrs actuals · current estimate · projection inputs",
+  },
+  { id: "P2", kind: "riko", label: "Form II · operating statement", sub: "actuals → estimate → projections" },
+  {
+    id: "P3",
+    kind: "riko",
+    label: "Forms III + IV · balance sheet + CA/CL",
+    sub: "holding levels: debtor · stock · creditor days",
+  },
+  {
+    id: "G1",
+    kind: "gate",
+    label: "Projections tie to actuals?",
+    pass: "Consistent",
+    branches: [
+      {
+        label: "Break",
+        nodes: [
+          {
+            id: "H1",
+            kind: "human",
+            label: "Justify or revise",
+            sub: "a banker reads the breaks first — state the reason on the sheet",
+          },
+        ],
+        rejoinsAt: "Form V · MPBF",
+      },
+    ],
+  },
+  {
+    id: "P4",
+    kind: "riko",
+    label: "Form V · MPBF",
+    sub: "Tandon method II · margin = 25% of total current assets",
+  },
+  {
+    id: "G2",
+    kind: "gate",
+    label: "MPBF ≥ the ask?",
+    pass: "Supports it",
+    branches: [
+      {
+        label: "Falls short",
+        nodes: [
+          {
+            id: "H2",
+            kind: "human",
+            label: "Trim the ask or justify the build-up",
+            sub: "the bank will cut to what MPBF supports",
+          },
+        ],
+        rejoinsAt: "Form VI + render",
+      },
+    ],
+  },
+  { id: "P5", kind: "riko", label: "Form VI + render", sub: "fund flow · the six-statement workbook" },
+  {
+    id: "E1",
+    kind: "external",
+    label: "You submit to the bank",
+    sub: "indicative — their format + sanction terms govern",
+  },
+  { id: "End", kind: "event", label: "Submitted" },
+];
+
 export const SKILL_FLOWS: Record<string, FlowNode[]> = {
   "gstr-1-outward-prep": GSTR_1_FLOW,
   "gstr-2b-recon": GSTR_2B_FLOW,
@@ -528,6 +796,11 @@ export const SKILL_FLOWS: Record<string, FlowNode[]> = {
   "batch-form-16a": FORM_16A_FLOW,
   "tds-working": TDS_WORKING_FLOW,
   "post-to-tally": POST_TO_TALLY_FLOW,
+  "month-end-close": MONTH_END_CLOSE_FLOW,
+  "ca-review-signoff": CA_REVIEW_SIGNOFF_FLOW,
+  "customer-statement": CUSTOMER_STATEMENT_FLOW,
+  "cash-runway-scenarios": CASH_RUNWAY_FLOW,
+  "cma-data-prep": CMA_DATA_FLOW,
 };
 
 /** The process map for a skill slug, or undefined if it has none (falls back to the linear step list). */
