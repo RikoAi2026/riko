@@ -4619,10 +4619,11 @@ function InputBar({
       )}
 
       <div
-        className="flex items-center gap-2 rounded-2xl px-2.5 py-2"
+        className="riko-composer flex items-center gap-2 rounded-2xl px-2.5 py-2"
         style={{
           background: "var(--bg-surface)",
           border: "1px solid var(--border)",
+          transition: "border-color .15s, box-shadow .15s",
         }}
       >
         {/* "+" add-source menu (only shown if onSendFile is wired in).
@@ -5534,8 +5535,8 @@ export function ChatScreen({
                 <RikoMark size={72} mode="idle" />
               </div>
               <h2
-                className="text-xl md:text-2xl font-bold mb-1"
-                style={{ color: "var(--text-1)" }}
+                className="font-serif-accent text-2xl md:text-[28px] mb-1"
+                style={{ color: "var(--text-1)", letterSpacing: "-0.01em" }}
               >
                 Kya jaanna hai?
               </h2>

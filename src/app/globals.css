@@ -179,3 +179,36 @@ select:focus-visible {
   background: #fde68a;
   color: #111827;
 }
+
+/* ── Brand polish — patterns from the marketing design system ────
+   (Riko Homepage v2 / Brand Manual: green focus ring on the
+   composer, the pulsing "connected" dot.) */
+.riko-composer:focus-within {
+  border-color: var(--green) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 14%, transparent);
+}
+.riko-composer input:focus-visible {
+  box-shadow: none; /* the wrapper carries the ring */
+}
+.riko-live-dot {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.riko-live-dot::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: var(--green);
+  opacity: 0.3;
+  animation: riko-pulse 2s infinite;
+}
+@keyframes riko-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.3; }
+  50% { transform: scale(1.7); opacity: 0; }
+}

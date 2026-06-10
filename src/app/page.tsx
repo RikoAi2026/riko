@@ -188,6 +188,19 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {/* Connected status — the marketing system's pulsing live dot,
+                carrying the honesty line: connected, and read-only. */}
+            <span
+              className="hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+              style={{
+                background: "color-mix(in srgb, var(--green) 8%, transparent)",
+                color: "var(--green)",
+                border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
+              }}
+            >
+              <span className="riko-live-dot" />
+              Tally · read-only
+            </span>
             <span
               className="hidden lg:inline rounded-md px-2 py-0.5 text-[10px] font-semibold"
               style={{ background: "var(--bg-surface)", color: "var(--text-3)", border: "1px solid var(--border)" }}

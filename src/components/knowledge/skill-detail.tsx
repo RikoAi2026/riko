@@ -512,7 +512,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                       </p>
 
                       {/* The 9 sections (Description is shown in the lead above) */}
-                      {SKILL_SECTIONS.filter((meta) => meta.key !== "description").map((meta) => {
+                      {SKILL_SECTIONS.filter((meta) => meta.key !== "description").map((meta, si) => {
                         const Icon = SECTION_ICONS[meta.icon] ?? FileText;
                         // Single edit button for single-list sections.
                         const singleEditField =
@@ -531,6 +531,11 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                           <section key={meta.key}>
                             <div className="flex items-center justify-between gap-2 mb-2">
                               <div className="flex items-center gap-2">
+                                {/* Editorial section number — the marketing
+                                    system's "01 /" eyebrow grammar. */}
+                                <span className="font-label text-[10px] font-bold" style={{ color: "var(--text-4)" }}>
+                                  {String(si + 1).padStart(2, "0")} /
+                                </span>
                                 <Icon size={15} style={{ color: accent }} />
                                 <h3 className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>{meta.title}</h3>
                               </div>

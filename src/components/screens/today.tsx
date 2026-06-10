@@ -183,14 +183,18 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
       {/* ─── 1. Morning greeting + cash position ─── */}
       <header className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: "var(--text-4)" }}>
+          <p className="font-label text-[10px] font-bold mb-1" style={{ color: "var(--text-4)" }}>
             Today · {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
           </p>
           <h1
             className="text-[22px] font-bold leading-tight"
             style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
           >
-            {greeting}.
+            {/* The brand's serif-italic accent (Instrument Serif, green) —
+                the marketing system's signature moment, on the greeting. */}
+            <span className="font-serif-accent" style={{ color: "var(--green)" }}>
+              {greeting}.
+            </span>
             <span style={{ color: "var(--text-3)" }}> Here&apos;s where {COMPANY.shortName} stands.</span>
           </h1>
           <p className="text-[12.5px] mt-1.5" style={{ color: "var(--text-3)" }}>
