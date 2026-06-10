@@ -110,6 +110,17 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
   // (no backing Procedure) degrade gracefully to a chat launch.
   const handleRun = (slug: string) => {
     setOpenSlug(null);
+    // Post to Tally is a runnable BATCH in chat (group by type →
+    // pre-flight → stage to the Entries queue), not a deliverable-
+    // producing Job. Route it to the ChatPostToTally widget.
+    if (slug === "post-to-tally") {
+      window.dispatchEvent(
+        new CustomEvent("riko:ask-riko", {
+          detail: "post the approved vouchers to Tally",
+        }),
+      );
+      return;
+    }
     if (getProcedure(slug)) {
       onStartProcedure(slug);
       return;

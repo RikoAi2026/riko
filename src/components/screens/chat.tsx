@@ -32,6 +32,7 @@ import {
   ChatEntryLaunch,
   type ChatVoucherSpec,
 } from "@/components/ui/chat-entry-launch";
+import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
 import {
   Send,
   ChevronRight,
@@ -187,6 +188,9 @@ export type Intent =
   // Voucher creation — "create a sales invoice", "record a payment".
   // Carries a `voucherSpec` (core 6 type) → renders ChatEntryLaunch.
   | "create-voucher"
+  // Post to Tally — "post the approved vouchers to Tally". Renders the
+  // ChatPostToTally batch (group by type → pre-flight → stage to queue).
+  | "post-to-tally"
   // Working-capital / lending nudge — renders ChatFinancingFlow.
   | "financing"
   | "unknown";
@@ -408,6 +412,19 @@ function classifyVoucherIntent(text: string): ChatVoucherSpec | null {
   // Generic "create an entry / new voucher" with no type → show picker.
   if (/\b(entry|voucher)\b/.test(q)) return { type: null, party };
   return null;
+}
+
+/* Post to Tally — the runnable write-back batch. "post the approved
+   vouchers to Tally", "stage the pending vouchers", "run post to tally".
+   Needs a batch/Tally cue so a single-voucher draft ("post a receipt
+   from Nykaa") stays a draft and isn't swallowed here. Checked BEFORE
+   classifyVoucherIntent in the send handler (both lead with "post"). */
+function isPostBatchIntent(text: string): boolean {
+  const q = text.toLowerCase().trim();
+  if (!q) return false;
+  if (/^run\s+post\s+to\s+tally\b/.test(q)) return true;
+  if (!/\b(post|stage|write[-\s]?back|push)\b/.test(q)) return false;
+  return /to\s+tally|approved.*voucher|pending.*voucher|all.*voucher|voucher.*to\s+tally|write[-\s]?back\b/.test(q);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -3026,6 +3043,8 @@ const EXCHANGE_RENDERERS: Record<
   "run-procedure": () => null as unknown as JSX.Element,
   // Likewise special-cased — renders ChatEntryLaunch from voucherSpec.
   "create-voucher": () => null as unknown as JSX.Element,
+  // Special-cased in the render loop — renders ChatPostToTally.
+  "post-to-tally": () => null as unknown as JSX.Element,
   // Special-cased in the render loop — renders ChatFinancingFlow.
   financing: () => null as unknown as JSX.Element,
   unknown: ExchangeUnknown,
@@ -3112,6 +3131,8 @@ const INTENT_REASONING: Record<Intent, string> = {
     "Matched the request to a Library skill. Resolving period boundaries, pulling source ledgers from Tally, and queueing the deliverable build.",
   "create-voucher":
     "Matched the request to a Tally voucher type. Asking the per-type questions needed to post correctly, then drafting a balanced Dr/Cr for your review.",
+  "post-to-tally":
+    "Gathering the approved, unposted vouchers. Grouping by type, checking masters exist, stamping each with a unique REMOTEID, and pre-flighting Dr = Cr before staging.",
   financing:
     "Spotted a working-capital gap. Sizing the receivable, computing an indicative advance from your own books, and matching it to a buyer-backed instrument.",
   unknown:
@@ -3144,6 +3165,7 @@ const INTENT_LABELS: Record<Intent, string> = {
   "upload-batch-inventory": "Inventory batch drafted",
   "run-procedure": "Skill run",
   "create-voucher": "Voucher draft",
+  "post-to-tally": "Post to Tally",
   financing: "Financing",
   "cash-flow": "Cash flow forecast",
   runway: "Runway",
@@ -3968,6 +3990,8 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
   "run-procedure": () => <RunProcedureResultPane />,
   // Voucher creation renders inline (ChatEntryLaunch); no canvas pane.
   "create-voucher": () => null as unknown as JSX.Element,
+  // Post to Tally renders inline (ChatPostToTally); no canvas pane.
+  "post-to-tally": () => null as unknown as JSX.Element,
   financing: () => null as unknown as JSX.Element,
   unknown: () => (
     <div
@@ -5114,6 +5138,10 @@ export function ChatScreen({
       // confirm → draft → done flow, so the handoff is quick.
       case "create-voucher":
         return 500;
+      // Post to Tally — the ChatPostToTally batch animates its own
+      // review → staging → done, so the handoff is quick.
+      case "post-to-tally":
+        return 500;
       case "financing":
         return 400;
       default:
@@ -5196,6 +5224,37 @@ export function ChatScreen({
           },
         ]);
       }, delayFor("run-procedure"));
+      return;
+    }
+
+    // Post-to-Tally gate — "post the approved vouchers to Tally" → the
+    // runnable ChatPostToTally batch (group by type → pre-flight → stage
+    // to the Entries queue). Runs BEFORE the voucher-creation gate because
+    // both lead with "post"; this needs a batch/Tally cue so a single
+    // voucher draft ("post a receipt from Nykaa") still routes to drafting.
+    if (isPostBatchIntent(text)) {
+      const uId = nextId("u");
+      const aId = nextId("a");
+      setMessages((prev) => [
+        ...prev,
+        { id: uId, role: "user", text, intent: "post-to-tally" },
+      ]);
+      setInput("");
+      const startedAt = performance.now();
+      setThinkingStartedAt(Date.now());
+      window.setTimeout(() => {
+        const elapsed = Math.round(performance.now() - startedAt);
+        setThinkingStartedAt(null);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: aId,
+            role: "assistant",
+            intent: "post-to-tally",
+            thinkingDurationMs: elapsed,
+          },
+        ]);
+      }, delayFor("post-to-tally"));
       return;
     }
 
@@ -5375,6 +5434,7 @@ export function ChatScreen({
     currentIntent !== "unknown" &&
     currentIntent !== "run-procedure" &&
     currentIntent !== "create-voucher" &&
+    currentIntent !== "post-to-tally" &&
     currentIntent !== "financing" &&
     !!RESULT_RENDERERS[currentIntent];
   const [canvasDismissed, setCanvasDismissed] = useState(false);
@@ -5388,6 +5448,7 @@ export function ChatScreen({
         currentIntent !== "unknown" &&
         currentIntent !== "run-procedure" &&
         currentIntent !== "create-voucher" &&
+        currentIntent !== "post-to-tally" &&
         currentIntent !== "financing" &&
         RESULT_RENDERERS[currentIntent]
       ) {
@@ -5627,6 +5688,15 @@ export function ChatScreen({
                 return (
                   <RikoMsg key={m.id}>
                     <ChatEntryLaunch spec={m.voucherSpec} />
+                  </RikoMsg>
+                );
+              }
+              // Post to Tally renders its own inline batch (review →
+              // staging → done), like a procedure run.
+              if (m.intent === "post-to-tally") {
+                return (
+                  <RikoMsg key={m.id}>
+                    <ChatPostToTally />
                   </RikoMsg>
                 );
               }
