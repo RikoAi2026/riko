@@ -2309,9 +2309,62 @@ export const PROCEDURES: Procedure[] = [
     step_plan: [
       { step_key: "pull_stock", title: "Pulling paid-for stock from Tally", order: 1, kind: "tally_pull" },
       { step_key: "pull_debtors", title: "Ageing book debts (<90d eligible)", order: 2, kind: "tally_pull" },
-      { step_key: "compute_dp", title: "Computing drawing power (25% margins)", order: 3, kind: "compute" },
+      { step_key: "compute_dp", title: "Computing drawing power · margins + net creditors", order: 3, kind: "compute" },
       { step_key: "render", title: "Rendering ICICI-format statement", order: 4, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Preparing the monthly CC/OD stock & book-debt statement for the bank.",
+        "Computing drawing power against the sanctioned working-capital limit.",
+        "Before a drawdown, to confirm available headroom.",
+      ],
+      do_not_use_when: [
+        "Submitting to the bank portal — Riko drafts the ICICI-format statement; you submit.",
+        "A term loan or non-fund facility — this is the fund-based CC/OD drawing-power statement.",
+        "Valuing or auditing the stock itself — it reads the Tally stock + debtors as recorded.",
+      ],
+      composes_with: ["Drawing Power Monitor", "ICICI Credit / Underwriting Pack"],
+      key_rules: [
+        "Drawing power = [eligible paid-for stock − margin] + [eligible book debts − margin], net of trade creditors against that stock. Riko proposes; the bank's sanction governs.",
+        "Only insured, paid-for stock counts; consignment, in-transit, and supplier-financed (creditor-backed) stock is excluded.",
+        "Book debts are eligible only up to 90 days (or the sanction's cut-off); 90+ / disputed receivables drop out of DP.",
+        "Margins are sanction-specific — stock is commonly ~25%, book debts often higher (~40%). This statement uses the margins ICICI has indicated for this facility; confirm against the sanction letter.",
+        "Recompute monthly from the stock statement; banks require the statement to be no older than three months (RBI norm).",
+        "Every figure is indicative, subject to ICICI review — Riko does not set or approve the limit.",
+      ],
+      not_supported: [
+        "Submitting or signing the statement with the bank.",
+        "Setting the margin or the sanctioned limit (that is the bank's call).",
+        "Independent stock valuation or a stock audit.",
+      ],
+      examples: [
+        {
+          user: "prep the CC/OD statement for June",
+          riko: "Drawing power ₹1.82Cr vs the ₹2Cr limit — paid-for stock ₹73.33L and <90-day book debts ₹1.69Cr, each after the indicated margin, net of creditors. ₹38L of book debt crosses 90 days next cycle, which would pull DP toward ₹1.54Cr. Indicative, subject to ICICI review.",
+        },
+      ],
+      done_when: [
+        "Eligible stock + <90-day book debts are netted of creditors and margins, tying to the Tally stock summary + bills outstanding.",
+        "Drawing power vs the sanctioned limit (and the headroom) is shown.",
+        "The ICICI-format statement is rendered for your submission.",
+      ],
+      known_issues: [
+        "Stock insurance status isn't auto-verified — confirm cover before relying on the stock leg.",
+        "Margins + eligibility are read from the indicated sanction terms; if the sanction changes, update them.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "ICICI CC/OD ····4021, ₹2Cr limit. Submit the statement monthly; due again 7 Jun.",
+            "Watch the ₹38L of book debt ageing past 90 days — it drops out of DP-eligible debtors.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "icici-credit-pack",
@@ -2350,6 +2403,55 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "score", title: "Scoring risk + drafting memo", order: 4, kind: "compose" },
       { step_key: "render", title: "Rendering credit pack + memo", order: 5, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Building the RM-facing underwriting / credit pack for a borrower.",
+        "Computing the standard credit ratios + the GST-vs-books and bank-vs-books recons.",
+        "Producing a 1-page credit memo to accompany a facility review.",
+      ],
+      do_not_use_when: [
+        "Making the credit decision — Riko produces an indicative pack; ICICI underwrites and decides.",
+        "A statutory audit or a CMA-data submission (a different format).",
+      ],
+      composes_with: ["CC/OD Stock & Book-Debt Statement", "Portfolio Early-Warning Monitor"],
+      key_rules: [
+        "Compute the standard ratios: DSCR, interest coverage, current ratio, and leverage (TOL/TNW). State each with its inputs so the RM can trace it.",
+        "DSCR = EBITDA ÷ annual debt service (interest + scheduled repayments). Below 1.0x means operations don't cover debt service — flag it, don't soften it.",
+        "Reconcile GST turnover vs books and bank credits vs books; an unexplained gap is a diligence flag, not a number to massage.",
+        "Surface debtor concentration — over-reliance on one buyer is a credit risk in its own right.",
+        "The risk score is a deterministic, indicative aid — NOT a sanction. Label it 'indicative, subject to ICICI review'; the bank's own model governs.",
+      ],
+      not_supported: [
+        "Approving, pricing, or sanctioning the facility.",
+        "CMA data preparation or a statutory audit.",
+        "Overriding the bank's own risk rating.",
+      ],
+      examples: [
+        {
+          user: "build the ICICI credit pack",
+          riko: "Risk score 39/100 (B−, Caution) — EBITDA is negative this period so DSCR is below 1.0x, and GST turnover ties to books within tolerance. The pack flags single-buyer concentration. Indicative; ICICI underwrites.",
+        },
+      ],
+      done_when: [
+        "Ratios, the two recons, and debtor concentration are computed and tie to the source ledgers.",
+        "The indicative risk score + the 1-page memo are rendered for the RM, clearly labelled subject to ICICI review.",
+      ],
+      known_issues: [
+        "The score is a transparent rule-based aid, not the bank's credit model — never present it as a decision.",
+        "Ratio definitions follow common practice; align to ICICI's preferred definitions if they differ.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "FY 2024-25 audited + May 2026 MTD basis. Negative EBITDA this period — DSCR < 1; position the fit as buyer-backed discounting, not fresh term debt.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "drawing-power-monitor",
@@ -2383,6 +2485,52 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "recompute", title: "Recomputing drawing power", order: 2, kind: "compute" },
       { step_key: "render", title: "Flagging the headroom change", order: 3, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Watching drawing-power headroom between the monthly statements.",
+        "Alerting before book debts age past the eligibility cut-off and erode DP.",
+        "Ahead of a drawdown, to confirm available headroom against the limit.",
+      ],
+      do_not_use_when: [
+        "Preparing the formal monthly statement — that's the CC/OD Stock & Book-Debt Statement.",
+        "Changing the sanctioned limit or margins (the bank's call).",
+      ],
+      composes_with: ["CC/OD Stock & Book-Debt Statement"],
+      key_rules: [
+        "Re-age book debts; debts crossing the 90-day (or sanctioned) cut-off drop out of DP-eligible receivables.",
+        "Recompute DP on the same formula as the statement — eligible stock + eligible book debts, less margins, net of creditors — so the monitor and the statement agree.",
+        "Flag the headroom change (DP vs the sanctioned limit), not just the DP figure — headroom is what governs the next drawdown.",
+        "Indicative, subject to ICICI review; Riko monitors, it does not draw funds.",
+      ],
+      not_supported: [
+        "Initiating a drawdown or any transaction on the facility.",
+        "Submitting to the bank or altering the sanction.",
+      ],
+      examples: [
+        {
+          user: "what's my drawing-power headroom?",
+          riko: "DP ₹1.82Cr vs the ₹2Cr limit today. ₹38L of book debt crosses 90 days next cycle; once it ages out, DP slips toward ₹1.54Cr. Watch headroom before your next drawdown. Indicative, subject to ICICI review.",
+        },
+      ],
+      done_when: [
+        "Book debts are re-aged and DP recomputed on the statement's formula.",
+        "The headroom vs the limit, and the projected DP after upcoming ageing, are flagged.",
+      ],
+      known_issues: [
+        "Uses the same indicated margins / eligibility as the statement; update if the sanction changes.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "ICICI CC/OD ····4021, ₹2Cr limit. ₹38L is the near-term ageing risk to DP.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "portfolio-early-warning",
@@ -2402,6 +2550,53 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "score", title: "Scoring stress per account", order: 2, kind: "compute" },
       { step_key: "render", title: "Ranking the watchlist", order: 3, kind: "render" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "RM-facing — scanning a portfolio of accounts for early signs of stress.",
+        "Building a watchlist before the monthly review.",
+        "Flagging accounts that may need a closer look under the bank's EWS framework.",
+      ],
+      do_not_use_when: [
+        "Classifying an account as fraud or a Red-Flagged Account — that is the bank's formal process and reporting.",
+        "Replacing the bank's own EWS / CRILC monitoring.",
+      ],
+      composes_with: ["Drawing Power Monitor", "ICICI Credit / Underwriting Pack"],
+      key_rules: [
+        "Ground signals in RBI's Early Warning Signals framework (Master Direction on Fraud Risk Management, 2024) — e.g. default in undisputed statutory dues, LC devolvement / frequent BG invocation, under-insured stock, postponed stock inspections, funds routed from other banks to service the loan.",
+        "Blend those with credit-stress signals visible from the books: drawing-power erosion, GST turnover decline, ageing receivables, overdue interest / instalments.",
+        "An account with one or more signals is a watchlist candidate for a human to review — flagging is not classification. Formal Red-Flagged-Account status + CRILC reporting (within 7 days) is the bank's call.",
+        "RM-facing and indicative; Riko surfaces signals, the bank investigates and decides.",
+      ],
+      not_supported: [
+        "Declaring a Red-Flagged Account, reporting to CRILC, or a fraud determination.",
+        "Any action on the account — it is a watchlist, not a decision.",
+      ],
+      examples: [
+        {
+          user: "any accounts to watch this month?",
+          riko: "3 of 5 show early stress: one with DP erosion + ageing receivables, one with a GST turnover dip, one nearing an insurance lapse. Watchlist for your review — not an RFA classification.",
+        },
+      ],
+      done_when: [
+        "Each account is scanned against the EWS + credit-stress signal set and scored.",
+        "The watchlist is ranked for the RM, with the triggering signals shown per account.",
+      ],
+      known_issues: [
+        "Signal coverage depends on what's visible in the consented data; it does not replace the bank's full EWS system.",
+        "Validate the signal set against ICICI's own EWS indicators before relying on it operationally.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "On the watchlist: DP erosion as the ₹38L ages out, plus the negative-EBITDA month.",
+          ],
+        },
+      ],
+    },
   },
   {
     slug: "wc-gap-financing-scan",
@@ -2421,6 +2616,51 @@ export const PROCEDURES: Procedure[] = [
       { step_key: "gap", title: "Sizing the cash gap", order: 2, kind: "compute" },
       { step_key: "match", title: "Matching a financing instrument", order: 3, kind: "compose" },
     ],
+    skill: {
+      source: "riko-default",
+      edited_by: "Riko",
+      edited_at: "2026-06-09",
+      use_when: [
+        "Detecting a working-capital cash gap from ageing receivables vs near-term payables.",
+        "Surfacing a financing route to bridge a temporary gap.",
+      ],
+      do_not_use_when: [
+        "Giving investment or credit advice, or committing to a facility — Riko proposes, the lender decides.",
+        "Replacing a full working-capital assessment by the bank.",
+      ],
+      composes_with: ["CC/OD Stock & Book-Debt Statement", "Multi-Bank Treasury Snapshot"],
+      key_rules: [
+        "Size the gap from receivables ageing (cash stuck) vs payables due in the near window — show the timing mismatch, not just totals.",
+        "For receivables financing, the real instrument is bill / invoice discounting — including TReDS, the RBI-regulated platform for MSME receivables (RXIL / M1xchange / Invoicemart). Name the instrument honestly.",
+        "Riko proposes an indicative bridge and can tee up a lead; the lender underwrites and decides the rate / limit. This is not financial advice.",
+        "Buyer quality matters — discounting a blue-chip buyer's invoice prices better; flag concentration either way.",
+      ],
+      not_supported: [
+        "Arranging, underwriting, or pricing the facility.",
+        "Financial / investment advice.",
+      ],
+      examples: [
+        {
+          user: "how do I bridge the cash gap?",
+          riko: "₹45L is stuck in receivables over 60 days and ₹30L of payables fall due in 15. A blue-chip buyer invoice could be discounted (e.g. via TReDS) to bridge it. Indicative — the lender decides the rate and limit.",
+        },
+      ],
+      done_when: [
+        "The cash gap and its timing are sized from ageing.",
+        "An indicative financing route (bill / invoice discounting · TReDS) is proposed, clearly as a lead, not advice.",
+      ],
+      known_issues: [
+        "Indicative rates only — actual pricing is the financier's, set on the platform / at sanction.",
+      ],
+      client_notes: [
+        {
+          client: "Bandra Soap Pvt Ltd",
+          notes: [
+            "₹45L >60d receivables vs ₹30L payables due in 15 — a timing gap, not insolvency. Amazon / Nykaa invoices discount well.",
+          ],
+        },
+      ],
+    },
   },
 ];
 
