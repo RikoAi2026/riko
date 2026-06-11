@@ -68,7 +68,14 @@ import { InvoiceDocument, invoiceEntryFields } from "@/components/work/invoice-d
 import { StatementDocument } from "@/components/work/statement-document";
 import { DocxDocument } from "@/components/work/docx-document";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
-import { getLiveMis, downloadMisReport } from "@/lib/mis-live";
+import {
+  getLiveMis,
+  downloadMisReport,
+  downloadMisWorkbook,
+  liveMisAssumptions,
+  type LiveMis,
+} from "@/lib/mis-live";
+import { formatINR } from "@/lib/data";
 import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
 
 interface DeliverablePreviewPaneProps {
@@ -846,7 +853,8 @@ function PreviewActionBar({
   const liveMis = job ? getLiveMis(job.id) : undefined;
   const handleDownload = () => {
     if (liveMis) {
-      const filename = downloadMisReport(liveMis);
+      const filename =
+        deliverable.type === "xlsx" ? downloadMisWorkbook(liveMis) : downloadMisReport(liveMis);
       paneToast(`Downloaded ${filename} — real figures + ${liveMis.commentary ? liveMis.commentary.model : "no"} commentary`);
       return;
     }
@@ -1038,6 +1046,187 @@ function tabKey(name: string): string {
   return name.replace(/\s*-->\s*$/g, "").trim().toUpperCase();
 }
 
+/* ── LIVE Monthly MIS workbook ───────────────────────────────────
+   When the job carries live data (registered per job id), the
+   workbook renders ONLY tabs computable from the real SQL functions.
+   The simulated CM1/CM2/EBITDA bridge + TIE-OUTS tabs are REMOVED —
+   nothing in the current function set classifies marketing/S&D spend
+   or ties to a trial balance, so they'd be fabrication.              */
+const MIS_LIVE_TABS: ProcedureXlsxTab[] = [
+  { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+  { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+  { name: "P&L", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+  { name: "REVENUE TREND", color_group: "green", order: 4, sheet_purpose: "supporting" },
+  { name: "WORKING CAPITAL", color_group: "purple", order: 5, sheet_purpose: "supporting" },
+  { name: "TOP CUSTOMERS", color_group: "green", order: 6, sheet_purpose: "supporting" },
+  { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+];
+
+function MisLiveSheet({
+  tabName,
+  live,
+  onJumpTab,
+}: {
+  tabName: string;
+  live: LiveMis;
+  onJumpTab: (name: string) => void;
+}) {
+  const key = tabKey(tabName);
+  const F = (v: number) => formatINR(v);
+  const FS = (v: number) => formatINR(v, { showSign: true });
+  const p = live.pnlMonth;
+  const q = live.pnlPrev;
+  const t12 = live.pnlTrailing12;
+  const sub = `${live.companyName} · ${live.anchorLabel ?? "latest month"} · read live at ${live.generatedAt} from RDS`;
+
+  if (key === "INDEX") {
+    return (
+      <div>
+        <SheetHeader title="Workbook index" subtitle={sub} />
+        <DataTable
+          headers={["Sheet", "What it carries", "Source"]}
+          rows={[
+            ["SUMMARY", "KPIs for the reporting month", "get_profit_and_loss_statement · get_cash_bank_breakdown"],
+            ["P&L", `${live.anchorLabel} vs ${live.prevLabel ?? "prior"} vs trailing 12`, "get_profit_and_loss_statement"],
+            ["REVENUE TREND", `last ${live.monthlySeries.length} months`, "get_monthly_sales_data"],
+            ["WORKING CAPITAL", "cash · receivables · payables · 90d cash flow", "get_cash_bank_breakdown · get_*_from_ledger · get_cash_flow_summary"],
+            ["TOP CUSTOMERS", "trailing 12 months, top 5", "get_top_customers_by_sales"],
+            ["ASSUMPTIONS", "what Riko assumed + data gaps", "—"],
+          ]}
+        />
+        <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
+          CM1/CM2/EBITDA bridges and trial-balance tie-outs are not in this workbook: the
+          current Tally extract has no spend-classification or trial-balance function, so
+          those sheets would be fabricated. Flagged, not estimated.
+        </p>
+      </div>
+    );
+  }
+
+  if (key === "SUMMARY") {
+    const mom = p && q && q.revenue > 0 ? Math.round(((p.revenue - q.revenue) / q.revenue) * 100) : null;
+    return (
+      <div>
+        <SheetHeader title={`Summary — ${live.companyName}`} subtitle={sub} />
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+          {[
+            { label: `Revenue · ${live.anchorLabel}`, value: p ? F(p.revenue) : "—", s: mom !== null ? `${mom >= 0 ? "+" : ""}${mom}% vs ${live.prevLabel}` : undefined, c: mom !== null && mom < 0 ? "var(--orange)" : "var(--green)" },
+            { label: "Gross margin", value: p ? `${p.grossMarginPct}%` : "—", s: p ? `gross ${FS(p.grossProfit)}` : undefined, c: "var(--text-4)" },
+            { label: "Net profit", value: p ? FS(p.netProfit) : "—", s: p ? `${p.netMarginPct}% net margin` : undefined, c: p && p.netProfit < 0 ? "var(--red)" : "var(--green)" },
+            { label: "Working capital", value: live.workingCapital !== null ? FS(live.workingCapital) : "—", s: live.cash ? `cash & bank ${F(live.cash.total)}` : undefined, c: live.workingCapital !== null && live.workingCapital < 0 ? "var(--red)" : "var(--green)" },
+          ].map((k) => (
+            <div key={k.label} className="rounded-md p-2.5" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${k.c}` }}>
+              <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+              <p className="text-[16px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
+              {k.s && <p className="text-[9.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{k.s}</p>}
+            </div>
+          ))}
+        </div>
+        {live.commentary && (
+          <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+            {live.commentary.text.split(/\n+/)[0]}
+            <span style={{ color: "var(--text-4)" }}> — {live.commentary.model} · full commentary in the memo (docx).</span>
+          </p>
+        )}
+        <button onClick={() => onJumpTab("P&L")} className="text-[11px] font-semibold mt-3 cursor-pointer" style={{ color: "var(--green)" }}>
+          Open the P&L sheet →
+        </button>
+      </div>
+    );
+  }
+
+  if (key === "P&L") {
+    return (
+      <div>
+        <SheetHeader title={`P&L — ${live.anchorLabel} vs ${live.prevLabel ?? "prior month"} vs trailing 12`} subtitle={sub} />
+        <DataTable
+          headers={["Line", live.anchorLabel ?? "Month", live.prevLabel ?? "Prior", "Trailing 12m"]}
+          rightAlign={[1, 2, 3]}
+          rows={[
+            ["Revenue", p ? F(p.revenue) : "—", q ? F(q.revenue) : "—", t12 ? F(t12.revenue) : "—"],
+            ["Sales vouchers", p ? String(p.revenueTxns) : "—", q ? String(q.revenueTxns) : "—", t12 ? String(t12.revenueTxns) : "—"],
+            ["COGS (purchases + direct expenses)", p ? F(p.cogs) : "—", q ? F(q.cogs) : "—", t12 ? F(t12.cogs) : "—"],
+            ["Gross profit", p ? { value: FS(p.grossProfit), tone: p.grossProfit >= 0 ? "good" : "bad" } : "—", q ? FS(q.grossProfit) : "—", t12 ? FS(t12.grossProfit) : "—"],
+            ["Gross margin", p ? `${p.grossMarginPct}%` : "—", q ? `${q.grossMarginPct}%` : "—", t12 ? `${t12.grossMarginPct}%` : "—"],
+            ["Indirect expenses", p ? F(p.indirectExpenses) : "—", q ? F(q.indirectExpenses) : "—", t12 ? F(t12.indirectExpenses) : "—"],
+            ["Net profit", p ? { value: FS(p.netProfit), tone: p.netProfit >= 0 ? "good" : "bad" } : "—", q ? FS(q.netProfit) : "—", t12 ? FS(t12.netProfit) : "—"],
+            ["Net margin", p ? `${p.netMarginPct}%` : "—", q ? `${q.netMarginPct}%` : "—", t12 ? `${t12.netMarginPct}%` : "—"],
+          ]}
+        />
+        <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
+          Source: get_profit_and_loss_statement — revenue/COGS from voucher (voucher_type_name, invoice_date, total_amount);
+          expenses from voucher_ledger_entries (group_name, debit, credit). Revenue is voucher-gross (GST not netted) — faithful to the source system.
+        </p>
+      </div>
+    );
+  }
+
+  if (key === "REVENUE TREND") {
+    const max = Math.max(...live.monthlySeries.map((s) => s.total), 1);
+    return (
+      <div>
+        <SheetHeader title={`Revenue trend — last ${live.monthlySeries.length} months`} subtitle={sub} />
+        <DataTable
+          headers={["Month", "Revenue", ""]}
+          rightAlign={[1]}
+          rows={live.monthlySeries.map((s) => [s.label, F(s.total), "▰".repeat(Math.max(1, Math.round((s.total / max) * 18)))])}
+        />
+      </div>
+    );
+  }
+
+  if (key === "WORKING CAPITAL") {
+    return (
+      <div>
+        <SheetHeader title="Working capital & liquidity" subtitle={sub} />
+        <DataTable
+          headers={["Item", "Amount"]}
+          rightAlign={[1]}
+          rows={[
+            [`Cash & bank${live.cash ? ` (in hand ${F(live.cash.inHand)} · bank ${F(live.cash.bank)})` : ""}`, live.cash ? F(live.cash.total) : "—"],
+            [`Receivables — ${live.receivables?.parties ?? 0} parties${live.receivables?.top[0] ? ` · largest ${live.receivables.top[0].party_name}` : ""}`, live.receivables ? F(live.receivables.total) : "—"],
+            [`Payables — ${live.payables?.parties ?? 0} creditors${live.payables?.top[0] ? ` · largest ${live.payables.top[0].party_name}` : ""}`, live.payables ? { value: `(${F(live.payables.total)})`, tone: "warn" } : "—"],
+            ["Net working capital", live.workingCapital !== null ? { value: FS(live.workingCapital), tone: live.workingCapital < 0 ? "bad" : "good" } : "—"],
+          ]}
+        />
+        {live.flow90 && (
+          <p className="text-[11px] mt-3" style={{ color: "var(--text-2)" }}>
+            Cash flow, 90 days to {live.anchorLabel}: {F(live.flow90.receipts)} in · {F(live.flow90.payments)} out — net {FS(live.flow90.net)} across {live.flow90.txns.toLocaleString("en-IN")} receipt/payment vouchers.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (key === "TOP CUSTOMERS") {
+    return (
+      <div>
+        <SheetHeader title="Top customers — trailing 12 months" subtitle={sub} />
+        <DataTable
+          headers={["Customer", "Sales", "Invoices"]}
+          rightAlign={[1, 2]}
+          rows={live.topCustomers.map((c) => [c.party_name, F(c.total_sales), String(c.invoice_count)])}
+        />
+        <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
+          Source: get_top_customers_by_sales — includes Sales Order / Delivery Note voucher types, so pre-invoice documents can inflate a customer&apos;s total.
+        </p>
+      </div>
+    );
+  }
+
+  // ASSUMPTIONS (and any unknown tab)
+  return (
+    <div>
+      <SheetHeader title="Here's what I assumed" subtitle={sub} />
+      <ul className="text-[11.5px] leading-relaxed pl-4 flex flex-col gap-1.5" style={{ color: "var(--text-2)" }}>
+        {liveMisAssumptions(live).map((a, i) => (
+          <li key={i} style={{ listStyle: "disc" }}>{a}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function XlsxWorkbookPreview({
   job,
   deliverable,
@@ -1046,7 +1235,8 @@ function XlsxWorkbookPreview({
   deliverable: JobDeliverable;
 }) {
   const procedure = getProcedure(job.procedure_slug) ?? null;
-  const tabs = tabsForDeliverable(procedure, deliverable);
+  const liveMis = job.procedure_slug === "monthly-mis" ? getLiveMis(job.id) : undefined;
+  const tabs = liveMis ? MIS_LIVE_TABS : tabsForDeliverable(procedure, deliverable);
   const editing = useContext(EditModeContext);
 
   // Default to SUMMARY if present, otherwise first non-INDEX tab,
@@ -1066,7 +1256,7 @@ function XlsxWorkbookPreview({
   return (
     <div className="flex flex-col h-full">
       {/* Workbook header strip (mimics Excel cell-meta band) */}
-      <WorkbookHeaderStrip job={job} />
+      <WorkbookHeaderStrip job={job} live={liveMis} />
 
       {/* Sheet body — becomes a single editable region in edit mode so
           any cell, label, or number can be corrected in place. Works
@@ -1079,13 +1269,21 @@ function XlsxWorkbookPreview({
           : {})}
         style={editing ? EDITABLE_RING : undefined}
       >
-        <SheetRouter
-          tabName={activeTab}
-          tabs={tabs}
-          job={job}
-          deliverable={deliverable}
-          onJumpTab={(name) => setActiveTab(name)}
-        />
+        {liveMis ? (
+          <MisLiveSheet
+            tabName={activeTab}
+            live={liveMis}
+            onJumpTab={(name) => setActiveTab(name)}
+          />
+        ) : (
+          <SheetRouter
+            tabName={activeTab}
+            tabs={tabs}
+            job={job}
+            deliverable={deliverable}
+            onJumpTab={(name) => setActiveTab(name)}
+          />
+        )}
       </div>
 
       {/* Tab strip (mimics Excel sheet tabs) */}
@@ -1124,18 +1322,31 @@ function XlsxWorkbookPreview({
   );
 }
 
-function WorkbookHeaderStrip({ job }: { job: Job }) {
-  const cells = [
-    { h: "Taxpayer", v: job.client_name },
-    { h: "GSTIN", v: "27AABCS1234F1Z5" },
-    { h: "Period", v: extractPeriodFromJob(job) },
-    { h: "Preparer", v: "Riko · agent" },
-    { h: "Reviewer", v: "Required" },
-    { h: "Type", v: job.procedure_name },
-    { h: "Status", v: job.status.replace(/_/g, " ") },
-    { h: "Last sync", v: "2h ago" },
-    { h: "Notes", v: `Job ${job.id}` },
-  ];
+function WorkbookHeaderStrip({ job, live }: { job: Job; live?: LiveMis }) {
+  // Live jobs carry REAL meta; no fabricated GSTIN / sync-age strings.
+  const cells = live
+    ? [
+        { h: "Company", v: live.companyName },
+        { h: "GSTIN", v: "— (not in extract)" },
+        { h: "Period", v: live.anchorLabel ?? "latest month" },
+        { h: "Preparer", v: "Riko · agent" },
+        { h: "Reviewer", v: "Required" },
+        { h: "Type", v: job.procedure_name },
+        { h: "Status", v: job.status.replace(/_/g, " ") },
+        { h: "Read at", v: live.generatedAt },
+        { h: "Source", v: "RDS · live" },
+      ]
+    : [
+        { h: "Taxpayer", v: job.client_name },
+        { h: "GSTIN", v: "27AABCS1234F1Z5" },
+        { h: "Period", v: extractPeriodFromJob(job) },
+        { h: "Preparer", v: "Riko · agent" },
+        { h: "Reviewer", v: "Required" },
+        { h: "Type", v: job.procedure_name },
+        { h: "Status", v: job.status.replace(/_/g, " ") },
+        { h: "Last sync", v: "2h ago" },
+        { h: "Notes", v: `Job ${job.id}` },
+      ];
   return (
     <div
       className="grid text-[10px] font-semibold uppercase tracking-wider"

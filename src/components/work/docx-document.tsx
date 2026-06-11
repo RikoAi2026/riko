@@ -215,72 +215,6 @@ function liveBriefingDoc(b: LiveBriefing): Section[] {
   });
   return sections;
 }
-
-/* Simulated founder briefing — the fallback when live mode is off
-   (Vercel) or the live fetch failed. */
-function mockFounderBriefing(job: Job): Section[] {
-  return [
-    { kind: "para", text: `Good morning. Here's where ${job.client_name} stands for ${period(job)}, in the time it takes to finish your chai. Cash ticked up this week, but it's still tight — three things need a decision from you today; the rest is for awareness.` },
-    {
-      kind: "kpis",
-      items: [
-        { label: "Cash on hand", value: "₹14.2L", sub: "HDFC ₹9.4L · ICICI ₹4.8L", accent: "neutral" },
-        { label: "7-day change", value: "+₹1.8L", sub: "inflow > outflow this week", accent: "green" },
-        { label: "Runway", value: "~3 weeks", sub: "tight — collect to extend", accent: "red" },
-        { label: "Due to collect", value: "₹47.0L", sub: "this week, 6 parties", accent: "green" },
-      ],
-    },
-    {
-      kind: "actions",
-      title: "Top 3 actions today",
-      items: [
-        { title: "Call Nykaa's AR team", detail: "₹12.6L is tipping into the 91+ bucket overnight. With cash this tight, a call today (not a reminder) is what moves it. This single collection more than doubles your runway.", impact: "+3 weeks runway", urgency: "red" },
-        { title: "Clear the 2 approvals waiting on you", detail: "₹3.9L across 2 vouchers your team drafted overnight, sitting in your Entries queue. One pass clears them.", impact: "Unblocks the team", urgency: "amber" },
-        { title: "Decide on the Meta ad spend", detail: "₹26.3L booked this month, CM2 down 220 bps. With runway tight, holding or pulling back ₹8L is the lever. Riko can model both.", impact: "CM2 +/- 1.4%", urgency: "blue" },
-      ],
-    },
-    {
-      kind: "callout",
-      tone: "amber",
-      title: "Waiting on your approval (2)",
-      lines: [
-        "₹2.3L · Amazon commission purchase voucher (OCR 98%, GSTIN matched)",
-        "₹1.6L · Shiprocket freight, drafted from the bank feed",
-        "Open the Entries queue to clear both in one pass.",
-      ],
-    },
-    {
-      kind: "bullets",
-      title: "What the team did overnight",
-      items: [
-        "Kavya drafted 2 vouchers from the HDFC bank feed (₹3.9L) — queued for your review.",
-        "Sunil cleared the GSTR-2B mismatch; ₹4.61L of input credit is confirmed for the 3B.",
-        "Two receipts auto-posted from matched UTRs (₹5.7L in) — that's the ₹1.8L net cash gain this week.",
-      ],
-    },
-    {
-      kind: "callout",
-      tone: "blue",
-      title: "One thing looking forward",
-      lines: [
-        "GSTR-3B is due 20 June. ₹4.61L of ITC is claimable this cycle.",
-        "File on time and that credit lands; miss it and it rolls (and ages).",
-        "Riko has the 3B summary drafted — say the word and it's ready to review.",
-      ],
-    },
-    {
-      kind: "callout",
-      tone: "green",
-      title: "A win worth noting",
-      lines: [
-        "Collection rate hit 87% this month — your best since November.",
-        "Days-sales-outstanding dropped from 58 to 49. The dunning cadence is working.",
-      ],
-    },
-    { kind: "signoff", text: "Prepared by Riko at 6:00 AM IST from the latest Tally sync. Reply in chat to action any of the above — approve, call, or model a scenario." },
-  ];
-}
-
 /* ── LIVE Monthly MIS (real RDS figures + Bedrock commentary) ──── */
 function liveMisDoc(m: LiveMis): Section[] {
   const fmt = (v: number) => formatINR(v);
@@ -393,68 +327,46 @@ function liveMisDoc(m: LiveMis): Section[] {
   return sections;
 }
 
+/* Live-only skills carry NO simulated fallback. When the run produced
+   no live data (Vercel deployment, fetch failure), the document says
+   so plainly instead of rendering sample figures. */
+function liveOnlyNotice(skillName: string): Section[] {
+  return [
+    {
+      kind: "para",
+      text: `The ${skillName} renders live data only — figures are read from the AWS copy of the Tally books at run time and computed in SQL, never sampled.`,
+    },
+    {
+      kind: "callout",
+      tone: "amber",
+      title: "No live data on this run",
+      lines: [
+        "This deployment isn't connected to the live data plane (or the read failed mid-run).",
+        "Run it on the live environment — or re-run here once the connection is configured — and this document fills with real figures.",
+        "Nothing simulated is shown in its place, by design.",
+      ],
+    },
+    {
+      kind: "signoff",
+      text: "Riko shows live numbers or none — never samples dressed as results.",
+    },
+  ];
+}
+
 /* ── Bespoke documents for the high-traffic docx outputs ───────── */
 const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
   "daily-founder-briefing": (job) => {
     const live = getLiveBriefing(job.id);
     if (live) return liveBriefingDoc(live);
-    return mockFounderBriefing(job);
+    return liveOnlyNotice("Daily Founder Briefing");
   },
 
   "monthly-mis": (job) => {
     const live = getLiveMis(job.id);
     if (live) return liveMisDoc(live);
-    return mockMonthlyMis(job);
+    return liveOnlyNotice("Monthly MIS Pack");
   },
 };
-
-function mockMonthlyMis(job: Job): Section[] {
-  return [
-    { kind: "para", text: `The ${period(job)} numbers for ${job.client_name}, with the one-line read first: revenue grew but the month went EBITDA-negative because marketing outran contribution. Detail and tie-outs are in the workbook; this is the founder's read.` },
-    {
-      kind: "kpis",
-      items: [
-        { label: "Net revenue", value: "₹59.08L", sub: "+8% MoM", accent: "green" },
-        { label: "Gross margin", value: "73.5%", sub: "₹43.40L", accent: "neutral" },
-        { label: "CM2", value: "15.4%", sub: "₹9.10L · −220 bps", accent: "amber" },
-        { label: "EBITDA", value: "−₹20.40L", sub: "swung negative", accent: "red" },
-      ],
-    },
-    {
-      kind: "table",
-      title: "P&L bridge (₹ lakh)",
-      columns: ["Line", "This month", "Last month", "Δ"],
-      numericFrom: 1,
-      rows: [
-        ["Net revenue", "59.08", "54.71", "+4.37"],
-        ["Gross profit", "43.40", "40.18", "+3.22"],
-        ["Marketing + S&D", "26.30", "18.65", "+7.65"],
-        ["CM2", "9.10", "12.41", "−3.31"],
-        ["Fixed overheads", "29.50", "29.10", "+0.40"],
-        ["EBITDA", "−20.40", "−16.69", "−3.71"],
-      ],
-    },
-    {
-      kind: "bullets",
-      title: "What moved",
-      items: [
-        "Marketing grew 41% MoM while revenue grew 8% — the entire CM2 compression is the Holi Edition launch push on Meta + Amazon.",
-        "Three new D2C SKUs added ₹4.2L revenue but ₹6.8L COGS (low first-batch yield). Expect this to normalise from June.",
-        "Tie-out to the trial balance is clean (delta ₹0). No M-1 / foreign-tax adjustments this month.",
-      ],
-    },
-    {
-      kind: "callout",
-      tone: "amber",
-      title: "The decision this surfaces",
-      lines: [
-        "At ₹26.3L/month, marketing payback is the question that decides the quarter.",
-        "Riko can run a Cash Runway Scenario on a −20% / −50% ad pullback before you commit June's budget.",
-      ],
-    },
-    { kind: "signoff", text: "Workbook has the full statements, SKU-level margin, and tie-outs. This memo is the 3-minute version for the board pack." },
-  ];
-}
 
 /* Remaining bespoke documents (simulated). */
 const DOCX_DOCS_STATIC: Record<string, (job: Job) => Section[]> = {

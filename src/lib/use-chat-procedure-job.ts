@@ -74,13 +74,42 @@ function startLiveRunFetch(slug: string): Promise<LiveRun | null> | null {
   return null;
 }
 
+/** Skills that render live data ONLY — no simulated fallback exists. */
+const LIVE_ONLY_SLUGS = new Set(["daily-founder-briefing", "monthly-mis"]);
+
+const safeName = (s: string) => s.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "");
+
+/** Deliverable filenames carry the REAL company + reporting period. */
+function liveFilenames(job: Job, companyName: string, anchorLabel: string | null): Job["deliverables"] {
+  const period = safeName(anchorLabel ?? job.period ?? "report");
+  return job.deliverables.map((d) => ({
+    ...d,
+    filename: `${safeName(companyName)}-${job.procedure_slug}-${period}.${d.type}`,
+  }));
+}
+
 function applyLiveRun(job: Job, run: LiveRun | null): Job {
-  if (!run) return job;
+  if (!run) {
+    if (LIVE_ONLY_SLUGS.has(job.procedure_slug)) {
+      // No simulated stand-in: the job says plainly that no live data
+      // was available, and the document renders the same notice.
+      return {
+        ...job,
+        assumptions: [
+          "This skill renders live data only. This deployment isn't connected to the live data plane (or the read failed mid-run), so this run carries no figures — nothing simulated is shown in their place.",
+        ],
+        key_results: undefined,
+        summary_paragraph: undefined,
+      };
+    }
+    return job;
+  }
   if (run.kind === "briefing") {
     registerLiveBriefing(job.id, run.data);
     return {
       ...job,
       client_name: run.data.companyName,
+      deliverables: liveFilenames(job, run.data.companyName, run.data.anchorLabel),
       summary_paragraph: liveBriefingSummary(run.data),
       key_results: liveBriefingKeyResults(run.data),
       assumptions: liveBriefingAssumptions(run.data),
@@ -90,6 +119,7 @@ function applyLiveRun(job: Job, run: LiveRun | null): Job {
   return {
     ...job,
     client_name: run.data.companyName,
+    deliverables: liveFilenames(job, run.data.companyName, run.data.anchorLabel),
     summary_paragraph: liveMisSummary(run.data),
     key_results: liveMisKeyResults(run.data),
     assumptions: liveMisAssumptions(run.data),

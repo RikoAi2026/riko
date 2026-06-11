@@ -503,6 +503,69 @@ ${reasoningHtml}
 </body></html>`;
 }
 
+/** The workbook as Excel-openable HTML tables (.xls) — one stacked
+ *  sheet carrying every LIVE table: summary, P&L (month/prior/T12),
+ *  revenue trend, working capital, top customers, assumptions. */
+export function buildMisWorkbookHtml(m: LiveMis): string {
+  const p = m.pnlMonth;
+  const q = m.pnlPrev;
+  const t = m.pnlTrailing12;
+  const F = (v: number) => formatINR(v);
+  const FS = (v: number) => formatINR(v, { showSign: true });
+  const row = (cells: (string | number)[]) =>
+    `<tr>${cells.map((c, i) => `<td${i > 0 ? ' style="text-align:right"' : ""}>${esc(String(c))}</td>`).join("")}</tr>`;
+  const head = (cells: string[]) =>
+    `<tr>${cells.map((c) => `<th style="background:#f0f0f0;text-align:left">${esc(c)}</th>`).join("")}</tr>`;
+  const section = (title: string, table: string) =>
+    `<h2 style="font-size:13pt">${esc(title)}</h2><table border="1" style="border-collapse:collapse;font-size:10pt" cellpadding="5">${table}</table>`;
+
+  return `<html><head><meta charset="utf-8"></head><body style="font-family:Calibri,Arial,sans-serif">
+<h1 style="font-size:15pt">Monthly MIS Workbook — ${esc(m.companyName)} — ${esc(m.anchorLabel ?? "")}</h1>
+<p style="color:#666;font-size:9pt">Prepared by Riko at ${esc(m.generatedAt)} · live read-only AWS copy of the Tally books · reviewer required. Bridges (CM1/CM2/EBITDA) and trial-balance tie-outs are not included: no spend-classification or trial-balance source exists in this extract — flagged, not estimated.</p>
+${section(`P&L — ${m.anchorLabel} vs ${m.prevLabel ?? "prior"} vs trailing 12`,
+  head(["Line", m.anchorLabel ?? "Month", m.prevLabel ?? "Prior", "Trailing 12m"]) +
+  row(["Revenue", p ? F(p.revenue) : "—", q ? F(q.revenue) : "—", t ? F(t.revenue) : "—"]) +
+  row(["Sales vouchers", p?.revenueTxns ?? "—", q?.revenueTxns ?? "—", t?.revenueTxns ?? "—"]) +
+  row(["COGS", p ? F(p.cogs) : "—", q ? F(q.cogs) : "—", t ? F(t.cogs) : "—"]) +
+  row(["Gross profit", p ? FS(p.grossProfit) : "—", q ? FS(q.grossProfit) : "—", t ? FS(t.grossProfit) : "—"]) +
+  row(["Gross margin", p ? `${p.grossMarginPct}%` : "—", q ? `${q.grossMarginPct}%` : "—", t ? `${t.grossMarginPct}%` : "—"]) +
+  row(["Indirect expenses", p ? F(p.indirectExpenses) : "—", q ? F(q.indirectExpenses) : "—", t ? F(t.indirectExpenses) : "—"]) +
+  row(["Net profit", p ? FS(p.netProfit) : "—", q ? FS(q.netProfit) : "—", t ? FS(t.netProfit) : "—"]) +
+  row(["Net margin", p ? `${p.netMarginPct}%` : "—", q ? `${q.netMarginPct}%` : "—", t ? `${t.netMarginPct}%` : "—"]))}
+${section(`Revenue trend (last ${m.monthlySeries.length} months)`,
+  head(["Month", "Revenue"]) + m.monthlySeries.map((s) => row([s.label, F(s.total)])).join(""))}
+${section("Working capital & liquidity",
+  head(["Item", "Amount"]) +
+  row([`Cash & bank${m.cash ? ` (in hand ${F(m.cash.inHand)} / bank ${F(m.cash.bank)})` : ""}`, m.cash ? F(m.cash.total) : "—"]) +
+  row([`Receivables (${m.receivables?.parties ?? 0} parties)`, m.receivables ? F(m.receivables.total) : "—"]) +
+  row([`Payables (${m.payables?.parties ?? 0} creditors)`, m.payables ? `(${F(m.payables.total)})` : "—"]) +
+  row(["Net working capital", m.workingCapital !== null ? FS(m.workingCapital) : "—"]) +
+  (m.flow90 ? row([`Cash flow 90d to ${m.anchorLabel} (${m.flow90.txns} vouchers)`, `${F(m.flow90.receipts)} in / ${F(m.flow90.payments)} out / net ${FS(m.flow90.net)}`]) : ""))}
+${m.topCustomers.length ? section("Top customers — trailing 12 months",
+  head(["Customer", "Sales", "Invoices"]) + m.topCustomers.map((c) => row([c.party_name, F(c.total_sales), c.invoice_count])).join("")) : ""}
+${section("Here's what I assumed", liveMisAssumptions(m).map((a) => row([a])).join(""))}
+</body></html>`;
+}
+
+function downloadBlob(html: string, filename: string, mime: string): string {
+  const blob = new Blob(["﻿", html], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return filename;
+}
+
+/** Trigger a real download of the live workbook as Excel-openable .xls. */
+export function downloadMisWorkbook(m: LiveMis): string {
+  const filename = `${m.companyName.replace(/[^a-z0-9]+/gi, "-")}-Monthly-MIS-Workbook-${(m.anchorLabel ?? "report").replace(/\s+/g, "-")}.xls`;
+  return downloadBlob(buildMisWorkbookHtml(m), filename, "application/vnd.ms-excel");
+}
+
 /** Trigger a real browser download of the MIS as a Word-openable .doc. */
 export function downloadMisReport(m: LiveMis): string {
   const filename = `${m.companyName.replace(/[^a-z0-9]+/gi, "-")}-Monthly-MIS-${(m.anchorLabel ?? "report").replace(/\s+/g, "-")}.doc`;
