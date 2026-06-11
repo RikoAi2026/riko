@@ -5044,6 +5044,17 @@ function ResultPanel({
 /* ═══════════════════════════════════════════════════════════════
    Main chat
    ═══════════════════════════════════════════════════════════════ */
+
+/* Monotonic message-id counter at MODULE scope (no Date.now — purity).
+   It must outlive the component: tab-switch remounts restore the
+   conversation from the use-chat-history store, so a component-local
+   counter resets to 0 and re-issues ids already present in the restored
+   thread (duplicate React keys u-1 / a-2 when the same skill is
+   launched twice). The store and this counter share a lifetime: both
+   reset on a full page load, so ids stay unique for any thread. */
+let chatIdSeq = 0;
+const nextId = (role: "u" | "a") => `${role}-${++chatIdSeq}`;
+
 interface ChatScreenProps {
   /** Optional: a question pre-seeded from another screen (e.g. Dashboard
    *  Causal Chain click). Auto-dispatches on mount if set, then calls
@@ -5082,12 +5093,6 @@ export function ChatScreen({
   // "Analyzed in X.Xs" chip. Null = not thinking.
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  // Monotonic counter for message IDs (avoids Date.now purity complaints)
-  const idSeq = useRef(0);
-  const nextId = (role: "u" | "a") => {
-    idSeq.current += 1;
-    return `${role}-${idSeq.current}`;
-  };
 
   /* Auto-scroll only when user is near the bottom already.
      If they've scrolled up to re-read something, don't hijack their position. */
