@@ -1,0 +1,96 @@
+/* ═══════════════════════════════════════════════════════════════
+   /api/riko/[...path] — server-side proxy to the migrated AWS backend
+   (API Gateway → Lambda → RDS, stack riko-dev-app, ap-south-1).
+
+   Why a proxy instead of calling API Gateway from the browser:
+   - the dev-auth header (x-dev-user-id) stays server-side, never
+     shipped to the client;
+   - no CORS surface on the Lambdas;
+   - one env switch (RIKO_API_BASE) turns live mode on. Without it the
+     proxy answers 503 and every Live panel silently stays hidden —
+     which is exactly how the Vercel deployment keeps behaving as the
+     pure mock.
+
+   Read-only by design: only the finance GET routes and an explicit
+   allowlist of RPC functions pass through. Cognito replaces the dev
+   header at Milestone B.
+   ═══════════════════════════════════════════════════════════════ */
+
+import { NextRequest, NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+
+const RPC_ALLOWLIST = new Set([
+  "get_user_companies",
+  "get_total_receivables_summary",
+  "get_total_payables_summary",
+  "get_cash_bank_breakdown",
+  "get_profit_and_loss_statement",
+  "get_receivables_from_ledger",
+  "get_prioritized_payables",
+  "get_top_customers_by_sales",
+  "get_monthly_sales_data",
+  "get_stock_items_data",
+  "get_current_fy_sales_total",
+]);
+
+async function proxy(
+  req: NextRequest,
+  paramsPromise: Promise<{ path: string[] }>,
+  method: "GET" | "POST",
+): Promise<NextResponse> {
+  const base = process.env.RIKO_API_BASE;
+  const devUser = process.env.RIKO_DEV_USER_ID;
+  if (!base || !devUser) {
+    return NextResponse.json(
+      { live: false, error: "Live mode not configured (RIKO_API_BASE / RIKO_DEV_USER_ID unset)" },
+      { status: 503 },
+    );
+  }
+
+  const { path } = await paramsPromise;
+  const joined = (path ?? []).join("/");
+
+  if (joined === "health") {
+    return NextResponse.json({ live: true });
+  }
+
+  const isFinanceGet = method === "GET" && joined.startsWith("finance/");
+  const isAllowedRpc =
+    method === "POST" &&
+    joined.startsWith("rpc/") &&
+    RPC_ALLOWLIST.has(joined.slice("rpc/".length));
+  if (!isFinanceGet && !isAllowedRpc) {
+    return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
+  }
+
+  const url = `${base.replace(/\/$/, "")}/${joined}${req.nextUrl.search}`;
+  const init: RequestInit = {
+    method,
+    headers: { "x-dev-user-id": devUser, "content-type": "application/json" },
+    cache: "no-store",
+  };
+  if (method === "POST") init.body = await req.text();
+
+  try {
+    const upstream = await fetch(url, init);
+    const text = await upstream.text();
+    return new NextResponse(text, {
+      status: upstream.status,
+      headers: { "content-type": "application/json" },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: `Upstream unreachable: ${err instanceof Error ? err.message : "unknown"}` },
+      { status: 502 },
+    );
+  }
+}
+
+export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  return proxy(req, ctx.params, "GET");
+}
+
+export async function POST(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  return proxy(req, ctx.params, "POST");
+}

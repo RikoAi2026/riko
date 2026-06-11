@@ -14,6 +14,7 @@ import {
 import { R, K, fL, fCr, RECEIVABLES } from "@/lib/data";
 import { ComplianceCalendar } from "@/components/ui/compliance-calendar";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 
 /* ── Report template data ── */
 const REPORT_TEMPLATES = [
@@ -656,6 +657,9 @@ export function ReportsScreen() {
 
   return (
     <div className="max-w-6xl">
+      {/* Live AWS panel — real P&L from the migrated RDS when wired. */}
+      <LiveAwsPanel surface="reports" />
+
       {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}

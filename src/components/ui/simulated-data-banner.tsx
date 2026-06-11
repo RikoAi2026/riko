@@ -12,6 +12,7 @@
 
 import { useEffect, useState } from "react";
 import { Info, X } from "lucide-react";
+import { useLiveMode } from "@/lib/live-data";
 
 const DISMISS_KEY = "riko_sim_banner_dismissed";
 
@@ -19,6 +20,7 @@ export function SimulatedDataBanner() {
   // Default hidden until we confirm it was NOT dismissed, so previously
   // dismissed users never see a flash.
   const [dismissed, setDismissed] = useState(true);
+  const live = useLiveMode();
 
   useEffect(() => {
     try {
@@ -46,11 +48,23 @@ export function SimulatedDataBanner() {
         aria-hidden
       />
       <span className="flex-1 min-w-0 leading-snug">
-        <strong style={{ color: "var(--text-1)", fontWeight: 600 }}>
-          Simulated environment.
-        </strong>{" "}
-        Sample data for demo. Riko reads Tally today; the write-back shown here
-        is a preview.
+        {live === true ? (
+          <>
+            <strong style={{ color: "var(--text-1)", fontWeight: 600 }}>
+              Hybrid demo.
+            </strong>{" "}
+            Panels badged LIVE show real figures from AWS RDS (dev migration
+            copy); everything else is simulated. Write-back is a preview.
+          </>
+        ) : (
+          <>
+            <strong style={{ color: "var(--text-1)", fontWeight: 600 }}>
+              Simulated environment.
+            </strong>{" "}
+            Sample data for demo. Riko reads Tally today; the write-back shown
+            here is a preview.
+          </>
+        )}
       </span>
       <button
         onClick={() => {

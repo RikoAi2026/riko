@@ -44,3 +44,4 @@ next-env.d.ts
 .gstack/
 .design-review/
 .design-audit/
+.ec2-deploy/

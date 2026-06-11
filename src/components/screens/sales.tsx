@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 import { TrendingUp } from "lucide-react";
 import {
   R,
@@ -270,6 +271,9 @@ export function SalesScreen() {
       <h2 className="text-lg font-bold mb-4" style={{ color: "var(--text-1)" }}>
         Sales
       </h2>
+
+      {/* Live AWS panel — real top customers + monthly sales when wired. */}
+      <LiveAwsPanel surface="sales" />
 
       {/* Sales agent strip — unified pattern with Inventory + AR/AP.
           Header + 5 in-scope proposals + 4 procedure quick-launchers

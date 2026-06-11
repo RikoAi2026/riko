@@ -20,6 +20,7 @@ import {
   AgentInResidence,
   type AgentInResidenceConfig,
 } from "@/components/screens-shared/agent-in-residence";
+import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 
 // The inventory agent's residence on this screen. Explicit
 // proposal-ID list (no magic filtering) + the 2 Tier-1 stock
@@ -132,6 +133,9 @@ export function InventoryScreen() {
       transition={{ duration: 0.4 }}
       className="px-4 py-4 max-w-6xl w-full"
     >
+      {/* Live AWS panel — real stock items from the migrated RDS when wired. */}
+      <LiveAwsPanel surface="inventory" />
+
       {/* Header row */}
       <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
         <div>
