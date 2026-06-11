@@ -48,8 +48,10 @@ export function useLiveMode(): boolean | null {
 /* ---------- selected live company (shared across all Live panels) ---------- */
 
 const COMPANY_KEY = "riko_live_company";
-// Bandra Soap Pvt Ltd (2020-2024) — the richest dataset on the dev RDS.
-let currentCompany = 3;
+// 0 = unset sentinel. The panel auto-selects the first company returned by
+// get_user_companies, so company IDs are never hardcoded (they changed
+// wholesale when the source project moved to Riko Dev).
+let currentCompany = 0;
 if (typeof window !== "undefined") {
   try {
     const saved = window.localStorage.getItem(COMPANY_KEY);
@@ -185,6 +187,13 @@ export interface LedgerReceivableRow {
   ledger_group: string | null;
   outstanding_amount: number;
   contact_number: string | null;
+}
+
+export interface LedgerPayableRow {
+  party_name: string;
+  ledger_group: string | null;
+  total_outstanding: number | null;
+  outstanding_amount: number | null;
 }
 
 export interface PrioritizedPayableRow {

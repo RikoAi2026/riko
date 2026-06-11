@@ -15,7 +15,7 @@
      context, so live data and the demo narrative never tangle.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Database } from "lucide-react";
 import { formatINR } from "@/lib/data";
 import {
@@ -23,9 +23,9 @@ import {
   useLiveCompany,
   setLiveCompany,
   useRpc,
-  useFinance,
   type LiveCompanyRow,
   type LedgerReceivableRow,
+  type LedgerPayableRow,
   type PrioritizedPayableRow,
   type TopCustomerRow,
   type MonthlySalesRow,
@@ -141,22 +141,33 @@ function PanelState({ text }: { text: string }) {
 /* ---------- per-surface bodies ---------- */
 
 function TodayBody({ cid }: { cid: number }) {
-  const recv = useFinance<number[]>(`receivables/summary?company_id=${cid}`);
-  const pay = useFinance<number[]>(`payables/summary?company_id=${cid}`);
+  // The project's get_total_*_summary functions return NULL on this dataset
+  // (verified identical on Supabase), so the tiles sum the per-party ledger
+  // rows — the same numbers the Outstanding screen shows.
+  const recv = useRpc<LedgerReceivableRow>("get_receivables_from_ledger", { p_company_id: cid });
+  const pay = useRpc<LedgerPayableRow>("get_payables_from_ledger", { p_company_id: cid });
   const cash = useRpc<CashBankRow>("get_cash_bank_breakdown", { p_company_id: cid });
   const pnl = useRpc<PnlRow>("get_profit_and_loss_statement", {
     p_company_id: cid,
     start_date: FY_START,
     end_date: FY_END,
   });
+  const recvTotal = useMemo(
+    () => (recv.data ? recv.data.reduce((s, r) => s + (r.outstanding_amount ?? 0), 0) : null),
+    [recv.data],
+  );
+  const payTotal = useMemo(
+    () => (pay.data ? pay.data.reduce((s, r) => s + (r.total_outstanding ?? r.outstanding_amount ?? 0), 0) : null),
+    [pay.data],
+  );
   const loading = recv.loading || pay.loading || cash.loading || pnl.loading;
   const pnlRow = pnl.data?.[0];
   return (
     <>
       {loading && <PanelState text="Fetching from RDS…" />}
       <div className="flex gap-2.5 flex-wrap">
-        <Tile label="Receivables (net)" value={<Num v={recv.data?.[0]} signed />} sub="finance-api Lambda" />
-        <Tile label="Payables (net)" value={<Num v={pay.data?.[0]} signed />} sub="finance-api Lambda" />
+        <Tile label="Receivables" value={<Num v={recvTotal} />} sub={`${recv.data?.length ?? "…"} debtor parties`} />
+        <Tile label="Payables" value={<Num v={payTotal} />} sub={`${pay.data?.length ?? "…"} creditors`} />
         <Tile label="Cash & bank" value={<Num v={cash.data?.[0]?.total_cash_bank} />} sub="rpc-api Lambda" />
         <Tile label={`Revenue ${FY_LABEL}`} value={<Num v={pnlRow?.total_revenue} />} sub={`${pnlRow?.revenue_transactions ?? "…"} invoices`} />
         <Tile label={`Net P&L ${FY_LABEL}`} value={<Num v={pnlRow?.net_profit} signed />} sub={pnlRow ? `${pnlRow.net_margin_percent}% margin` : undefined} />
@@ -356,8 +367,21 @@ export function LiveAwsPanel({ surface }: { surface: LiveSurface }) {
   const cid = useLiveCompany();
   const companies = useRpc<LiveCompanyRow>("get_user_companies", live ? {} : null);
 
+  // Auto-select: if the stored company isn't one of the user's real
+  // companies (ids changed wholesale with the Riko Dev source switch),
+  // snap to the first membership instead of querying a dead id.
+  useEffect(() => {
+    const list = companies.data;
+    if (list && list.length > 0 && !list.some((c) => c.id === cid)) {
+      setLiveCompany(list[0].id);
+    }
+  }, [companies.data, cid]);
+
   // Off or still probing → render nothing (Vercel/mock behaviour).
   if (live !== true) return null;
+
+  // Bodies fetch only once the selected company is confirmed real.
+  const validCid = (companies.data ?? []).some((c) => c.id === cid) ? cid : null;
 
   return (
     <section
@@ -394,11 +418,17 @@ export function LiveAwsPanel({ surface }: { surface: LiveSurface }) {
         </div>
       </div>
 
-      {surface === "today" && <TodayBody cid={cid} />}
-      {surface === "outstanding" && <OutstandingBody cid={cid} />}
-      {surface === "sales" && <SalesBody cid={cid} />}
-      {surface === "inventory" && <InventoryBody cid={cid} />}
-      {surface === "reports" && <ReportsBody cid={cid} />}
+      {validCid === null ? (
+        <PanelState text={companies.loading ? "Fetching companies from RDS…" : companies.error ? `Backend error: ${companies.error}` : "Selecting company…"} />
+      ) : (
+        <>
+          {surface === "today" && <TodayBody cid={validCid} />}
+          {surface === "outstanding" && <OutstandingBody cid={validCid} />}
+          {surface === "sales" && <SalesBody cid={validCid} />}
+          {surface === "inventory" && <InventoryBody cid={validCid} />}
+          {surface === "reports" && <ReportsBody cid={validCid} />}
+        </>
+      )}
     </section>
   );
 }

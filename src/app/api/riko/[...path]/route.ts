@@ -27,6 +27,7 @@ const RPC_ALLOWLIST = new Set([
   "get_cash_bank_breakdown",
   "get_profit_and_loss_statement",
   "get_receivables_from_ledger",
+  "get_payables_from_ledger",
   "get_prioritized_payables",
   "get_top_customers_by_sales",
   "get_monthly_sales_data",
