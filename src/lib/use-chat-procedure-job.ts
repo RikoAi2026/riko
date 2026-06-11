@@ -39,27 +39,60 @@ import {
   liveBriefingSummary,
   type LiveBriefing,
 } from "./founder-briefing-live";
+import {
+  fetchLiveMis,
+  registerLiveMis,
+  liveMisAssumptions,
+  liveMisKeyResults,
+  liveMisSummary,
+  type LiveMis,
+} from "./mis-live";
 
-/* ─── Live data hook-in (Daily Founder Briefing) ─────────────────
-   When live mode is configured (EC2), the briefing run fetches REAL
-   figures from the AWS backend in parallel with the step animation;
-   the finished job carries them and the doc renders real numbers.
-   Resolves null on Vercel / any failure → simulated fallback.       */
+/* ─── Live data hook-in (Daily Founder Briefing + Monthly MIS) ───
+   When live mode is configured (EC2), these runs fetch REAL figures
+   from the AWS backend in parallel with the step animation — the
+   MIS additionally gets DeepSeek R1 management commentary through
+   POST /chat/bedrock-chat. The finished job carries the data and
+   the doc renders real numbers. Resolves null on Vercel / any
+   failure → simulated fallback.                                     */
 
-function startLiveBriefingFetch(slug: string): Promise<LiveBriefing | null> | null {
-  if (slug !== "daily-founder-briefing") return null;
-  return fetchLiveBriefing().catch(() => null);
+type LiveRun =
+  | { kind: "briefing"; data: LiveBriefing }
+  | { kind: "mis"; data: LiveMis };
+
+function startLiveRunFetch(slug: string): Promise<LiveRun | null> | null {
+  if (slug === "daily-founder-briefing") {
+    return fetchLiveBriefing()
+      .then((d): LiveRun | null => (d ? { kind: "briefing", data: d } : null))
+      .catch(() => null);
+  }
+  if (slug === "monthly-mis") {
+    return fetchLiveMis()
+      .then((d): LiveRun | null => (d ? { kind: "mis", data: d } : null))
+      .catch(() => null);
+  }
+  return null;
 }
 
-function applyLiveBriefing(job: Job, live: LiveBriefing | null): Job {
-  if (!live) return job;
-  registerLiveBriefing(job.id, live);
+function applyLiveRun(job: Job, run: LiveRun | null): Job {
+  if (!run) return job;
+  if (run.kind === "briefing") {
+    registerLiveBriefing(job.id, run.data);
+    return {
+      ...job,
+      client_name: run.data.companyName,
+      summary_paragraph: liveBriefingSummary(run.data),
+      key_results: liveBriefingKeyResults(run.data),
+      assumptions: liveBriefingAssumptions(run.data),
+    };
+  }
+  registerLiveMis(job.id, run.data);
   return {
     ...job,
-    client_name: live.companyName,
-    summary_paragraph: liveBriefingSummary(live),
-    key_results: liveBriefingKeyResults(live),
-    assumptions: liveBriefingAssumptions(live),
+    client_name: run.data.companyName,
+    summary_paragraph: liveMisSummary(run.data),
+    key_results: liveMisKeyResults(run.data),
+    assumptions: liveMisAssumptions(run.data),
   };
 }
 
@@ -177,7 +210,7 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
     steps,
   };
   upsertChatJob(base);
-  const livePromise = startLiveBriefingFetch(procedure.slug);
+  const livePromise = startLiveRunFetch(procedure.slug);
 
   // If a step_plan is missing (some procedures declare none), still
   // finalise so the job reaches output rather than hanging.
@@ -193,7 +226,7 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
         preview: `Delivered ${procedure.name} · ${period}.`,
       };
       if (livePromise) {
-        livePromise.then((live) => upsertChatJob(applyLiveBriefing(done, live)));
+        livePromise.then((live) => upsertChatJob(applyLiveRun(done, live)));
       } else {
         upsertChatJob(done);
       }
@@ -574,8 +607,8 @@ export function useChatProcedureJob(
   const stepsRef = useRef<JobStepTrace[]>([]);
   /** Cancellation flag for pending step timers. */
   const cancelledRef = useRef(false);
-  /** In-flight live-data fetch (Daily Founder Briefing only). */
-  const liveBriefingRef = useRef<Promise<LiveBriefing | null> | null>(null);
+  /** In-flight live-data fetch (founder briefing / monthly MIS). */
+  const liveRunRef = useRef<Promise<LiveRun | null> | null>(null);
 
   /** Synthesise the initial Job object (all steps pending). */
   const buildInitialJob = (procedure: Procedure): Job => ({
@@ -623,7 +656,7 @@ export function useChatProcedureJob(
     const job = buildInitialJob(procedure);
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
-    liveBriefingRef.current = startLiveBriefingFetch(procedure.slug);
+    liveRunRef.current = startLiveRunFetch(procedure.slug);
     setState("working");
     emitProcState({
       state: "working",
@@ -651,9 +684,9 @@ export function useChatProcedureJob(
         // Rillet pattern (Assumptions block at top). If a live-data
         // fetch is in flight (founder briefing), wait for it so the
         // done card + document carry real figures.
-        const finalize = (live: LiveBriefing | null) => {
+        const finalize = (live: LiveRun | null) => {
           if (cancelledRef.current) return;
-          const finalJob: Job = applyLiveBriefing(
+          const finalJob: Job = applyLiveRun(
             {
               ...jobAtStart,
               status: "ready_for_review",
@@ -675,7 +708,7 @@ export function useChatProcedureJob(
             jobId: jobIdRef.current,
           });
         };
-        const pending = liveBriefingRef.current;
+        const pending = liveRunRef.current;
         if (pending) {
           pending.then(finalize, () => finalize(null));
         } else {

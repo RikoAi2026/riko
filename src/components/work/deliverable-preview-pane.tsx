@@ -68,6 +68,7 @@ import { InvoiceDocument, invoiceEntryFields } from "@/components/work/invoice-d
 import { StatementDocument } from "@/components/work/statement-document";
 import { DocxDocument } from "@/components/work/docx-document";
 import { findJobAcrossSources } from "@/lib/use-chat-procedure-job";
+import { getLiveMis, downloadMisReport } from "@/lib/mis-live";
 import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
 
 interface DeliverablePreviewPaneProps {
@@ -662,6 +663,7 @@ export function DeliverablePreviewPane({
                 the Sales/Purchase voucher into Entries). */}
             <PreviewActionBar
               deliverable={deliverable}
+              job={job ?? undefined}
               postable={
                 postable &&
                 !(job?.procedure_slug === "voucher-proposal" && deliverable.type === "xlsx")
@@ -828,15 +830,28 @@ function approverLabel(a: string): string {
    actions fire a toast; "Save to Drive" flips to a synced state. */
 function PreviewActionBar({
   deliverable,
+  job,
   postable,
 }: {
   deliverable: JobDeliverable;
+  job?: Job;
   postable: boolean;
 }) {
   const [saved, setSaved] = useState(false);
   const [posted, setPosted] = useState(false);
   const ext = deliverable.type.toUpperCase();
   const isPdf = deliverable.type === "pdf";
+  // Live MIS runs produce a REAL downloadable report (.doc built from the
+  // fetched figures + Bedrock commentary). Everything else stays a mock.
+  const liveMis = job ? getLiveMis(job.id) : undefined;
+  const handleDownload = () => {
+    if (liveMis) {
+      const filename = downloadMisReport(liveMis);
+      paneToast(`Downloaded ${filename} — real figures + ${liveMis.commentary ? liveMis.commentary.model : "no"} commentary`);
+      return;
+    }
+    paneToast(`Downloading ${deliverable.filename}`);
+  };
 
   const handleSave = () => {
     if (saved) {
@@ -941,9 +956,10 @@ function PreviewActionBar({
           {saved ? <Check size={13} /> : <Cloud size={13} />}
           <span className="hidden sm:inline">{saved ? "Saved" : "Save to Drive"}</span>
         </button>
-        {/* Download — visually primary only when there's nothing to post */}
+        {/* Download — visually primary only when there's nothing to post.
+            Real file for live MIS runs; mock toast otherwise. */}
         <button
-          onClick={() => paneToast(`Downloading ${deliverable.filename}`)}
+          onClick={handleDownload}
           className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
           style={
             postable

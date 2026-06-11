@@ -65,7 +65,11 @@ async function proxy(
     method === "POST" &&
     joined.startsWith("rpc/") &&
     RPC_ALLOWLIST.has(joined.slice("rpc/".length));
-  if (!isFinanceGet && !isAllowedRpc) {
+  // Bedrock chat (Nova Pro / DeepSeek R1 / Nova 2 Lite) — used by the live
+  // Monthly MIS Pack for AI management commentary. Read-only AWS-native
+  // model call; no DB writes.
+  const isBedrockChat = method === "POST" && joined === "chat/bedrock-chat";
+  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
   }
 

@@ -20,6 +20,7 @@
 import type { Job } from "@/lib/procedures";
 import { getProcedure } from "@/lib/procedures";
 import { getLiveBriefing, type LiveBriefing } from "@/lib/founder-briefing-live";
+import { getLiveMis, type LiveMis } from "@/lib/mis-live";
 import { formatINR } from "@/lib/data";
 
 type Tone = "amber" | "blue" | "green" | "red" | "neutral";
@@ -280,6 +281,118 @@ function mockFounderBriefing(job: Job): Section[] {
   ];
 }
 
+/* ── LIVE Monthly MIS (real RDS figures + Bedrock commentary) ──── */
+function liveMisDoc(m: LiveMis): Section[] {
+  const fmt = (v: number) => formatINR(v);
+  const sfmt = (v: number) => formatINR(v, { showSign: true });
+  const p = m.pnlMonth;
+  const q = m.pnlPrev;
+  const t = m.pnlTrailing12;
+
+  const sections: Section[] = [
+    {
+      kind: "para",
+      text: `The ${m.anchorLabel} numbers for ${m.companyName}, read live from your books a moment ago. Figures are computed in SQL; the commentary below is drafted by ${m.commentary ? m.commentary.model : "Riko"} strictly from them.`,
+    },
+    {
+      kind: "kpis",
+      items: [
+        {
+          label: `Revenue · ${m.anchorLabel}`,
+          value: p ? fmt(p.revenue) : "—",
+          sub:
+            p && q && q.revenue > 0
+              ? `${Math.round(((p.revenue - q.revenue) / q.revenue) * 100) >= 0 ? "+" : ""}${Math.round(((p.revenue - q.revenue) / q.revenue) * 100)}% vs ${m.prevLabel}`
+              : `${p?.revenueTxns ?? 0} sales vouchers`,
+          accent: p && q && p.revenue < q.revenue ? "amber" : "green",
+        },
+        {
+          label: "Gross margin",
+          value: p ? `${p.grossMarginPct}%` : "—",
+          sub: p ? `gross profit ${sfmt(p.grossProfit)}` : "no data",
+          accent: "neutral",
+        },
+        {
+          label: "Net profit",
+          value: p ? sfmt(p.netProfit) : "—",
+          sub: p ? `${p.netMarginPct}% net margin` : "no data",
+          accent: p && p.netProfit < 0 ? "red" : "green",
+        },
+        {
+          label: "Working capital",
+          value: m.workingCapital !== null ? sfmt(m.workingCapital) : "—",
+          sub: m.cash ? `cash & bank ${fmt(m.cash.total)}` : undefined,
+          accent: m.workingCapital !== null && m.workingCapital < 0 ? "red" : "green",
+        },
+      ],
+    },
+    {
+      kind: "table",
+      title: `P&L bridge — ${m.anchorLabel} vs ${m.prevLabel ?? "prior month"}`,
+      columns: ["Line", m.anchorLabel ?? "This month", m.prevLabel ?? "Prior month"],
+      numericFrom: 1,
+      rows: [
+        ["Revenue", p ? fmt(p.revenue) : "—", q ? fmt(q.revenue) : "—"],
+        ["COGS (direct)", p ? fmt(p.cogs) : "—", q ? fmt(q.cogs) : "—"],
+        ["Gross profit", p ? sfmt(p.grossProfit) : "—", q ? sfmt(q.grossProfit) : "—"],
+        ["Indirect expenses", p ? fmt(p.indirectExpenses) : "—", q ? fmt(q.indirectExpenses) : "—"],
+        ["Net profit", p ? sfmt(p.netProfit) : "—", q ? sfmt(q.netProfit) : "—"],
+        ["Gross margin", p ? `${p.grossMarginPct}%` : "—", q ? `${q.grossMarginPct}%` : "—"],
+      ],
+    },
+  ];
+
+  const bookLines: string[] = [];
+  if (t) bookLines.push(`Trailing 12 months: revenue ${fmt(t.revenue)} · gross margin ${t.grossMarginPct}% · net ${sfmt(t.netProfit)} across ${t.revenueTxns.toLocaleString("en-IN")} sales vouchers.`);
+  if (m.monthlySeries.length) bookLines.push(`Revenue trend: ${m.monthlySeries.map((s) => `${s.label.split(" ")[0].slice(0, 3)} ${fmt(s.total)}`).join(" → ")}.`);
+  if (m.receivables && m.payables) bookLines.push(`Receivables ${fmt(m.receivables.total)} across ${m.receivables.parties} parties (largest ${shortName(m.receivables.top[0]?.party_name ?? "—")} ${fmt(m.receivables.top[0]?.outstanding_amount ?? 0)}) · payables ${fmt(m.payables.total)} across ${m.payables.parties} creditors (largest ${shortName(m.payables.top[0]?.party_name ?? "—")} ${fmt(m.payables.top[0]?.outstanding_amount ?? 0)}).`);
+  if (m.flow90) bookLines.push(`Cash flow, 90 days to ${m.anchorLabel}: ${fmt(m.flow90.receipts)} in · ${fmt(m.flow90.payments)} out — net ${sfmt(m.flow90.net)}.`);
+  if (bookLines.length) sections.push({ kind: "bullets", title: "What the books show", items: bookLines });
+
+  if (m.topCustomers.length) {
+    sections.push({
+      kind: "table",
+      title: "Top customers — trailing 12 months",
+      columns: ["Customer", "Sales", "Invoices"],
+      numericFrom: 1,
+      rows: m.topCustomers.map((c) => [shortName(c.party_name), fmt(c.total_sales), String(c.invoice_count)]),
+    });
+  }
+
+  if (m.commentary) {
+    sections.push({ kind: "heading", text: `Management commentary — ${m.commentary.model} · Amazon Bedrock` });
+    for (const para of m.commentary.text.split(/\n{1,}/).filter((x) => x.trim())) {
+      sections.push({ kind: "para", text: para.trim() });
+    }
+  } else {
+    sections.push({
+      kind: "callout",
+      tone: "amber",
+      title: "AI commentary unavailable this run",
+      lines: ["The model was throttled or unreachable — the figures above stand on their own. Re-run to retry."],
+    });
+  }
+
+  sections.push({
+    kind: "callout",
+    tone: "green",
+    title: "Live numbers, really",
+    lines: [
+      `Read at ${m.generatedAt} via Riko's AWS data plane — API Gateway → Lambda rpc-api → RDS (the migrated copy of the Tally books).`,
+      `Commentary path: POST /chat/bedrock-chat${m.commentary ? ` · model ${m.commentary.model} (${Math.round(m.commentary.ms / 100) / 10}s${m.commentary.reasoning ? `, reasoning trace ${m.commentary.reasoning.length.toLocaleString("en-IN")} chars — preserved in the downloaded report` : ""})` : ""}.`,
+      "Download in the footer gives you the filed copy (.doc) with the full appendix.",
+    ],
+  });
+  if (m.errors.length) {
+    sections.push({ kind: "callout", tone: "red", title: `Partial read (${m.errors.length})`, lines: m.errors.slice(0, 3) });
+  }
+  sections.push({
+    kind: "signoff",
+    text: `Prepared by Riko at ${m.generatedAt} from the live read-only AWS copy of ${m.companyName}'s Tally data. Reviewer required before this goes to the partners.`,
+  });
+  return sections;
+}
+
 /* ── Bespoke documents for the high-traffic docx outputs ───────── */
 const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
   "daily-founder-briefing": (job) => {
@@ -288,7 +401,15 @@ const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
     return mockFounderBriefing(job);
   },
 
-  "monthly-mis": (job) => [
+  "monthly-mis": (job) => {
+    const live = getLiveMis(job.id);
+    if (live) return liveMisDoc(live);
+    return mockMonthlyMis(job);
+  },
+};
+
+function mockMonthlyMis(job: Job): Section[] {
+  return [
     { kind: "para", text: `The ${period(job)} numbers for ${job.client_name}, with the one-line read first: revenue grew but the month went EBITDA-negative because marketing outran contribution. Detail and tie-outs are in the workbook; this is the founder's read.` },
     {
       kind: "kpis",
@@ -332,8 +453,11 @@ const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
       ],
     },
     { kind: "signoff", text: "Workbook has the full statements, SKU-level margin, and tie-outs. This memo is the 3-minute version for the board pack." },
-  ],
+  ];
+}
 
+/* Remaining bespoke documents (simulated). */
+const DOCX_DOCS_STATIC: Record<string, (job: Job) => Section[]> = {
   "monthly-receivables-dunning": (job) => [
     { kind: "para", text: `Receivables for ${job.client_name} as of ${period(job)}: ₹2.4Cr outstanding across 47 parties. Riko drafted reminders for the 23 parties past 30 days; the escalations that need a human are flagged below.` },
     {
@@ -578,7 +702,9 @@ function Callout({ tone, title, lines }: Extract<Section, { kind: "callout" }>) 
 }
 
 export function DocxDocument({ job, editing = false }: { job: Job; editing?: boolean }) {
-  const sections = DOCX_DOCS[job.procedure_slug]?.(job) ?? genericSections(job);
+  const sections =
+    (DOCX_DOCS[job.procedure_slug] ?? DOCX_DOCS_STATIC[job.procedure_slug])?.(job) ??
+    genericSections(job);
 
   return (
     <article

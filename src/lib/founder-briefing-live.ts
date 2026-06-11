@@ -131,21 +131,21 @@ export function getLiveBriefing(jobId: string): LiveBriefing | undefined {
   return REGISTRY.get(jobId);
 }
 
-/* ---------- small helpers ---------- */
+/* ---------- small helpers (shared with mis-live.ts) ---------- */
 
-const num = (v: unknown): number =>
+export const num = (v: unknown): number =>
   typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0;
 
-const iso = (d: Date): string =>
+export const iso = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-const addDays = (d: Date, n: number): Date => {
+export const addDays = (d: Date, n: number): Date => {
   const c = new Date(d);
   c.setDate(c.getDate() + n);
   return c;
 };
 
-async function rpc<T>(
+export async function rpc<T>(
   fn: string,
   args: Record<string, unknown>,
   timeoutMs = 15000,
@@ -181,7 +181,7 @@ const MONTHS = [
   "july", "august", "september", "october", "november", "december",
 ];
 
-function parseMonthLabel(label: string): { end: Date; start: Date; pretty: string } | null {
+export function parseMonthLabel(label: string): { end: Date; start: Date; pretty: string } | null {
   const parts = label.trim().split(/\s+/);
   if (parts.length < 2) return null;
   const mi = MONTHS.findIndex((m) => m.startsWith(parts[0].toLowerCase().slice(0, 3)));
@@ -207,22 +207,31 @@ function topParties(rows: BriefPartyRow[], n = 3): BriefPartyRow[] {
     .slice(0, n);
 }
 
+/* ---------- company resolution (shared with mis-live.ts) ---------- */
+
+/** Stored panel selection → name-match "bandra" → first membership.
+ *  Returns null when live mode is off or there are no memberships. */
+export async function resolveLiveCompany(): Promise<{ id: number; name: string } | null> {
+  if (!(await checkLiveMode())) return null;
+  const companies = await rpc<CompanyRow>("get_user_companies", {});
+  if (!companies.length) return null;
+  const stored = getLiveCompany();
+  const company =
+    companies.find((c) => c.id === stored) ??
+    companies.find((c) => /bandra/i.test(c.name)) ??
+    companies[0];
+  setLiveCompany(company.id);
+  return company;
+}
+
 /* ---------- the fetch ---------- */
 
 /** Resolves null when live mode is off (Vercel) or nothing could be
  *  read — callers fall back to the simulated document. Never throws. */
 export async function fetchLiveBriefing(): Promise<LiveBriefing | null> {
   try {
-    if (!(await checkLiveMode())) return null;
-
-    const companies = await rpc<CompanyRow>("get_user_companies", {});
-    if (!companies.length) return null;
-    const stored = getLiveCompany();
-    const company =
-      companies.find((c) => c.id === stored) ??
-      companies.find((c) => /bandra/i.test(c.name)) ??
-      companies[0];
-    setLiveCompany(company.id);
+    const company = await resolveLiveCompany();
+    if (!company) return null;
     const cid = company.id;
 
     const errors: string[] = [];
