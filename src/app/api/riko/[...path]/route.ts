@@ -33,6 +33,10 @@ const RPC_ALLOWLIST = new Set([
   "get_monthly_sales_data",
   "get_stock_items_data",
   "get_current_fy_sales_total",
+  // Daily Founder Briefing (live run)
+  "get_revenue_by_date_range",
+  "get_expenses_by_date_range",
+  "get_cash_flow_summary",
 ]);
 
 async function proxy(

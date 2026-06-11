@@ -19,6 +19,8 @@
 
 import type { Job } from "@/lib/procedures";
 import { getProcedure } from "@/lib/procedures";
+import { getLiveBriefing, type LiveBriefing } from "@/lib/founder-briefing-live";
+import { formatINR } from "@/lib/data";
 
 type Tone = "amber" | "blue" | "green" | "red" | "neutral";
 const TONE_VAR: Record<Tone, string> = {
@@ -45,9 +47,178 @@ type Section =
 
 const period = (job: Job) => job.period ?? "this period";
 
-/* ── Bespoke documents for the high-traffic docx outputs ───────── */
-const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
-  "daily-founder-briefing": (job) => [
+/* ── LIVE founder briefing (EC2 / AWS data plane) ────────────────
+   When the run fetched real figures (registered per job id), the
+   document is built from them — cash, receivables, payables, the
+   month's revenue, cash flow — instead of the simulated copy.      */
+
+const shortName = (n: string): string => {
+  const s = n.replace(/\s*\(.*\)\s*$/, "").trim();
+  return s.length > 32 ? `${s.slice(0, 31)}…` : s;
+};
+
+function liveBriefingDoc(b: LiveBriefing): Section[] {
+  const fmt = (v: number) => formatINR(v);
+
+  /* Top-3 actions, derived from the data itself. */
+  const actions: Extract<Section, { kind: "actions" }>["items"] = [];
+  const r0 = b.receivables?.top[0];
+  if (r0) {
+    actions.push({
+      title: `Call ${shortName(r0.party_name)}`,
+      detail: `${fmt(r0.outstanding_amount)} outstanding — the single largest collection on the book${r0.contact_number ? ` (contact on file: ${r0.contact_number})` : ""}. Money in the bank beats money on the ledger.`,
+      impact: `+${fmt(r0.outstanding_amount)}`,
+      urgency: "red",
+    });
+  }
+  const p0 = b.prioritized[0];
+  const c0 = b.payables?.top[0];
+  if (p0) {
+    actions.push({
+      title: `Decide ${shortName(p0.vendor_name)}'s payment`,
+      detail: `${fmt(p0.total_payable)} payable${p0.days_overdue > 0 ? `, ${p0.days_overdue} days overdue` : ""}. Riko's read: ${p0.payment_strategy}.`,
+      impact: p0.recommended_payment ? `pay ${fmt(p0.recommended_payment)}` : "your call",
+      urgency: "amber",
+    });
+  } else if (c0) {
+    actions.push({
+      title: `Schedule ${shortName(c0.party_name)}`,
+      detail: `${fmt(c0.outstanding_amount)} owed — your largest creditor of ${b.payables?.parties ?? 0}. Decide pay-now versus hold against the collections above.`,
+      impact: fmt(c0.outstanding_amount),
+      urgency: "amber",
+    });
+  }
+  const mr = b.monthRevenue;
+  if (mr && mr.momPct !== null && Math.abs(mr.momPct) >= 20 && mr.prevTotal !== null) {
+    actions.push({
+      title: `Ask why ${mr.label} moved ${mr.momPct >= 0 ? "+" : ""}${mr.momPct}%`,
+      detail: `Revenue went ${fmt(mr.prevTotal)} → ${fmt(mr.total)} month-on-month. A swing this size is either a story or a bookkeeping artefact — worth one question to the team.`,
+      impact: `${mr.momPct >= 0 ? "+" : ""}${mr.momPct}%`,
+      urgency: "blue",
+    });
+  } else if (b.runwayWeeks !== null) {
+    actions.push({
+      title: "Check the runway math",
+      detail: `At the trailing outflow rate, cash on hand covers roughly ${b.runwayWeeks} weeks. The collection call above is the fastest extension.`,
+      impact: `~${b.runwayWeeks} wks`,
+      urgency: "blue",
+    });
+  }
+  const top3 = actions.slice(0, 3);
+
+  /* Payment decisions waiting on a yes/no. */
+  const pendLines = b.prioritized.map(
+    (p) => `${fmt(p.total_payable)} · ${shortName(p.vendor_name)} — ${p.payment_strategy}`,
+  );
+  if (!pendLines.length && b.payables) {
+    pendLines.push(
+      ...b.payables.top.map(
+        (c) => `${fmt(c.outstanding_amount)} · ${shortName(c.party_name)} — approve payment or hold`,
+      ),
+    );
+    const rest = b.payables.parties - b.payables.top.length;
+    if (rest > 0) pendLines.push(`+${rest} more creditors on the ledger — full list on the Outstanding screen.`);
+  }
+
+  const bookLines: string[] = [];
+  if (b.flow) {
+    bookLines.push(
+      `Money in over ${b.flow.label}: ${fmt(b.flow.receipts)} · money out ${fmt(b.flow.payments)} — net ${formatINR(b.flow.net, { showSign: true })} across ${b.flow.txns.toLocaleString("en-IN")} receipt/payment vouchers.`,
+    );
+  }
+  if (b.expensesMonth) {
+    bookLines.push(
+      `Expenses in ${b.expensesMonth.label}: ${fmt(b.expensesMonth.total)} (${b.expensesMonth.count} vouchers · direct ${fmt(b.expensesMonth.direct)} / indirect ${fmt(b.expensesMonth.indirect)}).`,
+    );
+  }
+  if (b.revenue12) {
+    bookLines.push(
+      `Trailing 12 months: ${fmt(b.revenue12.total)} of revenue across ${b.revenue12.count.toLocaleString("en-IN")} sales vouchers.`,
+    );
+  }
+
+  const forwardLines: string[] = [];
+  if (b.runwayWeeks !== null) {
+    forwardLines.push(`At the trailing outflow rate, cash on hand covers roughly ${b.runwayWeeks} weeks.`);
+    if (r0) forwardLines.push(`The fastest extension is the collection call above — ${fmt(r0.outstanding_amount)} of it sits with one party.`);
+  }
+  if (b.dataIsHistorical && b.anchorLabel) {
+    forwardLines.push(`Heads-up: the synced books end at ${b.anchorLabel}. Reconnect the Tally sync and this brief moves to the current month on its own.`);
+  }
+  if (!forwardLines.length) forwardLines.push("Keep the Tally sync fresh — every figure here moves with it.");
+
+  const sections: Section[] = [
+    {
+      kind: "para",
+      text: `Good morning. Here's where ${b.companyName} stands — read live from your books a moment ago${b.anchorLabel ? ` (synced through ${b.anchorLabel})` : ""}. ${top3.length ? `${top3.length} thing${top3.length > 1 ? "s" : ""} below need${top3.length > 1 ? "" : "s"} a decision from you; the rest is awareness.` : "Nothing needs a decision right now; the rest is awareness."}`,
+    },
+    {
+      kind: "kpis",
+      items: [
+        {
+          label: "Cash & bank",
+          value: b.cash ? fmt(b.cash.total) : "—",
+          sub: b.cash ? `in hand ${fmt(b.cash.inHand)} · bank ${fmt(b.cash.bank)}` : "no data",
+          accent: b.cash && b.cash.total > 0 ? "neutral" : "red",
+        },
+        {
+          label: "Net cash flow",
+          value: b.flow ? formatINR(b.flow.net, { showSign: true }) : "—",
+          sub: b.flow ? b.flow.label : "no receipt/payment vouchers",
+          accent: b.flow ? (b.flow.net >= 0 ? "green" : "red") : "neutral",
+        },
+        {
+          label: mr ? `Revenue · ${mr.label}` : "Revenue",
+          value: mr ? fmt(mr.total) : "—",
+          sub: mr && mr.momPct !== null ? `${mr.momPct >= 0 ? "+" : ""}${mr.momPct}% vs ${mr.prevLabel}` : "latest synced month",
+          accent: mr && mr.momPct !== null && mr.momPct < 0 ? "amber" : "green",
+        },
+        {
+          label: "Due to collect",
+          value: b.receivables ? fmt(b.receivables.total) : "—",
+          sub: b.receivables ? `${b.receivables.parties} parties on ledger` : "no data",
+          accent: "green",
+        },
+      ],
+    },
+  ];
+  if (top3.length) sections.push({ kind: "actions", title: "Top 3 actions today", items: top3 });
+  sections.push({
+    kind: "callout",
+    tone: "amber",
+    title: `Waiting on your yes/no — payments (${pendLines.length ? (b.prioritized.length || (b.payables?.parties ?? 0)) : 0})`,
+    lines: pendLines.length ? pendLines : ["Nothing queued — no payment decisions waiting right now."],
+  });
+  if (bookLines.length) sections.push({ kind: "bullets", title: "What the books show", items: bookLines });
+  sections.push({ kind: "callout", tone: "blue", title: "One thing looking forward", lines: forwardLines });
+  sections.push({
+    kind: "callout",
+    tone: "green",
+    title: "Live numbers, really",
+    lines: [
+      `Read at ${b.generatedAt} via Riko's AWS data plane — API Gateway → Lambda → RDS (the migrated copy of the Tally books).`,
+      "Functions: get_cash_bank_breakdown · get_monthly_sales_data · get_receivables_from_ledger · get_payables_from_ledger · get_cash_flow_summary · get_expenses_by_date_range.",
+    ],
+  });
+  if (b.errors.length) {
+    sections.push({
+      kind: "callout",
+      tone: "red",
+      title: `Partial read (${b.errors.length})`,
+      lines: b.errors.slice(0, 3),
+    });
+  }
+  sections.push({
+    kind: "signoff",
+    text: `Prepared by Riko at ${b.generatedAt} from the live read-only AWS copy of ${b.companyName}'s Tally data. Reply in chat to action any of the above.`,
+  });
+  return sections;
+}
+
+/* Simulated founder briefing — the fallback when live mode is off
+   (Vercel) or the live fetch failed. */
+function mockFounderBriefing(job: Job): Section[] {
+  return [
     { kind: "para", text: `Good morning. Here's where ${job.client_name} stands for ${period(job)}, in the time it takes to finish your chai. Cash ticked up this week, but it's still tight — three things need a decision from you today; the rest is for awareness.` },
     {
       kind: "kpis",
@@ -106,7 +277,16 @@ const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
       ],
     },
     { kind: "signoff", text: "Prepared by Riko at 6:00 AM IST from the latest Tally sync. Reply in chat to action any of the above — approve, call, or model a scenario." },
-  ],
+  ];
+}
+
+/* ── Bespoke documents for the high-traffic docx outputs ───────── */
+const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
+  "daily-founder-briefing": (job) => {
+    const live = getLiveBriefing(job.id);
+    if (live) return liveBriefingDoc(live);
+    return mockFounderBriefing(job);
+  },
 
   "monthly-mis": (job) => [
     { kind: "para", text: `The ${period(job)} numbers for ${job.client_name}, with the one-line read first: revenue grew but the month went EBITDA-negative because marketing outran contribution. Detail and tie-outs are in the workbook; this is the founder's read.` },

@@ -82,6 +82,11 @@ export function useLiveCompany(): number {
   return useSyncExternalStore(subscribeCompany, () => currentCompany, () => 3);
 }
 
+/** Non-hook read of the selected live company (0 = unset). */
+export function getLiveCompany(): number {
+  return currentCompany;
+}
+
 /* ---------- fetch hooks ---------- */
 
 export interface LiveResult<T> {

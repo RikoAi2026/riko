@@ -31,6 +31,37 @@ import {
   type JobStatus,
   getProcedure,
 } from "./procedures";
+import {
+  fetchLiveBriefing,
+  registerLiveBriefing,
+  liveBriefingAssumptions,
+  liveBriefingKeyResults,
+  liveBriefingSummary,
+  type LiveBriefing,
+} from "./founder-briefing-live";
+
+/* ─── Live data hook-in (Daily Founder Briefing) ─────────────────
+   When live mode is configured (EC2), the briefing run fetches REAL
+   figures from the AWS backend in parallel with the step animation;
+   the finished job carries them and the doc renders real numbers.
+   Resolves null on Vercel / any failure → simulated fallback.       */
+
+function startLiveBriefingFetch(slug: string): Promise<LiveBriefing | null> | null {
+  if (slug !== "daily-founder-briefing") return null;
+  return fetchLiveBriefing().catch(() => null);
+}
+
+function applyLiveBriefing(job: Job, live: LiveBriefing | null): Job {
+  if (!live) return job;
+  registerLiveBriefing(job.id, live);
+  return {
+    ...job,
+    client_name: live.companyName,
+    summary_paragraph: liveBriefingSummary(live),
+    key_results: liveBriefingKeyResults(live),
+    assumptions: liveBriefingAssumptions(live),
+  };
+}
 
 export type ChatProcedureState = "confirm" | "working" | "done" | "needs_attention";
 
@@ -146,20 +177,26 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
     steps,
   };
   upsertChatJob(base);
+  const livePromise = startLiveBriefingFetch(procedure.slug);
 
   // If a step_plan is missing (some procedures declare none), still
   // finalise so the job reaches output rather than hanging.
   let idx = 0;
   const run = () => {
     if (idx >= steps.length) {
-      upsertChatJob({
+      const done: Job = {
         ...base,
         status: "ready_for_review",
         steps: steps.map((s) => ({ ...s, state: "done" })),
         deliverables,
         assumptions: buildAssumptionsForSlug(procedure.slug),
         preview: `Delivered ${procedure.name} · ${period}.`,
-      });
+      };
+      if (livePromise) {
+        livePromise.then((live) => upsertChatJob(applyLiveBriefing(done, live)));
+      } else {
+        upsertChatJob(done);
+      }
       return;
     }
     steps[idx] = { ...steps[idx], state: "in_flight" };
@@ -537,6 +574,8 @@ export function useChatProcedureJob(
   const stepsRef = useRef<JobStepTrace[]>([]);
   /** Cancellation flag for pending step timers. */
   const cancelledRef = useRef(false);
+  /** In-flight live-data fetch (Daily Founder Briefing only). */
+  const liveBriefingRef = useRef<Promise<LiveBriefing | null> | null>(null);
 
   /** Synthesise the initial Job object (all steps pending). */
   const buildInitialJob = (procedure: Procedure): Job => ({
@@ -584,6 +623,7 @@ export function useChatProcedureJob(
     const job = buildInitialJob(procedure);
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
+    liveBriefingRef.current = startLiveBriefingFetch(procedure.slug);
     setState("working");
     emitProcState({
       state: "working",
@@ -608,25 +648,39 @@ export function useChatProcedureJob(
       window.setTimeout(() => {
         if (cancelledRef.current || !procedure) return;
         // Finalise the Job. Synthesise first-person assumptions per the
-        // Rillet pattern (Assumptions block at top).
-        const finalJob: Job = {
-          ...jobAtStart,
-          status: "ready_for_review",
-          steps: stepsRef.current.map((s) => ({ ...s, state: "done" })),
-          deliverables: buildDeliverables(procedure),
-          assumptions: buildAssumptionsForSlug(procedure.slug),
-          preview: `Delivered ${procedure.name} · ${spec.period}.`,
+        // Rillet pattern (Assumptions block at top). If a live-data
+        // fetch is in flight (founder briefing), wait for it so the
+        // done card + document carry real figures.
+        const finalize = (live: LiveBriefing | null) => {
+          if (cancelledRef.current) return;
+          const finalJob: Job = applyLiveBriefing(
+            {
+              ...jobAtStart,
+              status: "ready_for_review",
+              steps: stepsRef.current.map((s) => ({ ...s, state: "done" })),
+              deliverables: buildDeliverables(procedure),
+              assumptions: buildAssumptionsForSlug(procedure.slug),
+              preview: `Delivered ${procedure.name} · ${spec.period}.`,
+            },
+            live,
+          );
+          upsertChatJob(finalJob);
+          setState("done");
+          setCurrentStepIndex(-1);
+          emitProcState({
+            state: "done",
+            procedureName: procedure.name,
+            period: spec.period,
+            deliverableCount: finalJob.deliverables.length,
+            jobId: jobIdRef.current,
+          });
         };
-        upsertChatJob(finalJob);
-        setState("done");
-        setCurrentStepIndex(-1);
-        emitProcState({
-          state: "done",
-          procedureName: procedure.name,
-          period: spec.period,
-          deliverableCount: finalJob.deliverables.length,
-          jobId: jobIdRef.current,
-        });
+        const pending = liveBriefingRef.current;
+        if (pending) {
+          pending.then(finalize, () => finalize(null));
+        } else {
+          finalize(null);
+        }
       }, 900);
       return;
     }

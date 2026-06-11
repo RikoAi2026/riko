@@ -156,8 +156,10 @@ function TodayBody({ cid }: { cid: number }) {
     () => (recv.data ? recv.data.reduce((s, r) => s + (r.outstanding_amount ?? 0), 0) : null),
     [recv.data],
   );
+  // Sum the PER-PARTY column. total_outstanding is the grand total
+  // repeated on every row on this dataset — summing it overcounts N×.
   const payTotal = useMemo(
-    () => (pay.data ? pay.data.reduce((s, r) => s + (r.total_outstanding ?? r.outstanding_amount ?? 0), 0) : null),
+    () => (pay.data ? pay.data.reduce((s, r) => s + (r.outstanding_amount ?? 0), 0) : null),
     [pay.data],
   );
   const loading = recv.loading || pay.loading || cash.loading || pnl.loading;
