@@ -58,6 +58,38 @@ interface BillRow {
   party_name: string;
   days_overdue: number;
   outstanding_amount: number;
+  invoice_number?: string | null;
+  bill_name?: string | null;
+  due_date?: string | null;
+}
+
+/** The oldest open bill backing a party's ageing — the audit record an
+ *  insight cites (bill number, due date, age, open value). */
+export interface BillEvidence {
+  invoice: string;
+  due: string;
+  days: number;
+  open: number;
+}
+
+export interface InsightAction {
+  /** Button label, e.g. "Draft call script". */
+  label: string;
+  /** Question dispatched via riko:ask-riko — phrased to match the chat
+   *  regex of the target skill (draft-call-script, send-single-reminder,
+   *  send-bulk-reminders, monthly-receivables-dunning). */
+  ask: string;
+}
+
+export interface CollectionInsight {
+  num: number;
+  text: string;
+  /** Derivation lines — rule, records, arithmetic. The audit trail
+   *  behind the headline, shown under "How Riko got this". */
+  detail: string[];
+  /** Source citation, e.g. "get_receivables_from_ledger … · RDS live". */
+  source: string;
+  action: InsightAction | null;
 }
 interface AvgRow {
   party_name: string;
@@ -79,13 +111,15 @@ export interface OutstandingStats {
   dso: number | null;
   aging: { label: string; pct: number; color: string }[];
   agingDetailed: { label: string; amount: string; pct: number; color: string; border: string }[];
-  collectionInsights: { num: number; text: string }[];
+  collectionInsights: CollectionInsight[];
   riskMatrix: {
     topRight: { label: string; color: string; parties: string[] };
     topLeft: { label: string; color: string; parties: string[] };
     bottomRight: { label: string; color: string; parties: string[] };
     bottomLeft: { label: string; color: string; parties: string[] };
   };
+  /** One-line methodology caption for the risk matrix. */
+  riskMethod: string;
   totalPayable: number;
   payableP1Count: number;
   /** null = MSME flags not in the extract → render NA. */
@@ -118,6 +152,7 @@ export function computeOutstandingStats(
   pay: Payable[],
   liveDso: number | null,
   isLive: boolean,
+  evidence?: Record<string, BillEvidence>,
 ): OutstandingStats {
   const totalOutstanding = recv.reduce((s, r) => s + r.amount, 0);
 
@@ -153,27 +188,99 @@ export function computeOutstandingStats(
   const top = byAmount[0];
   const oldest = byAge[0];
   const batchables = recv.filter((r) => r.days > 30 && r.priority !== "P1");
-  const collectionInsights = [
-    top && {
+
+  /* Insights carry their own audit trail: the rule, the records, the
+     arithmetic — plus the skill that acts on them. */
+  const src = isLive
+    ? "get_receivables_from_ledger + get_billwise_receivables · RDS live"
+    : "simulated sample rows";
+  const p1Count = recv.filter((r) => r.priority === "P1").length;
+  const noTrail = recv.filter((r) => r.days === 0).length;
+  const ev = (name: string) => evidence?.[name];
+
+  const collectionInsights: CollectionInsight[] = [];
+  if (top) {
+    const e = ev(top.name);
+    collectionInsights.push({
       num: 1,
       text: `Call ${top.name} — ${fmtRow(top.amount)} outstanding across ${top.bills || "NA"} open bills, the single largest collection`,
-    },
-    oldest && oldest.name !== top?.name
+      source: src,
+      detail: [
+        `Rule: largest net ledger balance among ${recv.length} debtor ledgers (outstanding_amount = opening + debits − credits).`,
+        top.bills
+          ? `${top.bills} open bills on the bill-wise trail${e ? ` — oldest due ${e.due}, ${e.days} days overdue` : ""}.`
+          : `No open bills under this exact ledger name — balance carries on-account.`,
+        ...(byAmount[1]
+          ? [
+              `Next largest: ${byAmount[1].name} at ${fmtRow(byAmount[1].amount)} — ${fmtRow(top.amount - byAmount[1].amount)} behind.`,
+            ]
+          : []),
+      ],
+      action: {
+        label: "Draft call script",
+        ask: `Draft a call script for ${top.name} — ${fmtRow(top.amount)} outstanding across ${top.bills || "several"} open bills`,
+      },
+    });
+  }
+  if (oldest && oldest.name !== top?.name) {
+    const e = ev(oldest.name);
+    collectionInsights.push({
+      num: 2,
+      text: `Escalate ${oldest.name} — oldest open bill is ${oldest.days} days past due (${fmtRow(oldest.amount)})`,
+      source: src,
+      detail: [
+        `Rule: highest MAX(days_overdue) on the open-bill trail, excluding the largest balance (it gets the call above).`,
+        e
+          ? `Oldest open bill: ${e.invoice} · due ${e.due} · ${e.days} days overdue · ${fmtRow(e.open)} open on that bill.`
+          : `Oldest open bill is ${oldest.days} days past its due date.`,
+        `${fmtRow(oldest.amount)} is the net ledger balance — receipts posted on-account net at ledger level, not per bill.`,
+      ],
+      action: {
+        label: "Send firm reminder",
+        ask: `Send a reminder to ${oldest.name} — their oldest open bill is ${oldest.days} days past due`,
+      },
+    });
+  } else if (byAmount[1]) {
+    collectionInsights.push({
+      num: 2,
+      text: `Follow up ${byAmount[1].name} — ${fmtRow(byAmount[1].amount)} outstanding`,
+      source: src,
+      detail: [`Rule: second-largest net ledger balance.`],
+      action: {
+        label: "Draft call script",
+        ask: `Draft a call script for ${byAmount[1].name} — ${fmtRow(byAmount[1].amount)} outstanding`,
+      },
+    });
+  }
+  collectionInsights.push(
+    batchables.length
       ? {
-          num: 2,
-          text: `Escalate ${oldest.name} — oldest open bill is ${oldest.days} days past due (${fmtRow(oldest.amount)})`,
+          num: 3,
+          text: `Batch-send reminders to ${batchables.length} parties past 30 days — ${fmtRow(batchables.reduce((s, r) => s + r.amount, 0))} recoverable`,
+          source: src,
+          detail: [
+            `Window rule: oldest open bill 31–364 days AND not P1 — 365d+ gets a call or escalation, not a batch nudge.`,
+            `${batchables.length} parties qualify; ${p1Count} P1 parties are excluded and routed to escalation.`,
+          ],
+          action: {
+            label: "Send batch reminders",
+            ask: "Send batch reminders to all parties past 30 days",
+          },
         }
-      : byAmount[1] && {
-          num: 2,
-          text: `Follow up ${byAmount[1].name} — ${fmtRow(byAmount[1].amount)} outstanding`,
+      : {
+          num: 3,
+          text: "No parties in the 30d+ reminder window right now",
+          source: src,
+          detail: [
+            `Window rule: oldest open bill 31–364 days AND not P1 — 365d+ gets a call or escalation, not a batch nudge.`,
+            `Right now ${noTrail} parties show no open-bill ageing under their ledger name and ${p1Count} are already 365d+ (P1) — the 31–364d band is empty.`,
+          ],
+          action: {
+            label: "Run dunning pack",
+            ask: "Run the monthly receivables and dunning pack",
+          },
         },
-    {
-      num: 3,
-      text: batchables.length
-        ? `Batch-send reminders to ${batchables.length} parties past 30 days — ${fmtRow(batchables.reduce((s, r) => s + r.amount, 0))} recoverable`
-        : "No parties in the 30d+ reminder window right now",
-    },
-  ].filter(Boolean) as { num: number; text: string }[];
+  );
 
   const medianAmount = byAmount[Math.floor(byAmount.length / 2)]?.amount ?? 0;
   const q = (hiAmt: boolean, old: boolean) =>
@@ -188,6 +295,7 @@ export function computeOutstandingStats(
     bottomRight: { label: "Low Amount + Long Overdue", color: "var(--orange)", parties: q(false, true) },
     bottomLeft: { label: "Low Amount + Recent", color: "var(--green)", parties: q(false, false) },
   };
+  const riskMethod = `Split at the median ledger balance (${fmtRow(medianAmount)}) × 180-day bill ageing · top 2 by amount per quadrant · ${isLive ? "ledger + bill-wise trail, RDS live" : "simulated rows"}`;
 
   /* Payables. Cash slices need payment terms; live rows have none, so
      the due-date math degrades honestly: everything with an overdue
@@ -237,6 +345,7 @@ export function computeOutstandingStats(
     agingDetailed,
     collectionInsights,
     riskMatrix,
+    riskMethod,
     totalPayable,
     payableP1Count,
     payableMsmeCount,
@@ -256,6 +365,8 @@ interface LiveOutstanding {
   receivables: Receivable[];
   payables: Payable[];
   dso: number | null;
+  /** Oldest open bill per receivable party — insight citations. */
+  evidence: Record<string, BillEvidence>;
 }
 
 const cache = new Map<number, LiveOutstanding>();
@@ -266,8 +377,10 @@ const notify = () => subs.forEach((f) => f());
 const PAGE = 5000;
 const MAX_PAGES = 5;
 
-async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, { maxDays: number; count: number }>> {
-  const agg = new Map<string, { maxDays: number; count: number }>();
+type BillAgg = { maxDays: number; count: number; oldestBill?: BillEvidence };
+
+async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, BillAgg>> {
+  const agg = new Map<string, BillAgg>();
   for (let page = 0; page < MAX_PAGES; page++) {
     const rows = await rpc<BillRow>(fn, {
       p_company_id: cid,
@@ -279,7 +392,17 @@ async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, { maxD
       const k = b.party_name ?? "";
       const cur = agg.get(k) ?? { maxDays: 0, count: 0 };
       cur.count += 1;
-      cur.maxDays = Math.max(cur.maxDays, Math.max(0, num(b.days_overdue)));
+      const days = Math.max(0, num(b.days_overdue));
+      if (days >= cur.maxDays) {
+        cur.maxDays = days;
+        // keep the actual record behind the party's ageing for citation
+        cur.oldestBill = {
+          invoice: b.invoice_number || b.bill_name || "(unnamed bill)",
+          due: b.due_date || "?",
+          days,
+          open: num(b.outstanding_amount),
+        };
+      }
       agg.set(k, cur);
     }
     if (rows.length < PAGE) break;
@@ -309,8 +432,8 @@ async function fetchLiveOutstanding(): Promise<void> {
       safe(rpc<LedgerPartyRow>("get_payables_from_ledger", { p_company_id: cid })),
       safe(rpc<AvgRow>("get_party_average_payment_days", { p_company_id: cid })),
       safe(rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: cid })),
-      fetchBillAgg("get_billwise_receivables", cid).catch(() => new Map<string, { maxDays: number; count: number }>()),
-      fetchBillAgg("get_billwise_payables", cid).catch(() => new Map<string, { maxDays: number; count: number }>()),
+      fetchBillAgg("get_billwise_receivables", cid).catch(() => new Map<string, BillAgg>()),
+      fetchBillAgg("get_billwise_payables", cid).catch(() => new Map<string, BillAgg>()),
     ]);
     if (!recvRows.length && !payRows.length) return;
 
@@ -396,7 +519,12 @@ async function fetchLiveOutstanding(): Promise<void> {
       if (t12 > 0) dso = Math.round(totalRecv / (t12 / 365));
     }
 
-    cache.set(cid, { receivables, payables, dso });
+    const evidence: Record<string, BillEvidence> = {};
+    recvBills.forEach((v, k) => {
+      if (v.oldestBill) evidence[k] = v.oldestBill;
+    });
+
+    cache.set(cid, { receivables, payables, dso, evidence });
     notify();
   } finally {
     pending.delete(cid);
@@ -432,6 +560,6 @@ export function useOutstandingData(): {
   const receivables = data?.receivables ?? MOCK_RECEIVABLES;
   const payables = data?.payables ?? MOCK_PAYABLES;
   const isLive = !!data;
-  const stats = computeOutstandingStats(receivables, payables, data?.dso ?? null, isLive);
+  const stats = computeOutstandingStats(receivables, payables, data?.dso ?? null, isLive, data?.evidence);
   return { receivables, payables, isLive, dso: data?.dso ?? null, stats };
 }

@@ -18,6 +18,9 @@ import {
   Activity,
   Workflow,
   ArrowLeftRight,
+  ChevronDown,
+  Database,
+  Sparkles,
 } from "lucide-react";
 import { Pill } from "@/components/ui/pill";
 import { WhatsAppModal } from "@/components/ui/whatsapp-modal";
@@ -45,7 +48,7 @@ import {
   type ReminderListFilter,
   getPartyReminderHistory,
 } from "@/lib/data";
-import { useOutstandingData } from "@/lib/outstanding-live";
+import { useOutstandingData, type CollectionInsight } from "@/lib/outstanding-live";
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -209,6 +212,96 @@ function rikoSuggestion(party: Receivable): RikoRowSuggestion | null {
 /*  outer rounded card chrome (AgentInResidence provides it) and the   */
 /*  full-card click target. Keeps the stats line + cadence + CTAs.     */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/*  InsightCard — a Collection Insight with its audit trail and the    */
+/*  skill that acts on it. Headline → "How Riko got this" disclosure   */
+/*  (rule, records, arithmetic + source citation) → action button      */
+/*  that fires riko:ask-riko so chat launches the matching skill.      */
+/* ------------------------------------------------------------------ */
+function InsightCard({ item }: { item: CollectionInsight }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      className="rounded-lg px-3 py-2.5"
+      style={{
+        background: "color-mix(in srgb, var(--green) 5%, var(--bg-secondary))",
+        borderLeft: "3px solid var(--green)",
+      }}
+    >
+      <div className="flex items-start gap-3">
+        <span
+          className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold mt-0.5"
+          style={{
+            background: "color-mix(in srgb, var(--green) 20%, transparent)",
+            color: "var(--green)",
+          }}
+        >
+          {item.num}
+        </span>
+        <p className="text-xs leading-relaxed flex-1" style={{ color: "var(--text-2)" }}>
+          {item.text}
+        </p>
+        {item.action && (
+          <button
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("riko:ask-riko", { detail: item.action!.ask }),
+              )
+            }
+            className="flex-shrink-0 flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer whitespace-nowrap"
+            style={{
+              color: "var(--green)",
+              background: "color-mix(in srgb, var(--green) 12%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
+            }}
+            title={item.action.ask}
+          >
+            <Sparkles size={11} />
+            {item.action.label}
+          </button>
+        )}
+      </div>
+      <div className="mt-1.5 pl-8">
+        <button
+          onClick={() => setOpen((o) => !o)}
+          className="flex items-center gap-1.5 text-[10px] cursor-pointer"
+          style={{ color: "var(--text-4)" }}
+        >
+          <ChevronDown
+            size={11}
+            style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" }}
+          />
+          How Riko got this
+          <span
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded font-medium"
+            style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+          >
+            <Database size={9} />
+            {item.source}
+          </span>
+        </button>
+        {open && (
+          <ul className="mt-1.5 flex flex-col gap-1">
+            {item.detail.map((d, i) => (
+              <li
+                key={i}
+                className="flex items-start gap-2 text-[11px] leading-relaxed"
+                style={{ color: "var(--text-3)" }}
+              >
+                <span
+                  className="w-1 h-1 rounded-full mt-1.5 flex-shrink-0"
+                  style={{ background: "var(--text-4)" }}
+                />
+                {d}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function AutoReminderBody({
   remindersOn,
   onManage,
@@ -651,6 +744,7 @@ export default function OutstandingsScreen() {
       agingDetailed,
       collectionInsights,
       riskMatrix,
+      riskMethod,
       totalPayable,
       payableP1Count,
       payableMsmeCount,
@@ -1931,27 +2025,7 @@ export default function OutstandingsScreen() {
               </p>
               <div className="flex flex-col gap-2">
                 {collectionInsights.map((item) => (
-                  <div
-                    key={item.num}
-                    className="flex items-start gap-3 rounded-lg px-3 py-2.5"
-                    style={{
-                      background: "color-mix(in srgb, var(--green) 5%, var(--bg-secondary))",
-                      borderLeft: "3px solid var(--green)",
-                    }}
-                  >
-                    <span
-                      className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold mt-0.5"
-                      style={{
-                        background: "color-mix(in srgb, var(--green) 20%, transparent)",
-                        color: "var(--green)",
-                      }}
-                    >
-                      {item.num}
-                    </span>
-                    <p className="text-xs leading-relaxed" style={{ color: "var(--text-2)" }}>
-                      {item.text}
-                    </p>
-                  </div>
+                  <InsightCard key={item.num} item={item} />
                 ))}
               </div>
             </motion.div>
@@ -1965,8 +2039,11 @@ export default function OutstandingsScreen() {
               className="hidden md:block rounded-md p-4"
               style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
             >
-              <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
+              <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
                 Party Risk Matrix
+              </p>
+              <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+                {riskMethod}
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <div

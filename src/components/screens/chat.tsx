@@ -263,7 +263,7 @@ function intentForUploadKind(kind: UploadKind): Intent {
    ═══════════════════════════════════════════════════════════════ */
 
 const IMPERATIVE_RX =
-  /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare)\b/i;
+  /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare|draft|send|escalate)\b/i;
 
 const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   // Build slice 1 — five validated skills (checked early; specific phrases).
