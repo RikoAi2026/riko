@@ -31,6 +31,8 @@ import {
   retryLiveInventory,
   type LiveStockItem,
 } from "@/lib/inventory-live";
+import { useLiveCompany } from "@/lib/live-data";
+import { ItemDetailSheet } from "@/components/ui/item-detail-sheet";
 
 const INVENTORY_AGENT_CONFIG: AgentInResidenceConfig = {
   header: {
@@ -69,9 +71,12 @@ function fmtSigned(v: number) {
 
 export function InventoryScreen() {
   const { data, loading, error, isLive } = useInventoryData();
+  const liveCid = useLiveCompany();
   const [searchQuery, setSearchQuery] = useState("");
   const [reconOpen, setReconOpen] = useState(false);
   const [justReconciled, setJustReconciled] = useState<{ major: number; bulk: number } | null>(null);
+  /** Clicked item → the rikoai-style drill-in sheet (live only). */
+  const [selectedItem, setSelectedItem] = useState<LiveStockItem | null>(null);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -308,6 +313,16 @@ export function InventoryScreen() {
                         return (
                           <tr
                             key={item.tallyId}
+                            onClick={() => setSelectedItem(item)}
+                            className="cursor-pointer transition-colors"
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.background = "color-mix(in srgb, var(--green) 6%, var(--bg-surface))";
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.background =
+                                idx % 2 === 0 ? "transparent" : "color-mix(in srgb, var(--bg-surface) 40%, transparent)";
+                            }}
+                            title="Open item detail — transactions, top parties, monthly movement"
                             style={{
                               background:
                                 idx % 2 === 0
@@ -472,6 +487,9 @@ export function InventoryScreen() {
                       {data.dead.items.slice(0, 25).map((item, idx) => (
                         <tr
                           key={item.tallyId}
+                          onClick={() => setSelectedItem(item)}
+                          className="cursor-pointer"
+                          title="Open item detail — transactions, top parties, monthly movement"
                           style={{
                             borderTop: "1px solid var(--border)",
                             background:
@@ -536,6 +554,12 @@ export function InventoryScreen() {
         godownId="bhiwandi"
         onConfirm={handleReconConfirm}
       />
+
+      {/* Item drill-in — transactions / top parties / monthly movement,
+          all from the item fns (rikoai.in parity). Live mode only. */}
+      {selectedItem && isLive && (
+        <ItemDetailSheet cid={liveCid} item={selectedItem} onClose={() => setSelectedItem(null)} />
+      )}
     </>
   );
 }

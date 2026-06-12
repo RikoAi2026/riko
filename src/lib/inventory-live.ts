@@ -21,6 +21,19 @@
    - get_monthly_sales_data(p_company_id) — anchor month only (the
      RDS copy is a frozen snapshot; "today" windows would be empty).
 
+   ITEM DRILL-IN (per-item detail sheet, lazy per click):
+   - get_item_overview(p_company_id, p_item_tally_id) → hsn, unit,
+       closing balance/rate/value (SIGNED), cgst/sgst/igst rates,
+       last sale/purchase date+rate, lifetime sold/purchased totals
+   - get_item_transactions(p_item_tally_id, p_company_id, p_limit)
+       → voucher_id, invoice_date, voucher_type, party_name, qty,
+         rate, amount (recent voucher lines for this item)
+   - get_item_top_parties(p_company_id, p_item_tally_id, p_limit)
+       → party_kind (customer/vendor), party_name, total_qty,
+         total_amount, last_transaction_date
+   - get_item_monthly_movement(p_company_id, p_item_tally_id,
+       p_months) → month, in/out/net qty, in/out amount
+
    Known catalog gaps (flagged, NOT improvised):
    - get_inventory_items 500s at source (broken SQL) — paginated
      variant used instead.
@@ -307,4 +320,89 @@ export function useInventoryData(): State & { isLive: boolean | null } {
   const error = live ? (errors.get(cid) ?? null) : null;
   const loading = live === true && !data && !error;
   return { data, loading, error, isLive: live };
+}
+
+/* ---------- per-item drill-in (lazy, fetched on row click) ---------- */
+
+export interface ItemOverview {
+  name: string;
+  hsn_code: string | null;
+  unit_name: string | null;
+  /** SIGNED — negative stock (consumed without booked purchases) stays negative. */
+  closing_balance: number;
+  closing_rate: number;
+  closing_value: number;
+  cgst_rate: number | null;
+  sgst_rate: number | null;
+  igst_rate: number | null;
+  last_sale_date: string | null;
+  last_sale_rate: number;
+  last_purchase_date: string | null;
+  last_purchase_rate: number;
+  total_sold_qty: number;
+  total_sold_amount: number;
+  total_purchased_qty: number;
+  total_purchased_amount: number;
+  avg_purchase_rate: number;
+  avg_sale_rate: number;
+}
+export interface ItemTxRow {
+  voucher_id: number;
+  invoice_date: string | null;
+  voucher_type: string | null;
+  party_name: string | null;
+  qty: number;
+  rate: number;
+  amount: number;
+}
+export interface ItemPartyRow {
+  party_kind: string | null;
+  party_name: string | null;
+  total_qty: number;
+  total_amount: number;
+  last_transaction_date: string | null;
+}
+export interface ItemMovementRow {
+  month: string;
+  in_qty: number;
+  out_qty: number;
+  net_qty: number;
+  in_amount: number;
+  out_amount: number;
+}
+export interface ItemDetail {
+  overview: ItemOverview | null;
+  transactions: ItemTxRow[];
+  parties: ItemPartyRow[];
+  movement: ItemMovementRow[];
+}
+
+const itemDetailCache = new Map<string, ItemDetail>();
+
+/** All four item fns in parallel — cached per (company, item). */
+export async function fetchItemDetail(cid: number, tallyId: number): Promise<ItemDetail> {
+  const key = `${cid}:${tallyId}`;
+  const hit = itemDetailCache.get(key);
+  if (hit) return hit;
+  const safe = async <T,>(p: Promise<T[]>): Promise<T[]> => {
+    try {
+      return await p;
+    } catch {
+      return [];
+    }
+  };
+  const [overview, transactions, parties, movement] = await Promise.all([
+    safe(rpc<ItemOverview>("get_item_overview", { p_company_id: cid, p_item_tally_id: tallyId })),
+    safe(rpc<ItemTxRow>("get_item_transactions", { p_item_tally_id: tallyId, p_company_id: cid, p_limit: 25 })),
+    safe(rpc<ItemPartyRow>("get_item_top_parties", { p_company_id: cid, p_item_tally_id: tallyId, p_limit: 10 })),
+    safe(rpc<ItemMovementRow>("get_item_monthly_movement", { p_company_id: cid, p_item_tally_id: tallyId, p_months: 24 })),
+  ]);
+  const detail: ItemDetail = {
+    overview: overview[0] ?? null,
+    transactions,
+    parties,
+    movement,
+  };
+  itemDetailCache.set(key, detail);
+  return detail;
 }
