@@ -50,6 +50,16 @@ const RPC_ALLOWLIST = new Set([
   "get_stock_items_paginated",
   "get_inventory_forecasting_data",
   "get_stock_in_hand_balances",
+  // Sales screen (live)
+  "get_monthly_sales_breakdown",
+  "get_sales_total",
+  "get_party_wise_sales",
+  "get_customer_sales_metrics",
+  "get_total_customers",
+  "get_average_customer_value",
+  "get_product_sales_metrics",
+  "get_monthly_revenue_breakdown",
+  "get_credit_note_total",
 ]);
 
 async function proxy(
