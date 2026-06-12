@@ -434,13 +434,16 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     </p>
                   ) : (
                     <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-                      <table className="w-full text-xs">
+                      {/* Mobile (<sm): 4 columns — date folds under the bill
+                          no, due + overdue fold under the open amount, so
+                          nothing clips off the drawer edge. ≥sm: all 7. */}
+                      <table className="w-full text-xs" style={{ tableLayout: "fixed" }}>
                         <thead>
                           <tr style={{ background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)" }}>
                             {["Bill", "Date", "Amount", "Due", "Status", "Open", "Overdue"].map((h) => (
                               <th
                                 key={h}
-                                className={`px-2 py-2 text-[9px] font-semibold uppercase tracking-wider ${["Amount", "Open", "Overdue"].includes(h) ? "text-right" : "text-left"}`}
+                                className={`px-2 py-2 text-[9px] font-semibold uppercase tracking-wider ${["Amount", "Open", "Overdue"].includes(h) ? "text-right" : "text-left"} ${["Date", "Due", "Overdue"].includes(h) ? "hidden sm:table-cell" : ""}`}
                                 style={{ color: "var(--text-4)" }}
                               >
                                 {h}
@@ -455,23 +458,28 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                             .map((b, i) => {
                               const adjusted = Number(b.adjusted_amount) || 0;
                               const partPaid = adjusted > 0;
+                              const overdue = Number(b.days_overdue) > 0;
                               return (
                                 <tr key={`${b.invoice_number}-${b.bill_name}-${i}`} style={{ borderTop: i > 0 ? "1px solid var(--border)" : "none" }}>
-                                  <td className="px-2 py-1.5 text-[10.5px]" style={{ color: "var(--text-1)" }}>
+                                  <td className="px-2 py-1.5 text-[10.5px] break-words" style={{ color: "var(--text-1)" }}>
                                     {b.invoice_number || b.bill_name || "—"}
+                                    {/* date folds here below sm */}
+                                    <span className="block sm:hidden text-[9px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                                      {b.invoice_date ?? ""}
+                                    </span>
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10px] tabular-nums" style={{ color: "var(--text-3)" }}>
+                                  <td className="px-2 py-1.5 text-[10px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
                                     {b.invoice_date ?? "—"}
                                   </td>
                                   <td className="px-2 py-1.5 text-[10.5px] text-right tabular-nums" style={{ color: "var(--text-2)" }}>
                                     {b.bill_amount != null ? formatINR(Number(b.bill_amount)) : "—"}
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10px] tabular-nums" style={{ color: "var(--text-3)" }}>
+                                  <td className="px-2 py-1.5 text-[10px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
                                     {b.due_date ?? "—"}
                                   </td>
                                   <td className="px-2 py-1.5">
                                     <span
-                                      className="text-[8.5px] font-bold uppercase px-1.5 py-0.5 rounded-full"
+                                      className="text-[8.5px] font-bold uppercase px-1.5 py-0.5 rounded-full whitespace-nowrap"
                                       style={{
                                         background: partPaid
                                           ? "color-mix(in srgb, var(--yellow) 15%, transparent)"
@@ -484,9 +492,14 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                                   </td>
                                   <td className="px-2 py-1.5 text-[10.5px] text-right font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>
                                     {formatINR(Number(b.outstanding_amount) || 0)}
+                                    {/* due + overdue fold here below sm */}
+                                    <span className="block sm:hidden text-[8.5px] font-normal tabular-nums" style={{ color: overdue ? "var(--red)" : "var(--text-4)" }}>
+                                      {overdue ? `${b.days_overdue}d late` : "current"}
+                                      {b.due_date ? ` · due ${b.due_date}` : ""}
+                                    </span>
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10px] text-right tabular-nums" style={{ color: Number(b.days_overdue) > 0 ? "var(--red)" : "var(--text-3)" }}>
-                                    {Number(b.days_overdue) > 0 ? `${b.days_overdue}d` : "current"}
+                                  <td className="px-2 py-1.5 text-[10px] text-right tabular-nums hidden sm:table-cell" style={{ color: overdue ? "var(--red)" : "var(--text-3)" }}>
+                                    {overdue ? `${b.days_overdue}d` : "current"}
                                   </td>
                                 </tr>
                               );
