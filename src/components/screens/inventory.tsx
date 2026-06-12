@@ -26,7 +26,6 @@ import {
   AgentInResidence,
   type AgentInResidenceConfig,
 } from "@/components/screens-shared/agent-in-residence";
-import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 import {
   useInventoryData,
   retryLiveInventory,
@@ -106,9 +105,6 @@ export function InventoryScreen() {
         transition={{ duration: 0.4 }}
         className="px-4 py-4 max-w-6xl w-full"
       >
-        {/* Live company picker + cross-screen live header. */}
-        <LiveAwsPanel surface="inventory" />
-
         {/* Header row */}
         <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
           <div>

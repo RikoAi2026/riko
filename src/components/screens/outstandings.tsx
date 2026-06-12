@@ -52,7 +52,6 @@ import { useOutstandingData, logLiveFollowup, type CollectionInsight } from "@/l
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 import { approvedTemplateCount } from "@/lib/templates";
 
@@ -937,9 +936,6 @@ export default function OutstandingsScreen() {
       style={{ background: "var(--bg-primary)" }}
     >
       <div className="max-w-6xl px-4 py-6 flex flex-col gap-5">
-        {/* Live AWS panel — real ledger receivables + prioritized payables
-            from the migrated RDS when the EC2 proxy is configured. */}
-        <LiveAwsPanel surface="outstanding" />
         {/* -------------------------------------------------------- */}
         {/*  1. Tab Bar                                              */}
         {/* -------------------------------------------------------- */}

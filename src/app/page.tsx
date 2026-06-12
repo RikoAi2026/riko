@@ -5,6 +5,7 @@ import { Sidebar, type TabId } from "@/components/layout/sidebar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { MoreDrawer } from "@/components/layout/more-drawer";
 import { RikoMark } from "@/components/ui/riko-mark";
+import { CompanySwitcher } from "@/components/screens-shared/company-switcher";
 import { SimulatedDataBanner } from "@/components/ui/simulated-data-banner";
 import Dashboard from "@/components/screens/dashboard";
 import { ChatScreen as Chat } from "@/components/screens/chat";
@@ -175,17 +176,24 @@ export default function Home() {
             <div className="flex md:hidden items-center justify-center" style={{ color: "var(--text-1)" }}>
               <RikoMark size={28} mode="idle" />
             </div>
-            <div>
-              <h1
-                className="text-base md:text-lg font-bold leading-tight tracking-tight"
-                style={{ color: "var(--text-1)" }}
-              >
-                {COMPANY.shortName}
-              </h1>
-              <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                {COMPANY.industry} · {COMPANY.fy}
-              </p>
-            </div>
+            {/* Live mode: the header IS the company switcher (the one
+                control kept when the LiveAwsPanel strip was retired);
+                mock mode keeps the static demo identity. */}
+            <CompanySwitcher
+              fallback={
+                <div>
+                  <h1
+                    className="text-base md:text-lg font-bold leading-tight tracking-tight"
+                    style={{ color: "var(--text-1)" }}
+                  >
+                    {COMPANY.shortName}
+                  </h1>
+                  <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                    {COMPANY.industry} · {COMPANY.fy}
+                  </p>
+                </div>
+              }
+            />
           </div>
           <div className="flex items-center gap-2">
             {/* Connected status — the marketing system's pulsing live dot,

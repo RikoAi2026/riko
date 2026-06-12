@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { fL, formatINR } from "@/lib/data";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 import { useSalesData, retryLiveSales, type LiveSales } from "@/lib/sales-live";
 
 const TABS = ["Overview", "Customers", "Products", "Insights"] as const;
@@ -49,8 +48,6 @@ export function SalesScreen() {
           ? `Window ${data.windowFrom} → ${data.windowTo} · prior-year ghost ${data.prevFrom.slice(0, 7)} → ${data.prevTo.slice(0, 7)}`
           : "Live sales from the migrated books"}
       </p>
-
-      <LiveAwsPanel surface="sales" />
 
       <AgentInResidence
         config={{

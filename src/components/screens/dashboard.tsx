@@ -26,7 +26,6 @@ import {
 import { fL } from "@/lib/data";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 import {
   useDashboardData,
   retryLiveDashboard,
@@ -63,8 +62,6 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           ? `Anchored window ${data.windowFrom} → ${data.windowTo} · every figure names its function`
           : "Live financials from the migrated books"}
       </p>
-
-      <LiveAwsPanel surface="today" />
 
       {isLive === false && (
         <StateCard

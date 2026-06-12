@@ -37,7 +37,6 @@ import {
   runStockBookDebtStatement,
 } from "@/lib/use-chat-procedure-job";
 import { SuggestedProcedureCard } from "@/components/today/suggested-procedure-card";
-import { LiveAwsPanel } from "@/components/screens-shared/live-aws-panel";
 import { JobCard } from "@/components/work/job-card";
 import { RikoMark } from "@/components/ui/riko-mark";
 
@@ -226,10 +225,6 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
           <RikoMark size={44} mode="idle" />
         </div>
       </header>
-
-      {/* Live AWS panel — real figures when the EC2 proxy is configured;
-          renders nothing on the pure-mock (Vercel) deployment. */}
-      <LiveAwsPanel surface="today" />
 
       {/* ─── 2. Suggested procedures ─── */}
       <section>
