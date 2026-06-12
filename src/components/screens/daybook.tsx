@@ -387,8 +387,11 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
         get_daily_sales_total per day · Sales only (no daily function exists for other voucher types) ·{" "}
         {activeDays === 0 ? "no invoicing days" : `${activeDays} invoicing day${activeDays === 1 ? "" : "s"} this month`}
       </p>
-      <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Daily sales for the month">
+      {/* Full-width at every size (a sparse month inside a scroll window
+          looks blank when the spike is past the fold). In-SVG labels are
+          unreadable at phone scale, so they hide below sm and the chips
+          underneath carry the values instead. */}
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Daily sales for the month">
         <line x1={padL} x2={W - padL} y1={H - bottom} y2={H - bottom} stroke="var(--border)" strokeWidth="1" />
         {days.map((d, i) => {
           const cx = padL + colW * i + colW / 2;
@@ -408,12 +411,12 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
                 <title>{`${d.date}: ${inr(d.amount)}`}</title>
               </rect>
               {d.amount > 0 && (
-                <text x={cx} y={H - bottom - h - 6} textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--green)">
+                <text className="hidden sm:block" x={cx} y={H - bottom - h - 6} textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--green)">
                   {lakh(d.amount)}
                 </text>
               )}
               {(dayNo === 1 || dayNo % 5 === 0) && (
-                <text x={cx} y={H - 8} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
+                <text className="hidden sm:block" x={cx} y={H - 8} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
                   {dayNo}
                 </text>
               )}
@@ -421,7 +424,33 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
           );
         })}
       </svg>
-      </div>
+      {/* Invoicing-day chips — the mobile labels (and a desktop summary):
+          same fn rows as the bars, biggest day first. */}
+      {activeDays > 0 && (
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          {[...days]
+            .filter((d) => d.amount > 0)
+            .sort((a, b) => b.amount - a.amount)
+            .slice(0, 6)
+            .map((d) => (
+              <span
+                key={d.date}
+                className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
+                style={{
+                  color: "var(--green)",
+                  background: "color-mix(in srgb, var(--green) 10%, transparent)",
+                }}
+              >
+                {Number(d.date.slice(8, 10))} {label.split(" ")[0].slice(0, 3)} · {inr(d.amount)}
+              </span>
+            ))}
+          {activeDays > 6 && (
+            <span className="text-[9.5px] px-1 py-0.5" style={{ color: "var(--text-4)" }}>
+              +{activeDays - 6} more day{activeDays - 6 === 1 ? "" : "s"}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -489,11 +518,13 @@ function VoucherTable({
         <table className="w-full text-xs">
           <thead>
             <tr style={{ background: "var(--bg-secondary)" }}>
-              <th className="px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
-              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Invoice #</th>
-              <th className="px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
-              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Party</th>
-              <th className="px-4 py-2 text-right font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Amount</th>
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Invoice #</th>
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
+              {/* w-full + max-w-0 on the cells: party absorbs the free width
+                  and truncates, so the amount column never clips. */}
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px] w-full" style={{ color: "var(--text-4)" }}>Party</th>
+              <th className="px-2.5 sm:px-4 py-2 text-right font-medium text-[10px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Amount</th>
             </tr>
           </thead>
           <tbody>
@@ -502,11 +533,11 @@ function VoucherTable({
               lastDate = v.date;
               return (
                 <tr key={`${v.type}-${v.invoice}-${idx}`} style={{ borderTop: "1px solid var(--border)" }}>
-                  <td className="px-4 py-2 text-[11px] hidden sm:table-cell" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
+                  <td className="px-2.5 sm:px-4 py-2 text-[11px] hidden sm:table-cell whitespace-nowrap" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
                     {v.date}
                   </td>
-                  <td className="px-4 py-2 text-[11px]" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
-                  <td className="px-4 py-2 hidden sm:table-cell">
+                  <td className="px-2.5 sm:px-4 py-2 text-[11px] break-words" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
+                  <td className="px-2.5 sm:px-4 py-2 hidden sm:table-cell">
                     <span
                       className="text-[9.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1"
                       style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
@@ -515,10 +546,10 @@ function VoucherTable({
                       {v.type}
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-[11px] break-words" style={{ color: "var(--text-1)" }}>
-                    {v.party}
+                  <td className="px-2.5 sm:px-4 py-2 text-[11px] w-full max-w-0" style={{ color: "var(--text-1)" }}>
+                    <span className="block truncate" title={v.party}>{v.party}</span>
                     {/* date + type fold here below sm */}
-                    <span className="flex sm:hidden items-center gap-1.5 text-[9px]" style={{ color: "var(--text-4)" }}>
+                    <span className="flex sm:hidden items-center gap-1.5 text-[9px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>
                       <span
                         className="font-bold uppercase tracking-wide inline-flex items-center gap-1"
                         style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
@@ -529,7 +560,7 @@ function VoucherTable({
                       <span className="tabular-nums">{v.date}</span>
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</td>
+                  <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums font-semibold whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</td>
                 </tr>
               );
             })}
