@@ -22,6 +22,7 @@ import {
   Info,
   AlertTriangle,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import { ENTRIES } from "@/lib/data";
 import { usePendingEntries } from "@/lib/use-pending-entries";
@@ -50,6 +51,9 @@ const RANGE_ORDER: DaybookRangeKey[] = ["anchor-month", "prev-month", "quarter",
 export function DaybookScreen() {
   const { data, loading, error, isLive, cid } = useDaybookData();
   const [activeRange, setActiveRange] = useState<DaybookRangeKey>("anchor-month");
+  // Search filters the loaded voucher rows (party / invoice / type /
+  // date) — display filtering only; window totals stay untouched.
+  const [query, setQuery] = useState("");
   const pendingLive = usePendingEntries();
 
   useEffect(() => {
@@ -166,9 +170,10 @@ export function DaybookScreen() {
 
       {data && (
         <>
-          {/* Anchored range pills — windows are pure dates compared to
-              invoice_date inside the fns (no TZ math anywhere). */}
-          <div className="flex items-center gap-1.5 mb-4 flex-wrap">
+          {/* Anchored range pills + voucher search — windows are pure
+              dates compared to invoice_date inside the fns (no TZ math
+              anywhere); search filters the loaded voucher rows. */}
+          <div className="flex items-center gap-1.5 mb-1 flex-wrap">
             {RANGE_ORDER.map((key) => {
               const r = data.ranges[key];
               const active = activeRange === key;
@@ -188,10 +193,23 @@ export function DaybookScreen() {
                 </button>
               );
             })}
-            <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
-              {data.ranges[activeRange].from} → {data.ranges[activeRange].to}
-            </span>
+            <div
+              className="flex items-center gap-2 flex-1 min-w-[180px] px-3 py-1.5 rounded-md"
+              style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+            >
+              <Search size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search vouchers — party, invoice #, type…"
+                className="w-full bg-transparent outline-none text-[11px]"
+                style={{ color: "var(--text-1)" }}
+              />
+            </div>
           </div>
+          <p className="text-[10px] mb-4" style={{ color: "var(--text-4)" }}>
+            {data.ranges[activeRange].from} → {data.ranges[activeRange].to}
+          </p>
 
           {/* Per-type totals for the window — one get_voucher_total_amount
               call per type; the sum row adds the fn outputs for display. */}
@@ -291,6 +309,7 @@ export function DaybookScreen() {
               {rangeVouchers && (
                 <VoucherTable
                   vouchers={rangeVouchers}
+                  query={query}
                   rangeLabel={data.ranges[activeRange].label}
                   salesTotal={rangeRows.find((r) => r.type === "Sales")?.amount ?? 0}
                   purchaseTotal={rangeRows.find((r) => r.type === "Purchase")?.amount ?? 0}
@@ -324,43 +343,8 @@ export function DaybookScreen() {
             </div>
           </div>
 
-          {/* All-time per-type totals — get_voucher_types_data. */}
-          {data.lifetime.length > 0 && (
-            <div
-              className="rounded-md overflow-hidden"
-              style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-            >
-              <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
-                All-time voucher totals by type
-              </p>
-              <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
-                get_voucher_types_data · full history on the books
-              </p>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr style={{ background: "var(--bg-secondary)" }}>
-                    <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Voucher type</th>
-                    <th className="px-4 py-2 text-right font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Total amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.lifetime.map((l, idx) => (
-                    <tr key={l.type} style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
-                      <td className="px-4 py-2" style={{ color: "var(--text-1)" }}>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span style={{ width: 6, height: 6, borderRadius: 999, background: TYPE_COLORS[l.type] ?? "var(--text-4)" }} />
-                          {l.type}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>
-                        {inr(l.amount)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {/* All-time voucher-totals table removed (12 Jun, user call) —
+              the lifetime data still feeds the credit-note proposal. */}
         </>
       )}
     </motion.div>
@@ -441,19 +425,33 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
  *  cross-check that listed bills sum to the per-type fn totals. */
 function VoucherTable({
   vouchers,
+  query,
   rangeLabel,
   salesTotal,
   purchaseTotal,
 }: {
   vouchers: { date: string; invoice: string; type: "Sales" | "Purchase"; party: string; amount: number }[];
+  query: string;
   rangeLabel: string;
   salesTotal: number;
   purchaseTotal: number;
 }) {
+  // Tie chips always reconcile the FULL window list against the
+  // totals fn — search only filters what the table displays.
   const listedSales = vouchers.filter((v) => v.type === "Sales").reduce((s, v) => s + v.amount, 0);
   const listedPurchase = vouchers.filter((v) => v.type === "Purchase").reduce((s, v) => s + v.amount, 0);
   const tie = (listed: number, total: number) => Math.abs(listed - total) <= 1;
-  const shown = vouchers.slice(0, 60);
+  const q = query.trim().toLowerCase();
+  const matched = q
+    ? vouchers.filter(
+        (v) =>
+          v.party.toLowerCase().includes(q) ||
+          v.invoice.toLowerCase().includes(q) ||
+          v.type.toLowerCase().includes(q) ||
+          v.date.includes(q),
+      )
+    : vouchers;
+  const shown = matched.slice(0, 60);
   let lastDate = "";
   return (
     <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
@@ -468,10 +466,17 @@ function VoucherTable({
         <span style={{ color: tie(listedPurchase, purchaseTotal) ? "var(--green)" : "var(--red)" }}>
           Σ purchases {inr(listedPurchase)} {tie(listedPurchase, purchaseTotal) ? "= type total ✓" : `≠ type total ${inr(purchaseTotal)} — flagged`}
         </span>
+        {q && (
+          <span style={{ color: "var(--text-3)" }}>
+            {matched.length} of {vouchers.length} match “{query.trim()}” — tie totals cover the full window
+          </span>
+        )}
       </p>
-      {vouchers.length === 0 ? (
+      {matched.length === 0 ? (
         <p className="px-4 pb-3 text-[11px]" style={{ color: "var(--text-4)" }}>
-          No Sales or Purchase vouchers in this window.
+          {q
+            ? `Nothing matches “${query.trim()}” in this window's Sales + Purchase vouchers.`
+            : "No Sales or Purchase vouchers in this window."}
         </p>
       ) : (
         <table className="w-full text-xs">
@@ -511,9 +516,9 @@ function VoucherTable({
           </tbody>
         </table>
       )}
-      {vouchers.length > shown.length && (
+      {matched.length > shown.length && (
         <p className="px-4 py-2 text-[10px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
-          Showing {shown.length} of {vouchers.length} vouchers — totals above cover all of them.
+          Showing {shown.length} of {matched.length} vouchers — totals above cover all of them.
         </p>
       )}
     </div>
