@@ -124,7 +124,7 @@ async function proxy(
   const isOcr =
     joined.startsWith("ocr/") &&
     ((method === "POST" && ["ocr/presign", "ocr/confirm"].includes(joined)) ||
-      (method === "GET" && joined === "ocr/status"));
+      (method === "GET" && ["ocr/status", "ocr/file"].includes(joined)));
   if (isOcr) {
     if (!ocrBase || !ocrKey) {
       return NextResponse.json(

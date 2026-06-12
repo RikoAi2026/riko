@@ -110,6 +110,17 @@ export async function pollOcrStatus(
   }
 }
 
+/** Presigned view URL for the ORIGINAL uploaded document (10-min
+ *  expiry) — powers the side-by-side original-vs-extracted view. */
+export async function getOcrFileUrl(
+  documentId: string,
+): Promise<{ url: string; mime: string | null; fileName: string | null }> {
+  const res = await fetch(`/api/riko/ocr/file?id=${encodeURIComponent(documentId)}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? `file url failed (${res.status})`);
+  return data;
+}
+
 export async function confirmOcr(
   documentId: string,
   action: "confirm" | "reject",
