@@ -66,25 +66,29 @@ export interface LedgerPickerModalProps {
   /** Called after Save with the count of newly enrolled parties.
    *  Optional — caller can show a toast. */
   onSave?: (enrolledCount: number) => void;
+  /** The ACTIVE row set — live ledger rows when the screen is live,
+   *  omitted = mock fallback. */
+  parties?: typeof RECEIVABLES;
 }
 
 export function LedgerPickerModal({
   open,
   onClose,
   onSave,
+  parties,
 }: LedgerPickerModalProps) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  // Compute eligibility once per party (memoized — RECEIVABLES is static
-  // and defaults don't change during modal lifetime).
+  // Eligibility per party, recomputed when the active row set swaps
+  // (mock → live after the RDS fetch lands).
   const rows = useMemo(() => {
-    return RECEIVABLES.map((party) => {
+    return (parties ?? RECEIVABLES).map((party) => {
       const eligibility = computePartyEligibility(party, REMINDER_AUTOMATION_DEFAULTS);
       const contact = getPartyContact(party.name);
       return { party, eligibility, contact };
     });
-  }, []);
+  }, [parties]);
 
   // Re-seed selected state when the modal opens. Pull current
   // enrollment map and check parties already enabled.

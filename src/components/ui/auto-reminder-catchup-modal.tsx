@@ -42,6 +42,7 @@ import {
   formatINR,
   REMINDER_AUTOMATION_DEFAULTS,
   type PartyEligibility,
+  type Receivable,
 } from "@/lib/data";
 
 interface CatchUpModalProps {
@@ -51,16 +52,21 @@ interface CatchUpModalProps {
    *  Caller persists the per-party flags via the useAutoReminderEnabled
    *  hook (or its successor that tracks per-party state). */
   onCommit: (enrolledPartyNames: string[]) => void;
+  /** The ACTIVE row set — live ledger rows when the screen is live,
+   *  omitted = mock fallback. Without this the modal silently buckets
+   *  the sample parties while the strip behind it shows real ones. */
+  rows?: Receivable[];
 }
 
 export function AutoReminderCatchUpModal({
   open,
   onClose,
   onCommit,
+  rows,
 }: CatchUpModalProps) {
   const buckets = useMemo(
-    () => computeCatchUpBuckets(REMINDER_AUTOMATION_DEFAULTS),
-    [],
+    () => computeCatchUpBuckets(REMINDER_AUTOMATION_DEFAULTS, rows),
+    [rows],
   );
 
   // Selection state per bucket. Auto-enroll starts all checked; review
@@ -222,7 +228,11 @@ export function AutoReminderCatchUpModal({
                     open={lockedOpen}
                     onToggleOpen={() => setLockedOpen((v) => !v)}
                     title="Stays manual"
-                    subtitle={`No auto-reminders. ${formatINR(buckets.totals.unallocatedOnAccount)} of unallocated receipts in Tally across these — reconcile to unblock.`}
+                    subtitle={
+                      buckets.totals.unallocatedOnAccount > 0
+                        ? `No auto-reminders. ${formatINR(buckets.totals.unallocatedOnAccount)} of unallocated receipts in Tally across these — reconcile to unblock.`
+                        : "No auto-reminders — these parties are missing a usable contact or recent activity. Add contacts to unblock."
+                    }
                     count={buckets.locked.length}
                     amount={buckets.locked.reduce(
                       (s, e) => s + e.netOutstanding,

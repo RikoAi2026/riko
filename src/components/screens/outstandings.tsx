@@ -1950,6 +1950,7 @@ export default function OutstandingsScreen() {
               open={catchUpOpen}
               onClose={() => setCatchUpOpen(false)}
               onCommit={handleCatchUpCommit}
+              rows={RECEIVABLES}
             />
 
             {/* Per-party Set auto-reminder modal — Credflow-style
@@ -2030,6 +2031,7 @@ export default function OutstandingsScreen() {
               onSave={(count) => {
                 showBulkToast(`Enrolled ${count} part${count === 1 ? "y" : "ies"} in auto-reminder.`);
               }}
+              parties={RECEIVABLES}
             />
 
             {/* Bulk Contact Import lives in Settings → Reminders → Step 1.
