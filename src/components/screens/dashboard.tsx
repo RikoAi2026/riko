@@ -440,22 +440,25 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
         get_expense_breakdown_by_ledger.breakdown · total {lakh(total)} (direct {lakh(direct)} · indirect {lakh(indirect)}) ·
         share = ledger ÷ the same fn&apos;s total_expense
       </p>
+      {/* Column widths shrink below sm — the fixed name+amount+share
+          columns must never exceed the card width, or the % pokes past
+          the card edge on phones. */}
       <div className="space-y-2">
         {top.map((r) => (
-          <div key={r.ledger_name} className="flex items-center gap-2">
-            <span className="text-[10.5px] w-44 truncate flex-shrink-0" style={{ color: "var(--text-2)" }} title={`${r.ledger_name} · ${r.transaction_count} transactions`}>
+          <div key={r.ledger_name} className="flex items-center gap-1.5 sm:gap-2">
+            <span className="text-[10.5px] w-28 sm:w-44 truncate flex-shrink-0" style={{ color: "var(--text-2)" }} title={`${r.ledger_name} · ${r.transaction_count} transactions`}>
               {r.ledger_name}
             </span>
-            <div className="flex-1 h-3.5 rounded-sm overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
+            <div className="flex-1 min-w-[24px] h-3.5 rounded-sm overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
               <div
                 className="h-full rounded-sm"
                 style={{ width: `${Math.max(2, (r.total_amount / max) * 100)}%`, background: "var(--orange)", opacity: 0.85 }}
               />
             </div>
-            <span className="text-[10px] tabular-nums w-16 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>
+            <span className="text-[10px] tabular-nums w-14 sm:w-16 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>
               {lakh(r.total_amount)}
             </span>
-            <span className="text-[9.5px] tabular-nums w-9 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
+            <span className="text-[9.5px] tabular-nums w-8 sm:w-9 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
               {total > 0 ? `${Math.round((r.total_amount / total) * 100)}%` : "—"}
             </span>
           </div>

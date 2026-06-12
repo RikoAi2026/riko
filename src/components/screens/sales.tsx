@@ -564,7 +564,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
               {["Customer", "Sales", "Invoices", "Avg invoice", "Last sale"].map((h, i) => (
                 <th
                   key={h}
-                  className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${["Avg invoice", "Last sale"].includes(h) ? "hidden sm:table-cell" : ""}`}
+                  className={`px-2.5 sm:px-4 py-2 font-medium text-[10px] ${i ? "text-right whitespace-nowrap" : "text-left w-full"} ${["Avg invoice", "Last sale"].includes(h) ? "hidden sm:table-cell" : ""}`}
                   style={{ color: "var(--text-4)" }}
                 >
                   {h}
@@ -581,14 +581,17 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
                 title={`Open ${c.party_name} — ledger, invoices, vouchers`}
                 style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}
               >
-                <td className="px-4 py-2 max-w-[240px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>
-                  <span className="block truncate">{c.party_name}</span>
+                {/* w-full + max-w-0: tables ignore max-width on cells, so the
+                    name must absorb-and-truncate or it forces the row past
+                    the card edge on phones. */}
+                <td className="px-2.5 sm:px-4 py-2 w-full max-w-0 underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>
+                  <span className="block truncate" title={c.party_name}>{c.party_name}</span>
                   <span className="block sm:hidden text-[9px] tabular-nums no-underline" style={{ color: "var(--text-4)" }}>
                     last sale {c.last_sale_date ?? "—"}
                   </span>
                 </td>
-                <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(c.total_sales)}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{c.invoice_count}</td>
+                <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums font-semibold whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(c.total_sales)}</td>
+                <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>{c.invoice_count}</td>
                 <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>{inr(c.avg_invoice_value)}</td>
                 <td className="px-4 py-2 text-right text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>{c.last_sale_date ?? "—"}</td>
               </tr>
@@ -612,7 +615,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
               {["Customer", "Revenue", "Orders", "AOV", "LTV", "Churn risk"].map((h, i) => (
                 <th
                   key={h}
-                  className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${["AOV", "LTV"].includes(h) ? "hidden sm:table-cell" : ""}`}
+                  className={`px-2.5 sm:px-4 py-2 font-medium text-[10px] ${i ? "text-right whitespace-nowrap" : "text-left w-full"} ${["AOV", "LTV"].includes(h) ? "hidden sm:table-cell" : ""}`}
                   style={{ color: "var(--text-4)" }}
                 >
                   {h}
@@ -629,12 +632,14 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
                 title={`Open ${c.name} — ledger, invoices, vouchers`}
                 style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}
               >
-                <td className="px-4 py-2 truncate max-w-[220px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{c.name}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-1)" }}>{inr(c.revenue)}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{c.order_count}</td>
+                <td className="px-2.5 sm:px-4 py-2 w-full max-w-0 underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>
+                  <span className="block truncate" title={c.name}>{c.name}</span>
+                </td>
+                <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(c.revenue)}</td>
+                <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>{c.order_count}</td>
                 <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>{inr(c.avg_order_value)}</td>
                 <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-2)" }}>{inr(c.lifetime_value)}</td>
-                <td className="px-4 py-2 text-right">
+                <td className="px-2.5 sm:px-4 py-2 text-right">
                   <span
                     className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
                     style={{
@@ -676,11 +681,14 @@ function ProductsTab({ d }: { d: LiveSales }) {
             get_product_sales_metrics · margin shown ONLY when the fn flags has_accurate_margin —
             otherwise NA (get_product_gross_margin is broken at source, flagged).
           </p>
+          {/* Product name absorbs free width and truncates (tables ignore
+              max-width on cells) so the numeric columns never overflow the
+              card on phones. */}
           <table className="w-full text-xs">
             <thead>
               <tr style={{ background: "var(--bg-secondary)" }}>
                 {["Product", "Revenue", "Units", "Margin"].map((h, i) => (
-                  <th key={h} className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
+                  <th key={h} className={`px-2.5 sm:px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${h === "Product" ? "w-full" : "whitespace-nowrap"}`} style={{ color: "var(--text-4)" }}>
                     {h}
                   </th>
                 ))}
@@ -689,10 +697,12 @@ function ProductsTab({ d }: { d: LiveSales }) {
             <tbody>
               {d.products.slice(0, 15).map((p, idx) => (
                 <tr key={p.name} style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
-                  <td className="px-4 py-2 truncate max-w-[300px]" style={{ color: "var(--text-1)" }} title={p.name}>{p.name}</td>
-                  <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(p.revenue)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{p.units_sold.toLocaleString("en-IN")}</td>
-                  <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>
+                  <td className="px-2.5 sm:px-4 py-2 w-full max-w-0" style={{ color: "var(--text-1)" }}>
+                    <span className="block truncate" title={p.name}>{p.name}</span>
+                  </td>
+                  <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums font-semibold whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(p.revenue)}</td>
+                  <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>{p.units_sold.toLocaleString("en-IN")}</td>
+                  <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>
                     {p.has_accurate_margin && p.margin !== null ? inr(p.margin) : "NA"}
                   </td>
                 </tr>

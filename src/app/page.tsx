@@ -157,7 +157,9 @@ export default function Home() {
             borderBottom: "1px solid var(--border)",
           }}
         >
-          <div className="flex items-center gap-3">
+          {/* min-w-0 + flex-1 left, shrink-0 right: the company name
+              truncates instead of pushing EN/theme off the screen edge. */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             {isCustomSelection && (
               <button
                 onClick={() => { resetToDefault(); setTab("clients"); }}
@@ -195,7 +197,7 @@ export default function Home() {
               }
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
             {/* Connected status — the marketing system's pulsing live dot,
                 carrying the honesty line: connected, and read-only. */}
             <span

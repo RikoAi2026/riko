@@ -42,11 +42,13 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
   }
 
   return (
-    <div>
+    /* min-w-0 + tight phone cap: the select shrinks with the header's
+       left flex item, never pushing the right-side controls off-screen. */
+    <div className="min-w-0">
       <select
         value={cid}
         onChange={(e) => setLiveCompany(Number(e.target.value))}
-        className="text-sm md:text-base font-bold leading-tight tracking-tight cursor-pointer max-w-[220px] md:max-w-[300px] -ml-0.5"
+        className="w-full max-w-[150px] sm:max-w-[220px] md:max-w-[300px] text-sm md:text-base font-bold leading-tight tracking-tight cursor-pointer -ml-0.5 text-ellipsis"
         style={{ color: "var(--text-1)", background: "transparent", border: "none", outline: "none" }}
         aria-label="Switch company (live books)"
         title="Switch company — every screen re-reads the selected company's books"
@@ -57,7 +59,7 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
           </option>
         ))}
       </select>
-      <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+      <p className="text-[10px] md:text-[11px] mt-0.5 truncate" style={{ color: "var(--text-4)" }}>
         Live books · AWS RDS dev copy · read-only
       </p>
     </div>
