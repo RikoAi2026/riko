@@ -153,6 +153,42 @@ async function proxy(
     }
   }
 
+  /* Knowledge base (RAG) — same standalone stack as OCR. ingest/query
+     need Bedrock so they live on the processor's Function URL
+     (RIKO_OCR_RAG_BASE); the DB-only listing stays on the api URL. */
+  const ragBase = process.env.RIKO_OCR_RAG_BASE;
+  const isRagBedrock =
+    method === "POST" && ["rag/query", "rag/ingest-text"].includes(joined);
+  const isRagList = method === "GET" && joined === "rag/list";
+  if (isRagBedrock || isRagList) {
+    const upstreamBase = isRagBedrock ? ragBase : ocrBase;
+    if (!upstreamBase || !ocrKey) {
+      return NextResponse.json(
+        { live: false, error: "RAG not configured (RIKO_OCR_RAG_BASE / RIKO_OCR_API_BASE / RIKO_OCR_DEV_KEY unset)" },
+        { status: 503 },
+      );
+    }
+    const ragUrl = `${upstreamBase.replace(/\/$/, "")}/${joined}${req.nextUrl.search}`;
+    const ragInit: RequestInit = {
+      method,
+      headers: { "x-ocr-dev-key": ocrKey, "content-type": "application/json" },
+      cache: "no-store",
+    };
+    if (method === "POST") ragInit.body = await req.text();
+    try {
+      const upstream = await fetch(ragUrl, ragInit);
+      return new NextResponse(await upstream.text(), {
+        status: upstream.status,
+        headers: { "content-type": "application/json" },
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: `RAG upstream unreachable: ${err instanceof Error ? err.message : "unknown"}` },
+        { status: 502 },
+      );
+    }
+  }
+
   if (!isFinanceGet && !isAllowedRpc && !isBedrockChat) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
   }
