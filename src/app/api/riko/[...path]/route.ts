@@ -46,6 +46,10 @@ const RPC_ALLOWLIST = new Set([
   "get_smart_followups",
   "get_party_followup_history",
   "log_receivable_followup",
+  // Inventory screen (live)
+  "get_stock_items_paginated",
+  "get_inventory_forecasting_data",
+  "get_stock_in_hand_balances",
 ]);
 
 async function proxy(

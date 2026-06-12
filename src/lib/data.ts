@@ -280,92 +280,12 @@ export const GODOWNS: Godown[] = [
   { id: "chennai",  name: "Chennai WH",   city: "Chennai", lastCountedDate: "2026-04-03", lastReconciledAt: "2026-04-03T16:00:00+05:30" }, // 18 days ago — fresh
 ];
 
-export interface InventoryItem {
-  name: string;
-  sku: string;
-  qty: number;          // Book qty from Tally (canonical)
-  value: number;        // Book value from Tally (method-applied)
-  reorder: number;      // Reorder % (0-100 UI scale)
-  status: "ok" | "low" | "out";
-  godownId: string;     // Which godown holds this SKU
-  // Physical-count snapshot (only present after last reconciliation)
-  physicalQty?: number;
-  physicalCountDate?: string; // ISO
-  varianceQty?: number;
-  variancePct?: number;       // 0.05 = 5%
-  // FIFO cost layers — populated for select SKUs so the cost-layer drawer
-  // (optional P1) can show how book value was built up purchase-by-purchase.
-  costLayers?: Array<{ purchaseDate: string; qty: number; rate: number }>;
-  wacRate?: number; // Weighted-avg rate — for WAC-configured companies
-}
-
-export const INVENTORY: InventoryItem[] = [
-  { name: "100 Gm Riko Jar", sku: "SKU-001", qty: 12042, value: 892100, reorder: 85, status: "ok", godownId: "bhiwandi",
-    physicalQty: 12020, physicalCountDate: "2026-02-18", varianceQty: -22, variancePct: -0.0018,
-    costLayers: [
-      { purchaseDate: "2025-11-12", qty: 4000, rate: 72 },
-      { purchaseDate: "2026-01-08", qty: 5000, rate: 75 },
-      { purchaseDate: "2026-03-04", qty: 3042, rate: 78 },
-    ],
-  },
-  { name: "100 Gm Riko Jar Cap", sku: "SKU-002", qty: 0, value: 0, reorder: 0, status: "out", godownId: "bhiwandi" },
-  { name: "100 Gm Riko Jar - SF", sku: "SKU-003", qty: 4168, value: 0, reorder: 0, status: "ok", godownId: "bhiwandi" },
-  { name: "100 GM BROWN GLASS JAR WITH CAP & LID CHINA", sku: "SKU-004", qty: 0, value: 0, reorder: 0, status: "out", godownId: "bhiwandi" },
-  { name: "100 GM CHINA SURAH K TOAN PASTE TUBE", sku: "SKU-005", qty: 0, value: 0, reorder: 0, status: "out", godownId: "chennai" },
-  { name: "150 Gm Riko Jar New Tube", sku: "SKU-006", qty: 8520, value: 1245000, reorder: 92, status: "ok", godownId: "chennai",
-    physicalQty: 8520, physicalCountDate: "2026-04-03", varianceQty: 0, variancePct: 0,
-    costLayers: [
-      { purchaseDate: "2025-12-20", qty: 3000, rate: 142 },
-      { purchaseDate: "2026-02-15", qty: 3500, rate: 146 },
-      { purchaseDate: "2026-03-22", qty: 2020, rate: 150 },
-    ],
-  },
-  { name: "Niacinamide Serum 30ml", sku: "SKU-007", qty: 3200, value: 480000, reorder: 78, status: "low", godownId: "chennai",
-    physicalQty: 3180, physicalCountDate: "2026-04-03", varianceQty: -20, variancePct: -0.00625,
-    costLayers: [
-      { purchaseDate: "2026-01-20", qty: 1500, rate: 148 },
-      { purchaseDate: "2026-03-10", qty: 1700, rate: 152 },
-    ],
-  },
-  { name: "Vitamin C Face Wash 100ml", sku: "SKU-008", qty: 5600, value: 672000, reorder: 88, status: "ok", godownId: "bhiwandi",
-    physicalQty: 5500, physicalCountDate: "2026-02-18", varianceQty: -100, variancePct: -0.0179,
-  },
-  { name: "Retinol Night Cream 50g", sku: "SKU-009", qty: 1200, value: 360000, reorder: 45, status: "low", godownId: "bhiwandi" },
-  { name: "Sunscreen SPF50 60ml", sku: "SKU-010", qty: 7800, value: 936000, reorder: 95, status: "ok", godownId: "chennai",
-    physicalQty: 7800, physicalCountDate: "2026-04-03", varianceQty: 0, variancePct: 0,
-  },
-];
-
-/** Tally's configured valuation method, surfaced read-only in the UI.
- *  The user picks this inside Tally at FY boundary; Riko just displays it. */
-export const TALLY_VALUATION = {
-  method: "FIFO" as "FIFO" | "WAC" | "LIFO" | "Standard",
-  recalculatedAt: "2026-04-05T10:00:00+05:30",
-  source: "tally" as const,
-  // Short educational line shown in the FIFO chip tooltip.
-  description:
-    "First-In-First-Out: oldest stock is consumed first. Your Tally is configured for FIFO — change it inside Tally at FY boundary.",
-};
-
-/** Month-end stock snapshots. Drives the snapshot strip and locks
- *  closed months so users can't accidentally edit them. */
-export interface StockSnapshot {
-  month: string;          // "Mar 2026"
-  monthIso: string;       // "2026-03"
-  openingValue: number;
-  closingValue: number;
-  cogs: number;
-  method: "FIFO" | "WAC" | "LIFO" | "Standard";
-  status: "locked" | "open";
-  reconciledAt?: string;  // ISO — last physical count for this month
-}
-
-export const STOCK_SNAPSHOTS: StockSnapshot[] = [
-  { month: "Jan 2026", monthIso: "2026-01", openingValue: 6_85_000, closingValue: 7_20_000, cogs: 8_40_000, method: "FIFO", status: "locked", reconciledAt: "2026-02-03" },
-  { month: "Feb 2026", monthIso: "2026-02", openingValue: 7_20_000, closingValue: 7_42_000, cogs: 9_12_000, method: "FIFO", status: "locked", reconciledAt: "2026-03-02" },
-  { month: "Mar 2026", monthIso: "2026-03", openingValue: 7_42_000, closingValue: 76_90_000, cogs: 12_48_000, method: "FIFO", status: "locked", reconciledAt: "2026-04-03" },
-  { month: "Apr 2026", monthIso: "2026-04", openingValue: 76_90_000, closingValue: 77_15_000, cogs: 2_80_000, method: "FIFO", status: "open" }, // current month, no recon yet
-];
+/* INVENTORY / InventoryItem / TALLY_VALUATION / STOCK_SNAPSHOTS were the
+   Inventory screen's mock dataset — DELETED after the screen moved to
+   live data (src/lib/inventory-live.ts). Deleting, not stranding, makes
+   a silent mock regression impossible. GODOWNS + the physical-count
+   sample below stay: the reconciliation modal (a write-side demo flow)
+   still uses them. */
 
 /** Variance routing thresholds. 5% is the boundary between "minor"
  *  (rolls into one bulk Stock Journal → Accounts) and "major"
@@ -445,13 +365,8 @@ export function countPhysicalStatuses() {
   };
 }
 
-/** "Days since last physical count" for a godown. Used by tab status
- *  dot colors and the stale-count banner. Reference point: 21 Apr 2026. */
-export function daysSinceCount(godown: Godown): number {
-  const today = new Date("2026-04-21");
-  const last = new Date(godown.lastCountedDate);
-  return Math.floor((today.getTime() - last.getTime()) / (1000 * 60 * 60 * 24));
-}
+/* daysSinceCount: deleted with the inventory mock layer (only the old
+   godown pills consumed it). */
 
 export const HEALTH_SCORES = [
   { label: "Profitability", score: 85, color: "var(--green)" },
