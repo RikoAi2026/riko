@@ -228,14 +228,31 @@ function OcrDebugInner() {
 
               {(result?.lineItems?.length ?? 0) > 0 && (
                 <div className="mt-3">
-                  <p className="text-[11px] font-semibold opacity-70">Line items ({result!.lineItems.length})</p>
-                  <div className="max-h-56 overflow-y-auto">
+                  <p className="text-[11px] font-semibold opacity-70">Line items ({result!.lineItems.length} rows read)</p>
+                  <div className="max-h-64 overflow-y-auto">
                     {result!.lineItems.map((li, i) => (
-                      <p key={i} className="text-[11.5px] mt-1 break-words" style={{ borderTop: "1px solid #f3f3f3" }}>
-                        {li.description?.split("\n")[0] ?? "(no description)"} — qty {li.quantity ?? "—"} @ {fmtAmt(li.unit_price, ccy)}
+                      <p key={i} className="text-[11.5px] mt-1 break-words whitespace-pre-wrap" style={{ borderTop: "1px solid #f3f3f3" }}>
+                        {/* FULL description — Textract sometimes merges two
+                            printed rows into one item; truncating hid that. */}
+                        {li.description ?? "(no description)"} — qty {li.quantity ?? "—"} @ {fmtAmt(li.unit_price, ccy)}
+                        {li.total_amount !== null ? ` = ${fmtAmt(li.total_amount, ccy)}` : ""}
                       </p>
                     ))}
                   </div>
+                  {/* Items-vs-total tie line: a dropped or misread row makes
+                      this red — compare against the original on the left. */}
+                  {(() => {
+                    const rec = doc.normalized_json?.line_reconciliation;
+                    const total = fin?.total_amount ? Number(fin.total_amount) : null;
+                    if (!rec || rec.sum === null || total === null) return null;
+                    const ok = Math.abs(rec.sum - total) <= Math.max(2, total * 0.02);
+                    return (
+                      <p className="text-[11px] mt-2 font-semibold" style={{ color: ok ? "#166534" : "#b91c1c" }}>
+                        {rec.count} rows · Σ {rec.basis ?? "line amounts"} = {fmtAmt(String(rec.sum), ccy)} vs invoice
+                        total {fmtAmt(String(total), ccy)} {ok ? "✓ ties" : "— does NOT tie; rows may be missing or misread"}
+                      </p>
+                    );
+                  })()}
                 </div>
               )}
 

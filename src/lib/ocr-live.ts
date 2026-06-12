@@ -52,6 +52,7 @@ export interface OcrStatus {
       validation?: { status: string; warnings: string[] };
       duplicate?: boolean;
       marker_score?: number;
+      line_reconciliation?: { count: number; sum: number | null; basis: string | null };
     } | null;
     error: string | null;
   };
