@@ -353,6 +353,9 @@ export function countPhysicalStatuses() {
 /* daysSinceCount: deleted with the inventory mock layer (only the old
    godown pills consumed it). */
 
+/* HEALTH_SCORES + WATERFALL: shared with chat.tsx (analytical chat
+   answers) — the Dashboard no longer imports them. No catalog fn
+   computes a composite health score or a unit-economics waterfall. */
 export const HEALTH_SCORES = [
   { label: "Profitability", score: 85, color: "var(--green)" },
   { label: "Liquidity", score: 62, color: "var(--yellow)" },
@@ -360,12 +363,8 @@ export const HEALTH_SCORES = [
   { label: "Growth", score: 15, color: "var(--red)" },
 ];
 
-export const ALERTS = [
-  { type: "danger", icon: "🔴", message: `Net Loss ₹${fL(Math.abs(R.netPL))}L — burn ₹${fL(K.burn)}L/mo` },
-  { type: "warning", icon: "🟡", message: `Cash runway: ${(R.cash / K.burn).toFixed(1)} months` },
-  { type: "warning", icon: "🟡", message: `Revenue down ${Math.abs(K.yoy).toFixed(0)}% YoY` },
-  { type: "info", icon: "🔵", message: `₹${fL(K.itcEx)}L excess GST ITC` },
-];
+/* ALERTS: deleted with the dashboard mock layer (it was the only
+   consumer). No alerts/thresholds fn exists in the catalog. */
 
 export const WATERFALL = [
   { label: "Revenue", value: R.rev, color: "var(--green)", bold: true },
@@ -2879,6 +2878,8 @@ export const RETURNS_BY_CHANNEL = [
 
 /* ============================================================
    CASH FLOW FORECAST — item 9
+   Shared with chat.tsx (cash-forecast chat answer) — the Dashboard
+   no longer imports these; its forward view is forecast_cash_flow.
    ============================================================ */
 
 export const CASH_FORECAST_WEEKS = [

@@ -64,6 +64,11 @@ const RPC_ALLOWLIST = new Set([
   "get_distinct_voucher_types",
   "get_voucher_types_data",
   "get_voucher_total_amount",
+  // Dashboard drill-in (live)
+  "get_monthly_profit_breakdown",
+  "get_comprehensive_cash_flow",
+  "get_expense_breakdown_by_ledger",
+  "forecast_cash_flow",
 ]);
 
 async function proxy(
