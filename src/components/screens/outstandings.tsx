@@ -761,7 +761,10 @@ export default function OutstandingsScreen() {
       }
       return true;
     });
-  }, [reminderFilter]);
+    // RECEIVABLES is in the deps: rows swap from mock → live when the
+    // RDS fetch lands, and the table must recompute or it stays frozen
+    // on the mount-time (mock) snapshot.
+  }, [reminderFilter, RECEIVABLES]);
 
   /** Count helpers for the filter chip counter pills. */
   const chipCount = (f: ReminderListFilter): number => {
@@ -795,7 +798,7 @@ export default function OutstandingsScreen() {
       if (c.source === "none") noContact++;
     });
     return { withPhone, withEmail, noContact };
-  }, [selected]);
+  }, [selected, RECEIVABLES]);
 
   // Toast auto-hide
   const showBulkToast = (msg: string) => {
@@ -924,7 +927,7 @@ export default function OutstandingsScreen() {
                       "1px solid color-mix(in srgb, var(--yellow) 20%, transparent)",
                   }}
                 >
-                  DSO {(liveDso ?? K.dso).toFixed(0)}d
+                  DSO {arApLive ? (liveDso !== null ? `${liveDso}d` : "NA") : `${K.dso.toFixed(0)}d`}
                 </span>
               </div>
 

@@ -45,3 +45,5 @@ next-env.d.ts
 .design-review/
 .design-audit/
 .ec2-deploy/
+
+start-prod.cjs

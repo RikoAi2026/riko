@@ -371,11 +371,14 @@ export function LiveAwsPanel({ surface }: { surface: LiveSurface }) {
 
   // Auto-select: if the stored company isn't one of the user's real
   // companies (ids changed wholesale with the Riko Dev source switch),
-  // snap to the first membership instead of querying a dead id.
+  // prefer the Bandra Soap books — the mock chrome around the live
+  // panels narrates Bandra, and the first membership (id 74) is a junk
+  // test company with garbage balances. Fall back to first if absent.
   useEffect(() => {
     const list = companies.data;
     if (list && list.length > 0 && !list.some((c) => c.id === cid)) {
-      setLiveCompany(list[0].id);
+      const bandra = list.find((c) => /bandra/i.test(c.name));
+      setLiveCompany((bandra ?? list[0]).id);
     }
   }, [companies.data, cid]);
 
