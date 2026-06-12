@@ -5053,12 +5053,22 @@ function withPrimaryFields(p: PartyContact): PartyContact {
 
 export const PARTY_CONTACTS: PartyContact[] = RAW_PARTY_CONTACTS.map(withPrimaryFields);
 
+/* Live contact registry — populated by outstanding-live.ts from the
+   ledger functions (contact_number / email straight from Tally). When
+   live mode is on, real contacts take precedence over the mock list. */
+const LIVE_PARTY_CONTACTS = new Map<string, PartyContact>();
+
+export function registerLivePartyContacts(entries: PartyContact[]): void {
+  for (const e of entries) LIVE_PARTY_CONTACTS.set(e.partyName, e);
+}
+
 /** Helper to fetch a contact for a party (falls back to none).
  *  Returns the legacy-flat shape with primary fields surfaced for
  *  backward compat — new callers should use getPrimaryContact() or
  *  getReminderRecipients() for richer access. */
 export function getPartyContact(partyName: string): PartyContact {
   return (
+    LIVE_PARTY_CONTACTS.get(partyName) ??
     PARTY_CONTACTS.find((c) => c.partyName === partyName) ?? {
       partyName,
       contacts: [],
@@ -6109,8 +6119,9 @@ export interface CatchUpBuckets {
  *  Sorted within each bucket by net outstanding descending. */
 export function computeCatchUpBuckets(
   rules: ReminderAutomationRules = REMINDER_AUTOMATION_DEFAULTS,
+  rows: Receivable[] = RECEIVABLES,
 ): CatchUpBuckets {
-  const evals = RECEIVABLES.map((r) => computePartyEligibility(r, rules));
+  const evals = rows.map((r) => computePartyEligibility(r, rules));
 
   const autoEnroll  = evals.filter((e) => e.verdict === "enabled")
     .sort((a, b) => b.netOutstanding - a.netOutstanding);

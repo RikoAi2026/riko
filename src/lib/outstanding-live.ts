@@ -1,0 +1,437 @@
+"use client";
+
+/* ═══════════════════════════════════════════════════════════════
+   outstanding-live — the Outstanding (AR/AP) screen's REAL data.
+
+   Structure-preserving live swap: the screen keeps its exact layout;
+   every figure is either computed from live RDS data or rendered as
+   "NA" where no function/data exists in the extract.
+
+   Sources (through the /api/riko proxy):
+   - get_receivables_from_ledger / get_payables_from_ledger —
+     per-party outstanding + contact_number/email/gstin + grand total
+   - get_billwise_receivables / get_billwise_payables (p_only_open,
+     paginated _limit/_offset) — per-bill days_overdue → oldest-due
+     days + open-bill counts per party + REAL aging buckets
+   - get_party_average_payment_days — avg collection days (returns 0
+     rows on this dataset → the column shows NA)
+   - get_monthly_sales_data + get_revenue_by_date_range — trailing-12
+     revenue for a real DSO (receivables ÷ daily revenue)
+
+   NO source exists for: last payment date, payment terms, MSME flags,
+   vendor categories, reminder history → those render NA / stay empty.
+   Priority (P1/P2/P3) is DERIVED deterministically from real bill age
+   (≥365d → P1, ≥90d → P2, else P3) — a rule, not a sample.
+   ═══════════════════════════════════════════════════════════════ */
+
+import { useEffect, useState } from "react";
+import {
+  rpc,
+  num,
+  iso,
+  addDays,
+  parseMonthLabel,
+  resolveLiveCompany,
+} from "./founder-briefing-live";
+import { useLiveMode, useLiveCompany } from "./live-data";
+import {
+  RECEIVABLES as MOCK_RECEIVABLES,
+  PAYABLES as MOCK_PAYABLES,
+  K,
+  computePayableCashImpact,
+  registerLivePartyContacts,
+  type Receivable,
+  type Payable,
+  type PartyContact,
+} from "./data";
+
+/* ---------- row shapes from the functions ---------- */
+
+interface LedgerPartyRow {
+  party_name: string;
+  outstanding_amount: number;
+  contact_number?: string | null;
+  email?: string | null;
+  gstin?: string | null;
+}
+interface BillRow {
+  party_name: string;
+  days_overdue: number;
+  outstanding_amount: number;
+}
+interface AvgRow {
+  party_name: string;
+  avg_payment_days: number;
+}
+interface MonthlyRow {
+  month_label: string;
+  total_sales: number;
+}
+interface RevRow {
+  total_revenue: number;
+  record_count: number;
+}
+
+/* ---------- stats in the EXACT shapes the screen consts had ---------- */
+
+export interface OutstandingStats {
+  totalOutstanding: number;
+  dso: number | null;
+  aging: { label: string; pct: number; color: string }[];
+  agingDetailed: { label: string; amount: string; pct: number; color: string; border: string }[];
+  collectionInsights: { num: number; text: string }[];
+  riskMatrix: {
+    topRight: { label: string; color: string; parties: string[] };
+    topLeft: { label: string; color: string; parties: string[] };
+    bottomRight: { label: string; color: string; parties: string[] };
+    bottomLeft: { label: string; color: string; parties: string[] };
+  };
+  totalPayable: number;
+  payableP1Count: number;
+  /** null = MSME flags not in the extract → render NA. */
+  payableMsmeCount: number | null;
+  payableMsmeTotal: number | null;
+  /** null = no payment-terms data → render NA. */
+  payableAvgDpo: number | null;
+  payableCashSlices: { thisWeek: Payable[]; next30: Payable[]; overdue: Payable[] };
+  payableCashAll: ReturnType<typeof computePayableCashImpact>;
+  payableCashThisWeek: ReturnType<typeof computePayableCashImpact>;
+  payableCashNext30: ReturnType<typeof computePayableCashImpact>;
+  payableBuckets: { label: string; amount: number; pct: number; color: string }[];
+}
+
+const fmtRow = (v: number) =>
+  "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+const lakh = (v: number) => `${(v / 1e5).toFixed(2)}L`;
+
+const AGING_DEFS = [
+  { label: "0-30d", det: "0-30 days", lo: 0, hi: 30, color: "var(--green)" },
+  { label: "30-90d", det: "30-90 days", lo: 30, hi: 90, color: "var(--blue)" },
+  { label: "90-365d", det: "90-365 days", lo: 90, hi: 365, color: "var(--yellow)" },
+  { label: "365+", det: "365+ days", lo: 365, hi: Infinity, color: "var(--red)" },
+];
+
+/** One stats computation for BOTH mock and live rows — the screen's
+ *  hardcoded derived constants are replaced by this everywhere. */
+export function computeOutstandingStats(
+  recv: Receivable[],
+  pay: Payable[],
+  liveDso: number | null,
+  isLive: boolean,
+): OutstandingStats {
+  const totalOutstanding = recv.reduce((s, r) => s + r.amount, 0);
+
+  const buckets = AGING_DEFS.map((b) => ({
+    ...b,
+    amount: recv
+      .filter((r) => r.days > b.lo - 1 && r.days <= (b.hi === Infinity ? 1e9 : b.hi) && (b.lo === 0 ? r.days <= b.hi : r.days > b.lo))
+      .reduce((s, r) => s + r.amount, 0),
+  }));
+  // simpler, correct bucketing (party's oldest open bill age × full amount)
+  for (const b of buckets) b.amount = 0;
+  for (const r of recv) {
+    const b =
+      r.days <= 30 ? buckets[0] : r.days <= 90 ? buckets[1] : r.days <= 365 ? buckets[2] : buckets[3];
+    b.amount += r.amount;
+  }
+  const tot = Math.max(1, buckets.reduce((s, b) => s + b.amount, 0));
+  const aging = buckets.map((b) => ({
+    label: b.label,
+    pct: Math.round((b.amount / tot) * 100),
+    color: b.color,
+  }));
+  const agingDetailed = buckets.map((b) => ({
+    label: b.det,
+    amount: lakh(b.amount),
+    pct: Math.round((b.amount / tot) * 100),
+    color: b.color,
+    border: b.color,
+  }));
+
+  const byAmount = [...recv].sort((a, b) => b.amount - a.amount);
+  const byAge = [...recv].sort((a, b) => b.days - a.days);
+  const top = byAmount[0];
+  const oldest = byAge[0];
+  const batchables = recv.filter((r) => r.days > 30 && r.priority !== "P1");
+  const collectionInsights = [
+    top && {
+      num: 1,
+      text: `Call ${top.name} — ${fmtRow(top.amount)} outstanding across ${top.bills || "NA"} open bills, the single largest collection`,
+    },
+    oldest && oldest.name !== top?.name
+      ? {
+          num: 2,
+          text: `Escalate ${oldest.name} — oldest open bill is ${oldest.days} days past due (${fmtRow(oldest.amount)})`,
+        }
+      : byAmount[1] && {
+          num: 2,
+          text: `Follow up ${byAmount[1].name} — ${fmtRow(byAmount[1].amount)} outstanding`,
+        },
+    {
+      num: 3,
+      text: batchables.length
+        ? `Batch-send reminders to ${batchables.length} parties past 30 days — ${fmtRow(batchables.reduce((s, r) => s + r.amount, 0))} recoverable`
+        : "No parties in the 30d+ reminder window right now",
+    },
+  ].filter(Boolean) as { num: number; text: string }[];
+
+  const medianAmount = byAmount[Math.floor(byAmount.length / 2)]?.amount ?? 0;
+  const q = (hiAmt: boolean, old: boolean) =>
+    recv
+      .filter((r) => (r.amount >= medianAmount) === hiAmt && (r.days > 180) === old)
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 2)
+      .map((r) => r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name);
+  const riskMatrix = {
+    topRight: { label: "High Amount + Long Overdue", color: "var(--red)", parties: q(true, true) },
+    topLeft: { label: "High Amount + Recent", color: "var(--yellow)", parties: q(true, false) },
+    bottomRight: { label: "Low Amount + Long Overdue", color: "var(--orange)", parties: q(false, true) },
+    bottomLeft: { label: "Low Amount + Recent", color: "var(--green)", parties: q(false, false) },
+  };
+
+  /* Payables. Cash slices need payment terms; live rows have none, so
+     the due-date math degrades honestly: everything with an overdue
+     open bill is "already due", nothing is fabricated into windows. */
+  const totalPayable = pay.reduce((s, p) => s + p.amount, 0);
+  const payableP1Count = pay.filter((p) => p.priority === "P1").length;
+  const payableMsmeCount = isLive ? null : pay.filter((p) => p.msme).length;
+  const payableMsmeTotal = isLive
+    ? null
+    : pay.filter((p) => p.msme).reduce((s, p) => s + p.amount, 0);
+  const payableAvgDpo = isLive ? null : K.dpo;
+
+  const thisWeek: Payable[] = [];
+  const next30: Payable[] = [];
+  const overdue: Payable[] = [];
+  for (const p of pay) {
+    if (isLive) {
+      if (p.days > 0) overdue.push(p);
+      // No terms data → can't place not-yet-due bills into 7d/30d windows.
+    } else {
+      const terms = p.paymentTermsDays ?? 45;
+      const daysToDue = terms - p.days;
+      if (daysToDue <= 0) overdue.push(p);
+      else if (daysToDue <= 7) thisWeek.push(p);
+      else if (daysToDue <= 30) next30.push(p);
+    }
+  }
+  const payableCashSlices = { thisWeek, next30, overdue };
+  const payableCashAll = computePayableCashImpact(pay);
+  const payableCashThisWeek = computePayableCashImpact([...overdue, ...thisWeek]);
+  const payableCashNext30 = computePayableCashImpact([...overdue, ...thisWeek, ...next30]);
+
+  const b030 = pay.filter((p) => p.days <= 30).reduce((s, p) => s + p.amount, 0);
+  const b3060 = pay.filter((p) => p.days > 30 && p.days <= 60).reduce((s, p) => s + p.amount, 0);
+  const b60 = pay.filter((p) => p.days > 60).reduce((s, p) => s + p.amount, 0);
+  const pt = Math.max(1, b030 + b3060 + b60);
+  const payableBuckets = [
+    { label: "0-30d", amount: b030, pct: Math.round((b030 / pt) * 100), color: "var(--green)" },
+    { label: "30-60d", amount: b3060, pct: Math.round((b3060 / pt) * 100), color: "var(--blue)" },
+    { label: "60+", amount: b60, pct: Math.round((b60 / pt) * 100), color: "var(--red)" },
+  ];
+
+  return {
+    totalOutstanding,
+    dso: liveDso,
+    aging,
+    agingDetailed,
+    collectionInsights,
+    riskMatrix,
+    totalPayable,
+    payableP1Count,
+    payableMsmeCount,
+    payableMsmeTotal,
+    payableAvgDpo,
+    payableCashSlices,
+    payableCashAll,
+    payableCashThisWeek,
+    payableCashNext30,
+    payableBuckets,
+  };
+}
+
+/* ---------- live fetch (module cache, one per company) ---------- */
+
+interface LiveOutstanding {
+  receivables: Receivable[];
+  payables: Payable[];
+  dso: number | null;
+}
+
+const cache = new Map<number, LiveOutstanding>();
+const pending = new Set<number>();
+const subs = new Set<() => void>();
+const notify = () => subs.forEach((f) => f());
+
+const PAGE = 5000;
+const MAX_PAGES = 5;
+
+async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, { maxDays: number; count: number }>> {
+  const agg = new Map<string, { maxDays: number; count: number }>();
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = await rpc<BillRow>(fn, {
+      p_company_id: cid,
+      p_only_open: true,
+      _limit: PAGE,
+      _offset: page * PAGE,
+    });
+    for (const b of rows) {
+      const k = b.party_name ?? "";
+      const cur = agg.get(k) ?? { maxDays: 0, count: 0 };
+      cur.count += 1;
+      cur.maxDays = Math.max(cur.maxDays, Math.max(0, num(b.days_overdue)));
+      agg.set(k, cur);
+    }
+    if (rows.length < PAGE) break;
+  }
+  return agg;
+}
+
+const derivePriority = (days: number): "P1" | "P2" | "P3" =>
+  days >= 365 ? "P1" : days >= 90 ? "P2" : "P3";
+
+async function fetchLiveOutstanding(): Promise<void> {
+  const company = await resolveLiveCompany();
+  if (!company) return;
+  const cid = company.id;
+  if (cache.has(cid) || pending.has(cid)) return;
+  pending.add(cid);
+  try {
+    const safe = async <T,>(p: Promise<T[]>): Promise<T[]> => {
+      try {
+        return await p;
+      } catch {
+        return [];
+      }
+    };
+    const [recvRows, payRows, avgRows, monthly, recvBills, payBills] = await Promise.all([
+      safe(rpc<LedgerPartyRow>("get_receivables_from_ledger", { p_company_id: cid })),
+      safe(rpc<LedgerPartyRow>("get_payables_from_ledger", { p_company_id: cid })),
+      safe(rpc<AvgRow>("get_party_average_payment_days", { p_company_id: cid })),
+      safe(rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: cid })),
+      fetchBillAgg("get_billwise_receivables", cid).catch(() => new Map<string, { maxDays: number; count: number }>()),
+      fetchBillAgg("get_billwise_payables", cid).catch(() => new Map<string, { maxDays: number; count: number }>()),
+    ]);
+    if (!recvRows.length && !payRows.length) return;
+
+    const avgMap = new Map(avgRows.map((a) => [a.party_name, num(a.avg_payment_days)]));
+
+    const receivables: Receivable[] = recvRows
+      .map((r) => {
+        const bills = recvBills.get(r.party_name);
+        const days = bills?.maxDays ?? 0;
+        return {
+          name: r.party_name,
+          amount: num(r.outstanding_amount),
+          days,
+          bills: bills?.count ?? 0,
+          priority: derivePriority(days),
+          avgPayDays: avgMap.get(r.party_name) ?? null,
+          lastPaymentDate: null,
+          onAccount: 0,
+        };
+      })
+      .sort((a, b) => b.amount - a.amount);
+
+    const payables: Payable[] = payRows
+      .map((p) => {
+        const bills = payBills.get(p.party_name);
+        const days = bills?.maxDays ?? 0;
+        return {
+          name: p.party_name,
+          gstin: p.gstin || "NA",
+          amount: num(p.outstanding_amount),
+          days,
+          bills: bills?.count ?? 0,
+          priority: derivePriority(days),
+          msme: false, // not in the extract — stat card shows NA
+          category: "NA",
+          contact: p.contact_number || "",
+        };
+      })
+      .sort((a, b) => b.amount - a.amount);
+
+    /* Real contacts from the ledger → power the reminder gates. */
+    const contacts: PartyContact[] = [...recvRows, ...payRows]
+      .filter((r) => r.contact_number || r.email)
+      .map((r, i) => ({
+        partyName: r.party_name,
+        contacts: [
+          {
+            id: `live-${cid}-${i}`,
+            name: "Accounts (from Tally)",
+            phone: r.contact_number ?? undefined,
+            email: r.email ?? undefined,
+            role: "accounting" as const,
+            isPrimary: true,
+            receivesReminders: true,
+            source: "tally" as const,
+          },
+        ],
+        phone: r.contact_number ?? undefined,
+        email: r.email ?? undefined,
+        contactPerson: "Accounts (from Tally)",
+        source: "tally" as const,
+      }));
+    registerLivePartyContacts(contacts);
+
+    /* DSO = receivables ÷ (trailing-12 revenue / 365), anchored to the
+       latest month with sales (the RDS copy is a frozen snapshot). */
+    let dso: number | null = null;
+    const parsed = monthly
+      .map((m) => ({ p: parseMonthLabel(m.month_label), total: num(m.total_sales) }))
+      .filter((x): x is { p: NonNullable<ReturnType<typeof parseMonthLabel>>; total: number } => x.p !== null)
+      .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
+    const latest = parsed.filter((x) => x.total > 0).pop();
+    if (latest) {
+      const rev = await safe(
+        rpc<RevRow>("get_revenue_by_date_range", {
+          p_company_id: cid,
+          start_date: iso(addDays(latest.p.end, -364)),
+          end_date: iso(latest.p.end),
+        }),
+      );
+      const t12 = num(rev[0]?.total_revenue);
+      const totalRecv = receivables.reduce((s, r) => s + r.amount, 0);
+      if (t12 > 0) dso = Math.round(totalRecv / (t12 / 365));
+    }
+
+    cache.set(cid, { receivables, payables, dso });
+    notify();
+  } finally {
+    pending.delete(cid);
+  }
+}
+
+/* ---------- the hook ---------- */
+
+export function useOutstandingData(): {
+  receivables: Receivable[];
+  payables: Payable[];
+  isLive: boolean;
+  dso: number | null;
+  stats: OutstandingStats;
+} {
+  const live = useLiveMode();
+  const cid = useLiveCompany();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    subs.add(bump);
+    function bump() {
+      setTick((t) => t + 1);
+    }
+    return () => {
+      subs.delete(bump);
+    };
+  }, []);
+  useEffect(() => {
+    if (live) void fetchLiveOutstanding();
+  }, [live, cid]);
+
+  const data = live ? cache.get(cid) : undefined;
+  const receivables = data?.receivables ?? MOCK_RECEIVABLES;
+  const payables = data?.payables ?? MOCK_PAYABLES;
+  const isLive = !!data;
+  const stats = computeOutstandingStats(receivables, payables, data?.dso ?? null, isLive);
+  return { receivables, payables, isLive, dso: data?.dso ?? null, stats };
+}

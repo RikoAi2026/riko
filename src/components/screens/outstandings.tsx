@@ -27,10 +27,9 @@ import { SetAutoReminderModal } from "@/components/ui/set-auto-reminder-modal";
 import { FollowUpModal } from "@/components/ui/follow-up-modal";
 import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import {
-  RECEIVABLES,
-  PAYABLES,
   K,
   fL,
+  type Receivable,
   formatINR,
   formatDate,
   getPartyContact,
@@ -46,6 +45,7 @@ import {
   type ReminderListFilter,
   getPartyReminderHistory,
 } from "@/lib/data";
+import { useOutstandingData } from "@/lib/outstanding-live";
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -62,25 +62,9 @@ const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /* ------------------------------------------------------------------ */
 /*  Desktop enrichment data (receivables)                             */
 /* ------------------------------------------------------------------ */
-const agingDetailed = [
-  { label: "0-30 days", amount: "0.43L", pct: 5, color: "var(--green)", border: "var(--green)" },
-  { label: "30-90 days", amount: "0.87L", pct: 10, color: "var(--blue)", border: "var(--blue)" },
-  { label: "90-365 days", amount: "1.30L", pct: 15, color: "var(--yellow)", border: "var(--yellow)" },
-  { label: "365+ days", amount: "6.08L", pct: 70, color: "var(--red)", border: "var(--red)" },
-];
-
-const collectionInsights = [
-  { num: 1, text: "Reconcile Nykaa accounts \u2014 \u20B912.6L across 298 bills may include contra-settled amounts" },
-  { num: 2, text: "Escalate Paytm settlement \u2014 \u20B93.55L pending 2,132 days, likely requires relationship manager contact" },
-  { num: 3, text: "Batch-send WhatsApp reminders to P2/P3 parties \u2014 \u20B910.8L recoverable" },
-];
-
-const riskMatrix = {
-  topRight:   { label: "High Amount + Long Overdue", color: "var(--red)", parties: ["Nykaa E-Retail", "One97 (Paytm)"] },
-  topLeft:    { label: "High Amount + Recent", color: "var(--yellow)", parties: ["Website Debtors"] },
-  bottomRight:{ label: "Low Amount + Long Overdue", color: "var(--orange)", parties: ["LLC Olimpiya"] },
-  bottomLeft: { label: "Low Amount + Recent", color: "var(--green)", parties: ["Scale Global"] },
-};
+/* agingDetailed / collectionInsights / riskMatrix are computed from the
+   ACTIVE row set (live or mock) in computeOutstandingStats \u2014 no more
+   hardcoded sample figures. See src/lib/outstanding-live.ts. */
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                           */
@@ -88,58 +72,14 @@ const riskMatrix = {
 const fmt = (v: number) =>
   "\u20B9" + v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
-const totalOutstanding = RECEIVABLES.reduce((s, r) => s + r.amount, 0);
-
 const priorityColor: Record<string, string> = {
   P1: "var(--red)",
   P2: "var(--yellow)",
   P3: "var(--text-4)",
 };
 
-/* Aging distribution (approximate from the data set) */
-const aging = [
-  { label: "0-30d", pct: 5, color: "var(--green)" },
-  { label: "30-90d", pct: 10, color: "var(--blue)" },
-  { label: "90-365d", pct: 15, color: "var(--yellow)" },
-  { label: "365+", pct: 70, color: "var(--red)" },
-];
-
-/* ------------------------------------------------------------------ */
-/*  Payables-specific data                                            */
-/* ------------------------------------------------------------------ */
-const totalPayable = PAYABLES.reduce((s, p) => s + p.amount, 0);
-const payableP1Count = PAYABLES.filter((p) => p.priority === "P1").length;
-const payableMsmeCount = PAYABLES.filter((p) => p.msme).length;
-const payableMsmeTotal = PAYABLES.filter((p) => p.msme).reduce((s, p) => s + p.amount, 0);
-const payableAvgDpo = 71; // per spec
-
-/* Cash-impact splits (Ramp-style preview).
-   This week    = bills <= 7d to due (computed: paymentTermsDays - days <= 7)
-   Next 30d     = bills <= 30d to due
-   Already due  = bills past their paymentTermsDays */
-const payableCashSlices = (() => {
-  const thisWeek: typeof PAYABLES = [];
-  const next30: typeof PAYABLES = [];
-  const overdue: typeof PAYABLES = [];
-  for (const p of PAYABLES) {
-    const terms = p.paymentTermsDays ?? 45;
-    const daysToDue = terms - p.days;
-    if (daysToDue <= 0) overdue.push(p);
-    else if (daysToDue <= 7) thisWeek.push(p);
-    else if (daysToDue <= 30) next30.push(p);
-  }
-  return { thisWeek, next30, overdue };
-})();
-const payableCashAll = computePayableCashImpact(PAYABLES);
-const payableCashThisWeek = computePayableCashImpact([
-  ...payableCashSlices.overdue,
-  ...payableCashSlices.thisWeek,
-]);
-const payableCashNext30 = computePayableCashImpact([
-  ...payableCashSlices.overdue,
-  ...payableCashSlices.thisWeek,
-  ...payableCashSlices.next30,
-]);
+/* aging + payable stats (totals, MSME, DPO, cash slices, buckets) are
+   computed from the ACTIVE row set in computeOutstandingStats. */
 
 function daysColorPayable(d: number): string {
   // For payables: >60 is red (overdue or near-overdue), 30-60 blue, <30 green/text-2
@@ -148,21 +88,7 @@ function daysColorPayable(d: number): string {
   return "var(--green)";
 }
 
-/* Payables aging buckets — derived from data
-   0-30: items where days <= 30 (≈ 49% by value)
-   30-60: items where 30 < days <= 60 (≈ 33% by value)
-   60+: items where days > 60 (≈ 18% by value) */
-const payableBuckets = (() => {
-  const b030 = PAYABLES.filter((p) => p.days <= 30).reduce((s, p) => s + p.amount, 0);
-  const b3060 = PAYABLES.filter((p) => p.days > 30 && p.days <= 60).reduce((s, p) => s + p.amount, 0);
-  const b60 = PAYABLES.filter((p) => p.days > 60).reduce((s, p) => s + p.amount, 0);
-  const t = b030 + b3060 + b60;
-  return [
-    { label: "0-30d", amount: b030, pct: Math.round((b030 / t) * 100), color: "var(--green)" },
-    { label: "30-60d", amount: b3060, pct: Math.round((b3060 / t) * 100), color: "var(--blue)" },
-    { label: "60+", amount: b60, pct: Math.round((b60 / t) * 100), color: "var(--red)" },
-  ];
-})();
+/* payableBuckets: computed in computeOutstandingStats. */
 
 /* ------------------------------------------------------------------ */
 /*  Row animation stagger                                             */
@@ -247,7 +173,7 @@ function RunDropdown({ partyName }: { partyName: string }) {
 /* ------------------------------------------------------------------ */
 type RikoRowSuggestion = { icon: string; text: string; color: string };
 
-function rikoSuggestion(party: (typeof RECEIVABLES)[number]): RikoRowSuggestion | null {
+function rikoSuggestion(party: Receivable): RikoRowSuggestion | null {
   // 90+ days — recommend a call before the automated reminder fires
   if (party.days > 90) {
     return {
@@ -295,10 +221,13 @@ function AutoReminderBody({
   onPickParties?: () => void;
 }) {
   const accent = remindersOn ? "var(--green)" : "var(--orange)";
-  const attribution = remindersOn ? computeReminderAttribution() : null;
+  // Live rows drive the gates; mock attribution history is hidden when
+  // live (no real reminder history exists in the extract).
+  const { receivables: arRows, isLive: arLive } = useOutstandingData();
+  const attribution = remindersOn && !arLive ? computeReminderAttribution() : null;
   const buckets = useMemo(
-    () => computeCatchUpBuckets(REMINDER_AUTOMATION_DEFAULTS),
-    [],
+    () => computeCatchUpBuckets(REMINDER_AUTOMATION_DEFAULTS, arRows),
+    [arRows],
   );
   const cadenceLabel = (() => {
     const t = REMINDER_AUTOMATION_DEFAULTS;
@@ -474,12 +403,13 @@ function AutoReminderHero({
   onPickParties?: () => void;
 }) {
   const accent = remindersOn ? "var(--green)" : "var(--orange)";
-  const attribution = remindersOn ? computeReminderAttribution() : null;
-  // Bucket counts drive the OFF-state stats line. Memoize since the
-  // buckets are a pure function of static RECEIVABLES + rules.
+  const { receivables: arRows, isLive: arLive } = useOutstandingData();
+  const attribution = remindersOn && !arLive ? computeReminderAttribution() : null;
+  // Bucket counts drive the OFF-state stats line — computed from the
+  // active row set (live RDS rows or the mock fallback).
   const buckets = useMemo(
-    () => computeCatchUpBuckets(REMINDER_AUTOMATION_DEFAULTS),
-    [],
+    () => computeCatchUpBuckets(REMINDER_AUTOMATION_DEFAULTS, arRows),
+    [arRows],
   );
 
   // Cadence preview: derive a clean "1d after due" / "3d before due" / etc.
@@ -707,6 +637,32 @@ const AGING_BUCKET_COLORS: Record<number, string> = {
 };
 
 export default function OutstandingsScreen() {
+  // Live AR/AP rows + derived stats (RDS via the rpc proxy) with mock
+  // fallback. Locals shadow the old module-scope const names so every
+  // existing usage site below reads the active data set unchanged.
+  const {
+    receivables: RECEIVABLES,
+    payables: PAYABLES,
+    isLive: arApLive,
+    dso: liveDso,
+    stats: {
+      totalOutstanding,
+      aging,
+      agingDetailed,
+      collectionInsights,
+      riskMatrix,
+      totalPayable,
+      payableP1Count,
+      payableMsmeCount,
+      payableMsmeTotal,
+      payableAvgDpo,
+      payableCashSlices,
+      payableCashAll,
+      payableCashThisWeek,
+      payableCashNext30,
+      payableBuckets,
+    },
+  } = useOutstandingData();
   const [activeTab, setActiveTab] = useState<"receivables" | "payables">("receivables");
   // Density was a Compact/Regular/Relaxed toggle in the toolbar. Removed
   // after the View toggle (Detailed/Ageing) covered the meaningful axis;
@@ -968,7 +924,7 @@ export default function OutstandingsScreen() {
                       "1px solid color-mix(in srgb, var(--yellow) 20%, transparent)",
                   }}
                 >
-                  DSO {K.dso.toFixed(0)}d
+                  DSO {(liveDso ?? K.dso).toFixed(0)}d
                 </span>
               </div>
 
@@ -2271,7 +2227,7 @@ export default function OutstandingsScreen() {
                     className="text-2xl font-bold"
                     style={{ color: "var(--orange)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
-                    {payableMsmeCount}
+                    {payableMsmeCount ?? "NA"}
                   </p>
                 </div>
                 <div>
@@ -2282,7 +2238,7 @@ export default function OutstandingsScreen() {
                     className="text-2xl font-bold"
                     style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
-                    {payableAvgDpo}d
+                    {payableAvgDpo !== null ? `${payableAvgDpo}d` : "NA"}
                   </p>
                 </div>
               </div>
@@ -2920,8 +2876,17 @@ export default function OutstandingsScreen() {
               }}
             >
               <span className="font-bold">⚠️ MSME Payment Rule Alert:</span>{" "}
-              {payableMsmeCount} MSME suppliers due under 45-day rule. {"\u20B9"}{fL(payableMsmeTotal)}L must be paid
-              by 28 Apr 2026 to avoid interest penalty under Section 15 of MSMED Act.
+              {payableMsmeCount !== null && payableMsmeTotal !== null ? (
+                <>
+                  {payableMsmeCount} MSME suppliers due under 45-day rule. {"\u20B9"}{fL(payableMsmeTotal)}L must be paid
+                  by 28 Apr 2026 to avoid interest penalty under Section 15 of MSMED Act.
+                </>
+              ) : (
+                <>
+                  NA {"\u2014"} supplier MSME registration flags are not in the Tally extract, so 45-day
+                  rule exposure under Section 15 of MSMED Act can{"\u2019"}t be computed.
+                </>
+              )}
             </motion.div>
           </>
         )}

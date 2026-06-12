@@ -37,6 +37,10 @@ const RPC_ALLOWLIST = new Set([
   "get_revenue_by_date_range",
   "get_expenses_by_date_range",
   "get_cash_flow_summary",
+  // Outstanding screen (live AR/AP aging + DSO)
+  "get_billwise_receivables",
+  "get_billwise_payables",
+  "get_party_average_payment_days",
 ]);
 
 async function proxy(
