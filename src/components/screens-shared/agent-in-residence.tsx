@@ -62,6 +62,7 @@ import {
 import { motion } from "framer-motion";
 import {
   type AgentProposal,
+  type LiveStripProposal,
   AGENT_PROPOSALS,
   sortAgentProposals,
 } from "@/lib/data";
@@ -123,6 +124,10 @@ export interface AgentInResidenceConfig {
   /** Explicit list of proposal IDs this screen surfaces. No magic
    *  filtering — honest about which proposals belong where. */
   proposalIds: string[];
+  /** Proposals DERIVED from live data at render time. When non-empty
+   *  these replace the proposalIds lookup entirely — a live screen
+   *  must not mix real cards with hand-authored sample ones. */
+  liveProposals?: LiveStripProposal[];
   /** Procedure slugs to feature in the quick-launch row. */
   procedureSlugs: string[];
   /** Cap proposals shown in the strip. Default 4. */
@@ -138,23 +143,30 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
     header,
     bodySlot,
     proposalIds,
+    liveProposals,
     procedureSlugs,
     maxProposals = 2,
   } = config;
 
+  // Live-derived cards replace the static lookup wholesale — a live
+  // screen must not mix real proposals with hand-authored samples.
+  const liveCards = (liveProposals ?? []).slice(0, maxProposals);
+
   // Look up proposals by explicit ID list, preserve sort order from
   // sortAgentProposals (open states first, then by urgency).
   const idSet = new Set(proposalIds);
-  const visibleProposals = sortAgentProposals(
-    AGENT_PROPOSALS.filter((p) => idSet.has(p.id)),
-  )
-    .filter(
-      (p) =>
-        p.state === "proposed" ||
-        p.state === "shown" ||
-        p.state === "approved",
-    )
-    .slice(0, maxProposals);
+  const visibleProposals = liveCards.length
+    ? []
+    : sortAgentProposals(AGENT_PROPOSALS.filter((p) => idSet.has(p.id)))
+        .filter(
+          (p) =>
+            p.state === "proposed" ||
+            p.state === "shown" ||
+            p.state === "approved",
+        )
+        .slice(0, maxProposals);
+
+  const cardCount = liveCards.length || visibleProposals.length;
 
   const procedures = procedureSlugs
     .map((s) => getProcedure(s))
@@ -166,11 +178,11 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
   // proposal cards + 3 launch cards on every operational screen, which
   // read as clutter. A stateful bodySlot (e.g. Outstanding's
   // auto-reminder controls) is NOT a suggestion, so it stays visible.
-  const expandable = visibleProposals.length > 0 || procedures.length > 0;
+  const expandable = cardCount > 0 || procedures.length > 0;
   const [expanded, setExpanded] = useState(false);
   const summary = expandable
-    ? `${visibleProposals.length} ${
-        visibleProposals.length === 1 ? "suggestion" : "suggestions"
+    ? `${cardCount} ${
+        cardCount === 1 ? "suggestion" : "suggestions"
       }${procedures.length ? ` · ${procedures.length} can run` : ""}`
     : undefined;
 
@@ -197,8 +209,8 @@ export function AgentInResidence({ config }: AgentInResidenceProps) {
           {bodySlot}
         </div>
       )}
-      {expanded && visibleProposals.length > 0 && (
-        <ProposalRow proposals={visibleProposals} />
+      {expanded && cardCount > 0 && (
+        <ProposalRow proposals={visibleProposals} live={liveCards} />
       )}
       {expanded && procedures.length > 0 && (
         <ProcedureQuickLaunch procedures={procedures} />
@@ -315,7 +327,13 @@ const urgencyColor: Record<AgentProposal["urgency"], string> = {
   low: "var(--text-4)",
 };
 
-function ProposalRow({ proposals }: { proposals: AgentProposal[] }) {
+function ProposalRow({
+  proposals,
+  live,
+}: {
+  proposals: AgentProposal[];
+  live?: LiveStripProposal[];
+}) {
   return (
     <div
       className="px-4 py-3 flex flex-col gap-2"
@@ -331,21 +349,131 @@ function ProposalRow({ proposals }: { proposals: AgentProposal[] }) {
         className="flex items-stretch gap-2 overflow-x-auto pb-1"
         style={{ scrollbarWidth: "thin" }}
       >
-        {proposals.map((p) => (
-          <ProposalMiniCard key={p.id} proposal={p} />
-        ))}
+        {live && live.length > 0
+          ? live.map((p) => <LiveProposalMiniCard key={p.id} p={p} />)
+          : proposals.map((p) => <ProposalMiniCard key={p.id} proposal={p} />)}
       </div>
     </div>
   );
 }
 
-function ProposalMiniCard({ proposal }: { proposal: AgentProposal }) {
-  const pColor = urgencyColor[proposal.urgency];
-  const hasProcedure = !!proposal.procedure_slug;
-  const PIcon = proposal.icon
-    ? PROPOSAL_EMOJI_ICON[proposal.icon.replace(/️/g, "")] ?? Sparkles
+/** Shared presentational shell for both static and live proposal cards. */
+function MiniCardView({
+  urgency,
+  icon,
+  headline,
+  subtitle,
+  expectedValue,
+  cta,
+  ctaLive,
+  onAction,
+}: {
+  urgency: AgentProposal["urgency"];
+  icon?: string;
+  headline: string;
+  subtitle: string;
+  expectedValue?: number | null;
+  cta: string;
+  /** Green CTA styling (a runnable skill) vs muted (open-only). */
+  ctaLive: boolean;
+  onAction: () => void;
+}) {
+  const pColor = urgencyColor[urgency];
+  const PIcon = icon
+    ? PROPOSAL_EMOJI_ICON[icon.replace(/️/g, "")] ?? Sparkles
     : null;
+  return (
+    <button
+      onClick={onAction}
+      className="flex flex-col justify-between gap-2 rounded-md p-3 text-left cursor-pointer flex-shrink-0"
+      style={{
+        background: "var(--bg-primary)",
+        border: "1px solid var(--border)",
+        minWidth: 240,
+        maxWidth: 280,
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-1.5">
+          <span
+            className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+            style={{ background: pColor }}
+          />
+          {PIcon && <PIcon size={12} aria-hidden style={{ color: pColor }} />}
+          <span
+            className="text-[9.5px] uppercase tracking-wider font-bold"
+            style={{ color: pColor }}
+          >
+            {urgency}
+          </span>
+        </div>
+        <p
+          className="text-[12px] font-bold leading-snug"
+          style={{ color: "var(--text-1)" }}
+        >
+          {headline}
+        </p>
+        <p
+          className="text-[10.5px] leading-snug"
+          style={{
+            color: "var(--text-3)",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+            overflow: "hidden",
+          }}
+        >
+          {subtitle}
+        </p>
+      </div>
+      <div className="flex items-center justify-between gap-2 mt-1">
+        {expectedValue != null && (
+          <span
+            className="text-[11px] font-bold tabular-nums"
+            style={{
+              color: expectedValue >= 0 ? "var(--green)" : "var(--red)",
+              fontFamily: "'Space Grotesk', sans-serif",
+            }}
+          >
+            {expectedValue >= 0 ? "+" : "−"}
+            {formatINRShort(Math.abs(expectedValue))}
+          </span>
+        )}
+        <span
+          className="text-[10px] font-semibold flex items-center gap-0.5 ml-auto"
+          style={{ color: ctaLive ? "var(--green)" : "var(--text-3)" }}
+        >
+          {cta}
+          <ArrowRight size={10} />
+        </span>
+      </div>
+    </button>
+  );
+}
 
+/** Live-derived card: the ask is precise and pre-phrased for the chat
+ *  launch gate, so the click always lands on a skill. */
+function LiveProposalMiniCard({ p }: { p: LiveStripProposal }) {
+  return (
+    <MiniCardView
+      urgency={p.urgency}
+      icon={p.icon}
+      headline={p.headline}
+      subtitle={p.subtitle}
+      expectedValue={p.expectedValue}
+      cta="Run skill"
+      ctaLive
+      onAction={() =>
+        window.dispatchEvent(
+          new CustomEvent("riko:ask-riko", { detail: p.ask }),
+        )
+      }
+    />
+  );
+}
+
+function ProposalMiniCard({ proposal }: { proposal: AgentProposal }) {
+  const hasProcedure = !!proposal.procedure_slug;
   const handleAction = () => {
     if (hasProcedure) {
       // Run-procedure-via-chat is the preferred path; mirrors the
@@ -367,75 +495,17 @@ function ProposalMiniCard({ proposal }: { proposal: AgentProposal }) {
       );
     }
   };
-
   return (
-    <button
-      onClick={handleAction}
-      className="flex flex-col justify-between gap-2 rounded-md p-3 text-left cursor-pointer flex-shrink-0"
-      style={{
-        background: "var(--bg-primary)",
-        border: "1px solid var(--border)",
-        minWidth: 240,
-        maxWidth: 280,
-      }}
-    >
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-1.5">
-          <span
-            className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-            style={{ background: pColor }}
-          />
-          {PIcon && (
-            <PIcon size={12} aria-hidden style={{ color: pColor }} />
-          )}
-          <span
-            className="text-[9.5px] uppercase tracking-wider font-bold"
-            style={{ color: pColor }}
-          >
-            {proposal.urgency}
-          </span>
-        </div>
-        <p
-          className="text-[12px] font-bold leading-snug"
-          style={{ color: "var(--text-1)" }}
-        >
-          {proposal.headline}
-        </p>
-        <p
-          className="text-[10.5px] leading-snug"
-          style={{
-            color: "var(--text-3)",
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
-          }}
-        >
-          {proposal.subtitle}
-        </p>
-      </div>
-      <div className="flex items-center justify-between gap-2 mt-1">
-        {proposal.expectedValue != null && (
-          <span
-            className="text-[11px] font-bold tabular-nums"
-            style={{
-              color: proposal.expectedValue >= 0 ? "var(--green)" : "var(--red)",
-              fontFamily: "'Space Grotesk', sans-serif",
-            }}
-          >
-            {proposal.expectedValue >= 0 ? "+" : "−"}
-            {formatINRShort(Math.abs(proposal.expectedValue))}
-          </span>
-        )}
-        <span
-          className="text-[10px] font-semibold flex items-center gap-0.5 ml-auto"
-          style={{ color: hasProcedure ? "var(--green)" : "var(--text-3)" }}
-        >
-          {hasProcedure ? "Run skill" : "Open"}
-          <ArrowRight size={10} />
-        </span>
-      </div>
-    </button>
+    <MiniCardView
+      urgency={proposal.urgency}
+      icon={proposal.icon}
+      headline={proposal.headline}
+      subtitle={proposal.subtitle}
+      expectedValue={proposal.expectedValue}
+      cta={hasProcedure ? "Run skill" : "Open"}
+      ctaLive={hasProcedure}
+      onAction={handleAction}
+    />
   );
 }
 

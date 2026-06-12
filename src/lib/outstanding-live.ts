@@ -43,6 +43,7 @@ import {
   type Receivable,
   type Payable,
   type PartyContact,
+  type LiveStripProposal,
 } from "./data";
 
 /* ---------- row shapes from the functions ---------- */
@@ -120,6 +121,9 @@ export interface OutstandingStats {
   };
   /** One-line methodology caption for the risk matrix. */
   riskMethod: string;
+  /** Agent-strip proposals DERIVED from the live rows (empty in mock —
+   *  the mock story keeps its hand-authored AGENT_PROPOSALS). */
+  liveProposals: LiveStripProposal[];
   totalPayable: number;
   payableP1Count: number;
   /** null = MSME flags not in the extract → render NA. */
@@ -338,6 +342,50 @@ export function computeOutstandingStats(
     { label: "60+", amount: b60, pct: Math.round((b60 / pt) * 100), color: "var(--red)" },
   ];
 
+  /* Agent-strip proposals from the live rows: the call, the escalation,
+     the payables review. Same intelligence as the insights, different
+     surface — each carries an ask the launch gate accepts. */
+  const liveProposals: LiveStripProposal[] = [];
+  if (isLive) {
+    if (top) {
+      const e = ev(top.name);
+      liveProposals.push({
+        id: "live-ar-call-top",
+        urgency: "urgent",
+        icon: "📞",
+        headline: `Call ${top.name}`,
+        subtitle: `${fmtRow(top.amount)} outstanding · ${top.bills || "no"} open bills${e ? ` · oldest due ${e.due}` : ""} — the single largest collection`,
+        expectedValue: top.amount,
+        ask: `Draft a call script for ${top.name} — ${fmtRow(top.amount)} outstanding across ${top.bills || "several"} open bills`,
+      });
+    }
+    if (oldest && oldest.name !== top?.name) {
+      const e = ev(oldest.name);
+      liveProposals.push({
+        id: "live-ar-escalate-oldest",
+        urgency: "high",
+        icon: "⏰",
+        headline: `Escalate ${oldest.name}`,
+        subtitle: `Oldest open bill ${oldest.days} days past due${e ? ` (bill ${e.invoice}, due ${e.due})` : ""} · ledger balance ${fmtRow(oldest.amount)}`,
+        expectedValue: oldest.amount,
+        ask: `Send a reminder to ${oldest.name} — their oldest open bill is ${oldest.days} days past due`,
+      });
+    }
+    const topPay = [...pay].sort((a, b) => b.amount - a.amount)[0];
+    if (topPay) {
+      const share = totalPayable > 0 ? Math.round((topPay.amount / totalPayable) * 100) : 0;
+      liveProposals.push({
+        id: "live-ap-top-creditor",
+        urgency: "medium",
+        icon: "💰",
+        headline: `${fmtRow(topPay.amount)} due to ${topPay.name}`,
+        subtitle: `${share}% of total payables (${fmtRow(totalPayable)}) — review before the next payment batch`,
+        expectedValue: -topPay.amount,
+        ask: "Run monthly payables prioritisation",
+      });
+    }
+  }
+
   return {
     totalOutstanding,
     dso: liveDso,
@@ -346,6 +394,7 @@ export function computeOutstandingStats(
     collectionInsights,
     riskMatrix,
     riskMethod,
+    liveProposals,
     totalPayable,
     payableP1Count,
     payableMsmeCount,

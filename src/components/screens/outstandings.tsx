@@ -745,6 +745,7 @@ export default function OutstandingsScreen() {
       collectionInsights,
       riskMatrix,
       riskMethod,
+      liveProposals,
       totalPayable,
       payableP1Count,
       payableMsmeCount,
@@ -1120,8 +1121,9 @@ export default function OutstandingsScreen() {
                 header: {
                   icon: ArrowLeftRight,
                   title: "AR / AP agent",
-                  subtitle:
-                    "Watches every party · ranks the next calls by recoverable cash · drafts the reminders so you don't.",
+                  subtitle: arApLive
+                    ? `Watching ${RECEIVABLES.length} debtors (${formatINR(totalOutstanding)} receivable) + ${PAYABLES.length} creditors (${formatINR(totalPayable)} payable) — live from the ledger.`
+                    : "Watches every party · ranks the next calls by recoverable cash · drafts the reminders so you don't.",
                 },
                 bodySlot: (
                   <AutoReminderBody
@@ -1130,6 +1132,8 @@ export default function OutstandingsScreen() {
                     onPickParties={() => setLedgerPickerOpen(true)}
                   />
                 ),
+                // Live mode replaces these hand-authored samples with
+                // proposals derived from the real rows (liveProposals).
                 proposalIds: [
                   "p-tri-001",  // Call Nykaa AR team
                   "p-chat-001", // Follow up on Nykaa's payment promise
@@ -1137,6 +1141,8 @@ export default function OutstandingsScreen() {
                   "p-out-002",  // NEW — Smytten promise broken
                   "p-out-003",  // NEW — Pinehill payable batch ready
                 ],
+                liveProposals: arApLive ? liveProposals : undefined,
+                maxProposals: 3,
                 procedureSlugs: [
                   "monthly-receivables-dunning",
                   "monthly-payables",

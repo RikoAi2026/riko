@@ -1042,6 +1042,22 @@ export interface AgentProposal {
   procedure_period?: string;
 }
 
+/** Lean proposal shape for cards DERIVED from live data at render time
+ *  (no evidence/action state machine — the ask routes to the skill).
+ *  Rendered by AgentInResidence when a screen passes liveProposals. */
+export interface LiveStripProposal {
+  id: string;
+  urgency: AgentProposal["urgency"];
+  headline: string;
+  subtitle: string;
+  /** ₹ impact where calculable; negative = cash out. */
+  expectedValue?: number;
+  /** Emoji key — rendered as the mapped Lucide icon, never as emoji. */
+  icon?: string;
+  /** Question dispatched via riko:ask-riko; phrased for the launch gate. */
+  ask: string;
+}
+
 export const AGENT_PROPOSALS: AgentProposal[] = [
   // ── TRIAGE AGENT · today's batch (ran 06:00 IST) ─────────────
   {
