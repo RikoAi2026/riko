@@ -33,6 +33,9 @@ import {
   type ChatVoucherSpec,
 } from "@/components/ui/chat-entry-launch";
 import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
+import RikoBrainCard from "@/components/ui/riko-brain-card";
+import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-card";
+import { useLiveMode } from "@/lib/live-data";
 import {
   Send,
   ChevronRight,
@@ -54,6 +57,7 @@ import {
   Cloud,
   HardDrive,
   List,
+  ScanLine,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { UPLOAD_KIND_ICON } from "@/components/upload/upload-kind-icon";
@@ -193,6 +197,12 @@ export type Intent =
   | "post-to-tally"
   // Working-capital / lending nudge — renders ChatFinancingFlow.
   | "financing"
+  // Live brain answer — questions no mock intent covers, answered from
+  // real Tally data + the knowledge base via riko-brain. Live mode only.
+  | "riko-brain"
+  // Live OCR scan — a document attached via "Scan with live OCR";
+  // renders ChatOcrLiveCard against the riko-ocr-dev pipeline.
+  | "ocr-live"
   | "unknown";
 
 export type ChatMessage =
@@ -229,6 +239,11 @@ export type ChatMessage =
       /** Mirrors the upstream user message's voucher spec so the
        *  ChatEntryLaunch widget renders the right voucher flow. */
       voucherSpec?: ChatVoucherSpec;
+      /** Live-brain answer: the question riko-brain should run. */
+      brainQuestion?: string;
+      /** Live OCR scan: the attached file's name (the File object
+       *  itself is stashed non-persistently, keyed by message id). */
+      ocrFileName?: string;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -3053,6 +3068,9 @@ const EXCHANGE_RENDERERS: Record<
   "post-to-tally": () => null as unknown as JSX.Element,
   // Special-cased in the render loop — renders ChatFinancingFlow.
   financing: () => null as unknown as JSX.Element,
+  // Special-cased in the render loop — RikoBrainCard / ChatOcrLiveCard.
+  "riko-brain": () => null as unknown as JSX.Element,
+  "ocr-live": () => null as unknown as JSX.Element,
   unknown: ExchangeUnknown,
 };
 
@@ -3141,6 +3159,10 @@ const INTENT_REASONING: Record<Intent, string> = {
     "Gathering the approved, unposted vouchers. Grouping by type, checking masters exist, stamping each with a unique REMOTEID, and pre-flighting Dr = Cr before staging.",
   financing:
     "Spotted a working-capital gap. Sizing the receivable, computing an indicative advance from your own books, and matching it to a buyer-backed instrument.",
+  "riko-brain":
+    "Routed the question to live data: planned the right read-only Tally pulls, verified every figure against the tool results, and consulted the knowledge base where rules were involved.",
+  "ocr-live":
+    "Uploaded the document to secure storage and ran the live extraction pipeline (Textract). Every field shown comes from the document itself — nothing is inferred.",
   unknown:
     "Couldn't confidently map your query to a known topic. Showing starter questions across cash, compliance, growth, and operations.",
 };
@@ -3183,6 +3205,8 @@ const INTENT_LABELS: Record<Intent, string> = {
   "health-score": "Business health",
   "inventory-dead": "Dead stock",
   returns: "Returns",
+  "riko-brain": "Live answer",
+  "ocr-live": "Document scan",
   unknown: "Suggestions",
 };
 
@@ -3999,6 +4023,9 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
   // Post to Tally renders inline (ChatPostToTally); no canvas pane.
   "post-to-tally": () => null as unknown as JSX.Element,
   financing: () => null as unknown as JSX.Element,
+  // Live cards render inline in the thread; no desktop result panel.
+  "riko-brain": () => null as unknown as JSX.Element,
+  "ocr-live": () => null as unknown as JSX.Element,
   unknown: () => (
     <div
       className="rounded-md p-5 text-center"
@@ -4479,6 +4506,7 @@ function InputBar({
   onChange,
   onSend,
   onSendFile,
+  onScanDocument,
   placeholder = "Ask Riko anything...",
 }: {
   value: string;
@@ -4488,6 +4516,9 @@ function InputBar({
    *  classifies the filename into an UploadKind and fires the
    *  corresponding upload-* intent. */
   onSendFile?: (fileName: string) => void;
+  /** Live OCR scan (riko-ocr-dev pipeline). Only passed when live
+   *  mode is connected — the menu item renders only then. */
+  onScanDocument?: (file: File) => void;
   placeholder?: string;
 }) {
   // Track keyboard inset. On desktop this stays 0.
@@ -4499,6 +4530,7 @@ function InputBar({
   // "+" add-source menu (upload / connect Drive / Tally)
   const [menuOpen, setMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const scanInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -4643,6 +4675,19 @@ function InputBar({
                 e.target.value = "";
               }}
             />
+            {/* Live OCR scan input — PDF or photo; on phones the OS
+                picker offers the camera natively for image types. */}
+            <input
+              ref={scanInputRef}
+              type="file"
+              className="hidden"
+              accept="application/pdf,image/png,image/jpeg"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file && onScanDocument) onScanDocument(file);
+                e.target.value = "";
+              }}
+            />
             <button
               onClick={() => setMenuOpen((o) => !o)}
               className="rounded-lg cursor-pointer transition-colors flex items-center justify-center flex-shrink-0"
@@ -4699,6 +4744,18 @@ function InputBar({
                       window.dispatchEvent(new CustomEvent("riko:open-batch-tray"));
                     }}
                   />
+                  {onScanDocument && (
+                    <AddSourceItem
+                      icon={ScanLine}
+                      label="Scan with live OCR"
+                      sub="PDF or photo → real extraction (Textract)"
+                      badge="Live"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        scanInputRef.current?.click();
+                      }}
+                    />
+                  )}
                   <div className="my-1 h-px" style={{ background: "var(--border)" }} />
                   <AddSourceItem
                     icon={Cloud}
@@ -5093,6 +5150,11 @@ export function ChatScreen({
   // "Analyzed in X.Xs" chip. Null = not thinking.
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  // Live mode (one /api/riko/health probe per page load). When true,
+  // questions no mock intent covers route to riko-brain instead of the
+  // "I didn't quite catch that" dead end, and the + menu offers a live
+  // document scan. When false (Vercel), the pure mock is untouched.
+  const liveMode = useLiveMode();
 
   /* Auto-scroll only when user is near the bottom already.
      If they've scrolled up to re-read something, don't hijack their position. */
@@ -5307,6 +5369,20 @@ export function ChatScreen({
     const aId = nextId("a");
     const delay = delayFor(intent);
 
+    /* Live-brain fallback: nothing in the demo's intent catalog matched,
+       but live data is connected — answer from real Tally + the KB
+       instead of shrugging. The card runs the pipeline itself, so the
+       assistant message lands immediately (no fake thinking delay). */
+    if (intent === "unknown" && liveMode === true) {
+      setMessages((prev) => [
+        ...prev,
+        { id: uId, role: "user", text, intent: "riko-brain" },
+        { id: aId, role: "assistant", intent: "riko-brain", brainQuestion: text },
+      ]);
+      setInput("");
+      return;
+    }
+
     setMessages((prev) => [
       ...prev,
       { id: uId, role: "user", text, intent },
@@ -5376,6 +5452,27 @@ export function ChatScreen({
         },
       ]);
     }, delay);
+  };
+
+  /** Live OCR scan path. The File object can't live in persisted chat
+   *  state, so it's stashed in a module map keyed by the assistant
+   *  message id; ChatOcrLiveCard picks it up on mount and runs the
+   *  riko-ocr-dev pipeline (presign → S3 → Textract → review). */
+  const handleScanDocument = (file: File) => {
+    const uId = nextId("u");
+    const aId = nextId("a");
+    stashOcrFile(aId, file);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: uId,
+        role: "user",
+        text: `Scan ${file.name} with live OCR`,
+        intent: "ocr-live",
+      },
+      { id: aId, role: "assistant", intent: "ocr-live", ocrFileName: file.name },
+    ]);
+    setInput("");
   };
 
   /* Consume initialQuestion from parent (e.g. Dashboard → Causal Chain node
@@ -5630,6 +5727,7 @@ export function ChatScreen({
           onChange={setInput}
           onSend={() => handleSend()}
           onSendFile={handleSendFile}
+          onScanDocument={liveMode === true ? handleScanDocument : undefined}
         />
       </motion.div>
       </div>
@@ -5721,6 +5819,22 @@ export function ChatScreen({
                   </RikoMsg>
                 );
               }
+              // Live brain answer — real Tally data + KB, runs itself.
+              if (m.intent === "riko-brain" && m.brainQuestion) {
+                return (
+                  <RikoMsg key={m.id}>
+                    <RikoBrainCard question={m.brainQuestion} />
+                  </RikoMsg>
+                );
+              }
+              // Live OCR scan — the document pipeline, inline.
+              if (m.intent === "ocr-live" && m.ocrFileName) {
+                return (
+                  <RikoMsg key={m.id}>
+                    <ChatOcrLiveCard messageId={m.id} fileName={m.ocrFileName} />
+                  </RikoMsg>
+                );
+              }
               const Renderer = EXCHANGE_RENDERERS[m.intent];
               return (
                 <div key={m.id}>
@@ -5757,6 +5871,7 @@ export function ChatScreen({
             onChange={setInput}
             onSend={() => handleSend()}
             onSendFile={handleSendFile}
+            onScanDocument={liveMode === true ? handleScanDocument : undefined}
           />
         </div>
       </div>
