@@ -26,7 +26,10 @@
    - get_monthly_profit_breakdown(p_year, p_company_id) — called for
        each calendar year the window spans, filtered to the window
    - get_comprehensive_cash_flow(start_date, end_date, p_period)
-   - get_expense_breakdown_by_ledger(start_date, end_date)
+   - get_expense_breakdown_by_ledger(start_date, end_date) — the
+       `breakdown` jsonb carries REAL per-ledger rows (ledger_name,
+       total_amount, transaction_count…) → the expense-composition
+       chart; the 3 headline totals come from the same row
    - forecast_cash_flow(p_company_id, p_months_ahead) — fn-computed
        forward view (tolerated empty on the frozen snapshot)
 
@@ -47,6 +50,7 @@ import {
   resolveLiveCompany,
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
+import type { LiveStripProposal } from "./data";
 
 interface MonthlyRow {
   month_label: string;
@@ -67,11 +71,21 @@ interface CashRow {
   bank_accounts: number;
 }
 interface LedgerRecvRow {
+  party_name: string | null;
   outstanding_amount: number | null;
 }
 interface LedgerPayRow {
+  party_name: string | null;
   /** Per-party column — total_outstanding repeats the grand total. */
   outstanding_amount: number | null;
+}
+/** One row of get_expense_breakdown_by_ledger's `breakdown` jsonb. */
+export interface ExpenseLedger {
+  ledger_name: string;
+  ledger_group: string | null;
+  expense_type: string | null;
+  total_amount: number;
+  transaction_count: number;
 }
 interface ProfitMonthRow {
   month: string;
@@ -94,6 +108,7 @@ interface ExpenseRow {
   total_expense: number;
   direct_expense: number;
   indirect_expense: number;
+  /** Per-ledger jsonb array — typed after parse as ExpenseLedger[]. */
   breakdown: unknown;
 }
 interface ForecastRow {
@@ -123,7 +138,15 @@ export interface LiveDashboard {
   /** get_comprehensive_cash_flow monthly rows. */
   cashFlow: CashFlowRow[];
   expenses: { total: number; direct: number; indirect: number } | null;
+  /** Per-ledger rows from the fn's breakdown jsonb, largest first. */
+  expenseLedgers: ExpenseLedger[];
   forecast: ForecastRow[];
+  /** Largest debtor / creditor by net ledger balance (fn rows). */
+  topReceivable: { name: string; amount: number } | null;
+  topCreditor: { name: string; amount: number } | null;
+  /** Proposals DERIVED from the figures above — replaces the sample
+   *  AGENT_PROPOSALS feed in live mode (never mix real + sample). */
+  liveProposals: LiveStripProposal[];
 }
 
 interface State {
@@ -137,6 +160,62 @@ const errors = new Map<number, string>();
 const pending = new Set<number>();
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
+
+const fmtAmt = (v: number): string =>
+  `${v < 0 ? "−" : ""}${Math.abs(v) >= 100000 ? `₹${(Math.abs(v) / 100000).toFixed(1)}L` : `₹${Math.round(Math.abs(v)).toLocaleString("en-IN")}`}`;
+
+/** Owner-facing proposals derived from fn outputs only — every number
+ *  in the copy is traceable to a row already in the cache. */
+function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripProposal[] {
+  const out: LiveStripProposal[] = [];
+  if (d.topReceivable) {
+    out.push({
+      id: "live-dash-collect-top",
+      urgency: "urgent",
+      icon: "📞",
+      headline: `Collect from ${d.topReceivable.name}`,
+      subtitle: `${fmtAmt(d.topReceivable.amount)} — your single largest receivable (net ledger balance, get_receivables_from_ledger)`,
+      expectedValue: d.topReceivable.amount,
+      ask: `Draft a call script for ${d.topReceivable.name} — ${fmtAmt(d.topReceivable.amount)} outstanding`,
+    });
+  }
+  const negMonths = d.cashFlow.filter((c) => num(c.net_cash_flow) < 0);
+  if (negMonths.length > 0) {
+    const worst = [...negMonths].sort((a, b) => num(a.net_cash_flow) - num(b.net_cash_flow))[0];
+    out.push({
+      id: "live-dash-negative-months",
+      urgency: negMonths.length >= 6 ? "urgent" : "high",
+      icon: "📉",
+      headline: `${negMonths.length} of ${d.cashFlow.length} months burned cash`,
+      subtitle: `Worst: ${worst.period} at ${fmtAmt(num(worst.net_cash_flow))} net (get_comprehensive_cash_flow)`,
+      ask: "Run cash runway scenarios — which lever stops the cash-negative months?",
+    });
+  }
+  if (d.expenseLedgers[0] && d.expenses && d.expenses.total > 0) {
+    const top = d.expenseLedgers[0];
+    out.push({
+      id: "live-dash-top-expense",
+      urgency: "high",
+      icon: "🔥",
+      headline: `Biggest spend line: ${top.ledger_name}`,
+      subtitle: `${fmtAmt(top.total_amount)} over the window across ${top.transaction_count} transactions (expense breakdown by ledger)`,
+      expectedValue: -top.total_amount,
+      ask: `Run cash runway scenarios — what changes if ${top.ledger_name} is cut 30%?`,
+    });
+  }
+  if (d.topCreditor && d.payablesTotal && d.payablesTotal > 0) {
+    out.push({
+      id: "live-dash-creditor-concentration",
+      urgency: "high",
+      icon: "🏛",
+      headline: `${d.topCreditor.name} holds ${Math.round((d.topCreditor.amount / d.payablesTotal) * 100)}% of payables`,
+      subtitle: `${fmtAmt(d.topCreditor.amount)} of ${fmtAmt(d.payablesTotal)} total — concentration worth a conversation (get_payables_from_ledger)`,
+      expectedValue: -d.topCreditor.amount,
+      ask: `Draft a call script for ${d.topCreditor.name} — discuss payment terms on ${fmtAmt(d.topCreditor.amount)} payable`,
+    });
+  }
+  return out;
+}
 
 async function fetchLiveDashboard(force = false): Promise<void> {
   const company = await resolveLiveCompany();
@@ -198,7 +277,29 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       return;
     }
 
-    cache.set(cid, {
+    // Per-ledger expense rows from the fn's breakdown jsonb.
+    const rawBreakdown = expenses[0]?.breakdown;
+    const expenseLedgers: ExpenseLedger[] = Array.isArray(rawBreakdown)
+      ? (rawBreakdown as Record<string, unknown>[])
+          .map((b) => ({
+            ledger_name: String(b.ledger_name ?? ""),
+            ledger_group: b.ledger_group != null ? String(b.ledger_group) : null,
+            expense_type: b.expense_type != null ? String(b.expense_type) : null,
+            total_amount: num(b.total_amount),
+            transaction_count: num(b.transaction_count),
+          }))
+          .filter((b) => b.ledger_name && b.total_amount > 0)
+          .sort((a, b) => b.total_amount - a.total_amount)
+      : [];
+
+    const topOf = (rows: { party_name: string | null; outstanding_amount: number | null }[]) => {
+      const best = rows
+        .filter((r) => r.party_name && num(r.outstanding_amount) > 0)
+        .sort((a, b) => num(b.outstanding_amount) - num(a.outstanding_amount))[0];
+      return best ? { name: best.party_name as string, amount: num(best.outstanding_amount) } : null;
+    };
+
+    const base: Omit<LiveDashboard, "liveProposals"> = {
       windowFrom,
       windowTo,
       pnl: pnl[0] ?? null,
@@ -217,8 +318,12 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       expenses: expenses[0]
         ? { total: num(expenses[0].total_expense), direct: num(expenses[0].direct_expense), indirect: num(expenses[0].indirect_expense) }
         : null,
+      expenseLedgers,
       forecast,
-    });
+      topReceivable: topOf(recvSum),
+      topCreditor: topOf(paySum),
+    };
+    cache.set(cid, { ...base, liveProposals: buildLiveProposals(base) });
     notify();
   } catch (e) {
     errors.set(cid, e instanceof Error ? e.message : "Live dashboard fetch failed");
