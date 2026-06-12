@@ -48,7 +48,7 @@ import {
   type ReminderListFilter,
   getPartyReminderHistory,
 } from "@/lib/data";
-import { useOutstandingData, type CollectionInsight } from "@/lib/outstanding-live";
+import { useOutstandingData, logLiveFollowup, type CollectionInsight } from "@/lib/outstanding-live";
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -1994,6 +1994,27 @@ export default function OutstandingsScreen() {
                   }}
                   onSave={(next) => {
                     setFollowUp(followUpTarget, next);
+                    // Live mode: persist the follow-up to the REAL log on
+                    // RDS (log_receivable_followup) — fire-and-forget; the
+                    // localStorage echo above keeps the UI instant.
+                    if (arApLive && target) {
+                      const msg =
+                        [
+                          next.nextFollowUpDate
+                            ? `Next follow-up ${next.nextFollowUpDate}`
+                            : "",
+                          next.remark ?? "",
+                        ]
+                          .filter(Boolean)
+                          .join(" — ") || "Follow-up logged from Outstanding";
+                      void logLiveFollowup(followUpTarget, {
+                        amount: target.amount,
+                        days: target.days,
+                        message: msg,
+                        type: "note",
+                        contact: getPartyContact(followUpTarget).phone,
+                      });
+                    }
                     setFollowUpTarget(null);
                   }}
                 />

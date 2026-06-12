@@ -33,13 +33,14 @@ import {
   parseMonthLabel,
   resolveLiveCompany,
 } from "./founder-briefing-live";
-import { useLiveMode, useLiveCompany } from "./live-data";
+import { useLiveMode, useLiveCompany, getLiveCompany } from "./live-data";
 import {
   RECEIVABLES as MOCK_RECEIVABLES,
   PAYABLES as MOCK_PAYABLES,
   K,
   computePayableCashImpact,
   registerLivePartyContacts,
+  registerLiveReminderState,
   type Receivable,
   type Payable,
   type PartyContact,
@@ -95,6 +96,11 @@ export interface CollectionInsight {
 interface AvgRow {
   party_name: string;
   avg_payment_days: number;
+}
+interface SmartFollowupRow {
+  party_name: string;
+  last_followup_sent: string | null;
+  followup_count: number;
 }
 interface MonthlyRow {
   month_label: string;
@@ -476,13 +482,14 @@ async function fetchLiveOutstanding(): Promise<void> {
         return [];
       }
     };
-    const [recvRows, payRows, avgRows, monthly, recvBills, payBills] = await Promise.all([
+    const [recvRows, payRows, avgRows, monthly, recvBills, payBills, smartFu] = await Promise.all([
       safe(rpc<LedgerPartyRow>("get_receivables_from_ledger", { p_company_id: cid })),
       safe(rpc<LedgerPartyRow>("get_payables_from_ledger", { p_company_id: cid })),
       safe(rpc<AvgRow>("get_party_average_payment_days", { p_company_id: cid })),
       safe(rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: cid })),
       fetchBillAgg("get_billwise_receivables", cid).catch(() => new Map<string, BillAgg>()),
       fetchBillAgg("get_billwise_payables", cid).catch(() => new Map<string, BillAgg>()),
+      safe(rpc<SmartFollowupRow>("get_smart_followups", { p_company_id: cid, p_limit: 500 })),
     ]);
     if (!recvRows.length && !payRows.length) return;
 
@@ -547,6 +554,18 @@ async function fetchLiveOutstanding(): Promise<void> {
       }));
     registerLivePartyContacts(contacts);
 
+    /* Real reminder state from the followup log (drives "last reminded"
+       labels + never-reminded / reminded-this-week chips). Registering
+       ANY entries flips getPartyReminderHistory to live mode, so the
+       mock history disappears even for parties with no log rows. */
+    registerLiveReminderState(
+      smartFu.map((f) => ({
+        party: f.party_name,
+        lastSent: f.last_followup_sent,
+        count: num(f.followup_count),
+      })),
+    );
+
     /* DSO = receivables ÷ (trailing-12 revenue / 365), anchored to the
        latest month with sales (the RDS copy is a frozen snapshot). */
     let dso: number | null = null;
@@ -577,6 +596,42 @@ async function fetchLiveOutstanding(): Promise<void> {
     notify();
   } finally {
     pending.delete(cid);
+  }
+}
+
+/* ---------- writes ---------- */
+
+/** Persist a follow-up (note / promise / call outcome) to the REAL
+ *  followup log on RDS via log_receivable_followup. Fire-and-forget
+ *  from the UI; returns false when live mode is off or the write
+ *  fails. This writes to the dev migration copy only — Supabase is
+ *  never touched. */
+export async function logLiveFollowup(
+  party: string,
+  fields: {
+    amount: number;
+    days: number;
+    message: string;
+    type: string;
+    contact?: string;
+  },
+): Promise<boolean> {
+  const cid = getLiveCompany();
+  if (!cid) return false;
+  try {
+    await rpc("log_receivable_followup", {
+      p_company_id: cid,
+      p_party_name: party,
+      p_invoice_id: "Outstanding Balance",
+      p_contact_number: fields.contact ?? "",
+      p_amount: fields.amount,
+      p_days_overdue: fields.days,
+      p_message: fields.message,
+      p_followup_type: fields.type,
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 

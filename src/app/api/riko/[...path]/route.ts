@@ -41,6 +41,11 @@ const RPC_ALLOWLIST = new Set([
   "get_billwise_receivables",
   "get_billwise_payables",
   "get_party_average_payment_days",
+  // Follow-up log: bulk last-reminded state, per-party history, and the
+  // ONE write the screen performs (logging a follow-up note to RDS dev).
+  "get_smart_followups",
+  "get_party_followup_history",
+  "log_receivable_followup",
 ]);
 
 async function proxy(

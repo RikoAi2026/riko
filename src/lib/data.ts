@@ -5357,10 +5357,48 @@ export const REMINDER_HISTORY: ReminderHistoryItem[] = [
 ];
 
 /** Fetch the last N history items for a party, newest first. */
+/* Live reminder state — populated from the real followup log
+   (get_smart_followups: last_followup_sent + followup_count per party).
+   When ANY live state is registered, the mock REMINDER_HISTORY is
+   ignored entirely: live mode shows the real log or nothing. */
+const LIVE_REMINDER_STATE = new Map<
+  string,
+  { lastSent: string | null; count: number }
+>();
+
+export function registerLiveReminderState(
+  entries: { party: string; lastSent: string | null; count: number }[],
+): void {
+  for (const e of entries)
+    LIVE_REMINDER_STATE.set(e.party, { lastSent: e.lastSent, count: e.count });
+}
+
 export function getPartyReminderHistory(
   partyName: string,
   limit?: number,
 ): ReminderHistoryItem[] {
+  if (LIVE_REMINDER_STATE.size > 0) {
+    const s = LIVE_REMINDER_STATE.get(partyName);
+    if (!s || !s.lastSent || s.count === 0) return [];
+    // One synthesized entry for the LATEST send — enough for the
+    // "last reminded" label + week-window chips. Full per-send detail
+    // lives in get_party_followup_history (fetched on demand).
+    return [
+      {
+        id: `live-fu-${partyName}`,
+        partyName,
+        sentAt: s.lastSent,
+        channel: "email",
+        tone: "firm",
+        status: "sent",
+        messagePreview: `${s.count} follow-up${s.count === 1 ? "" : "s"} on the log — latest shown`,
+        daysOverdueAtSend: 0,
+        billsCovered: 0,
+        netAmountAtSend: 0,
+        sentBy: "log",
+      },
+    ];
+  }
   const hits = REMINDER_HISTORY.filter((h) => h.partyName === partyName).sort(
     (a, b) => b.sentAt.localeCompare(a.sentAt),
   );
@@ -5373,7 +5411,11 @@ export function lastRemindedLabel(partyName: string): string {
   const last = getPartyReminderHistory(partyName, 1)[0];
   if (!last) return "Never";
   const sentAt = new Date(last.sentAt).getTime();
-  const today = new Date("2026-04-20T23:59:59+05:30").getTime(); // align with demo "today"
+  // Live log entries carry real timestamps — age them against the real
+  // clock; the mock timeline stays pinned to the demo "today".
+  const today = LIVE_REMINDER_STATE.size > 0
+    ? Date.now()
+    : new Date("2026-04-20T23:59:59+05:30").getTime(); // align with demo "today"
   const diffMs = today - sentAt;
   const days = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
   if (days === 0) return "Today";
