@@ -39,6 +39,7 @@ import {
   type BillRow,
   type PartyMonthlyRow,
 } from "@/lib/outstanding-live";
+import { searchPartiesLifetime, type PartyLifetimeRow } from "@/lib/sales-live";
 import { MessageTemplateModal } from "./message-template-modal";
 
 interface Party360DrawerProps {
@@ -88,14 +89,24 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
     [isLive, open, cid, partyName],
   );
   const [monthly, setMonthly] = useState<PartyMonthlyRow[] | null>(null);
+  /* Exact ledger row — get_party_wise_sales_paginated, matched by the
+     EXACT party name. Needed because get_party_sales_by_month pattern-
+     matches the name (verified: "Amazon" silently aggregates the
+     "Amazon - Debtors" sibling ledger too, +₹3.15L). The lifetime stat
+     prefers this; a flag appears when the monthly series disagrees. */
+  const [exactLedger, setExactLedger] = useState<PartyLifetimeRow | null>(null);
   useEffect(() => {
     if (!open || !isLive) {
       setMonthly(null);
+      setExactLedger(null);
       return;
     }
     let mounted = true;
     fetchPartyMonthlySales(cid as number, partyName).then((rows) => {
       if (mounted) setMonthly(rows);
+    });
+    searchPartiesLifetime(cid as number, partyName).then((rows) => {
+      if (mounted) setExactLedger(rows.find((r) => r.party_name === partyName) ?? null);
     });
     return () => {
       mounted = false;
@@ -105,6 +116,12 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
   const nnum = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
   /** Σ of the fn's monthly rows — display aggregation, labeled in-UI. */
   const lifetimeSales = monthly ? monthly.reduce((s, r) => s + nnum(r.sales_amount), 0) : null;
+  /** Preferred lifetime figure = the exact ledger's own fn row. */
+  const lifetimeExact = exactLedger ? nnum(exactLedger.sales_amount) : null;
+  /** Monthly-series Σ vs exact ledger — >₹1 apart means the monthly fn
+   *  swept sibling ledgers into this party's series (pattern match). */
+  const siblingDelta = lifetimeExact !== null && lifetimeSales !== null ? lifetimeSales - lifetimeExact : 0;
+  const hasSiblings = Math.abs(siblingDelta) > 1;
   const firstMonth = monthly && monthly.length > 0 ? monthly[0] : null;
   const lastMonth = monthly && monthly.length > 0 ? monthly[monthly.length - 1] : null;
   const lifetimeInvoices = monthly ? monthly.reduce((s, r) => s + nnum(r.invoice_count), 0) : null;
@@ -278,12 +295,14 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                   <div className="grid grid-cols-2 gap-2">
                     <SummaryTile
                       icon={<TrendingUp size={13} />}
-                      label={isLive ? "Lifetime sales (fn \u03A3)" : "Total revenue"}
+                      label={isLive ? (lifetimeExact !== null ? "Lifetime sales (this ledger)" : "Lifetime sales (fn \u03A3)") : "Total revenue"}
                       value={
                         isLive
-                          ? lifetimeSales !== null
-                            ? formatINR(lifetimeSales)
-                            : "\u2026"
+                          ? lifetimeExact !== null
+                            ? formatINR(lifetimeExact)
+                            : lifetimeSales !== null
+                              ? formatINR(lifetimeSales)
+                              : "\u2026"
                           : formatINR(totalRevenue || 1240000)
                       }
                       color="var(--green)"
@@ -309,7 +328,8 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                   </div>
                   {isLive && (
                     <p className="text-[9.5px] -mt-2" style={{ color: "var(--text-4)" }}>
-                      Sources: get_party_sales_by_month + get_billwise_receivables. Avg days to
+                      Sources: get_party_wise_sales_paginated (exact ledger) +
+                      get_party_sales_by_month + get_billwise_receivables. Avg days to
                       pay has no working function on this dataset, so it shows a dash, never an estimate.
                     </p>
                   )}
@@ -359,6 +379,14 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         <p className="text-[9.5px] mt-1.5" style={{ color: "var(--text-4)" }}>
                           {monthly[Math.max(0, monthly.length - 18)].month_year} → {lastMonth?.month_year} · {lifetimeInvoices} invoices lifetime
                         </p>
+                        {hasSiblings && (
+                          <p className="text-[9px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
+                            Flag: get_party_sales_by_month pattern-matches the name, so this series
+                            also sweeps sibling ledgers (Σ {formatINR(lifetimeSales ?? 0)} vs this
+                            ledger's own {formatINR(lifetimeExact ?? 0)}, Δ {formatINR(Math.abs(siblingDelta))}).
+                            The lifetime tile above is the exact ledger only.
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
@@ -623,13 +651,27 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         <HistoryRow label="First invoice month" value={firstMonth?.month_year ?? "—"} icon={<CalendarDays size={12} />} />
                         <HistoryRow label="Latest invoice month" value={lastMonth?.month_year ?? "—"} icon={<Clock size={12} />} />
                         <HistoryRow
-                          label="Lifetime sales (fn Σ)"
-                          value={lifetimeSales !== null ? formatINR(lifetimeSales) : "—"}
+                          label={lifetimeExact !== null ? "Lifetime sales (this ledger)" : "Lifetime sales (fn Σ)"}
+                          value={
+                            lifetimeExact !== null
+                              ? formatINR(lifetimeExact)
+                              : lifetimeSales !== null
+                                ? formatINR(lifetimeSales)
+                                : "—"
+                          }
                           icon={<TrendingUp size={12} />}
                           highlight
                         />
                         <HistoryRow label="Invoices lifetime" value={String(lifetimeInvoices ?? "—")} icon={<Activity size={12} />} />
                         <HistoryRow label="Active months" value={String(monthly.length)} icon={<CalendarDays size={12} />} />
+                        {hasSiblings && (
+                          <p className="text-[9px] leading-snug" style={{ color: "var(--orange)" }}>
+                            Flag: the month series (and its invoice/month counts) comes from
+                            get_party_sales_by_month, which pattern-matches the name and sweeps
+                            sibling ledgers too (Δ {formatINR(Math.abs(siblingDelta))} vs this
+                            ledger alone). Lifetime sales above is the exact ledger's own row.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

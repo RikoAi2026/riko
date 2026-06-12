@@ -105,6 +105,14 @@ export function PartySalesDrawer({
   const last18 = monthsWithSales.slice(-18);
   const maxM = Math.max(1, ...last18.map((m) => m.sales_amount));
   const serverCount = trail?.invoices[0]?.total_count ?? null;
+  /* get_party_sales_by_month pattern-matches the name (verified:
+     "Amazon" sweeps "Amazon - Debtors" too). When its Σ disagrees with
+     the exact ledger row, flag it rather than letting the chart imply
+     this ledger alone. */
+  const monthlySum = (monthly ?? []).reduce((s, m) => s + (Number(m.sales_amount) || 0), 0);
+  const exactSales = trail?.lifetime ? Number(trail.lifetime.sales_amount) || 0 : null;
+  const siblingDelta = exactSales !== null && monthly ? monthlySum - exactSales : 0;
+  const hasSiblings = Math.abs(siblingDelta) > 1;
 
   return (
     <div
@@ -218,6 +226,13 @@ export function PartySalesDrawer({
                       {last18[last18.length - 1].year}
                     </span>
                   </div>
+                  {hasSiblings && (
+                    <p className="text-[9px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
+                      Flag: get_party_sales_by_month pattern-matches the name, so this trend also
+                      sweeps sibling ledgers (Σ {inr(monthlySum)} vs this ledger's own{" "}
+                      {inr(exactSales ?? 0)}). The tiles above are the exact ledger only.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -237,9 +252,11 @@ export function PartySalesDrawer({
                     </span>
                   </p>
                   <p className="text-[8.5px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                    get_sales_bills_data_paginated · newest first · tap a bill for its voucher
-                    economics + the invoice document. Open-amount chips come from
-                    get_billwise_receivables (loaded with the Outstanding screen).
+                    get_sales_bills_data_paginated · newest first · counts every Sales voucher
+                    incl. zero/negative adjustment vouchers (so it can exceed the invoice count
+                    on History). Tap a bill for its voucher economics + the invoice document.
+                    Open-amount chips come from get_billwise_receivables (loaded with the
+                    Outstanding screen).
                   </p>
                 </div>
                 {trail.invoices.length === 0 ? (

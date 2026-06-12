@@ -275,7 +275,8 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
           {tieOk ? "Σ years = lifetime fn total ✓" : "Σ years ≠ lifetime fn total — flagged"}
         </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full mt-2" role="img" aria-label="Yearly sales with growth line">
+      <div className="overflow-x-auto mt-2">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[560px] sm:min-w-0" role="img" aria-label="Yearly sales with growth line">
         {years.map((y, i) => {
           const h = Math.max(3, (y.total / maxY) * (floor - top));
           const x = padL + i * bw + bw * 0.14;
@@ -321,6 +322,7 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
           ),
         )}
       </svg>
+      </div>
       <p className="text-[8.5px] mt-1" style={{ color: "var(--text-4)" }}>
         Growth % is a labeled derivation (Δ vs prior calendar year of the same fn rows) · the line is clamped to ±100% for scale; exact value printed under each year
       </p>
@@ -350,7 +352,8 @@ function MonthlyChart({ d }: { d: LiveSales }) {
       <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
         get_monthly_sales_breakdown · solid = current window · outline = same month last year · labels on months with sales
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Monthly sales bars">
+      <div className="overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Monthly sales bars">
         {d.monthly.map((m, i) => {
           const prev = d.monthlyPrev[i];
           const h = Math.max(2, (m.total_sales / maxBar) * (floor - top));
@@ -385,6 +388,7 @@ function MonthlyChart({ d }: { d: LiveSales }) {
           );
         })}
       </svg>
+      </div>
     </div>
   );
 }
@@ -458,11 +462,17 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           />
         </div>
       </div>
-      <table className="w-full text-xs">
+      {/* Mobile (<sm): credit notes fold under Net so the table fits the
+          card; party names wrap to two lines instead of forcing width. */}
+      <table className="w-full text-xs" style={{ tableLayout: "fixed" }}>
         <thead>
           <tr style={{ background: "var(--bg-secondary)" }}>
             {["Party", "Gross sales", "Credit notes", "Net"].map((h, i) => (
-              <th key={h} className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
+              <th
+                key={h}
+                className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${h === "Credit notes" ? "hidden sm:table-cell" : ""} ${h === "Party" ? "w-[40%] sm:w-auto" : ""}`}
+                style={{ color: "var(--text-4)" }}
+              >
                 {h}
               </th>
             ))}
@@ -484,12 +494,20 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
               title={`Open ${p.party_name} — ledger, invoices, vouchers`}
               style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}
             >
-              <td className="px-4 py-2 truncate max-w-[260px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{p.party_name}</td>
+              <td className="px-4 py-2 break-words underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{p.party_name}</td>
               <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{inr(p.sales_amount)}</td>
-              <td className="px-4 py-2 text-right tabular-nums" style={{ color: p.credit_note_amount > 0 ? "var(--orange)" : "var(--text-4)" }}>
+              <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: p.credit_note_amount > 0 ? "var(--orange)" : "var(--text-4)" }}>
                 {p.credit_note_amount > 0 ? `−${inr(p.credit_note_amount)}` : "—"}
               </td>
-              <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(p.net_amount)}</td>
+              <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>
+                {inr(p.net_amount)}
+                {/* CN folds here below sm */}
+                {p.credit_note_amount > 0 && (
+                  <span className="block sm:hidden text-[8.5px] font-normal tabular-nums" style={{ color: "var(--orange)" }}>
+                    CN −{inr(p.credit_note_amount)}
+                  </span>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -538,11 +556,17 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
           types — marketplace totals can exceed pure invoice revenue. Click a customer to open their
           ledger → invoices → voucher.
         </p>
+        {/* Mobile (<sm): Avg invoice + Last sale fold away (last sale shows
+            under the name) so the table never clips. */}
         <table className="w-full text-xs">
           <thead>
             <tr style={{ background: "var(--bg-secondary)" }}>
               {["Customer", "Sales", "Invoices", "Avg invoice", "Last sale"].map((h, i) => (
-                <th key={h} className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
+                <th
+                  key={h}
+                  className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${["Avg invoice", "Last sale"].includes(h) ? "hidden sm:table-cell" : ""}`}
+                  style={{ color: "var(--text-4)" }}
+                >
                   {h}
                 </th>
               ))}
@@ -557,11 +581,16 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
                 title={`Open ${c.party_name} — ledger, invoices, vouchers`}
                 style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}
               >
-                <td className="px-4 py-2 truncate max-w-[240px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{c.party_name}</td>
+                <td className="px-4 py-2 max-w-[240px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>
+                  <span className="block truncate">{c.party_name}</span>
+                  <span className="block sm:hidden text-[9px] tabular-nums no-underline" style={{ color: "var(--text-4)" }}>
+                    last sale {c.last_sale_date ?? "—"}
+                  </span>
+                </td>
                 <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(c.total_sales)}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{c.invoice_count}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{inr(c.avg_invoice_value)}</td>
-                <td className="px-4 py-2 text-right text-[10px]" style={{ color: "var(--text-4)" }}>{c.last_sale_date ?? "—"}</td>
+                <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>{inr(c.avg_invoice_value)}</td>
+                <td className="px-4 py-2 text-right text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>{c.last_sale_date ?? "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -576,11 +605,16 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
         <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
           get_customer_sales_metrics · churn_risk + lifetime_value are computed by the fn
         </p>
+        {/* Mobile (<sm): AOV + LTV fold away so churn risk stays visible. */}
         <table className="w-full text-xs">
           <thead>
             <tr style={{ background: "var(--bg-secondary)" }}>
               {["Customer", "Revenue", "Orders", "AOV", "LTV", "Churn risk"].map((h, i) => (
-                <th key={h} className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
+                <th
+                  key={h}
+                  className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${["AOV", "LTV"].includes(h) ? "hidden sm:table-cell" : ""}`}
+                  style={{ color: "var(--text-4)" }}
+                >
                   {h}
                 </th>
               ))}
@@ -598,8 +632,8 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
                 <td className="px-4 py-2 truncate max-w-[220px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{c.name}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-1)" }}>{inr(c.revenue)}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{c.order_count}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{inr(c.avg_order_value)}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{inr(c.lifetime_value)}</td>
+                <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>{inr(c.avg_order_value)}</td>
+                <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-2)" }}>{inr(c.lifetime_value)}</td>
                 <td className="px-4 py-2 text-right">
                   <span
                     className="text-[10px] font-semibold px-1.5 py-0.5 rounded"

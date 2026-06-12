@@ -310,7 +310,10 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
       <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
         get_comprehensive_cash_flow · inflows up, outflows down, line = net per month
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Monthly cash inflows, outflows and net">
+      {/* Mobile: keep SVG text readable by letting the chart scroll
+          sideways instead of shrinking to ~50%. */}
+      <div className="overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Monthly cash inflows, outflows and net">
         <line x1={padL} x2={W - padR} y1={yZero} y2={yZero} stroke="var(--border)" strokeWidth="1" />
         {months.map((m, i) => {
           const cx = padL + colW * i + colW / 2;
@@ -345,7 +348,8 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
           />
         ))}
       </svg>
-      <p className="text-[9.5px] mt-1 flex gap-3" style={{ color: "var(--text-4)" }}>
+      </div>
+      <p className="text-[9.5px] mt-1 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--green)" }} />Money in</span>
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--red)" }} />Money out</span>
         <span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "var(--blue)" }} />Net for the month</span>
@@ -382,7 +386,8 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
       <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
         get_profit_and_loss_statement — each step is the fn&apos;s own column; revenue is voucher-gross (labeled caveat)
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Profit and loss waterfall">
+      <div className="overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Profit and loss waterfall">
         <line x1={padL} x2={W - padL} y1={y(0)} y2={y(0)} stroke="var(--border)" strokeWidth="1" />
         {steps.map((s, i) => {
           const cx = padL + colW * i + colW / 2;
@@ -418,6 +423,7 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
           {`${num2(pnl.net_margin_percent).toFixed(1)}% net margin`}
         </text>
       </svg>
+      </div>
     </div>
   );
 }

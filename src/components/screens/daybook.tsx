@@ -387,7 +387,8 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
         get_daily_sales_total per day · Sales only (no daily function exists for other voucher types) ·{" "}
         {activeDays === 0 ? "no invoicing days" : `${activeDays} invoicing day${activeDays === 1 ? "" : "s"} this month`}
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Daily sales for the month">
+      <div className="overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Daily sales for the month">
         <line x1={padL} x2={W - padL} y1={H - bottom} y2={H - bottom} stroke="var(--border)" strokeWidth="1" />
         {days.map((d, i) => {
           const cx = padL + colW * i + colW / 2;
@@ -420,6 +421,7 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
           );
         })}
       </svg>
+      </div>
     </div>
   );
 }
@@ -482,12 +484,14 @@ function VoucherTable({
             : "No Sales or Purchase vouchers in this window."}
         </p>
       ) : (
+        /* Mobile (<sm): 3 columns — date + type fold under party so the
+           amount never clips off the right edge. ≥sm: all 5 columns. */
         <table className="w-full text-xs">
           <thead>
             <tr style={{ background: "var(--bg-secondary)" }}>
-              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Date</th>
+              <th className="px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
               <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Invoice #</th>
-              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Type</th>
+              <th className="px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
               <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Party</th>
               <th className="px-4 py-2 text-right font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Amount</th>
             </tr>
@@ -498,11 +502,11 @@ function VoucherTable({
               lastDate = v.date;
               return (
                 <tr key={`${v.type}-${v.invoice}-${idx}`} style={{ borderTop: "1px solid var(--border)" }}>
-                  <td className="px-4 py-2 text-[11px]" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
+                  <td className="px-4 py-2 text-[11px] hidden sm:table-cell" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
                     {v.date}
                   </td>
                   <td className="px-4 py-2 text-[11px]" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
-                  <td className="px-4 py-2">
+                  <td className="px-4 py-2 hidden sm:table-cell">
                     <span
                       className="text-[9.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1"
                       style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
@@ -511,7 +515,20 @@ function VoucherTable({
                       {v.type}
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-[11px]" style={{ color: "var(--text-1)" }}>{v.party}</td>
+                  <td className="px-4 py-2 text-[11px] break-words" style={{ color: "var(--text-1)" }}>
+                    {v.party}
+                    {/* date + type fold here below sm */}
+                    <span className="flex sm:hidden items-center gap-1.5 text-[9px]" style={{ color: "var(--text-4)" }}>
+                      <span
+                        className="font-bold uppercase tracking-wide inline-flex items-center gap-1"
+                        style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
+                      >
+                        <span style={{ width: 4, height: 4, borderRadius: 999, background: TYPE_COLORS[v.type] ?? "var(--text-3)" }} />
+                        {v.type}
+                      </span>
+                      <span className="tabular-nums">{v.date}</span>
+                    </span>
+                  </td>
                   <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</td>
                 </tr>
               );
