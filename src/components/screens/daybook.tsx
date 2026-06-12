@@ -3,11 +3,14 @@
 /* ═══════════════════════════════════════════════════════════════
    Day Book — LIVE screen. Per-type voucher totals trace to curated
    DB functions via src/lib/daybook-live.ts. The day-wise voucher
-   LIST is a flagged catalog gap (no get_daybook_vouchers function
-   exists) and the screen says so — it does NOT render an invented
-   table. Date filtering happens inside the functions on the DATE
-   column (no client-side timezone arithmetic — IST/UTC boundary
-   drift is structurally impossible in this path). No mock fallback.
+   TABLE covers the listable types (Sales via
+   get_sales_bills_data_paginated, Purchase via
+   get_purchase_with_inventory_details) with an in-UI cross-check
+   that the listed bills sum to the same fn totals shown above.
+   Receipt/Payment/Journal/Contra lists + per-voucher Dr/Cr legs
+   remain a flagged gap (needs get_daybook_vouchers). Date filtering
+   happens inside the functions on the DATE column (no client-side
+   timezone arithmetic). No mock fallback.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState, useEffect } from "react";
@@ -64,6 +67,7 @@ export function DaybookScreen() {
 
   const rangeRows = data?.byRange[activeRange];
   const rangeTotal = rangeRows ? rangeRows.reduce((s, r) => s + r.amount, 0) : 0;
+  const rangeVouchers = data?.vouchersByRange[activeRange];
 
   return (
     <motion.div
@@ -110,17 +114,22 @@ export function DaybookScreen() {
         </button>
       )}
 
+      {/* Live mode derives suggestions from the window's fn outputs
+          (buildLiveProposals in daybook-live) — the sample p-db-*
+          cards only render when live mode is off. */}
       <AgentInResidence
         config={{
           header: {
             icon: BookOpen,
             title: "Day Book agent",
             subtitle: data
-              ? `${data.types.length} voucher types on the books · per-type totals from the ledger, window-scoped.`
+              ? `${data.types.length} voucher types on the books · totals + bill lists window-scoped · every number names its function.`
               : "Scans posted vouchers for duplicates, outliers and GST gaps.",
           },
-          proposalIds: ["p-db-001", "p-db-002", "p-db-003", "p-db-004"],
-          procedureSlugs: ["voucher-anomaly-scan", "voucher-proposal"],
+          proposalIds: data ? [] : ["p-db-001", "p-db-002", "p-db-003", "p-db-004"],
+          liveProposals: data?.liveProposals?.length ? data.liveProposals : undefined,
+          procedureSlugs: ["voucher-anomaly-scan", "monthly-mis"],
+          maxProposals: 4,
         }}
       />
 
@@ -220,46 +229,78 @@ export function DaybookScreen() {
                 ))}
               </div>
 
-              {/* Type mix bar — widths are fn totals over the fn-total sum. */}
+              {/* Voucher type breakdown — horizontal bars (fn totals over
+                  the max). Counts only where a fn provides them:
+                  Sales = get_sales_bills_data_paginated.total_count;
+                  Purchase = deduped voucher list length. */}
               <div
                 className="rounded-md p-4 mb-5"
                 style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
               >
                 <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
-                  Voucher mix by value — {data.ranges[activeRange].label}
+                  Voucher type breakdown — {data.ranges[activeRange].label}
                 </p>
                 <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
-                  Σ window total {inr(rangeTotal)} · get_voucher_total_amount per type
+                  Σ window total {inr(rangeTotal)} · get_voucher_total_amount per type · counts shown only where a function provides them
                 </p>
-                <div className="flex h-3 rounded-full overflow-hidden gap-0.5">
+                <div className="space-y-2">
                   {rangeRows
                     .filter((r) => r.amount > 0)
-                    .map((r) => (
-                      <div
-                        key={r.type}
-                        style={{
-                          width: `${Math.max(1, (r.amount / Math.max(1, rangeTotal)) * 100)}%`,
-                          background: TYPE_COLORS[r.type] ?? "var(--text-4)",
-                        }}
-                        title={`${r.type}: ${inr(r.amount)}`}
-                      />
-                    ))}
-                </div>
-                <div className="flex gap-3 mt-2 flex-wrap">
-                  {rangeRows
-                    .filter((r) => r.amount > 0)
-                    .map((r) => (
-                      <span key={r.type} className="flex items-center gap-1 text-[10px]" style={{ color: "var(--text-4)" }}>
-                        <span style={{ width: 6, height: 6, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-4)" }} />
-                        {r.type} · {inr(r.amount)}
-                      </span>
-                    ))}
+                    .map((r) => {
+                      const max = Math.max(1, ...rangeRows.map((x) => x.amount));
+                      const count =
+                        r.type === "Sales"
+                          ? data.salesCountByRange[activeRange]
+                          : r.type === "Purchase"
+                            ? rangeVouchers?.filter((v) => v.type === "Purchase").length || undefined
+                            : undefined;
+                      return (
+                        <div key={r.type} className="flex items-center gap-2">
+                          <span className="text-[10.5px] w-24 truncate flex-shrink-0 flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
+                            <span style={{ width: 6, height: 6, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-4)", flexShrink: 0 }} />
+                            {r.type}
+                          </span>
+                          <div className="flex-1 h-3.5 rounded-sm overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
+                            <div
+                              className="h-full rounded-sm"
+                              style={{ width: `${Math.max(2, (r.amount / max) * 100)}%`, background: TYPE_COLORS[r.type] ?? "var(--text-4)", opacity: 0.8 }}
+                            />
+                          </div>
+                          <span className="text-[9.5px] w-14 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
+                            {count !== undefined ? `${count} bill${count === 1 ? "" : "s"}` : ""}
+                          </span>
+                          <span className="text-[10px] tabular-nums w-20 text-right flex-shrink-0 font-semibold" style={{ color: "var(--text-1)" }}>
+                            {inr(r.amount)}
+                          </span>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
+
+              {/* Daily Sales pulse — get_daily_sales_total per day of the
+                  ANCHOR month (raw scalar per call). Sales only: no daily
+                  fn exists for the other voucher types. */}
+              {activeRange === "anchor-month" && data.dailySales && data.dailySales.length > 0 && (
+                <DailyPulse days={data.dailySales} label={data.anchorLabel} />
+              )}
+
+              {/* Day-wise voucher table — the listable types. In-UI
+                  cross-check: Σ listed bills vs the per-type fn totals
+                  shown above (two independent functions). */}
+              {rangeVouchers && (
+                <VoucherTable
+                  vouchers={rangeVouchers}
+                  rangeLabel={data.ranges[activeRange].label}
+                  salesTotal={rangeRows.find((r) => r.type === "Sales")?.amount ?? 0}
+                  purchaseTotal={rangeRows.find((r) => r.type === "Purchase")?.amount ?? 0}
+                />
+              )}
             </>
           )}
 
-          {/* THE flagged gap — stated, not papered over. */}
+          {/* The REMAINING gap — narrower after the 12 Jun re-audit:
+              trading vouchers are listed above from real fns. */}
           <div
             className="rounded-lg p-4 mb-5 flex items-start gap-3"
             style={{
@@ -270,15 +311,15 @@ export function DaybookScreen() {
             <AlertTriangle size={14} style={{ color: "var(--yellow)", flexShrink: 0, marginTop: 2 }} />
             <div>
               <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
-                Voucher list unavailable — backend gap
+                Money &amp; journal vouchers not listed — backend gap
               </p>
               <p className="text-[10.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
-                The curated function library has no function that lists vouchers for a date
-                (type, party, amount per voucher) or exposes per-voucher debit/credit legs from
-                voucher_ledger_entries. The day-wise table needs a{" "}
+                Sales and Purchase vouchers above come from real list functions. No function
+                lists Receipt / Payment / Journal / Contra vouchers individually, and nothing
+                exposes per-voucher debit/credit legs from voucher_ledger_entries — those types
+                show window totals only. Completing the day book needs a{" "}
                 <code className="text-[10px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
-                RPC added to the catalog — flagged, not improvised. The per-voucher Dr=Cr
-                consistency check is blocked by the same gap.
+                RPC; the per-voucher Dr=Cr consistency check stays blocked until then.
               </p>
             </div>
           </div>
@@ -335,6 +376,146 @@ function StateCard({ icon, title, body, action }: { icon: React.ReactNode; title
         <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
       </div>
       {action}
+    </div>
+  );
+}
+
+const lakh = (v: number): string =>
+  Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : inr(v);
+
+/** Day-wise Sales bars for the anchor month — one fn call per day. */
+function DailyPulse({ days, label }: { days: { date: string; amount: number }[]; label: string }) {
+  const max = Math.max(1, ...days.map((d) => d.amount));
+  const activeDays = days.filter((d) => d.amount > 0).length;
+  const W = 760, H = 150, padL = 8, top = 26, bottom = 26;
+  const plotH = H - top - bottom;
+  const colW = (W - padL * 2) / days.length;
+  const barW = Math.max(6, Math.min(18, colW * 0.6));
+  return (
+    <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+        Daily sales pulse — {label}
+      </p>
+      <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
+        get_daily_sales_total per day · Sales only (no daily function exists for other voucher types) ·{" "}
+        {activeDays === 0 ? "no invoicing days" : `${activeDays} invoicing day${activeDays === 1 ? "" : "s"} this month`}
+      </p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Daily sales for the month">
+        <line x1={padL} x2={W - padL} y1={H - bottom} y2={H - bottom} stroke="var(--border)" strokeWidth="1" />
+        {days.map((d, i) => {
+          const cx = padL + colW * i + colW / 2;
+          const h = (d.amount / max) * plotH;
+          const dayNo = Number(d.date.slice(8, 10));
+          return (
+            <g key={d.date}>
+              <rect
+                x={cx - barW / 2}
+                y={H - bottom - Math.max(d.amount > 0 ? 3 : 1, h)}
+                width={barW}
+                height={Math.max(d.amount > 0 ? 3 : 1, h)}
+                rx="2"
+                fill={d.amount > 0 ? "var(--green)" : "var(--border)"}
+                opacity={d.amount > 0 ? 0.9 : 0.6}
+              >
+                <title>{`${d.date}: ${inr(d.amount)}`}</title>
+              </rect>
+              {d.amount > 0 && (
+                <text x={cx} y={H - bottom - h - 6} textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--green)">
+                  {lakh(d.amount)}
+                </text>
+              )}
+              {(dayNo === 1 || dayNo % 5 === 0) && (
+                <text x={cx} y={H - 8} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
+                  {dayNo}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+/** The day-wise voucher table for the listable types, with an in-UI
+ *  cross-check that listed bills sum to the per-type fn totals. */
+function VoucherTable({
+  vouchers,
+  rangeLabel,
+  salesTotal,
+  purchaseTotal,
+}: {
+  vouchers: { date: string; invoice: string; type: "Sales" | "Purchase"; party: string; amount: number }[];
+  rangeLabel: string;
+  salesTotal: number;
+  purchaseTotal: number;
+}) {
+  const listedSales = vouchers.filter((v) => v.type === "Sales").reduce((s, v) => s + v.amount, 0);
+  const listedPurchase = vouchers.filter((v) => v.type === "Purchase").reduce((s, v) => s + v.amount, 0);
+  const tie = (listed: number, total: number) => Math.abs(listed - total) <= 1;
+  const shown = vouchers.slice(0, 60);
+  let lastDate = "";
+  return (
+    <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
+        Vouchers — {rangeLabel} <span className="font-normal" style={{ color: "var(--text-4)" }}>(Sales + Purchase — the types with list functions)</span>
+      </p>
+      <p className="text-[10px] px-4 pb-2 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
+        <span>get_sales_bills_data_paginated + get_purchase_with_inventory_details</span>
+        <span style={{ color: tie(listedSales, salesTotal) ? "var(--green)" : "var(--red)" }}>
+          Σ sales bills {inr(listedSales)} {tie(listedSales, salesTotal) ? "= type total ✓" : `≠ type total ${inr(salesTotal)} — flagged`}
+        </span>
+        <span style={{ color: tie(listedPurchase, purchaseTotal) ? "var(--green)" : "var(--red)" }}>
+          Σ purchases {inr(listedPurchase)} {tie(listedPurchase, purchaseTotal) ? "= type total ✓" : `≠ type total ${inr(purchaseTotal)} — flagged`}
+        </span>
+      </p>
+      {vouchers.length === 0 ? (
+        <p className="px-4 pb-3 text-[11px]" style={{ color: "var(--text-4)" }}>
+          No Sales or Purchase vouchers in this window.
+        </p>
+      ) : (
+        <table className="w-full text-xs">
+          <thead>
+            <tr style={{ background: "var(--bg-secondary)" }}>
+              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Date</th>
+              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Invoice #</th>
+              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Type</th>
+              <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Party</th>
+              <th className="px-4 py-2 text-right font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((v, idx) => {
+              const showDate = v.date !== lastDate;
+              lastDate = v.date;
+              return (
+                <tr key={`${v.type}-${v.invoice}-${idx}`} style={{ borderTop: "1px solid var(--border)" }}>
+                  <td className="px-4 py-2 text-[11px]" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
+                    {v.date}
+                  </td>
+                  <td className="px-4 py-2 text-[11px]" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
+                  <td className="px-4 py-2">
+                    <span
+                      className="text-[9.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1"
+                      style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
+                    >
+                      <span style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[v.type] ?? "var(--text-3)" }} />
+                      {v.type}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2 text-[11px]" style={{ color: "var(--text-1)" }}>{v.party}</td>
+                  <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {vouchers.length > shown.length && (
+        <p className="px-4 py-2 text-[10px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
+          Showing {shown.length} of {vouchers.length} vouchers — totals above cover all of them.
+        </p>
+      )}
     </div>
   );
 }

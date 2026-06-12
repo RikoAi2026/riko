@@ -64,6 +64,9 @@ const RPC_ALLOWLIST = new Set([
   "get_distinct_voucher_types",
   "get_voucher_types_data",
   "get_voucher_total_amount",
+  "get_sales_bills_data_paginated",
+  "get_purchase_with_inventory_details",
+  "get_daily_sales_total",
   // Dashboard drill-in (live)
   "get_monthly_profit_breakdown",
   "get_comprehensive_cash_flow",

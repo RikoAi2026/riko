@@ -19,14 +19,23 @@
    Ranges are ANCHORED to the latest month with sales because the
    RDS copy is a frozen snapshot ("today" would be empty).
 
-   FLAGGED CATALOG GAP (the big one): there is NO function that
-   lists vouchers for a date (voucher_type_name, party_name,
-   total_amount per voucher) and none that exposes per-voucher
-   debit/credit legs from voucher_ledger_entries. The day-wise
-   voucher TABLE therefore cannot be rendered and the screen says
-   so explicitly — it needs a get_daybook_vouchers(p_company_id,
-   p_start_date, p_end_date) RPC added to the catalog. The Dr==Cr
-   per-voucher consistency check is blocked by the same gap.
+   VOUCHER LISTS (re-audited 12 Jun — the gap is NARROWER than first
+   flagged). Trading vouchers ARE listable from the catalog:
+   - get_sales_bills_data_paginated(p_company_id, p_start_date,
+       p_end_date, p_limit, p_offset) → per-bill rows (party_name,
+       invoice_date, invoice_number, total_amount, total_count).
+       OMIT p_search (explicit null = match nothing).
+   - get_purchase_with_inventory_details(p_company_id, start_date,
+       end_date, p_limit) → per-LINE rows (invoice_number,
+       invoice_date, supplier_name, total_amount repeated per line);
+       deduped here by invoice+supplier+date for the voucher view.
+   - get_daily_sales_total(p_company_id, p_date) → day-wise Sales
+       pulse for the anchor month (raw scalar per day).
+   REMAINING GAP (still flagged in-UI): no list function for
+   Receipt / Payment / Journal / Contra vouchers and nothing exposes
+   per-voucher debit/credit legs from voucher_ledger_entries — that
+   slice still needs a get_daybook_vouchers RPC; the per-voucher
+   Dr==Cr consistency check stays blocked.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
@@ -40,6 +49,7 @@ import {
   scalarOf,
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
+import type { LiveStripProposal } from "./data";
 
 interface MonthlyRow {
   month_label: string;
@@ -49,8 +59,34 @@ interface TypeAmountRow {
   voucher_type_name: string;
   amount: number;
 }
+interface SalesBillRow {
+  tally_id: number;
+  party_name: string | null;
+  invoice_date: string | null;
+  invoice_number: string | null;
+  total_amount: number;
+  total_count: number;
+}
+interface PurchaseLineRow {
+  /** Voucher identity — invoice numbers are NOT unique (4 distinct
+   *  Amazon vouchers all numbered "1" on the same day, verified). */
+  tally_id: number;
+  invoice_number: string | null;
+  invoice_date: string | null;
+  supplier_name: string | null;
+  total_amount: number;
+}
 
 export type DaybookRangeKey = "anchor-month" | "prev-month" | "quarter" | "fy";
+
+/** One voucher row for the day-wise table (trading types only). */
+export interface DaybookVoucherRow {
+  date: string;
+  invoice: string;
+  type: "Sales" | "Purchase";
+  party: string;
+  amount: number;
+}
 
 export interface LiveDaybook {
   anchorLabel: string;
@@ -62,6 +98,17 @@ export interface LiveDaybook {
   /** get_voucher_total_amount per type for the selected range —
    *  keyed by range, filled lazily per range selection. */
   byRange: Partial<Record<DaybookRangeKey, { type: string; amount: number }[]>>;
+  /** Sales + Purchase voucher rows per range (the listable types —
+   *  see header; other types still have no list fn). */
+  vouchersByRange: Partial<Record<DaybookRangeKey, DaybookVoucherRow[]>>;
+  /** Sales bill count per range (fn's total_count column). */
+  salesCountByRange: Partial<Record<DaybookRangeKey, number>>;
+  /** get_daily_sales_total per day of the ANCHOR month (Sales only —
+   *  no daily fn exists for the other voucher types). */
+  dailySales: { date: string; amount: number }[] | null;
+  /** Derived from the fn outputs above — replaces sample proposals
+   *  in live mode. Built once the anchor range resolves. */
+  liveProposals: LiveStripProposal[];
 }
 
 interface State {
@@ -126,10 +173,15 @@ async function fetchLiveDaybook(force = false): Promise<void> {
         .map((l) => ({ type: l.voucher_type_name, amount: num(l.amount) }))
         .sort((a, b) => b.amount - a.amount),
       byRange: {},
+      vouchersByRange: {},
+      salesCountByRange: {},
+      dailySales: null,
+      liveProposals: [],
     });
     notify();
-    // Pre-fill the default range.
+    // Pre-fill the default range + the anchor-month daily pulse.
     void fetchRange(cid, "anchor-month");
+    void fetchDailySales(cid);
   } catch (e) {
     errors.set(cid, e instanceof Error ? e.message : "Live day book fetch failed");
     notify();
@@ -138,15 +190,16 @@ async function fetchLiveDaybook(force = false): Promise<void> {
   }
 }
 
-/** Per-type totals for a range — one get_voucher_total_amount call per
- *  voucher type (the summing is the fn's; we only collect results). */
+/** Per-type totals + the trading-voucher list for a range. Totals are
+ *  one get_voucher_total_amount call per type; the voucher rows come
+ *  from the two list fns (see header) — no client-side date math. */
 export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<void> {
   const d = cache.get(cid);
   if (!d || d.byRange[key] || rangePending.has(`${cid}:${key}`)) return;
   rangePending.add(`${cid}:${key}`);
   try {
     const r = d.ranges[key];
-    const rows = await Promise.all(
+    const totalsP = Promise.all(
       d.types.map(async (type) => {
         try {
           // Single-OUT fn — the gateway returns a RAW numeric, not a row.
@@ -162,11 +215,150 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
         }
       }),
     );
-    d.byRange[key] = rows.sort((a, b) => b.amount - a.amount);
+    // Sales bills — paginated fn; p_search OMITTED (null matches nothing).
+    const salesP = rpc<SalesBillRow>("get_sales_bills_data_paginated", {
+      p_company_id: cid,
+      p_start_date: r.from,
+      p_end_date: r.to,
+      p_limit: 300,
+      p_offset: 0,
+    }).catch(() => [] as SalesBillRow[]);
+    // Purchase lines — optional name filters OMITTED; dedupe to vouchers.
+    const purchaseP = rpc<PurchaseLineRow>("get_purchase_with_inventory_details", {
+      p_company_id: cid,
+      start_date: r.from,
+      end_date: r.to,
+      p_limit: 500,
+    }).catch(() => [] as PurchaseLineRow[]);
+
+    const [totals, salesBills, purchaseLines] = await Promise.all([totalsP, salesP, purchaseP]);
+
+    const sales: DaybookVoucherRow[] = salesBills.map((b) => ({
+      date: b.invoice_date ?? "?",
+      invoice: b.invoice_number ?? "(unnumbered)",
+      type: "Sales",
+      party: b.party_name ?? "(no party)",
+      amount: num(b.total_amount),
+    }));
+    // One purchase voucher can repeat per item line — dedupe on
+    // tally_id (the voucher identity; invoice numbers are NOT unique:
+    // Σ by tally_id ties the fn's Purchase total exactly, Σ by
+    // invoice+supplier+date lost ₹1,568 to number reuse — verified).
+    const seen = new Map<number, DaybookVoucherRow>();
+    for (const l of purchaseLines) {
+      if (!seen.has(l.tally_id)) {
+        seen.set(l.tally_id, {
+          date: l.invoice_date ?? "?",
+          invoice: l.invoice_number ?? "(unnumbered)",
+          type: "Purchase",
+          party: l.supplier_name ?? "(no party)",
+          amount: num(l.total_amount),
+        });
+      }
+    }
+    const vouchers = [...sales, ...seen.values()].sort(
+      (a, b) => b.date.localeCompare(a.date) || b.amount - a.amount,
+    );
+
+    d.byRange[key] = totals.sort((a, b) => b.amount - a.amount);
+    d.vouchersByRange[key] = vouchers;
+    d.salesCountByRange[key] = salesBills[0] ? num(salesBills[0].total_count) : sales.length;
+    if (key === "anchor-month") {
+      d.liveProposals = buildLiveProposals(d);
+    }
     notify();
   } finally {
     rangePending.delete(`${cid}:${key}`);
   }
+}
+
+/** Day-wise Sales for the anchor month — get_daily_sales_total per
+ *  day (raw scalar). Sales only: no daily fn exists for other types. */
+async function fetchDailySales(cid: number): Promise<void> {
+  const d = cache.get(cid);
+  if (!d || d.dailySales || rangePending.has(`${cid}:daily`)) return;
+  rangePending.add(`${cid}:daily`);
+  try {
+    const r = d.ranges["anchor-month"];
+    const days: string[] = [];
+    for (let dt = new Date(r.from); iso(dt) <= r.to; dt = addDays(dt, 1)) days.push(iso(dt));
+    const rows = await Promise.all(
+      days.map(async (date) => {
+        try {
+          const res = await rpc<unknown>("get_daily_sales_total", { p_company_id: cid, p_date: date });
+          return { date, amount: scalarOf(res) ?? 0 };
+        } catch {
+          return { date, amount: 0 };
+        }
+      }),
+    );
+    d.dailySales = rows;
+    notify();
+  } finally {
+    rangePending.delete(`${cid}:daily`);
+  }
+}
+
+const fmtAmt = (v: number): string =>
+  `${v < 0 ? "−" : ""}${Math.abs(v) >= 100000 ? `₹${(Math.abs(v) / 100000).toFixed(1)}L` : `₹${Math.round(Math.abs(v)).toLocaleString("en-IN")}`}`;
+
+/** Owner-facing suggestions derived from the anchor-month fn outputs. */
+function buildLiveProposals(d: LiveDaybook): LiveStripProposal[] {
+  const out: LiveStripProposal[] = [];
+  const anchor = d.byRange["anchor-month"] ?? [];
+  const label = d.ranges["anchor-month"].label;
+  const amt = (t: string) => anchor.find((x) => x.type === t)?.amount ?? 0;
+
+  const salesCount = d.salesCountByRange["anchor-month"] ?? 0;
+  const topBill = (d.vouchersByRange["anchor-month"] ?? []).filter((v) => v.type === "Sales")[0];
+  if (salesCount > 0 && salesCount <= 2 && topBill) {
+    out.push({
+      id: "live-db-thin-sales",
+      urgency: "urgent",
+      icon: "📊",
+      headline: `${label} revenue = ${salesCount} invoice${salesCount === 1 ? "" : "s"}`,
+      subtitle: `${topBill.party} · bill ${topBill.invoice} · ${fmtAmt(topBill.amount)} (get_sales_bills_data_paginated) — thin invoicing month, worth confirming nothing is unposted`,
+      ask: `Run voucher anomaly scan — only ${salesCount} sales invoice${salesCount === 1 ? "" : "s"} posted in ${label}`,
+    });
+  }
+  const lifetimeCredit = d.lifetime.find((l) => l.type === "Credit Note")?.amount ?? 0;
+  if (amt("Credit Note") === 0 && lifetimeCredit > 0) {
+    out.push({
+      id: "live-db-no-credit-notes",
+      urgency: "high",
+      icon: "↩",
+      headline: `No credit notes in ${label}`,
+      subtitle: `₹0 this window vs ${fmtAmt(lifetimeCredit)} lifetime (get_voucher_total_amount vs get_voucher_types_data) — returns stopped, or not being recorded?`,
+      ask: `Run voucher anomaly scan — zero credit notes in ${label} against ${fmtAmt(lifetimeCredit)} lifetime`,
+    });
+  }
+  const rec = amt("Receipt");
+  const pay = amt("Payment");
+  if (rec > 0 && pay > 0) {
+    const net = rec - pay;
+    out.push({
+      id: "live-db-receipt-payment",
+      urgency: net >= 0 ? "medium" : "high",
+      icon: net >= 0 ? "📈" : "📉",
+      headline: net >= 0 ? `Receipts outpaced payments in ${label}` : `Payments outpaced receipts in ${label}`,
+      subtitle: `${fmtAmt(rec)} in vs ${fmtAmt(pay)} out — ${fmtAmt(net)} net (get_voucher_total_amount per type)`,
+      expectedValue: net,
+      ask: "Run monthly MIS — walk me through the month's money movement",
+    });
+  }
+  const journal = amt("Journal");
+  const windowTotal = anchor.reduce((s, x) => s + x.amount, 0);
+  if (journal > 0 && windowTotal > 0 && journal / windowTotal >= 0.1) {
+    out.push({
+      id: "live-db-journal-share",
+      urgency: "medium",
+      icon: "✍",
+      headline: `Journals are ${Math.round((journal / windowTotal) * 100)}% of ${label} value`,
+      subtitle: `${fmtAmt(journal)} of ${fmtAmt(windowTotal)} moved by journal entries — adjustments worth a scan`,
+      ask: `Run voucher anomaly scan — review ${label} journal entries (${fmtAmt(journal)})`,
+    });
+  }
+  return out.slice(0, 4);
 }
 
 export function retryLiveDaybook(): void {
