@@ -1,122 +1,69 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { motion } from "framer-motion";
-import { Search, Plus, Upload, ArrowRight, FileSpreadsheet, MessageSquare, Flag, Workflow, Eye, BookOpen } from "lucide-react";
-import { DAYBOOK, ENTRIES } from "@/lib/data";
-import { Pill } from "@/components/ui/pill";
-import { OcrUpload } from "@/components/ui/ocr-upload";
-import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { RunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
+/* ═══════════════════════════════════════════════════════════════
+   Day Book — LIVE screen. Per-type voucher totals trace to curated
+   DB functions via src/lib/daybook-live.ts. The day-wise voucher
+   LIST is a flagged catalog gap (no get_daybook_vouchers function
+   exists) and the screen says so — it does NOT render an invented
+   table. Date filtering happens inside the functions on the DATE
+   column (no client-side timezone arithmetic — IST/UTC boundary
+   drift is structurally impossible in this path). No mock fallback.
+   ═══════════════════════════════════════════════════════════════ */
 
-/* ── Voucher type colours ── */
+import { useState, useEffect } from "react";
+import { motion } from "framer-motion";
+import {
+  Plus,
+  ArrowRight,
+  BookOpen,
+  Info,
+  AlertTriangle,
+  RefreshCw,
+} from "lucide-react";
+import { ENTRIES } from "@/lib/data";
+import { usePendingEntries } from "@/lib/use-pending-entries";
+import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import {
+  useDaybookData,
+  fetchRange,
+  retryLiveDaybook,
+  type DaybookRangeKey,
+} from "@/lib/daybook-live";
+
 const TYPE_COLORS: Record<string, string> = {
   Sales: "var(--green)",
   Purchase: "var(--orange)",
   Receipt: "var(--blue)",
   Payment: "var(--red)",
   Journal: "var(--purple)",
+  Contra: "var(--teal, #00BCD4)",
 };
 
-/* ── Date range options ── */
-const DATE_RANGES = ["This Month", "Last Month", "This Quarter", "Current FY", "Last FY"] as const;
+/** Indian-grouped rupees (1,23,45,678). */
+const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 
-/* ── Format currency ── */
-function fmtAmt(v: number) {
-  return "\u20B9" + v.toLocaleString("en-IN");
-}
-
-/* ── Stat card accent colours ── */
-const STAT_ACCENTS: Record<string, string> = {
-  Entries: "var(--text-3)",
-  Purchase: "var(--orange)",
-  Sales: "var(--green)",
-  Receipt: "var(--blue)",
-  Payment: "var(--red)",
-};
-
-/* ── Voucher bar config ── */
-const VOUCHER_TYPES = ["Purchase", "Sales", "Receipt", "Payment", "Journal"] as const;
+const RANGE_ORDER: DaybookRangeKey[] = ["anchor-month", "prev-month", "quarter", "fy"];
 
 export function DaybookScreen() {
-  const [activeRange, setActiveRange] = useState<string>("This Month");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeParty, setActiveParty] = useState<string>("All");
-  const [showUpload, setShowUpload] = useState(false);
+  const { data, loading, error, isLive, cid } = useDaybookData();
+  const [activeRange, setActiveRange] = useState<DaybookRangeKey>("anchor-month");
+  const pendingLive = usePendingEntries();
 
-  /* Count of entries currently in draft/pending state — shows a link
-     at the top of Day Book so users can jump into the approval flow. */
-  const draftCount = ENTRIES.filter((e) => e.state === "draft").length;
-  const pendingCount = ENTRIES.filter((e) => e.state === "pending").length;
+  useEffect(() => {
+    if (data) void fetchRange(cid, activeRange);
+  }, [data, cid, activeRange]);
 
-  /* Top-5 parties by transaction count */
-  const topParties = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const e of DAYBOOK) {
-      counts.set(e.name, (counts.get(e.name) ?? 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([name]) => name);
-  }, []);
+  // Draft/pending callout — the write-side queue (session store + the
+  // hand-authored samples); this is workflow state, not book data.
+  const draftCount =
+    ENTRIES.filter((e) => e.state === "draft").length +
+    pendingLive.filter((e) => e.state === "draft").length;
+  const pendingCount =
+    ENTRIES.filter((e) => e.state === "pending").length +
+    pendingLive.filter((e) => e.state === "pending").length;
 
-  /* Filter entries by search + active party */
-  const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return DAYBOOK.filter((e) => {
-      if (activeParty !== "All" && !e.name.toLowerCase().includes(activeParty.toLowerCase())) {
-        return false;
-      }
-      if (q) {
-        return (
-          e.name.toLowerCase().includes(q) ||
-          e.type.toLowerCase().includes(q) ||
-          String(e.invoice).includes(q)
-        );
-      }
-      return true;
-    });
-  }, [searchQuery, activeParty]);
-
-  /* Group by date */
-  const grouped = useMemo(() => {
-    const map = new Map<string, typeof DAYBOOK>();
-    for (const entry of filtered) {
-      const arr = map.get(entry.date) || [];
-      arr.push(entry);
-      map.set(entry.date, arr);
-    }
-    return Array.from(map.entries());
-  }, [filtered]);
-
-  /* Summary */
-  const totalEntries = filtered.length;
-  const totalDebit = filtered
-    .filter((e) => ["Purchase", "Payment"].includes(e.type))
-    .reduce((s, e) => s + e.amount, 0);
-  const totalCredit = filtered
-    .filter((e) => ["Sales", "Receipt"].includes(e.type))
-    .reduce((s, e) => s + e.amount, 0);
-
-  /* Per-type breakdowns for desktop enrichment */
-  const voucherBreakdown = useMemo(() => {
-    return VOUCHER_TYPES.map((type) => {
-      const entries = filtered.filter((e) => e.type === type);
-      return { type, count: entries.length, total: entries.reduce((s, e) => s + e.amount, 0) };
-    });
-  }, [filtered]);
-
-  const purchaseTotal = voucherBreakdown.find((v) => v.type === "Purchase")?.total ?? 0;
-  const salesTotal = voucherBreakdown.find((v) => v.type === "Sales")?.total ?? 0;
-  const receiptTotal = voucherBreakdown.find((v) => v.type === "Receipt")?.total ?? 0;
-  const paymentTotal = voucherBreakdown.find((v) => v.type === "Payment")?.total ?? 0;
-  const maxVoucherTotal = Math.max(...voucherBreakdown.map((v) => v.total), 1);
-
-  // After all hooks — safe to short-circuit to the OCR Upload view.
-  if (showUpload) {
-    return <OcrUpload onClose={() => setShowUpload(false)} />;
-  }
+  const rangeRows = data?.byRange[activeRange];
+  const rangeTotal = rangeRows ? rangeRows.reduce((s, r) => s + r.amount, 0) : 0;
 
   return (
     <motion.div
@@ -126,413 +73,268 @@ export function DaybookScreen() {
       transition={{ duration: 0.4 }}
       className="px-4 py-4 max-w-6xl w-full"
     >
-      {/* Header with New entry + Upload actions */}
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-4">
-        <div>
-          <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>
-            Day Book
-          </h2>
-          <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
-            Posted vouchers · filter by party, type, or date. New entries
-            route through the{" "}
-            <span style={{ color: "var(--green)" }}>Entries</span> approval flow.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowUpload(true)}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
-            style={{
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border)",
-              color: "var(--text-2)",
-            }}
-          >
-            <Upload size={13} />
-            Upload bill
-          </button>
-          <button
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
-            style={{ background: "var(--green)", color: "white" }}
-          >
-            <Plus size={13} />
-            New entry
-          </button>
-        </div>
+      <div className="flex items-start justify-between gap-3 mb-1 flex-wrap">
+        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>
+          Day Book
+        </h2>
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "entries" }))}
+          className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+          style={{ background: "var(--green)", color: "#fff" }}
+        >
+          <Plus size={12} />
+          New entry
+        </button>
       </div>
+      <p className="text-[11px] mb-4" style={{ color: "var(--text-4)" }}>
+        {data
+          ? `Anchored to ${data.anchorLabel} (latest voucher month on the books) · ${data.types.length} voucher types`
+          : "Live voucher totals from the migrated books"}
+      </p>
 
-      {/* Drafts/pending callout — links into Entries screen */}
       {(draftCount > 0 || pendingCount > 0) && (
-        <a
-          href="#entries"
-          onClick={(e) => {
-            e.preventDefault();
-            // Cross-tab nav: fire a custom event page.tsx can listen to.
-            // Simpler: use window.location.hash as a signal. For prototype
-            // we dispatch a CustomEvent picked up by page.tsx listener.
-            window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "entries" }));
-          }}
-          className="flex items-center gap-2.5 px-3.5 py-2.5 mb-4 rounded-md cursor-pointer transition-opacity hover:opacity-90"
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "entries" }))}
+          className="w-full mb-4 rounded-lg p-3 flex items-center gap-3 cursor-pointer text-left"
           style={{
-            background: "color-mix(in srgb, var(--yellow) 8%, transparent)",
+            background: "color-mix(in srgb, var(--yellow) 8%, var(--bg-surface))",
             border: "1px solid color-mix(in srgb, var(--yellow) 25%, transparent)",
-            textDecoration: "none",
           }}
         >
-          <FileSpreadsheet size={14} style={{ color: "var(--yellow)", flexShrink: 0 }} />
-          <span className="text-[12px] flex-1" style={{ color: "var(--text-1)" }}>
-            <strong>{draftCount} drafts · {pendingCount} pending approval</strong>
-            <span style={{ color: "var(--text-3)" }}>
-              {" "}— these aren&apos;t in Day Book yet. Review to route them through.
-            </span>
+          <BookOpen size={14} style={{ color: "var(--yellow)" }} />
+          <span className="flex-1 text-[11.5px]" style={{ color: "var(--text-2)" }}>
+            <strong>{draftCount + pendingCount}</strong> entr{draftCount + pendingCount === 1 ? "y" : "ies"} waiting in the
+            approval queue ({draftCount} draft · {pendingCount} pending)
           </span>
-          <ArrowRight size={12} style={{ color: "var(--yellow)", flexShrink: 0 }} />
-        </a>
+          <ArrowRight size={12} style={{ color: "var(--text-4)" }} />
+        </button>
       )}
 
-      {/* Day Book agent strip — Addendum E */}
-      <div className="mb-4">
-        <AgentInResidence
-          config={{
-            header: {
-              icon: BookOpen,
-              title: "Day Book agent",
-              subtitle:
-                "Sweeps every posted voucher for anomalies, GST gaps, and bank-matched write-backs.",
-            },
-            proposalIds: ["p-db-001", "p-db-002", "p-db-003", "p-db-004"],
-            procedureSlugs: [
-              "voucher-anomaly-scan",
-              "voucher-proposal",
-              "three-way-match",
-            ],
-          }}
+      <AgentInResidence
+        config={{
+          header: {
+            icon: BookOpen,
+            title: "Day Book agent",
+            subtitle: data
+              ? `${data.types.length} voucher types on the books · per-type totals from the ledger, window-scoped.`
+              : "Scans posted vouchers for duplicates, outliers and GST gaps.",
+          },
+          proposalIds: ["p-db-001", "p-db-002", "p-db-003", "p-db-004"],
+          procedureSlugs: ["voucher-anomaly-scan", "voucher-proposal"],
+        }}
+      />
+
+      {isLive === false && (
+        <StateCard
+          icon={<Info size={14} style={{ color: "var(--text-3)" }} />}
+          title="Live data not configured"
+          body="Day Book reads only the migrated books. Set RIKO_API_BASE + RIKO_DEV_USER_ID on the server to enable it."
         />
-      </div>
-
-      {/* Filter bar */}
-      <div className="flex flex-col sm:flex-row gap-3 mb-4">
-        <div className="flex flex-wrap gap-1.5">
-          {DATE_RANGES.map((r) => (
+      )}
+      {loading && (
+        <StateCard
+          icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
+          title="Reading voucher types…"
+          body="get_distinct_voucher_types · get_voucher_types_data · get_voucher_total_amount per type"
+        />
+      )}
+      {error && (
+        <StateCard
+          icon={<AlertTriangle size={14} style={{ color: "var(--red)" }} />}
+          title="Live day book fetch failed"
+          body={error}
+          action={
             <button
-              key={r}
-              onClick={() => setActiveRange(r)}
-              className="text-xs font-medium px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
-              style={{
-                background:
-                  activeRange === r
-                    ? "var(--bg-hover)"
-                    : "var(--bg-surface)",
-                color: activeRange === r ? "var(--green)" : "var(--text-3)",
-                border: `1px solid ${activeRange === r ? "color-mix(in srgb, var(--green) 40%, transparent)" : "var(--border)"}`,
-              }}
+              onClick={retryLiveDaybook}
+              className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+              style={{ background: "var(--red)", color: "#fff" }}
             >
-              {r}
+              Retry <ArrowRight size={11} />
             </button>
-          ))}
-        </div>
-        <div
-          className="flex items-center gap-2 rounded-lg px-3 py-1.5 flex-1 min-w-[180px]"
-          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-        >
-          <Search size={14} style={{ color: "var(--text-4)" }} />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search entries..."
-            className="bg-transparent text-xs outline-none flex-1"
-            style={{ color: "var(--text-1)" }}
-          />
-        </div>
-      </div>
+          }
+        />
+      )}
 
-      {/* Summary row */}
-      <div
-        className="flex flex-wrap gap-4 rounded-md px-4 py-3 mb-4 text-xs font-medium"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-      >
-        <span style={{ color: "var(--text-3)" }}>
-          Total: <strong style={{ color: "var(--text-1)" }}>{totalEntries} entries</strong>
-        </span>
-        <span style={{ color: "var(--text-3)" }}>
-          Debit:{" "}
-          <strong style={{ color: "var(--red)" }}>{fmtAmt(totalDebit)}</strong>
-        </span>
-        <span style={{ color: "var(--text-3)" }}>
-          Credit:{" "}
-          <strong style={{ color: "var(--green)" }}>{fmtAmt(totalCredit)}</strong>
-        </span>
-      </div>
+      {data && (
+        <>
+          {/* Anchored range pills — windows are pure dates compared to
+              invoice_date inside the fns (no TZ math anywhere). */}
+          <div className="flex items-center gap-1.5 mb-4 flex-wrap">
+            {RANGE_ORDER.map((key) => {
+              const r = data.ranges[key];
+              const active = activeRange === key;
+              return (
+                <button
+                  key={key}
+                  onClick={() => setActiveRange(key)}
+                  className="text-[11px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
+                  style={{
+                    background: active ? "var(--bg-surface)" : "transparent",
+                    color: active ? "var(--text-1)" : "var(--text-3)",
+                    border: `1px solid ${active ? "var(--text-3)" : "var(--border)"}`,
+                  }}
+                  title={`${r.from} → ${r.to}`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+            <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+              {data.ranges[activeRange].from} → {data.ranges[activeRange].to}
+            </span>
+          </div>
 
-      {/* Party chip filter */}
-      <motion.div
-        initial={{ opacity: 0, y: 6 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.3 }}
-        className="flex flex-wrap items-center gap-1.5 mb-4"
-      >
-        <span
-          className="text-[10px] uppercase tracking-wider font-semibold mr-1"
-          style={{ color: "var(--text-4)" }}
-        >
-          Party:
-        </span>
-        {["All", ...topParties].map((p) => {
-          const active = activeParty === p;
-          const label = p.length > 22 ? p.slice(0, 20) + "…" : p;
-          return (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setActiveParty(p)}
-              title={p}
-              className="text-[11px] font-semibold px-3 py-1 rounded-full cursor-pointer transition-colors whitespace-nowrap"
-              style={{
-                background: active
-                  ? "var(--green)"
-                  : "color-mix(in srgb, var(--text-3) 10%, transparent)",
-                color: active ? "#052E16" : "var(--text-2)",
-                border: active
-                  ? "1px solid var(--green)"
-                  : "1px solid var(--border)",
-              }}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </motion.div>
+          {/* Per-type totals for the window — one get_voucher_total_amount
+              call per type; the sum row adds the fn outputs for display. */}
+          {!rangeRows ? (
+            <StateCard
+              icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
+              title="Totalling the window…"
+              body={`get_voucher_total_amount × ${data.types.length} types`}
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+                {rangeRows.slice(0, 8).map((r) => (
+                  <div
+                    key={r.type}
+                    className="rounded-md p-3"
+                    style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                  >
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span
+                        aria-hidden
+                        style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-3)" }}
+                      />
+                      <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+                        {r.type}
+                      </p>
+                    </div>
+                    <p
+                      className="text-lg font-semibold tabular-nums"
+                      style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                    >
+                      {r.amount !== 0 ? inr(r.amount) : "₹0"}
+                    </p>
+                  </div>
+                ))}
+              </div>
 
-      {/* ── Desktop: Summary Dashboard ── */}
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.4, delay: 0.05 }}
-        className="hidden md:grid grid-cols-5 gap-3 mb-4"
-      >
-        {[
-          { label: "Total Entries", value: String(totalEntries), accent: STAT_ACCENTS.Entries, isCurrency: false },
-          { label: "Purchases", value: fmtAmt(purchaseTotal), accent: STAT_ACCENTS.Purchase, isCurrency: true },
-          { label: "Sales", value: fmtAmt(salesTotal), accent: STAT_ACCENTS.Sales, isCurrency: true },
-          { label: "Receipts", value: fmtAmt(receiptTotal), accent: STAT_ACCENTS.Receipt, isCurrency: true },
-          { label: "Payments", value: fmtAmt(paymentTotal), accent: STAT_ACCENTS.Payment, isCurrency: true },
-        ].map((card) => (
-          <div
-            key={card.label}
-            className="rounded-md overflow-hidden"
-            style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-          >
-            <div className="h-1" style={{ background: card.accent }} />
-            <div className="px-3 py-3">
-              <p className="text-[10px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
-                {card.label}
-              </p>
-              <p
-                className="text-lg font-bold tabular-nums"
-                style={{ color: "var(--text-1)", fontFamily: card.isCurrency ? "'Space Grotesk', sans-serif" : "inherit" }}
+              {/* Type mix bar — widths are fn totals over the fn-total sum. */}
+              <div
+                className="rounded-md p-4 mb-5"
+                style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
               >
-                {card.value}
+                <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+                  Voucher mix by value — {data.ranges[activeRange].label}
+                </p>
+                <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+                  Σ window total {inr(rangeTotal)} · get_voucher_total_amount per type
+                </p>
+                <div className="flex h-3 rounded-full overflow-hidden gap-0.5">
+                  {rangeRows
+                    .filter((r) => r.amount > 0)
+                    .map((r) => (
+                      <div
+                        key={r.type}
+                        style={{
+                          width: `${Math.max(1, (r.amount / Math.max(1, rangeTotal)) * 100)}%`,
+                          background: TYPE_COLORS[r.type] ?? "var(--text-4)",
+                        }}
+                        title={`${r.type}: ${inr(r.amount)}`}
+                      />
+                    ))}
+                </div>
+                <div className="flex gap-3 mt-2 flex-wrap">
+                  {rangeRows
+                    .filter((r) => r.amount > 0)
+                    .map((r) => (
+                      <span key={r.type} className="flex items-center gap-1 text-[10px]" style={{ color: "var(--text-4)" }}>
+                        <span style={{ width: 6, height: 6, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-4)" }} />
+                        {r.type} · {inr(r.amount)}
+                      </span>
+                    ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* THE flagged gap — stated, not papered over. */}
+          <div
+            className="rounded-lg p-4 mb-5 flex items-start gap-3"
+            style={{
+              background: "color-mix(in srgb, var(--yellow) 8%, var(--bg-surface))",
+              border: "1px solid color-mix(in srgb, var(--yellow) 25%, transparent)",
+            }}
+          >
+            <AlertTriangle size={14} style={{ color: "var(--yellow)", flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
+                Voucher list unavailable — backend gap
+              </p>
+              <p className="text-[10.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
+                The curated function library has no function that lists vouchers for a date
+                (type, party, amount per voucher) or exposes per-voucher debit/credit legs from
+                voucher_ledger_entries. The day-wise table needs a{" "}
+                <code className="text-[10px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
+                RPC added to the catalog — flagged, not improvised. The per-voucher Dr=Cr
+                consistency check is blocked by the same gap.
               </p>
             </div>
           </div>
-        ))}
-      </motion.div>
 
-      {/* ── Desktop: Voucher Type Breakdown ── */}
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.3 }}
-        transition={{ duration: 0.4, delay: 0.1 }}
-        className="hidden md:block rounded-md p-4 mb-4"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-      >
-        <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
-          Voucher Type Breakdown
-        </p>
-        <div className="flex flex-col gap-2.5">
-          {voucherBreakdown.map((v) => {
-            const barColor = TYPE_COLORS[v.type] || "var(--text-3)";
-            const barWidth = maxVoucherTotal > 0 ? Math.max((v.total / maxVoucherTotal) * 100, 2) : 2;
-            return (
-              <div key={v.type} className="flex items-center gap-3">
-                <span className="text-xs font-medium w-16 flex-shrink-0" style={{ color: "var(--text-3)" }}>
-                  {v.type}
-                </span>
-                <div className="flex-1 h-5 rounded-md overflow-hidden relative" style={{ background: "var(--bg-secondary)" }}>
-                  <motion.div
-                    initial={{ width: 0 }}
-                    whileInView={{ width: `${barWidth}%` }}
-                    viewport={{ once: true, amount: 0.5 }}
-                    transition={{ duration: 0.6, ease: "easeOut" }}
-                    className="h-full rounded-md"
-                    style={{ background: `color-mix(in srgb, ${barColor} 40%, transparent)` }}
-                  />
-                </div>
-                <span className="text-[10px] font-medium w-16 text-right tabular-nums" style={{ color: "var(--text-4)" }}>
-                  {v.count} {v.count === 1 ? "entry" : "entries"}
-                </span>
-                <span
-                  className="text-xs font-bold w-24 text-right tabular-nums flex-shrink-0"
-                  style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
-                >
-                  {fmtAmt(v.total)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </motion.div>
-
-      {/* ── Desktop table ── */}
-      <div
-        className="hidden sm:block rounded-md overflow-hidden"
-        style={{ border: "1px solid var(--border)" }}
-      >
-        <table className="w-full text-xs">
-          <thead>
-            <tr style={{ background: "var(--bg-surface)" }}>
-              {["Date", "Invoice #", "Type", "Name", "Amount", ""].map((h, i) => (
-                <th
-                  key={h || `col-${i}`}
-                  className={`px-4 py-2.5 font-semibold ${h === "Amount" ? "text-right" : "text-left"}`}
-                  style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {grouped.map(([date, entries]) => (
-              entries.map((entry, idx) => (
-                <tr
-                  key={`${entry.invoice}-${idx}`}
-                  className="transition-colors duration-100 group"
-                  style={{
-                    borderBottom: "1px solid var(--border)",
-                  }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "color-mix(in srgb, var(--text-1) 4%, transparent)"; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
-                >
-                  <td className="px-4 py-2" style={{ color: idx === 0 ? "var(--text-2)" : "transparent" }}>
-                    {date}
-                  </td>
-                  <td className="px-4 py-2 tabular-nums" style={{ color: "var(--text-3)" }}>
-                    #{entry.invoice}
-                  </td>
-                  <td className="px-4 py-2">
-                    <Pill color={TYPE_COLORS[entry.type] || "var(--text-3)"}>
-                      {entry.type}
-                    </Pill>
-                  </td>
-                  <td className="px-4 py-2" style={{ color: "var(--text-1)" }}>
-                    {entry.name}
-                  </td>
-                  <td
-                    className="px-4 py-2 text-right font-semibold tabular-nums"
-                    style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
-                  >
-                    {fmtAmt(entry.amount)}
-                  </td>
-                  <td className="px-4 py-2 text-right">
-                    {/* Per-voucher Run dropdown — Addendum E.
-                        Read-only ledger so options lean analytical
-                        + audit, not voucher-mutation. */}
-                    <RunDropdown
-                      entityName={`#${entry.invoice}`}
-                      triggerLabel="Ask"
-                      options={[
-                        {
-                          icon: MessageSquare,
-                          label: "Explain this voucher",
-                          sub: "Why was it posted · what's matched · anything unusual",
-                          onClick: () =>
-                            askRiko(
-                              `Tell me about voucher ${entry.invoice} — ${entry.type} for ${entry.name}, amount ${fmtAmt(entry.amount)}`,
-                            ),
-                        },
-                        {
-                          icon: Eye,
-                          label: "Find matching invoice / PO",
-                          sub: "Three-way match against PO + receipt",
-                          onClick: () =>
-                            askRiko(
-                              `Find matching invoice and PO for voucher ${entry.invoice}`,
-                            ),
-                        },
-                        {
-                          icon: Flag,
-                          label: "Flag as unusual",
-                          sub: "Mark for anomaly review",
-                          onClick: () =>
-                            askRiko(
-                              `Flag voucher ${entry.invoice} for anomaly review`,
-                            ),
-                        },
-                        {
-                          icon: Workflow,
-                          label: "Run voucher anomaly scan",
-                          sub: "Heavy · sweep last 7 days · find similar",
-                          onClick: () =>
-                            askRiko("Scan vouchers for anomalies last 7 days"),
-                        },
-                      ]}
-                    />
-                  </td>
-                </tr>
-              ))
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* ── Mobile cards ── */}
-      <div className="sm:hidden space-y-2">
-        {grouped.map(([date, entries]) => (
-          <div key={date}>
-            <p
-              className="text-[10px] uppercase tracking-wider font-semibold px-1 py-1.5"
-              style={{ color: "var(--text-4)" }}
+          {/* All-time per-type totals — get_voucher_types_data. */}
+          {data.lifetime.length > 0 && (
+            <div
+              className="rounded-md overflow-hidden"
+              style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
             >
-              {date}
-            </p>
-            {entries.map((entry, idx) => (
-              <div
-                key={`${entry.invoice}-m-${idx}`}
-                className="flex items-center gap-3 rounded-lg px-3 py-2.5 mb-1"
-                style={{
-                  background: "var(--bg-surface)",
-                  border: "1px solid var(--border)",
-                }}
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <Pill color={TYPE_COLORS[entry.type] || "var(--text-3)"}>
-                      {entry.type}
-                    </Pill>
-                    <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
-                      #{entry.invoice}
-                    </span>
-                  </div>
-                  <p className="text-xs truncate" style={{ color: "var(--text-1)" }}>
-                    {entry.name}
-                  </p>
-                </div>
-                <span
-                  className="text-sm font-bold tabular-nums flex-shrink-0"
-                  style={{ color: "var(--text-1)" }}
-                >
-                  {fmtAmt(entry.amount)}
-                </span>
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
+              <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
+                All-time voucher totals by type
+              </p>
+              <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
+                get_voucher_types_data · full history on the books
+              </p>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr style={{ background: "var(--bg-secondary)" }}>
+                    <th className="px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Voucher type</th>
+                    <th className="px-4 py-2 text-right font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Total amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.lifetime.map((l, idx) => (
+                    <tr key={l.type} style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
+                      <td className="px-4 py-2" style={{ color: "var(--text-1)" }}>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span style={{ width: 6, height: 6, borderRadius: 999, background: TYPE_COLORS[l.type] ?? "var(--text-4)" }} />
+                          {l.type}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>
+                        {inr(l.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
     </motion.div>
+  );
+}
+
+function StateCard({ icon, title, body, action }: { icon: React.ReactNode; title: string; body: string; action?: React.ReactNode }) {
+  return (
+    <div className="mb-4 rounded-lg p-4 flex items-start gap-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <span className="flex-shrink-0 mt-0.5">{icon}</span>
+      <div className="flex-1 min-w-0">
+        <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>{title}</p>
+        <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
+      </div>
+      {action}
+    </div>
   );
 }

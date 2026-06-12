@@ -60,6 +60,10 @@ const RPC_ALLOWLIST = new Set([
   "get_product_sales_metrics",
   "get_monthly_revenue_breakdown",
   "get_credit_note_total",
+  // Day Book screen (live)
+  "get_distinct_voucher_types",
+  "get_voucher_types_data",
+  "get_voucher_total_amount",
 ]);
 
 async function proxy(

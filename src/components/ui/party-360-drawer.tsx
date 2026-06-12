@@ -23,7 +23,6 @@ import {
   UserRound,
 } from "lucide-react";
 import {
-  DAYBOOK,
   RECEIVABLES,
   getPartyContact,
   getReminderSettings,
@@ -75,23 +74,14 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
     [partyName]
   );
 
-  const partyTransactions = useMemo(() => {
-    if (!partyName) return [];
-    const matches = DAYBOOK.filter((e) =>
-      e.name.toLowerCase().includes(partyName.toLowerCase())
-    );
-    if (matches.length >= 3) return matches.slice(0, 10);
-    /* Fallback: synthesize mock rows so the drawer always looks filled */
-    const mock = [
-      { date: "12 Apr 2026", invoice: 9912, type: "Sales", name: partyName, amount: 184500 },
-      { date: "04 Apr 2026", invoice: 9878, type: "Receipt", name: partyName, amount: 125000 },
-      { date: "28 Mar 2026", invoice: 9844, type: "Sales", name: partyName, amount: 98400 },
-      { date: "21 Mar 2026", invoice: 9812, type: "Sales", name: partyName, amount: 145600 },
-      { date: "14 Mar 2026", invoice: 9798, type: "Receipt", name: partyName, amount: 85200 },
-      { date: "07 Mar 2026", invoice: 9761, type: "Sales", name: partyName, amount: 132400 },
-    ];
-    return [...matches, ...mock].slice(0, 10);
-  }, [partyName]);
+  /* Voucher trail: the DAYBOOK mock (and its synthesized-row fallback)
+     was deleted with the Day Book live conversion. A per-party voucher
+     list needs the same missing get_daybook_vouchers RPC — until that
+     exists the drawer shows an honest empty trail, never invented rows. */
+  const partyTransactions = useMemo(
+    () => [] as { date: string; invoice: number; type: string; name: string; amount: number }[],
+    [],
+  );
 
   const totalRevenue = useMemo(
     () =>
