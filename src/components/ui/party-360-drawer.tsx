@@ -33,12 +33,24 @@ import {
   type ReminderTone,
   type ReminderStatus,
 } from "@/lib/data";
+import {
+  getPartyBills,
+  fetchPartyMonthlySales,
+  type BillRow,
+  type PartyMonthlyRow,
+} from "@/lib/outstanding-live";
 import { MessageTemplateModal } from "./message-template-modal";
 
 interface Party360DrawerProps {
   open: boolean;
   onClose: () => void;
   partyName: string;
+  /** Live company id — when set, every tab reads the books (bills from
+   *  get_billwise_receivables, history from get_party_sales_by_month);
+   *  undefined/null keeps the original mock behaviour (Vercel). */
+  cid?: number | null;
+  /** The party's live ledger row from the screen (net outstanding). */
+  liveRow?: { amount: number; days: number; bills: number } | null;
 }
 
 type Tab = "overview" | "transactions" | "history";
@@ -53,8 +65,9 @@ function formatINR(v: number): string {
   return `${sign}\u20B9${(abs / 1e7).toFixed(2)}Cr`;
 }
 
-export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps) {
+export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party360DrawerProps) {
   const [tab, setTab] = useState<Tab>("overview");
+  const isLive = typeof cid === "number";
 
   /* Reset tab when drawer closes */
   useEffect(() => {
@@ -63,6 +76,42 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
       return () => clearTimeout(id);
     }
   }, [open]);
+
+  /* ── LIVE party data ──────────────────────────────────────────────
+     Bills come from the billwise rows the screen already swept
+     (get_billwise_receivables, kept per party — no refetch); the
+     sales history is fetched per party from get_party_sales_by_month
+     when the drawer opens. Mock mode (cid unset) keeps the original
+     demo behaviour. */
+  const liveBills: BillRow[] = useMemo(
+    () => (isLive && open ? getPartyBills(cid as number, partyName) : []),
+    [isLive, open, cid, partyName],
+  );
+  const [monthly, setMonthly] = useState<PartyMonthlyRow[] | null>(null);
+  useEffect(() => {
+    if (!open || !isLive) {
+      setMonthly(null);
+      return;
+    }
+    let mounted = true;
+    fetchPartyMonthlySales(cid as number, partyName).then((rows) => {
+      if (mounted) setMonthly(rows);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [open, isLive, cid, partyName]);
+
+  const nnum = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+  /** Σ of the fn's monthly rows — display aggregation, labeled in-UI. */
+  const lifetimeSales = monthly ? monthly.reduce((s, r) => s + nnum(r.sales_amount), 0) : null;
+  const firstMonth = monthly && monthly.length > 0 ? monthly[0] : null;
+  const lastMonth = monthly && monthly.length > 0 ? monthly[monthly.length - 1] : null;
+  const lifetimeInvoices = monthly ? monthly.reduce((s, r) => s + nnum(r.invoice_count), 0) : null;
+  const lastBillDate = liveBills.reduce<string | null>(
+    (mx, b) => (b.invoice_date && (!mx || b.invoice_date > mx) ? b.invoice_date : mx),
+    null,
+  );
 
   /* Derive party data */
   const receivableRow = useMemo(
@@ -91,7 +140,7 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
     [partyTransactions]
   );
 
-  const outstanding = receivableRow?.amount ?? 0;
+  const outstanding = isLive ? (liveRow?.amount ?? 0) : (receivableRow?.amount ?? 0);
   const avgDaysToPay = receivableRow ? Math.min(Math.max(Math.round(receivableRow.days / 10), 18), 72) : 42;
   const lastTransaction = partyTransactions[0]?.date ?? "—";
   const onTimePct = receivableRow && receivableRow.days > 365 ? 58 : 78;
@@ -188,7 +237,7 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
               {(
                 [
                   { id: "overview", label: "Overview" },
-                  { id: "transactions", label: "Transactions" },
+                  { id: "transactions", label: isLive ? "Bills" : "Transactions" },
                   { id: "history", label: "History" },
                 ] as { id: Tab; label: string }[]
               ).map((t) => {
@@ -222,12 +271,21 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
             <div className="flex-1 overflow-y-auto">
               {tab === "overview" && (
                 <div className="p-5 flex flex-col gap-4">
-                  {/* Summary grid */}
+                  {/* Summary grid \u2014 live values are fn outputs:
+                      lifetime sales = \u03A3 get_party_sales_by_month rows;
+                      avg days to pay has NO working fn on this dataset
+                      (get_party_average_payment_days returns 0 rows) \u2192 "\u2014". */}
                   <div className="grid grid-cols-2 gap-2">
                     <SummaryTile
                       icon={<TrendingUp size={13} />}
-                      label="Total revenue"
-                      value={formatINR(totalRevenue || 1240000)}
+                      label={isLive ? "Lifetime sales (fn \u03A3)" : "Total revenue"}
+                      value={
+                        isLive
+                          ? lifetimeSales !== null
+                            ? formatINR(lifetimeSales)
+                            : "\u2026"
+                          : formatINR(totalRevenue || 1240000)
+                      }
                       color="var(--green)"
                     />
                     <SummaryTile
@@ -239,16 +297,22 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
                     <SummaryTile
                       icon={<Clock size={13} />}
                       label="Avg days to pay"
-                      value={`${avgDaysToPay}d`}
+                      value={isLive ? "\u2014" : `${avgDaysToPay}d`}
                       color="var(--yellow)"
                     />
                     <SummaryTile
                       icon={<CalendarDays size={13} />}
-                      label="Last transaction"
-                      value={lastTransaction}
+                      label={isLive ? "Last bill date" : "Last transaction"}
+                      value={isLive ? (lastBillDate ?? "\u2014") : lastTransaction}
                       color="var(--blue)"
                     />
                   </div>
+                  {isLive && (
+                    <p className="text-[9.5px] -mt-2" style={{ color: "var(--text-4)" }}>
+                      Sources: get_party_sales_by_month + get_billwise_receivables. Avg days to
+                      pay has no working function on this dataset, so it shows a dash, never an estimate.
+                    </p>
+                  )}
 
                   {/* Contact info row (PRD §Priority 3) */}
                   <ContactInfoRow partyName={partyName} />
@@ -263,57 +327,183 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
                   {/* Reminder history timeline (last 4 + View all) */}
                   <ReminderHistorySection partyName={partyName} />
 
-                  {/* Credit rating */}
-                  <div
-                    className="rounded-md p-4"
-                    style={{
-                      background: "var(--bg-secondary)",
-                      border: "1px solid var(--border)",
-                    }}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <ShieldCheck size={13} style={{ color: "var(--green)" }} />
-                        <p
-                          className="text-[10px] uppercase tracking-wider font-semibold"
-                          style={{ color: "var(--text-4)" }}
-                        >
-                          Credit rating
+                  {/* Live: monthly sales history mini-bars (fn rows).
+                      Mock: the demo credit-rating block. A real on-time
+                      score needs receipt-vs-due data no fn provides. */}
+                  {isLive ? (
+                    monthly && monthly.length > 0 ? (
+                      <div
+                        className="rounded-md p-4"
+                        style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+                      >
+                        <p className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
+                          Sales by month · get_party_sales_by_month
+                        </p>
+                        <div className="flex items-end gap-1 h-16">
+                          {monthly.slice(-18).map((m) => {
+                            const max = Math.max(1, ...monthly.slice(-18).map((x) => nnum(x.sales_amount)));
+                            return (
+                              <div
+                                key={m.month_year}
+                                className="flex-1 rounded-t"
+                                title={`${m.month_year}: ${formatINR(nnum(m.sales_amount))} · ${m.invoice_count} invoice${m.invoice_count === 1 ? "" : "s"}`}
+                                style={{
+                                  height: `${Math.max(4, (nnum(m.sales_amount) / max) * 100)}%`,
+                                  background: "var(--green)",
+                                  opacity: 0.8,
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                        <p className="text-[9.5px] mt-1.5" style={{ color: "var(--text-4)" }}>
+                          {monthly[Math.max(0, monthly.length - 18)].month_year} → {lastMonth?.month_year} · {lifetimeInvoices} invoices lifetime
                         </p>
                       </div>
-                      <span
-                        className="text-xs font-bold tabular-nums"
-                        style={{ color: onTimePct > 70 ? "var(--green)" : "var(--yellow)" }}
-                      >
-                        {onTimePct}%
-                      </span>
-                    </div>
-                    <p
-                      className="text-xs mb-2"
-                      style={{ color: "var(--text-2)" }}
-                    >
-                      Pays on time {onTimePct}% of the time
-                    </p>
+                    ) : (
+                      <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                        {monthly === null ? "Reading sales history…" : "No sales history on the books for this party."}
+                      </p>
+                    )
+                  ) : (
                     <div
-                      className="h-2 rounded-full overflow-hidden"
-                      style={{ background: "color-mix(in srgb, var(--text-3) 15%, transparent)" }}
+                      className="rounded-md p-4"
+                      style={{
+                        background: "var(--bg-secondary)",
+                        border: "1px solid var(--border)",
+                      }}
                     >
-                      <motion.div
-                        initial={{ width: 0 }}
-                        whileInView={{ width: `${onTimePct}%` }}
-                        viewport={{ once: true }}
-                        transition={{ duration: 0.8, ease: "easeOut" }}
-                        className="h-full rounded-full"
-                        style={{
-                          background: onTimePct > 70 ? "var(--green)" : "var(--yellow)",
-                        }}
-                      />
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-1.5">
+                          <ShieldCheck size={13} style={{ color: "var(--green)" }} />
+                          <p
+                            className="text-[10px] uppercase tracking-wider font-semibold"
+                            style={{ color: "var(--text-4)" }}
+                          >
+                            Credit rating
+                          </p>
+                        </div>
+                        <span
+                          className="text-xs font-bold tabular-nums"
+                          style={{ color: onTimePct > 70 ? "var(--green)" : "var(--yellow)" }}
+                        >
+                          {onTimePct}%
+                        </span>
+                      </div>
+                      <p
+                        className="text-xs mb-2"
+                        style={{ color: "var(--text-2)" }}
+                      >
+                        Pays on time {onTimePct}% of the time
+                      </p>
+                      <div
+                        className="h-2 rounded-full overflow-hidden"
+                        style={{ background: "color-mix(in srgb, var(--text-3) 15%, transparent)" }}
+                      >
+                        <motion.div
+                          initial={{ width: 0 }}
+                          whileInView={{ width: `${onTimePct}%` }}
+                          viewport={{ once: true }}
+                          transition={{ duration: 0.8, ease: "easeOut" }}
+                          className="h-full rounded-full"
+                          style={{
+                            background: onTimePct > 70 ? "var(--green)" : "var(--yellow)",
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
-              {tab === "transactions" && (
+              {tab === "transactions" && isLive && (
+                <div className="p-5">
+                  {/* Open bills — get_billwise_receivables rows for this
+                      party (the rikoai.in Bills tab). Status derives from
+                      the fn's own adjusted_amount column. */}
+                  <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+                    {liveBills.length} open bill{liveBills.length === 1 ? "" : "s"} · get_billwise_receivables
+                  </p>
+                  <p className="text-[9.5px] mb-3" style={{ color: "var(--text-4)" }}>
+                    Open receivable bills only. The full Dr/Cr ledger statement (sales, receipts,
+                    credit notes in one trail) needs the voucher_ledger_entries RPC — flagged, not improvised.
+                  </p>
+                  {liveBills.length === 0 ? (
+                    <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                      No open bills on the books for this party.
+                    </p>
+                  ) : (
+                    <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr style={{ background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)" }}>
+                            {["Bill", "Date", "Amount", "Due", "Status", "Open", "Overdue"].map((h) => (
+                              <th
+                                key={h}
+                                className={`px-2 py-2 text-[9px] font-semibold uppercase tracking-wider ${["Amount", "Open", "Overdue"].includes(h) ? "text-right" : "text-left"}`}
+                                style={{ color: "var(--text-4)" }}
+                              >
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[...liveBills]
+                            .sort((a, b) => (b.invoice_date ?? "").localeCompare(a.invoice_date ?? ""))
+                            .slice(0, 50)
+                            .map((b, i) => {
+                              const adjusted = Number(b.adjusted_amount) || 0;
+                              const partPaid = adjusted > 0;
+                              return (
+                                <tr key={`${b.invoice_number}-${b.bill_name}-${i}`} style={{ borderTop: i > 0 ? "1px solid var(--border)" : "none" }}>
+                                  <td className="px-2 py-1.5 text-[10.5px]" style={{ color: "var(--text-1)" }}>
+                                    {b.invoice_number || b.bill_name || "—"}
+                                  </td>
+                                  <td className="px-2 py-1.5 text-[10px] tabular-nums" style={{ color: "var(--text-3)" }}>
+                                    {b.invoice_date ?? "—"}
+                                  </td>
+                                  <td className="px-2 py-1.5 text-[10.5px] text-right tabular-nums" style={{ color: "var(--text-2)" }}>
+                                    {b.bill_amount != null ? formatINR(Number(b.bill_amount)) : "—"}
+                                  </td>
+                                  <td className="px-2 py-1.5 text-[10px] tabular-nums" style={{ color: "var(--text-3)" }}>
+                                    {b.due_date ?? "—"}
+                                  </td>
+                                  <td className="px-2 py-1.5">
+                                    <span
+                                      className="text-[8.5px] font-bold uppercase px-1.5 py-0.5 rounded-full"
+                                      style={{
+                                        background: partPaid
+                                          ? "color-mix(in srgb, var(--yellow) 15%, transparent)"
+                                          : "color-mix(in srgb, var(--red) 12%, transparent)",
+                                        color: partPaid ? "var(--yellow)" : "var(--red)",
+                                      }}
+                                    >
+                                      {partPaid ? "Part-paid" : "Unpaid"}
+                                    </span>
+                                  </td>
+                                  <td className="px-2 py-1.5 text-[10.5px] text-right font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>
+                                    {formatINR(Number(b.outstanding_amount) || 0)}
+                                  </td>
+                                  <td className="px-2 py-1.5 text-[10px] text-right tabular-nums" style={{ color: Number(b.days_overdue) > 0 ? "var(--red)" : "var(--text-3)" }}>
+                                    {Number(b.days_overdue) > 0 ? `${b.days_overdue}d` : "current"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </tbody>
+                      </table>
+                      {liveBills.length > 50 && (
+                        <p className="px-2 py-1.5 text-[9.5px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
+                          Showing 50 of {liveBills.length} bills, newest first.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === "transactions" && !isLive && (
                 <div className="p-5">
                   <p
                     className="text-[10px] uppercase tracking-wider font-semibold mb-3"
@@ -398,7 +588,46 @@ export function Party360Drawer({ open, onClose, partyName }: Party360DrawerProps
                 </div>
               )}
 
-              {tab === "history" && (
+              {tab === "history" && isLive && (
+                <div className="p-5 flex flex-col gap-4">
+                  {/* Relationship — every value from get_party_sales_by_month
+                      rows (first/last active month, fn Σ, invoice count). */}
+                  <div
+                    className="rounded-md p-4"
+                    style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+                  >
+                    <p className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
+                      Relationship · get_party_sales_by_month
+                    </p>
+                    {monthly === null ? (
+                      <p className="text-[11px]" style={{ color: "var(--text-4)" }}>Reading sales history…</p>
+                    ) : monthly.length === 0 ? (
+                      <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                        No sales history on the books — this party may be payables-side or opening-balance only.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        <HistoryRow label="First invoice month" value={firstMonth?.month_year ?? "—"} icon={<CalendarDays size={12} />} />
+                        <HistoryRow label="Latest invoice month" value={lastMonth?.month_year ?? "—"} icon={<Clock size={12} />} />
+                        <HistoryRow
+                          label="Lifetime sales (fn Σ)"
+                          value={lifetimeSales !== null ? formatINR(lifetimeSales) : "—"}
+                          icon={<TrendingUp size={12} />}
+                          highlight
+                        />
+                        <HistoryRow label="Invoices lifetime" value={String(lifetimeInvoices ?? "—")} icon={<Activity size={12} />} />
+                        <HistoryRow label="Active months" value={String(monthly.length)} icon={<CalendarDays size={12} />} />
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[9.5px]" style={{ color: "var(--text-4)" }}>
+                    Reminder history lives on the Overview tab (real follow-up log). Milestone
+                    timelines need receipt-level data no function provides yet.
+                  </p>
+                </div>
+              )}
+
+              {tab === "history" && !isLive && (
                 <div className="p-5 flex flex-col gap-4">
                   <div
                     className="rounded-md p-4"

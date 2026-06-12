@@ -56,13 +56,18 @@ interface LedgerPartyRow {
   email?: string | null;
   gstin?: string | null;
 }
-interface BillRow {
+export interface BillRow {
   party_name: string;
   days_overdue: number;
   outstanding_amount: number;
   invoice_number?: string | null;
   bill_name?: string | null;
   due_date?: string | null;
+  /** Full bill value + what's been adjusted against it (fn columns —
+   *  status Unpaid/Part-paid derives from adjusted_amount > 0). */
+  invoice_date?: string | null;
+  bill_amount?: number | null;
+  adjusted_amount?: number | null;
 }
 
 /** The oldest open bill backing a party's ageing — the audit record an
@@ -434,8 +439,17 @@ const MAX_PAGES = 5;
 
 type BillAgg = { maxDays: number; count: number; oldestBill?: BillEvidence };
 
+/** Per-party OPEN bill rows kept from the billwise sweep — powers the
+ *  Party 360 Bills tab (the rikoai.in drill-in) without a refetch. */
+const receivableBillRows = new Map<number, Map<string, BillRow[]>>();
+
+export function getPartyBills(cid: number, party: string): BillRow[] {
+  return receivableBillRows.get(cid)?.get(party) ?? [];
+}
+
 async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, BillAgg>> {
   const agg = new Map<string, BillAgg>();
+  const byParty = fn === "get_billwise_receivables" ? new Map<string, BillRow[]>() : null;
   for (let page = 0; page < MAX_PAGES; page++) {
     const rows = await rpc<BillRow>(fn, {
       p_company_id: cid,
@@ -445,6 +459,11 @@ async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, BillAg
     });
     for (const b of rows) {
       const k = b.party_name ?? "";
+      if (byParty) {
+        const list = byParty.get(k) ?? [];
+        list.push(b);
+        byParty.set(k, list);
+      }
       const cur = agg.get(k) ?? { maxDays: 0, count: 0 };
       cur.count += 1;
       const days = Math.max(0, num(b.days_overdue));
@@ -462,7 +481,37 @@ async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, BillAg
     }
     if (rows.length < PAGE) break;
   }
+  if (byParty) receivableBillRows.set(cid, byParty);
   return agg;
+}
+
+/* ---------- per-party monthly sales (Party 360 relationship tab) ---------- */
+
+export interface PartyMonthlyRow {
+  month_year: string;
+  month_number: number;
+  year: number;
+  sales_amount: number;
+  invoice_count: number;
+}
+
+const partyMonthlyCache = new Map<string, PartyMonthlyRow[]>();
+
+/** get_party_sales_by_month over a wide fixed range (dates compared
+ *  inside the fn against invoice_date — the books decide what exists). */
+export async function fetchPartyMonthlySales(cid: number, party: string): Promise<PartyMonthlyRow[]> {
+  const key = `${cid}:${party}`;
+  const hit = partyMonthlyCache.get(key);
+  if (hit) return hit;
+  const rows = await rpc<PartyMonthlyRow>("get_party_sales_by_month", {
+    p_company_id: cid,
+    p_party_name: party,
+    p_start_date: "2018-04-01",
+    p_end_date: "2026-03-31",
+  }).catch(() => [] as PartyMonthlyRow[]);
+  const sorted = [...rows].sort((a, b) => a.year - b.year || a.month_number - b.month_number);
+  partyMonthlyCache.set(key, sorted);
+  return sorted;
 }
 
 const derivePriority = (days: number): "P1" | "P2" | "P3" =>

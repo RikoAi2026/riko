@@ -50,6 +50,13 @@ const RPC_ALLOWLIST = new Set([
   "get_stock_items_paginated",
   "get_inventory_forecasting_data",
   "get_stock_in_hand_balances",
+  // Item drill-in sheet (rikoai parity)
+  "get_item_overview",
+  "get_item_transactions",
+  "get_item_top_parties",
+  "get_item_monthly_movement",
+  // Party 360 drawer (relationship history)
+  "get_party_sales_by_month",
   // Sales screen (live)
   "get_monthly_sales_breakdown",
   "get_sales_total",

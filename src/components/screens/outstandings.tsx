@@ -49,6 +49,7 @@ import {
   getPartyReminderHistory,
 } from "@/lib/data";
 import { useOutstandingData, logLiveFollowup, type CollectionInsight } from "@/lib/outstanding-live";
+import { useLiveCompany } from "@/lib/live-data";
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -757,6 +758,7 @@ export default function OutstandingsScreen() {
       payableBuckets,
     },
   } = useOutstandingData();
+  const liveCid = useLiveCompany();
   const [activeTab, setActiveTab] = useState<"receivables" | "payables">("receivables");
   // Density was a Compact/Regular/Relaxed toggle in the toolbar. Removed
   // after the View toggle (Detailed/Ageing) covered the meaningful axis;
@@ -1937,6 +1939,15 @@ export default function OutstandingsScreen() {
               open={partyDrawer !== null}
               onClose={() => setPartyDrawer(null)}
               partyName={partyDrawer ?? ""}
+              cid={arApLive ? liveCid : null}
+              liveRow={
+                arApLive && partyDrawer
+                  ? (() => {
+                      const r = RECEIVABLES.find((x) => x.name === partyDrawer);
+                      return r ? { amount: r.amount, days: r.days, bills: r.bills ?? 0 } : null;
+                    })()
+                  : null
+              }
             />
 
             {/* Auto-reminder catch-up modal — fires when user clicks the
