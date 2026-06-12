@@ -2028,27 +2028,32 @@ export default function OutstandingsScreen() {
               </div>
             </motion.div>
 
-            {/* Warning Note */}
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.3 }}
-              transition={{ duration: 0.4 }}
-              className="rounded-md px-4 py-3 text-xs leading-relaxed"
-              style={{
-                background:
-                  "color-mix(in srgb, var(--red) 10%, transparent)",
-                border:
-                  "1px solid color-mix(in srgb, var(--red) 20%, transparent)",
-                color: "var(--red)",
-              }}
-            >
-              <span className="font-bold">Contra-Settlement Warning:</span>{" "}
-              Multiple entries for Nykaa E-Retail appear across different ledgers.
-              Verify if contra-settlement has been applied. Outstanding may be
-              overstated by {"\u20B9"}{fL(306667 + 292810)}L if inter-ledger netting
-              is missing.
-            </motion.div>
+            {/* Warning Note \u2014 mock-only walkthrough artifact (the figure is
+                the two sample Nykaa ledgers). Hidden in live mode: the live
+                ledger has no duplicate-party split, so the claim would be
+                fabricated against real books. */}
+            {!arApLive && (
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.3 }}
+                transition={{ duration: 0.4 }}
+                className="rounded-md px-4 py-3 text-xs leading-relaxed"
+                style={{
+                  background:
+                    "color-mix(in srgb, var(--red) 10%, transparent)",
+                  border:
+                    "1px solid color-mix(in srgb, var(--red) 20%, transparent)",
+                  color: "var(--red)",
+                }}
+              >
+                <span className="font-bold">Contra-Settlement Warning:</span>{" "}
+                Multiple entries for Nykaa E-Retail appear across different ledgers.
+                Verify if contra-settlement has been applied. Outstanding may be
+                overstated by {"\u20B9"}{fL(306667 + 292810)}L if inter-ledger netting
+                is missing.
+              </motion.div>
+            )}
           </>
         ) : (
           <>
