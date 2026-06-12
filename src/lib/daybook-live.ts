@@ -32,10 +32,13 @@
    - get_daily_sales_total(p_company_id, p_date) → day-wise Sales
        pulse for the anchor month (raw scalar per day).
    REMAINING GAP (still flagged in-UI): no list function for
-   Receipt / Payment / Journal / Contra vouchers and nothing exposes
-   per-voucher debit/credit legs from voucher_ledger_entries — that
-   slice still needs a get_daybook_vouchers RPC; the per-voucher
-   Dr==Cr consistency check stays blocked.
+   Receipt / Payment / Journal / Contra vouchers. Their debit/credit
+   legs DO exist in voucher_ledger_entries — one row per ledger line
+   (ledger_name, group_name, debit, credit, tax fields) keyed to the
+   voucher by tally_id, with the account groups following the voucher
+   type's structure — but no curated function reads that table. The
+   needed get_daybook_vouchers RPC = vouchers joined to their ledger
+   lines; it also unlocks the per-voucher Dr==Cr consistency check.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";

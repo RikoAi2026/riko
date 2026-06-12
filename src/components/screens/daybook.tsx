@@ -333,12 +333,15 @@ export function DaybookScreen() {
                 Money &amp; journal vouchers not listed — backend gap
               </p>
               <p className="text-[10.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
-                Sales and Purchase vouchers above come from real list functions. No function
-                lists Receipt / Payment / Journal / Contra vouchers individually, and nothing
-                exposes per-voucher debit/credit legs from voucher_ledger_entries — those types
-                show window totals only. Completing the day book needs a{" "}
+                Sales and Purchase vouchers above come from real list functions. The debit/credit
+                legs for every voucher DO exist in voucher_ledger_entries — one line per ledger,
+                each tagged with the account group the voucher type assigns (a Receipt debits a
+                Bank Accounts ledger and credits a Sundry Debtors ledger; a Sales voucher credits
+                Sales Accounts and Duties &amp; Taxes) — but no curated function reads that table
+                yet, so Receipt / Payment / Journal / Contra show window totals only. A{" "}
                 <code className="text-[10px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
-                RPC; the per-voucher Dr=Cr consistency check stays blocked until then.
+                RPC returning each voucher with its ledger lines (ledger_name, group_name, debit,
+                credit) completes this table and unlocks the per-voucher Dr = Cr check.
               </p>
             </div>
           </div>
