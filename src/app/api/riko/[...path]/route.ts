@@ -114,6 +114,45 @@ async function proxy(
   // Monthly MIS Pack for AI management commentary. Read-only AWS-native
   // model call; no DB writes.
   const isBedrockChat = method === "POST" && joined === "chat/bedrock-chat";
+
+  /* STANDALONE OCR pipeline (riko-ocr-dev stack) — entirely separate
+     infra from the fleet. Forwards to its own Function URL with its own
+     dev key; absent env vars → 503 like everything else (Vercel stays
+     the pure mock). Only the three documented routes pass. */
+  const ocrBase = process.env.RIKO_OCR_API_BASE;
+  const ocrKey = process.env.RIKO_OCR_DEV_KEY;
+  const isOcr =
+    joined.startsWith("ocr/") &&
+    ((method === "POST" && ["ocr/presign", "ocr/confirm"].includes(joined)) ||
+      (method === "GET" && joined === "ocr/status"));
+  if (isOcr) {
+    if (!ocrBase || !ocrKey) {
+      return NextResponse.json(
+        { live: false, error: "OCR pipeline not configured (RIKO_OCR_API_BASE / RIKO_OCR_DEV_KEY unset)" },
+        { status: 503 },
+      );
+    }
+    const ocrUrl = `${ocrBase.replace(/\/$/, "")}/${joined.slice("ocr/".length)}${req.nextUrl.search}`;
+    const ocrInit: RequestInit = {
+      method,
+      headers: { "x-ocr-dev-key": ocrKey, "content-type": "application/json" },
+      cache: "no-store",
+    };
+    if (method === "POST") ocrInit.body = await req.text();
+    try {
+      const upstream = await fetch(ocrUrl, ocrInit);
+      return new NextResponse(await upstream.text(), {
+        status: upstream.status,
+        headers: { "content-type": "application/json" },
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: `OCR upstream unreachable: ${err instanceof Error ? err.message : "unknown"}` },
+        { status: 502 },
+      );
+    }
+  }
+
   if (!isFinanceGet && !isAllowedRpc && !isBedrockChat) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
   }
