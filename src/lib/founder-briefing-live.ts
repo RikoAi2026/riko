@@ -136,6 +136,23 @@ export function getLiveBriefing(jobId: string): LiveBriefing | undefined {
 export const num = (v: unknown): number =>
   typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0;
 
+/** First value of an rpc result that may be a RAW SCALAR set or a
+ *  single-OUT row object. The gateway returns single-OUT fns (e.g.
+ *  get_credit_note_total, get_voucher_total_amount) as raw values —
+ *  `data: [265189.01]` — and multi-OUT fns as row objects. Object.values
+ *  on a raw number is [] (a silent-zero bug class), so scalar fns must
+ *  go through this helper. Returns null when the fn gave nothing, so
+ *  callers can show NA instead of a fake 0. */
+export const scalarOf = (rows: unknown[]): number | null => {
+  if (!rows.length || rows[0] === null || rows[0] === undefined) return null;
+  const v = rows[0];
+  if (typeof v === "object") {
+    const first = Object.values(v as Record<string, unknown>)[0];
+    return first === null || first === undefined ? null : num(first);
+  }
+  return num(v);
+};
+
 export const iso = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 

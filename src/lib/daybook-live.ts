@@ -37,15 +37,13 @@ import {
   addDays,
   parseMonthLabel,
   resolveLiveCompany,
+  scalarOf,
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
 
 interface MonthlyRow {
   month_label: string;
   total_sales: number;
-}
-interface TypeRow {
-  voucher_type_name: string;
 }
 interface TypeAmountRow {
   voucher_type_name: string;
@@ -113,7 +111,8 @@ async function fetchLiveDaybook(force = false): Promise<void> {
     };
 
     const [types, lifetime] = await Promise.all([
-      rpc<TypeRow>("get_distinct_voucher_types", { p_company_id: cid }),
+      // SETOF text — the gateway returns raw strings, not row objects.
+      rpc<string>("get_distinct_voucher_types", { p_company_id: cid }),
       rpc<TypeAmountRow>("get_voucher_types_data", { p_company_id: cid }).catch(
         () => [] as TypeAmountRow[],
       ),
@@ -122,7 +121,7 @@ async function fetchLiveDaybook(force = false): Promise<void> {
     cache.set(cid, {
       anchorLabel: latest.p.pretty,
       ranges,
-      types: types.map((t) => t.voucher_type_name).filter(Boolean),
+      types: types.filter((t): t is string => typeof t === "string" && t.length > 0),
       lifetime: lifetime
         .map((l) => ({ type: l.voucher_type_name, amount: num(l.amount) }))
         .sort((a, b) => b.amount - a.amount),
@@ -150,14 +149,14 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
     const rows = await Promise.all(
       d.types.map(async (type) => {
         try {
-          const res = await rpc<{ [k: string]: number }>("get_voucher_total_amount", {
+          // Single-OUT fn — the gateway returns a RAW numeric, not a row.
+          const res = await rpc<unknown>("get_voucher_total_amount", {
             p_company_id: cid,
             p_voucher_type: type,
             p_start_date: r.from,
             p_end_date: r.to,
           });
-          const v = res[0] ? num(Object.values(res[0])[0] as number) : 0;
-          return { type, amount: v };
+          return { type, amount: scalarOf(res) ?? 0 };
         } catch {
           return { type, amount: 0 };
         }

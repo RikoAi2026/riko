@@ -55,6 +55,7 @@ import {
   addDays,
   parseMonthLabel,
   resolveLiveCompany,
+  scalarOf,
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
 
@@ -111,9 +112,9 @@ interface RevBreakdownRow {
   new_customers: number;
   existing_customers: number;
 }
-interface ScalarRow {
-  [k: string]: number;
-}
+/* Single-OUT fns (get_total_customers, get_average_customer_value,
+   get_credit_note_total) come back from the gateway as RAW scalars —
+   data: [13240] — parsed via scalarOf, never Object.values. */
 
 /* ---------- screen shape ---------- */
 
@@ -201,11 +202,11 @@ async function fetchLiveSales(force = false): Promise<void> {
         safe(rpc<PartyWiseRow>("get_party_wise_sales", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<TopCustomerRow>("get_top_customers_by_sales", { p_company_id: cid, p_limit: 20, p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<CustomerMetricRow>("get_customer_sales_metrics", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo, p_limit: 20 })),
-        safe(rpc<ScalarRow>("get_total_customers", { p_company_id: cid })),
-        safe(rpc<ScalarRow>("get_average_customer_value", { p_company_id: cid })),
+        safe(rpc<unknown>("get_total_customers", { p_company_id: cid })),
+        safe(rpc<unknown>("get_average_customer_value", { p_company_id: cid })),
         safe(rpc<ProductMetricRow>("get_product_sales_metrics", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo, p_limit: 25 })),
         safe(rpc<RevBreakdownRow>("get_monthly_revenue_breakdown", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
-        safe(rpc<ScalarRow>("get_credit_note_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<unknown>("get_credit_note_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
       ]);
 
     if (!monthly.length && !partyWise.length) {
@@ -216,9 +217,9 @@ async function fetchLiveSales(force = false): Promise<void> {
 
     /* Credit-note total: prefer the dedicated fn; fall back to the
        per-party fn's credit column summed for display. */
-    const fnCredit = creditTotal[0] ? num(Object.values(creditTotal[0])[0] as number) : NaN;
+    const raw = scalarOf(creditTotal);
+    const fnCredit = raw !== null && raw !== 0 ? raw : null;
     const sumCredit = partyWise.reduce((s, p) => s + num(p.credit_note_amount), 0);
-    const useFn = Number.isFinite(fnCredit) && fnCredit !== 0;
 
     cache.set(cid, {
       windowFrom,
@@ -230,12 +231,12 @@ async function fetchLiveSales(force = false): Promise<void> {
       monthly,
       monthlyPrev,
       partyWise: [...partyWise].sort((a, b) => num(b.net_amount) - num(a.net_amount)),
-      creditNoteTotal: useFn ? fnCredit : sumCredit,
-      creditNoteSource: useFn ? "get_credit_note_total" : "sum(party_wise.credit_note_amount)",
+      creditNoteTotal: fnCredit ?? sumCredit,
+      creditNoteSource: fnCredit !== null ? "get_credit_note_total" : "sum(party_wise.credit_note_amount)",
       topCustomers,
       customerMetrics,
-      totalCustomers: totalCust[0] ? num(Object.values(totalCust[0])[0] as number) : null,
-      avgCustomerValue: avgCust[0] ? num(Object.values(avgCust[0])[0] as number) : null,
+      totalCustomers: scalarOf(totalCust),
+      avgCustomerValue: scalarOf(avgCust),
       products: [...products].sort((a, b) => num(b.revenue) - num(a.revenue)),
       revBreakdown,
     });
