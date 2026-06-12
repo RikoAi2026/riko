@@ -479,15 +479,35 @@ function patternPlan(question: string): Plan | null {
   return { tools: picked, conceptual: CONCEPT_RE.test(question), planner: "pattern" };
 }
 
-async function bedrockChat(message: string, maxTokens: number, model = "nova-2-lite"): Promise<string> {
-  const res = await fetch("/api/riko/chat/bedrock-chat", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model, message, context: {}, maxTokens }),
-  });
-  if (!res.ok) throw new Error(`bedrock-chat ${res.status}`);
-  const j = (await res.json()) as { response?: string };
-  return String(j.response ?? "");
+/* DeepSeek R1 everywhere (user call, 12 Jun): the MIS eval scored R1
+   highest with zero invented figures, so both the planner and the
+   synthesis turn run R1 first. Its on-demand quota is tight and
+   US-routed, so a throttle/error falls back to Nova 2 Lite rather
+   than dead-ending the answer — the trace records which one served. */
+const BRAIN_MODELS = ["deepseek-r1", "nova-2-lite"] as const;
+
+async function bedrockChat(
+  message: string,
+  maxTokens: number,
+): Promise<{ text: string; model: string }> {
+  let lastErr: unknown = null;
+  for (const model of BRAIN_MODELS) {
+    try {
+      const res = await fetch("/api/riko/chat/bedrock-chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model, message, context: {}, maxTokens }),
+      });
+      if (!res.ok) throw new Error(`bedrock-chat ${res.status}`);
+      const j = (await res.json()) as { response?: string };
+      const text = String(j.response ?? "").trim();
+      if (!text) throw new Error("empty response");
+      return { text, model };
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("bedrock-chat failed");
 }
 
 async function llmPlan(question: string): Promise<Plan> {
@@ -508,7 +528,7 @@ Named parties: if the question is about ONE specific customer/party (their sales
 
 Question: ${JSON.stringify(question)}`;
   try {
-    const raw = await bedrockChat(prompt, 400);
+    const { text: raw } = await bedrockChat(prompt, 400);
     const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];
     if (!jsonText) throw new Error("no JSON in plan");
     const parsed = JSON.parse(jsonText) as {
@@ -754,9 +774,12 @@ USER QUESTION: ${question}`;
   let answer = "";
   let synthMs = 0;
   let synthUsed = false;
+  let synthModel: string | undefined;
   try {
     const s0 = Date.now();
-    answer = await bedrockChat(synthesisPrompt, 1200);
+    const r = await bedrockChat(synthesisPrompt, 1200);
+    answer = r.text;
+    synthModel = r.model;
     synthMs = Date.now() - s0;
     synthUsed = true;
   } catch {
@@ -808,7 +831,7 @@ USER QUESTION: ${question}`;
       kbStatic: kb.static,
       kbCustomer: kb.customer,
       kbMs,
-      synthesis: { used: synthUsed, model: synthUsed ? "nova-2-lite" : undefined, ms: synthMs },
+      synthesis: { used: synthUsed, model: synthModel, ms: synthMs },
       validator: {
         provenanceCount: provenance.length,
         unprovenFigures: unproven,
