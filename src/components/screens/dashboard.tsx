@@ -63,6 +63,28 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           : "Live financials from the migrated books"}
       </p>
 
+      {/* Agent strip on TOP — same placement as every other screen.
+          Live mode derives proposals from the figures below
+          (buildLiveProposals in dashboard-live, every number cited);
+          mock mode keeps the sample AGENT_PROPOSALS feed. */}
+      {data && data.liveProposals.length > 0 ? (
+        <AgentInResidence
+          config={{
+            header: {
+              title: "Riko proposed — from the books",
+              subtitle: `${data.liveProposals.length} suggestions derived from the live figures on this page · every number names its function`,
+              icon: BarChart3,
+            },
+            proposalIds: [],
+            liveProposals: data.liveProposals,
+            procedureSlugs: ["cash-runway-scenarios", "monthly-mis"],
+            maxProposals: 4,
+          }}
+        />
+      ) : (
+        isLive === false && <AgentProposalsSection />
+      )}
+
       {isLive === false && (
         <StateCard
           icon={<Info size={14} style={{ color: "var(--text-3)" }} />}
@@ -255,27 +277,6 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             broken at source and flagged).
           </div>
         </>
-      )}
-
-      {/* Proposals — live mode derives them from the figures above
-          (buildLiveProposals in dashboard-live.ts, every number cited);
-          mock mode (no env) keeps the sample AGENT_PROPOSALS feed. */}
-      {data && data.liveProposals.length > 0 ? (
-        <AgentInResidence
-          config={{
-            header: {
-              title: "Riko proposed — from the books",
-              subtitle: `${data.liveProposals.length} suggestions derived from the live figures on this page · every number names its function`,
-              icon: BarChart3,
-            },
-            proposalIds: [],
-            liveProposals: data.liveProposals,
-            procedureSlugs: ["cash-runway-scenarios", "monthly-mis"],
-            maxProposals: 4,
-          }}
-        />
-      ) : (
-        isLive === false && <AgentProposalsSection />
       )}
     </motion.div>
   );
