@@ -57,6 +57,9 @@ const RPC_ALLOWLIST = new Set([
   "get_item_monthly_movement",
   // Party 360 drawer (relationship history)
   "get_party_sales_by_month",
+  // Sales drill chain: customer → ledger → voucher economics
+  "get_party_wise_sales_paginated",
+  "get_order_gross_profit",
   // Sales screen (live)
   "get_monthly_sales_breakdown",
   "get_sales_total",

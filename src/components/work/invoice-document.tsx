@@ -78,8 +78,9 @@ const inr2 = (n: number) =>
   "₹" +
   n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/* Number → Indian-system words (lakh/crore), for the invoice total. */
-function amountInWords(n: number): string {
+/* Number → Indian-system words (lakh/crore), for the invoice total.
+   Exported — the LIVE invoice sheet (sales drill chain) reuses it. */
+export function amountInWords(n: number): string {
   const rupees = Math.floor(n);
   const ones = [
     "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",

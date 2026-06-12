@@ -8,7 +8,7 @@
    explicit gap note, never an invented split). No mock fallback.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   TrendingUp,
@@ -16,20 +16,38 @@ import {
   Info,
   RefreshCw,
   ArrowRight,
+  Search,
 } from "lucide-react";
 import { fL, formatINR } from "@/lib/data";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { useSalesData, retryLiveSales, type LiveSales } from "@/lib/sales-live";
+import {
+  useSalesData,
+  retryLiveSales,
+  searchPartiesLifetime,
+  type LiveSales,
+  type PartyLifetimeRow,
+} from "@/lib/sales-live";
+import { useLiveCompany, useRpc, type LiveCompanyRow } from "@/lib/live-data";
+import { PartySalesDrawer } from "@/components/ui/party-sales-drawer";
 
 const TABS = ["Overview", "Customers", "Products", "Insights"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Indian-grouped rupees (1,23,45,678 — never 12,345,678). */
 const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
+/** Compact lakh/crore for chart labels. */
+const lakh = (v: number) =>
+  v >= 10000000 ? `₹${(v / 10000000).toFixed(2)}Cr` : v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : inr(v);
 
 export function SalesScreen() {
   const [activeTab, setActiveTab] = useState<Tab>("Overview");
   const { data, loading, error, isLive } = useSalesData();
+  /* Drill chain: any customer name on this screen opens the party
+     ledger drawer → invoice trail → voucher economics → invoice doc. */
+  const liveCid = useLiveCompany();
+  const companies = useRpc<LiveCompanyRow>("get_user_companies", isLive ? {} : null);
+  const companyName = companies.data?.find((c) => c.id === liveCid)?.name ?? "Live company";
+  const [drawerParty, setDrawerParty] = useState<string | null>(null);
 
   return (
     <motion.div
@@ -122,11 +140,20 @@ export function SalesScreen() {
             ))}
           </div>
 
-          {activeTab === "Overview" && <OverviewTab d={data} />}
-          {activeTab === "Customers" && <CustomersTab d={data} />}
+          {activeTab === "Overview" && <OverviewTab d={data} cid={liveCid} onParty={setDrawerParty} />}
+          {activeTab === "Customers" && <CustomersTab d={data} onParty={setDrawerParty} />}
           {activeTab === "Products" && <ProductsTab d={data} />}
           {activeTab === "Insights" && <InsightsTab d={data} />}
         </>
+      )}
+
+      {drawerParty && isLive && (
+        <PartySalesDrawer
+          cid={liveCid}
+          companyName={companyName}
+          party={drawerParty}
+          onClose={() => setDrawerParty(null)}
+        />
       )}
     </motion.div>
   );
@@ -134,15 +161,36 @@ export function SalesScreen() {
 
 /* ════════════════ Overview ════════════════ */
 
-function OverviewTab({ d }: { d: LiveSales }) {
-  const maxBar = Math.max(
-    1,
-    ...d.monthly.map((m) => m.total_sales),
-    ...d.monthlyPrev.map((m) => m.total_sales),
-  );
+function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: (p: string) => void }) {
   return (
     <div className="space-y-5">
-      {/* KPI row.
+      {/* Lifetime headline — rikoai.in's Sales Analytics header, same fns.
+          Both verified equal to rikoai to the paisa on company 77. */}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+        <Kpi
+          label="Sales (all books)"
+          value={d.lifetimeSales !== null ? inr(d.lifetimeSales) : "NA"}
+          color="var(--green)"
+          sub="get_sales_total · lifetime range"
+        />
+        <Kpi
+          label="Return / credit notes (all books)"
+          value={d.lifetimeCreditNotes !== null ? inr(d.lifetimeCreditNotes) : "NA"}
+          color="var(--orange)"
+          sub="get_credit_note_total · lifetime range"
+        />
+        <Kpi
+          label="Sales records (all books)"
+          value={d.lifetimeInvoices !== null ? d.lifetimeInvoices.toLocaleString("en-IN") : "NA"}
+          color="var(--blue)"
+          sub="get_sales_total.record_count"
+        />
+      </div>
+
+      {/* Sales growth analysis — yearly bars + growth line (rikoai parity). */}
+      <YearlyGrowth d={d} />
+
+      {/* Window KPI row.
           Window sales → get_sales_total.total_sales
           Vouchers     → get_sales_total.record_count
           Credit notes → get_credit_note_total (or Σ party_wise credit col)
@@ -164,95 +212,295 @@ function OverviewTab({ d }: { d: LiveSales }) {
         />
       </div>
 
-      {/* Monthly revenue — current bars vs prior-year ghost.
-          Both series → get_monthly_sales_breakdown (two windows). */}
-      <div
-        className="rounded-md p-4"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-      >
-        <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
-          Monthly sales — window vs prior year
-        </p>
-        <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
-          get_monthly_sales_breakdown · solid = current window · outline = same month last year
-        </p>
-        <div className="flex items-end gap-1.5 h-36">
-          {d.monthly.map((m, i) => {
-            const prev = d.monthlyPrev[i];
-            return (
-              <div key={m.month_year} className="flex-1 flex flex-col items-center gap-1 min-w-0">
-                <div className="w-full flex items-end justify-center gap-0.5 h-28">
-                  <div
-                    className="w-1/2 rounded-t"
-                    style={{
-                      height: `${Math.max(2, (m.total_sales / maxBar) * 100)}%`,
-                      background: "var(--green)",
-                    }}
-                    title={`${m.month_year}: ${inr(m.total_sales)} · ${m.invoice_count} invoices`}
-                  />
-                  <div
-                    className="w-1/3 rounded-t"
-                    style={{
-                      height: `${Math.max(2, ((prev?.total_sales ?? 0) / maxBar) * 100)}%`,
-                      border: "1px solid var(--text-4)",
-                      background: "transparent",
-                    }}
-                    title={prev ? `${prev.month_year}: ${inr(prev.total_sales)}` : "no prior data"}
-                  />
-                </div>
-                <span className="text-[8.5px] truncate w-full text-center" style={{ color: "var(--text-4)" }}>
-                  {m.month_year.split(" ")[0]}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {/* Monthly revenue — SVG bars + prior-year ghost + value labels. */}
+      <MonthlyChart d={d} />
 
-      {/* Top billed parties — get_party_wise_sales (fn nets credit notes). */}
-      <div
-        className="rounded-md overflow-hidden"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-      >
-        <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
-          Party-wise sales (net of credit notes)
-        </p>
-        <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
-          get_party_wise_sales · sales_amount − credit_note_amount = net_amount (netting done by the fn)
-        </p>
-        <table className="w-full text-xs">
-          <thead>
-            <tr style={{ background: "var(--bg-secondary)" }}>
-              {["Party", "Gross sales", "Credit notes", "Net"].map((h, i) => (
-                <th key={h} className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {d.partyWise.slice(0, 10).map((p, idx) => (
-              <tr key={p.party_name} style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
-                <td className="px-4 py-2 truncate max-w-[260px]" style={{ color: "var(--text-1)" }}>{p.party_name}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{inr(p.sales_amount)}</td>
-                <td className="px-4 py-2 text-right tabular-nums" style={{ color: p.credit_note_amount > 0 ? "var(--orange)" : "var(--text-4)" }}>
-                  {p.credit_note_amount > 0 ? `−${inr(p.credit_note_amount)}` : "—"}
-                </td>
-                <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(p.net_amount)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {/* The Ledger — every billed party, searchable over the FULL books,
+          each row clickable into the party drill (rikoai Ledger parity). */}
+      <LedgerTable d={d} cid={cid} onParty={onParty} />
 
       <GapNote text="Channel/ledger mix, state-wise (place of supply) and HSN-wise splits are not shown — the curated function library has no function for them. Flagged as backend gaps (needs get_sales_by_ledger / get_state_wise_sales / get_hsn_wise_sales RPCs)." />
     </div>
   );
 }
 
+/* ── Sales growth analysis (yearly) ──
+   Bars = Σ get_monthly_sales_data per calendar year (labeled client
+   aggregation); line = growth % vs prior year of the same series.
+   Tie check: Σ(years) must equal get_sales_total lifetime. */
+function YearlyGrowth({ d }: { d: LiveSales }) {
+  const years = d.yearly;
+  if (years.length === 0) return null;
+  const W = 700;
+  const H = 190;
+  const padL = 10;
+  const padR = 10;
+  const top = 26;
+  const floor = H - 38;
+  const maxY = Math.max(1, ...years.map((y) => y.total));
+  const bw = (W - padL - padR) / years.length;
+  const sumYears = years.reduce((s, y) => s + y.total, 0);
+  const tieOk = d.lifetimeSales !== null && Math.abs(sumYears - d.lifetimeSales) <= 1;
+  /* Growth-line vertical scale: clamp to ±100% band for readability. */
+  const gy = (pct: number) => {
+    const clamped = Math.max(-100, Math.min(100, pct));
+    return top + ((100 - clamped) / 200) * (floor - top);
+  };
+  const linePts = years
+    .map((y, i) => (y.growthPct === null ? null : `${padL + i * bw + bw / 2},${gy(y.growthPct)}`))
+    .filter((p): p is string => p !== null)
+    .join(" ");
+  return (
+    <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Sales growth analysis
+          </p>
+          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            {d.monthSpan ? `${d.monthSpan.count} months (${d.monthSpan.first} – ${d.monthSpan.last})` : "lifetime"} ·
+            bars = Σ get_monthly_sales_data per calendar year (client Σ, labeled) · line = growth % vs prior year
+          </p>
+        </div>
+        <span
+          className="text-[9px] font-semibold px-1.5 py-0.5 rounded"
+          style={{
+            color: tieOk ? "var(--green)" : "var(--red)",
+            background: tieOk
+              ? "color-mix(in srgb, var(--green) 12%, transparent)"
+              : "color-mix(in srgb, var(--red) 12%, transparent)",
+          }}
+          title={`Σ years ${inr(sumYears)} vs get_sales_total lifetime ${d.lifetimeSales !== null ? inr(d.lifetimeSales) : "NA"}`}
+        >
+          {tieOk ? "Σ years = lifetime fn total ✓" : "Σ years ≠ lifetime fn total — flagged"}
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full mt-2" role="img" aria-label="Yearly sales with growth line">
+        {years.map((y, i) => {
+          const h = Math.max(3, (y.total / maxY) * (floor - top));
+          const x = padL + i * bw + bw * 0.14;
+          return (
+            <g key={y.year}>
+              <rect
+                x={x}
+                y={floor - h}
+                width={bw * 0.72}
+                height={h}
+                rx={3}
+                fill="color-mix(in srgb, var(--green) 72%, transparent)"
+              >
+                <title>{`${y.year}: ${inr(y.total)} · ${y.monthsWithSales} months with sales`}</title>
+              </rect>
+              <text x={padL + i * bw + bw / 2} y={floor - h - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--text-2)">
+                {lakh(y.total)}
+              </text>
+              <text x={padL + i * bw + bw / 2} y={floor + 13} textAnchor="middle" fontSize="10" fill="var(--text-4)">
+                {y.year}
+              </text>
+              <text
+                x={padL + i * bw + bw / 2}
+                y={floor + 26}
+                textAnchor="middle"
+                fontSize="9"
+                fontWeight="600"
+                fill={y.growthPct === null ? "var(--text-4)" : y.growthPct >= 0 ? "var(--green)" : "var(--red)"}
+              >
+                {y.growthPct === null ? "—" : `${y.growthPct >= 0 ? "+" : ""}${y.growthPct.toFixed(1)}%`}
+              </text>
+            </g>
+          );
+        })}
+        {linePts.includes(" ") && (
+          <polyline points={linePts} fill="none" stroke="var(--red)" strokeWidth="1.6" strokeLinejoin="round" opacity="0.85" />
+        )}
+        {years.map((y, i) =>
+          y.growthPct === null ? null : (
+            <circle key={y.year} cx={padL + i * bw + bw / 2} cy={gy(y.growthPct)} r="2.6" fill="var(--red)">
+              <title>{`${y.year}: ${y.growthPct >= 0 ? "+" : ""}${y.growthPct.toFixed(1)}% vs ${y.year - 1}`}</title>
+            </circle>
+          ),
+        )}
+      </svg>
+      <p className="text-[8.5px] mt-1" style={{ color: "var(--text-4)" }}>
+        Growth % is a labeled derivation (Δ vs prior calendar year of the same fn rows) · the line is clamped to ±100% for scale; exact value printed under each year
+      </p>
+    </div>
+  );
+}
+
+/* ── Monthly chart (window vs prior year) — SVG with value labels. ── */
+function MonthlyChart({ d }: { d: LiveSales }) {
+  const maxBar = Math.max(
+    1,
+    ...d.monthly.map((m) => m.total_sales),
+    ...d.monthlyPrev.map((m) => m.total_sales),
+  );
+  if (d.monthly.length === 0) return null;
+  const W = 700;
+  const H = 170;
+  const padL = 8;
+  const top = 22;
+  const floor = H - 22;
+  const bw = (W - padL * 2) / d.monthly.length;
+  return (
+    <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+        Monthly sales — window vs prior year
+      </p>
+      <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
+        get_monthly_sales_breakdown · solid = current window · outline = same month last year · labels on months with sales
+      </p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Monthly sales bars">
+        {d.monthly.map((m, i) => {
+          const prev = d.monthlyPrev[i];
+          const h = Math.max(2, (m.total_sales / maxBar) * (floor - top));
+          const hp = Math.max(2, ((prev?.total_sales ?? 0) / maxBar) * (floor - top));
+          const x = padL + i * bw;
+          return (
+            <g key={m.month_year}>
+              <rect x={x + bw * 0.12} y={floor - h} width={bw * 0.42} height={h} rx={2} fill="var(--green)">
+                <title>{`${m.month_year}: ${inr(m.total_sales)} · ${m.invoice_count} invoices`}</title>
+              </rect>
+              <rect
+                x={x + bw * 0.58}
+                y={floor - hp}
+                width={bw * 0.28}
+                height={hp}
+                rx={2}
+                fill="transparent"
+                stroke="var(--text-4)"
+                strokeWidth="1"
+              >
+                <title>{prev ? `${prev.month_year}: ${inr(prev.total_sales)}` : "no prior data"}</title>
+              </rect>
+              {m.total_sales > 0 && (
+                <text x={x + bw * 0.33} y={floor - h - 4} textAnchor="middle" fontSize="8" fontWeight="600" fill="var(--text-3)">
+                  {lakh(m.total_sales)}
+                </text>
+              )}
+              <text x={x + bw / 2} y={floor + 12} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
+                {m.month_year.split(" ")[0].slice(0, 3)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+/* ── The Ledger — searchable party list, rows open the party drill. ──
+   Default rows: get_party_wise_sales over the anchored window.
+   Search (2+ chars): get_party_wise_sales_paginated over the FULL
+   books, server-side ILIKE — the rikoai Ledger experience. */
+function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: (p: string) => void }) {
+  const [q, setQ] = useState("");
+  const [serverRows, setServerRows] = useState<PartyLifetimeRow[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const query = q.trim();
+    if (query.length < 2) {
+      setServerRows(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const t = setTimeout(() => {
+      void searchPartiesLifetime(cid, query).then((rows) => {
+        setServerRows(rows);
+        setSearching(false);
+      });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [q, cid]);
+
+  const isSearch = serverRows !== null;
+  const rows = isSearch
+    ? serverRows
+    : d.partyWise.slice(0, 12).map((p) => ({
+        party_id: null,
+        party_name: p.party_name,
+        sales_amount: p.sales_amount,
+        credit_note_amount: p.credit_note_amount,
+        net_amount: p.net_amount,
+        total_count: 0,
+      }));
+
+  return (
+    <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <div className="px-4 pt-3 pb-2 flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+            Ledger — party-wise sales
+          </p>
+          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            {isSearch
+              ? `Full-books search via get_party_wise_sales_paginated · ${rows.length} match${rows.length === 1 ? "" : "es"} (lifetime amounts)`
+              : "get_party_wise_sales · anchored window · top 12 by net — search to reach ANY party on the books"}
+            {" · "}click a party to open its ledger → invoices → voucher
+          </p>
+        </div>
+        <div
+          className="flex items-center gap-1.5 rounded-md px-2 py-1.5"
+          style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+        >
+          {searching ? (
+            <RefreshCw size={11} className="animate-spin" style={{ color: "var(--text-4)" }} />
+          ) : (
+            <Search size={11} style={{ color: "var(--text-4)" }} />
+          )}
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search all parties…"
+            className="bg-transparent outline-none text-[11px] w-36 sm:w-44"
+            style={{ color: "var(--text-1)" }}
+          />
+        </div>
+      </div>
+      <table className="w-full text-xs">
+        <thead>
+          <tr style={{ background: "var(--bg-secondary)" }}>
+            {["Party", "Gross sales", "Credit notes", "Net"].map((h, i) => (
+              <th key={h} className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 && (
+            <tr style={{ borderTop: "1px solid var(--border)" }}>
+              <td colSpan={4} className="px-4 py-3 text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                No parties match "{q.trim()}" on the books.
+              </td>
+            </tr>
+          )}
+          {rows.map((p, idx) => (
+            <tr
+              key={p.party_name}
+              onClick={() => onParty(p.party_name)}
+              className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+              title={`Open ${p.party_name} — ledger, invoices, vouchers`}
+              style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}
+            >
+              <td className="px-4 py-2 truncate max-w-[260px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{p.party_name}</td>
+              <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{inr(p.sales_amount)}</td>
+              <td className="px-4 py-2 text-right tabular-nums" style={{ color: p.credit_note_amount > 0 ? "var(--orange)" : "var(--text-4)" }}>
+                {p.credit_note_amount > 0 ? `−${inr(p.credit_note_amount)}` : "—"}
+              </td>
+              <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(p.net_amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /* ════════════════ Customers ════════════════ */
 
-function CustomersTab({ d }: { d: LiveSales }) {
+function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => void }) {
   // Concentration shares: top-N revenue ÷ window total — display
   // arithmetic on two fn outputs (commented per the no-frontend-math
   // rule; the division is presentation, both inputs are fn values).
@@ -287,7 +535,8 @@ function CustomersTab({ d }: { d: LiveSales }) {
         </p>
         <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
           get_top_customers_by_sales · caveat: the fn also counts Sales Order / Delivery Note voucher
-          types — marketplace totals can exceed pure invoice revenue.
+          types — marketplace totals can exceed pure invoice revenue. Click a customer to open their
+          ledger → invoices → voucher.
         </p>
         <table className="w-full text-xs">
           <thead>
@@ -301,8 +550,14 @@ function CustomersTab({ d }: { d: LiveSales }) {
           </thead>
           <tbody>
             {topSorted.slice(0, 12).map((c, idx) => (
-              <tr key={c.party_name} style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
-                <td className="px-4 py-2 truncate max-w-[240px]" style={{ color: "var(--text-1)" }}>{c.party_name}</td>
+              <tr
+                key={c.party_name}
+                onClick={() => onParty(c.party_name)}
+                className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                title={`Open ${c.party_name} — ledger, invoices, vouchers`}
+                style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}
+              >
+                <td className="px-4 py-2 truncate max-w-[240px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{c.party_name}</td>
                 <td className="px-4 py-2 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(c.total_sales)}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{c.invoice_count}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{inr(c.avg_invoice_value)}</td>
@@ -333,8 +588,14 @@ function CustomersTab({ d }: { d: LiveSales }) {
           </thead>
           <tbody>
             {d.customerMetrics.slice(0, 10).map((c, idx) => (
-              <tr key={c.name} style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
-                <td className="px-4 py-2 truncate max-w-[220px]" style={{ color: "var(--text-1)" }}>{c.name}</td>
+              <tr
+                key={c.name}
+                onClick={() => onParty(c.name)}
+                className="cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                title={`Open ${c.name} — ledger, invoices, vouchers`}
+                style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}
+              >
+                <td className="px-4 py-2 truncate max-w-[220px] underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>{c.name}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-1)" }}>{inr(c.revenue)}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{c.order_count}</td>
                 <td className="px-4 py-2 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{inr(c.avg_order_value)}</td>

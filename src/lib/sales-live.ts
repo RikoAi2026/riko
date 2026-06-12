@@ -38,11 +38,39 @@
          falls back to Σ party_wise.credit_note_amount with an
          explicit aggregation note if the fn overload rejects)
 
+   Drill chain (rikoai.in parity — customer → ledger → voucher → invoice):
+   - get_party_wise_sales_paginated(p_company_id, dates, p_search,
+       p_limit, p_offset) → party_id, party_name, sales_amount,
+       credit_note_amount, net_amount, total_count — the LIFETIME
+       ledger row per party + server-side search over the full books.
+   - get_sales_bills_data_paginated(... p_search=party) → tally_id,
+       invoice_number, invoice_date, total_amount — the party's
+       invoice trail (tally_id is the voucher identity).
+   - get_order_gross_profit(p_company_id, p_voucher_tally_id) →
+       total_sales_amount (NET of GST), total_cogs, gross_profit,
+       gross_margin_percent — single-voucher economics. (The range
+       overload returns empty on this snapshot; only the per-voucher
+       one is used.)
+   - Lifetime headlines: get_sales_total + get_credit_note_total over
+       a wide fixed range — both verified equal to rikoai.in's Sales
+       Analytics header to the paisa (₹11,59,64,957.32 / ₹79,89,360.52
+       on company 77).
+   - Yearly growth series: get_monthly_sales_data months grouped by
+       calendar year IN THE CLIENT (Σ of fn rows — labeled in the UI;
+       growth % = Δ vs prior year of the same fn series). Σ(years)
+       must equal get_sales_total lifetime — the UI shows the tie.
+
    Known catalog gaps (flagged, NOT improvised):
    - No sales-by-ledger/channel function → channel mix not shown.
    - No state-wise (place-of-supply) function → state split not shown.
    - No HSN-wise sales function → HSN table not shown.
    - No cohort-retention function → cohort heatmap not shown.
+   - No per-voucher LINE-ITEMS function for sales (purchase side has
+     get_purchase_with_inventory_details; the sales mirror is missing)
+     → the live invoice document states the gap instead of inventing
+     line rows.
+   - No credit-note LIST function → a party's trail shows its CN
+     total (party_wise fn) but not individual credit notes.
    - get_product_gross_margin (date-range overload) 500s at source —
      get_product_sales_metrics is the margin source instead.
    ═══════════════════════════════════════════════════════════════ */
@@ -116,6 +144,59 @@ interface RevBreakdownRow {
    get_credit_note_total) come back from the gateway as RAW scalars —
    data: [13240] — parsed via scalarOf, never Object.values. */
 
+/* ---------- drill-chain shapes ---------- */
+
+/** Calendar-year bucket of get_monthly_sales_data rows (Σ in client,
+ *  labeled). growthPct = Δ vs prior year of the same fn series. */
+export interface YearlyRow {
+  year: number;
+  total: number;
+  monthsWithSales: number;
+  growthPct: number | null;
+}
+/** get_sales_bills_data_paginated row — tally_id is the voucher key. */
+export interface SalesInvoiceRow {
+  tally_id: number;
+  party_id: string | null;
+  party_name: string;
+  invoice_date: string;
+  invoice_number: string;
+  total_amount: number;
+  total_count: number;
+}
+/** get_party_wise_sales_paginated row (lifetime ledger line). */
+export interface PartyLifetimeRow {
+  party_id: string | null;
+  party_name: string;
+  sales_amount: number;
+  credit_note_amount: number;
+  net_amount: number;
+  total_count: number;
+}
+export interface PartyTrail {
+  lifetime: PartyLifetimeRow | null;
+  invoices: SalesInvoiceRow[];
+}
+/** get_order_gross_profit(p_company_id, p_voucher_tally_id) row.
+ *  total_sales_amount is NET of GST (≈ invoice total ÷ 1.18 on 18%
+ *  items) — the invoice's total_amount from the bills fn includes it. */
+export interface VoucherGP {
+  voucher_id: number;
+  invoice_number: string;
+  party_name: string;
+  invoice_date: string;
+  total_sales_amount: number;
+  total_cogs: number;
+  gross_profit: number;
+  gross_margin_percent: number;
+}
+
+/* Wide fixed range for lifetime pulls — same convention as
+   outstanding-live's fetchPartyMonthlySales (dates are compared inside
+   the fns against invoice_date; the books decide what exists). */
+const WIDE_FROM = "2018-04-01";
+const WIDE_TO = "2026-03-31";
+
 /* ---------- screen shape ---------- */
 
 export interface LiveSales {
@@ -145,6 +226,17 @@ export interface LiveSales {
   products: ProductMetricRow[];
   /** get_monthly_revenue_breakdown (new vs existing customers). */
   revBreakdown: RevBreakdownRow[];
+  /** get_sales_total over WIDE range — equals rikoai's lifetime Sales
+   *  header (verified ₹11,59,64,957.32 on company 77). */
+  lifetimeSales: number | null;
+  lifetimeInvoices: number | null;
+  /** get_credit_note_total over WIDE range (verified ₹79,89,360.52). */
+  lifetimeCreditNotes: number | null;
+  /** Calendar-year buckets of get_monthly_sales_data (Σ in client —
+   *  labeled in the UI; Σ(years) ties to lifetimeSales). */
+  yearly: YearlyRow[];
+  /** First/last month labels of the lifetime series, for captions. */
+  monthSpan: { first: string; last: string; count: number } | null;
 }
 
 interface State {
@@ -186,6 +278,34 @@ async function fetchLiveSales(force = false): Promise<void> {
     const prevTo = iso(addDays(latest.p.end, -365));
     const prevFrom = iso(addDays(latest.p.end, -729));
 
+    /* Yearly growth series — calendar-year Σ of the SAME fn rows used
+       for anchoring (get_monthly_sales_data). Growth % is Δ vs the
+       prior year of this series; both facts are labeled in the UI and
+       Σ(years) is tie-checked against get_sales_total lifetime. */
+    const byYear = new Map<number, { total: number; months: number }>();
+    for (const x of parsed) {
+      const y = x.p.end.getFullYear();
+      const cur = byYear.get(y) ?? { total: 0, months: 0 };
+      cur.total += x.total;
+      if (x.total !== 0) cur.months += 1;
+      byYear.set(y, cur);
+    }
+    const yearly: YearlyRow[] = [...byYear.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([year, v], i, arr) => {
+        const prev = i > 0 ? arr[i - 1][1].total : 0;
+        return {
+          year,
+          total: v.total,
+          monthsWithSales: v.months,
+          growthPct: prev > 0 ? ((v.total - prev) / prev) * 100 : null,
+        };
+      });
+    const monthSpan =
+      parsed.length > 0
+        ? { first: parsed[0].p.pretty, last: parsed[parsed.length - 1].p.pretty, count: parsed.length }
+        : null;
+
     const safe = async <T,>(p: Promise<T[]>): Promise<T[]> => {
       try {
         return await p;
@@ -194,7 +314,7 @@ async function fetchLiveSales(force = false): Promise<void> {
       }
     };
 
-    const [monthly, monthlyPrev, fyTotal, partyWise, topCustomers, customerMetrics, totalCust, avgCust, products, revBreakdown, creditTotal] =
+    const [monthly, monthlyPrev, fyTotal, partyWise, topCustomers, customerMetrics, totalCust, avgCust, products, revBreakdown, creditTotal, lifeTotal, lifeCredit] =
       await Promise.all([
         safe(rpc<BreakdownRow>("get_monthly_sales_breakdown", { p_start_date: windowFrom, p_end_date: windowTo, p_company_id: cid })),
         safe(rpc<BreakdownRow>("get_monthly_sales_breakdown", { p_start_date: prevFrom, p_end_date: prevTo, p_company_id: cid })),
@@ -207,6 +327,8 @@ async function fetchLiveSales(force = false): Promise<void> {
         safe(rpc<ProductMetricRow>("get_product_sales_metrics", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo, p_limit: 25 })),
         safe(rpc<RevBreakdownRow>("get_monthly_revenue_breakdown", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<unknown>("get_credit_note_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<SalesTotalRow>("get_sales_total", { p_company_id: cid, p_start_date: WIDE_FROM, p_end_date: WIDE_TO })),
+        safe(rpc<unknown>("get_credit_note_total", { p_company_id: cid, p_start_date: WIDE_FROM, p_end_date: WIDE_TO })),
       ]);
 
     if (!monthly.length && !partyWise.length) {
@@ -239,6 +361,11 @@ async function fetchLiveSales(force = false): Promise<void> {
       avgCustomerValue: scalarOf(avgCust),
       products: [...products].sort((a, b) => num(b.revenue) - num(a.revenue)),
       revBreakdown,
+      lifetimeSales: lifeTotal[0] ? num(lifeTotal[0].total_sales) : null,
+      lifetimeInvoices: lifeTotal[0] ? num(lifeTotal[0].record_count) : null,
+      lifetimeCreditNotes: scalarOf(lifeCredit),
+      yearly,
+      monthSpan,
     });
     notify();
   } catch (e) {
@@ -251,6 +378,85 @@ async function fetchLiveSales(force = false): Promise<void> {
 
 export function retryLiveSales(): void {
   void fetchLiveSales(true);
+}
+
+/* ---------- drill chain: party → invoices → voucher economics ---------- */
+
+const partyTrailCache = new Map<string, PartyTrail>();
+
+/** The party ledger drill (rikoai party popup): lifetime ledger row via
+ *  get_party_wise_sales_paginated(p_search=party) + the invoice trail
+ *  via get_sales_bills_data_paginated(p_search=party). Both fns do the
+ *  matching server-side (ILIKE); we only pick the exact-name row. */
+export async function fetchPartyTrail(cid: number, party: string): Promise<PartyTrail> {
+  const key = `${cid}:${party}`;
+  const hit = partyTrailCache.get(key);
+  if (hit) return hit;
+  const [lifetimeRows, invoices] = await Promise.all([
+    rpc<PartyLifetimeRow>("get_party_wise_sales_paginated", {
+      p_company_id: cid,
+      p_start_date: WIDE_FROM,
+      p_end_date: WIDE_TO,
+      p_search: party,
+      p_limit: 10,
+      p_offset: 0,
+    }).catch(() => [] as PartyLifetimeRow[]),
+    rpc<SalesInvoiceRow>("get_sales_bills_data_paginated", {
+      p_company_id: cid,
+      p_start_date: WIDE_FROM,
+      p_end_date: WIDE_TO,
+      p_search: party,
+      p_limit: 200,
+      p_offset: 0,
+    }).catch(() => [] as SalesInvoiceRow[]),
+  ]);
+  const trail: PartyTrail = {
+    lifetime: lifetimeRows.find((r) => r.party_name === party) ?? lifetimeRows[0] ?? null,
+    // newest first — the rikoai trail order
+    invoices: [...invoices]
+      .filter((r) => r.party_name === party)
+      .sort((a, b) => (a.invoice_date < b.invoice_date ? 1 : -1)),
+  };
+  partyTrailCache.set(key, trail);
+  return trail;
+}
+
+const voucherGPCache = new Map<string, VoucherGP | null>();
+
+/** Single-voucher economics — get_order_gross_profit(p_company_id,
+ *  p_voucher_tally_id). Returns null when the fn has no row (e.g. a
+ *  voucher with no inventory allocations). */
+export async function fetchVoucherGP(cid: number, tallyId: number): Promise<VoucherGP | null> {
+  const key = `${cid}:${tallyId}`;
+  if (voucherGPCache.has(key)) return voucherGPCache.get(key) ?? null;
+  const rows = await rpc<VoucherGP>("get_order_gross_profit", {
+    p_company_id: cid,
+    p_voucher_tally_id: tallyId,
+  }).catch(() => [] as VoucherGP[]);
+  const gp = rows[0] ?? null;
+  voucherGPCache.set(key, gp);
+  return gp;
+}
+
+const partySearchCache = new Map<string, PartyLifetimeRow[]>();
+
+/** Server-side ledger search over the FULL books (not just the window
+ *  list) — get_party_wise_sales_paginated with p_search. */
+export async function searchPartiesLifetime(cid: number, q: string): Promise<PartyLifetimeRow[]> {
+  const key = `${cid}:${q.toLowerCase()}`;
+  const hit = partySearchCache.get(key);
+  if (hit) return hit;
+  const rows = await rpc<PartyLifetimeRow>("get_party_wise_sales_paginated", {
+    p_company_id: cid,
+    p_start_date: WIDE_FROM,
+    p_end_date: WIDE_TO,
+    p_search: q,
+    p_limit: 30,
+    p_offset: 0,
+  }).catch(() => [] as PartyLifetimeRow[]);
+  const sorted = [...rows].sort((a, b) => num(b.net_amount) - num(a.net_amount));
+  partySearchCache.set(key, sorted);
+  return sorted;
 }
 
 export function useSalesData(): State & { isLive: boolean | null } {
