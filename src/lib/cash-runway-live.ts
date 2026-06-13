@@ -27,8 +27,19 @@ import { formatINR } from "./data";
 
 /** Full monthly cost of one hire (employer CTC incl. PF + statutory
  *  load), stated as an assumption — there's no headcount/payroll plan
- *  in the books to derive it from. */
+ *  in the books to derive it from. Used as the default when the run's
+ *  intake doesn't override it. */
 const CTC_PER_HIRE_MONTHLY = 125000;
+
+/** The assumption levers the intake wizard lets the founder choose. They
+ *  flow from the confirm step into computeCashRunwayLive so the run's
+ *  scenarios reflect what THIS founder asked to model, not fixed numbers. */
+export interface RunwayLevers {
+  hires: number; // new hires to model (0 = skip the hiring scenario)
+  ctcPerHire: number; // full monthly CTC per hire
+  priceIncreasePct: number; // price increase % to test (0 = skip)
+}
+const DEFAULT_LEVERS: RunwayLevers = { hires: 2, ctcPerHire: CTC_PER_HIRE_MONTHLY, priceIncreasePct: 5 };
 
 export interface RunwayScenario {
   name: string;
@@ -51,6 +62,7 @@ export interface CashRunwayLive {
   baseRunwayMonths: number | null;
   monthlyMarketing: number;
   monthlyRevenue: number;
+  levers: RunwayLevers; // the assumptions this run modelled (from intake)
   scenarios: RunwayScenario[];
   recommendation: string;
 }
@@ -83,7 +95,13 @@ const runwayOf = (cash: number, monthlyNet: number): number | null =>
 
 const MARKETING_RE = /\b(market|advertis|cac|facebook|google|ad ?spend|promo|campaign|influencer|agency)\b/i;
 
-export async function computeCashRunwayLive(): Promise<CashRunwayLive | null> {
+export async function computeCashRunwayLive(leverOverrides?: Partial<RunwayLevers>): Promise<CashRunwayLive | null> {
+  // Effective levers = the founder's intake choices over the defaults.
+  const levers: RunwayLevers = {
+    hires: leverOverrides?.hires ?? DEFAULT_LEVERS.hires,
+    ctcPerHire: leverOverrides?.ctcPerHire ?? DEFAULT_LEVERS.ctcPerHire,
+    priceIncreasePct: leverOverrides?.priceIncreasePct ?? DEFAULT_LEVERS.priceIncreasePct,
+  };
   const company = await resolveLiveCompany();
   if (!company) return null;
 
@@ -147,14 +165,42 @@ export async function computeCashRunwayLive(): Promise<CashRunwayLive | null> {
     };
   };
 
+  // Marketing cuts are computed from real recent spend (kept fixed at
+  // −20% / −50%). Hiring + price scenarios use the founder's intake levers.
+  const priceFrac = levers.priceIncreasePct / 100;
+  const priceDelta = monthlyRevenue * priceFrac;
+  const hireDelta = levers.hires * levers.ctcPerHire;
   const scenarios: RunwayScenario[] = [
     scen("Current run-rate", "No change — recent actuals", baseMonthlyNet, "computed"),
     scen("Marketing −20%", `Cut ${formatINR(monthlyMarketing * 0.2)}/mo of marketing`, baseMonthlyNet + monthlyMarketing * 0.2, "computed"),
     scen("Marketing −50%", `Cut ${formatINR(monthlyMarketing * 0.5)}/mo of marketing`, baseMonthlyNet + monthlyMarketing * 0.5, "computed"),
-    scen("Add 2 hires", `+${formatINR(2 * CTC_PER_HIRE_MONTHLY)}/mo at full CTC`, baseMonthlyNet - 2 * CTC_PER_HIRE_MONTHLY, "assumption"),
-    scen("Raise prices +5%", `+${formatINR(monthlyRevenue * 0.05)}/mo if volume holds`, baseMonthlyNet + monthlyRevenue * 0.05, "assumption"),
-    scen("Marketing −20% + prices +5%", "Combined lever", baseMonthlyNet + monthlyMarketing * 0.2 + monthlyRevenue * 0.05, "assumption"),
   ];
+  if (levers.hires > 0) {
+    scenarios.push(
+      scen(
+        `Add ${levers.hires} hire${levers.hires === 1 ? "" : "s"}`,
+        `−${formatINR(hireDelta)}/mo · ${formatINR(levers.ctcPerHire)}/hire full CTC`,
+        baseMonthlyNet - hireDelta,
+        "assumption",
+      ),
+    );
+  }
+  if (levers.priceIncreasePct > 0) {
+    scenarios.push(
+      scen(
+        `Raise prices +${levers.priceIncreasePct}%`,
+        `+${formatINR(priceDelta)}/mo if volume holds`,
+        baseMonthlyNet + priceDelta,
+        "assumption",
+      ),
+      scen(
+        `Marketing −20% + prices +${levers.priceIncreasePct}%`,
+        "Combined lever",
+        baseMonthlyNet + monthlyMarketing * 0.2 + priceDelta,
+        "assumption",
+      ),
+    );
+  }
 
   // Recommendation — adapts to burning vs cash-positive.
   let recommendation: string;
@@ -181,6 +227,7 @@ export async function computeCashRunwayLive(): Promise<CashRunwayLive | null> {
     baseRunwayMonths,
     monthlyMarketing,
     monthlyRevenue,
+    levers,
     scenarios,
     recommendation,
   };
@@ -207,19 +254,35 @@ export function liveRunwayKeyResults(d: CashRunwayLive): { label: string; value:
 }
 
 export function liveRunwayAssumptions(d: CashRunwayLive): string[] {
-  return [
+  const out = [
     `Runway = cash on hand ÷ the average net cash over the last ${d.monthsOfData} months on the books — directional, not a forecast. One large settlement moves it by a week-plus.`,
-    `New hires are costed at ${formatINR(CTC_PER_HIRE_MONTHLY)}/month full CTC (employer PF + statutory load) each, from the joining month — an assumption, not from a payroll plan.`,
-    `The +5% price scenario assumes volume holds (no elasticity loss) and is flagged as an assumption; the marketing-cut scenarios use your real recent marketing spend (${formatINR(d.monthlyMarketing)}/mo).`,
-    `Scenarios are independent unless combined; the combined case is labelled separately. Read-only on Tally — nothing posts.`,
   ];
+  if (d.levers.hires > 0) {
+    out.push(
+      `You asked me to model ${d.levers.hires} new hire${d.levers.hires === 1 ? "" : "s"}, costed at ${formatINR(d.levers.ctcPerHire)}/month full CTC (employer PF + statutory load) each from the joining month — an assumption, not a payroll plan.`,
+    );
+  }
+  if (d.levers.priceIncreasePct > 0) {
+    out.push(
+      `The +${d.levers.priceIncreasePct}% price scenario you chose assumes volume holds (no elasticity loss) and is flagged as an assumption; the marketing-cut scenarios use your real recent marketing spend (${formatINR(d.monthlyMarketing)}/mo).`,
+    );
+  } else {
+    out.push(`The marketing-cut scenarios use your real recent marketing spend (${formatINR(d.monthlyMarketing)}/mo).`);
+  }
+  out.push(`Scenarios are independent unless combined; the combined case is labelled separately. Read-only on Tally — nothing posts.`);
+  return out;
 }
 
 export function liveRunwaySummary(d: CashRunwayLive): string {
   const base = d.baseRunwayMonths == null
     ? `cash-positive at the recent run-rate (net ${formatINR(d.baseMonthlyNet)}/month)`
     : `about ${d.baseRunwayMonths.toFixed(1)} months of runway on ${formatINR(d.baseCash)} cash at the recent burn`;
-  return `Cash Runway Scenarios for ${d.companyName}: ${base}. ${d.scenarios.length - 1} what-if levers modelled (marketing cuts, +2 hires, +5% price, combined), read live from the AWS copy of the Tally books at ${d.generatedAt}.`;
+  const lv = [
+    "marketing cuts",
+    d.levers.hires > 0 ? `+${d.levers.hires} hire${d.levers.hires === 1 ? "" : "s"}` : null,
+    d.levers.priceIncreasePct > 0 ? `+${d.levers.priceIncreasePct}% price` : null,
+  ].filter(Boolean).join(", ");
+  return `Cash Runway Scenarios for ${d.companyName}: ${base}. ${d.scenarios.length - 1} what-if levers modelled (${lv}), read live from the AWS copy of the Tally books at ${d.generatedAt}.`;
 }
 
 /* ---------- real downloads (.xls / .doc via HTML blob) ---------- */

@@ -1188,8 +1188,6 @@ export const PROCEDURES: Procedure[] = [
     last_run: "—",
     input_schema: [
       { slot_key: "company", label: "Company", required: true, accepts: "tally", tally_resolved: "Bandra Soap Pvt Ltd" },
-      { slot_key: "levers", label: "Levers to model", required: false, accepts: "value", tally_resolved: "Marketing −20% / −50% · Hire +2 · Price +5% · Defer payables 15d" },
-      { slot_key: "horizon", label: "Horizon", required: false, accepts: "value", tally_resolved: "Next 6 months" },
     ],
     output_schema: [
       {

@@ -69,7 +69,32 @@ type LiveRun =
   | { kind: "mis"; data: LiveMis }
   | { kind: "runway"; data: CashRunwayLive };
 
-function startLiveRunFetch(slug: string): Promise<LiveRun | null> | null {
+/** Turn the cash-runway intake choices into the lever overrides the
+ *  computation accepts. Absent answers fall back to the defaults inside
+ *  computeCashRunwayLive, so Skip = today's behaviour. */
+function parseRunwayLevers(
+  answers?: Record<string, string | string[]>,
+): { hires?: number; ctcPerHire?: number; priceIncreasePct?: number } | undefined {
+  if (!answers) return undefined;
+  const pick = (k: string): string | undefined => {
+    const v = answers[k];
+    return Array.isArray(v) ? v[0] : v;
+  };
+  const digits = (s: string): number => Number(s.replace(/[^\d]/g, "")) || 0;
+  const out: { hires?: number; ctcPerHire?: number; priceIncreasePct?: number } = {};
+  const h = pick("rw_hires");
+  if (h != null) out.hires = /\bno\b/i.test(h) ? 0 : digits(h);
+  const c = pick("rw_ctc");
+  if (c != null && digits(c) > 0) out.ctcPerHire = digits(c);
+  const p = pick("rw_price");
+  if (p != null) out.priceIncreasePct = /\bno\b/i.test(p) ? 0 : digits(p);
+  return Object.keys(out).length ? out : undefined;
+}
+
+function startLiveRunFetch(
+  slug: string,
+  answers?: Record<string, string | string[]>,
+): Promise<LiveRun | null> | null {
   if (slug === "daily-founder-briefing") {
     return fetchLiveBriefing()
       .then((d): LiveRun | null => (d ? { kind: "briefing", data: d } : null))
@@ -81,7 +106,7 @@ function startLiveRunFetch(slug: string): Promise<LiveRun | null> | null {
       .catch(() => null);
   }
   if (slug === "cash-runway-scenarios") {
-    return computeCashRunwayLive()
+    return computeCashRunwayLive(parseRunwayLevers(answers))
       .then((d): LiveRun | null => (d ? { kind: "runway", data: d } : null))
       .catch(() => null);
   }
@@ -699,7 +724,7 @@ export function useChatProcedureJob(
       size_kb: 80 + i * 40,
     }));
 
-  const start = () => {
+  const start = (answers?: Record<string, string | string[]>) => {
     if (!procedure || state !== "confirm") return;
     cancelledRef.current = false;
     // Stable id keyed by slug+company+period so a re-run (or a dev
@@ -711,7 +736,7 @@ export function useChatProcedureJob(
     const job = buildInitialJob(procedure);
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
-    liveRunRef.current = startLiveRunFetch(procedure.slug);
+    liveRunRef.current = startLiveRunFetch(procedure.slug, answers);
     setState("working");
     emitProcState({
       state: "working",

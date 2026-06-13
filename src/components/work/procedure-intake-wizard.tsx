@@ -68,6 +68,11 @@ const CONTEXTUAL_QUESTIONS: Record<string, WizardQ[]> = {
   "top-customer-health-scan": [
     { kind: "choice", key: "action", label: "Include a suggested next action per customer?", options: ["Yes — call / discount / upsell / hold", "No — just the ranking"], hint: "Adds Riko's recommended move for each customer." },
   ],
+  "cash-runway-scenarios": [
+    { kind: "choice", key: "rw_hires", label: "How many new hires should I model?", options: ["No new hires", "+1 hire", "+2 hires", "+3 hires"], hint: "Adds the full monthly CTC to your burn from the joining month." },
+    { kind: "choice", key: "rw_ctc", label: "Monthly cost per hire (full CTC)?", options: ["₹1,00,000", "₹1,25,000", "₹1,50,000", "₹2,00,000"], hint: "Employer CTC incl. PF + statutory load — an assumption, not from a payroll plan." },
+    { kind: "choice", key: "rw_price", label: "Price increase to test?", options: ["No change", "+5%", "+10%"], hint: "Applied to your recent revenue, assuming volume holds." },
+  ],
 };
 
 function buildQuestions(p: Procedure): WizardQ[] {
@@ -91,7 +96,9 @@ function buildQuestions(p: Procedure): WizardQ[] {
 interface Props {
   procedure: Procedure | null;
   open?: boolean;
-  onConfirm: () => void;
+  /** Receives the founder's intake answers so the run can use them
+   *  (e.g. cash-runway levers feed computeCashRunwayLive). */
+  onConfirm: (answers: Record<string, string | string[]>) => void;
   onCancel?: () => void;
   /** Render inline (inside the chat launch card) instead of as a modal. */
   inline?: boolean;
@@ -129,10 +136,10 @@ export function ProcedureIntakeWizard({
   const confirmRun = useCallback(() => {
     setStarting((p) => {
       if (p) return p;
-      window.setTimeout(() => onConfirm(), 850);
+      window.setTimeout(() => onConfirm(answers), 850);
       return true;
     });
-  }, [onConfirm]);
+  }, [onConfirm, answers]);
 
   useEffect(() => {
     // Inline mode shares the page with the chat composer — a global
