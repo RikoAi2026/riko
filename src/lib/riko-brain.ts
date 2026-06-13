@@ -402,10 +402,13 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "top_customers",
     fn: "get_top_customers_by_sales",
-    title: (a) => `Top customers (${a.period?.label ?? "period"})`,
-    description: "Top customers ranked by sales for a date range.",
+    title: () => "Top customers (by total sales)",
+    description: "Top customers ranked by total sales (all-time). Use for 'top/biggest/best customers' questions.",
     match: /\b(top|best|biggest|largest)\b.*\b(customers?|clients?|parties|buyers?)\b/i,
-    args: (cid, a) => ({ p_company_id: cid, p_limit: 10, p_start_date: a.period!.from, p_end_date: a.period!.to }),
+    // All-time ranking — a standing "who are my biggest customers" list, not a
+    // single month. Anchoring to the asked period defaulted to the current
+    // (empty) month on historical books and returned zero customers.
+    args: (cid) => ({ p_company_id: cid, p_limit: 10, p_start_date: "2000-01-01", p_end_date: iso(new Date()) }),
     digest: (rows) => {
       const rs = asRows(rows);
       const total = rs.reduce((s, r) => s + num(r.total_sales), 0);
@@ -833,7 +836,13 @@ interface Plan {
 
 function patternPlan(question: string): Plan | null {
   const period = extractBrainPeriod(question);
-  const hits = BRAIN_TOOLS.filter((t) => t.match && t.match.test(question));
+  let hits = BRAIN_TOOLS.filter((t) => t.match && t.match.test(question));
+  // A "top/biggest customers" or LTV question is a ranking, not period sales —
+  // drop the generic sales_total (+ its trend companion) so it doesn't lead
+  // with an empty current-month ₹0 on historical books.
+  if (hits.some((t) => t.tool === "top_customers" || t.tool === "customer_ltv")) {
+    hits = hits.filter((t) => t.tool !== "sales_total" && t.tool !== "monthly_sales");
+  }
   if (!hits.length) return null;
   // Pattern routing is deliberately narrow: take the 2 most specific hits.
   // Specificity proxy: later regex hits (party/aging) before broad "sales".
