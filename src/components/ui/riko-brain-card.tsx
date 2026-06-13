@@ -174,6 +174,31 @@ const PROGRESS_STEPS = [
   "Verifying every figure…",
 ];
 
+/* Contextual follow-up chips, keyed by the brain tool that actually ran on
+   this answer. Each chip is itself a question the brain answers live (or
+   honestly NAs) — so the chips stay relevant to what was just shown AND
+   map from the DB, never mock. A small DEFAULT set backs any answer whose
+   tools aren't mapped, so every real answer offers a next step. */
+const FOLLOWUPS_BY_TOOL: Record<string, string[]> = {
+  payables: ["Who's overdue past 90 days?", "What's my cash runway?"],
+  receivables: ["Who's overdue past 90 days?", "Revenue trend this year"],
+  overdue_bills: ["Who do I owe?", "What's my cash runway?"],
+  top_customers: ["Which customers might churn?", "Revenue trend this year"],
+  customer_ltv: ["Top customers by revenue", "Returns by channel"],
+  monthly_sales: ["Top customers by revenue", "Expense breakdown"],
+  sales_total: ["Revenue trend this year", "Top customers by revenue"],
+  cash_position: ["What's my cash runway?", "Who do I owe?"],
+  monthly_cashflow: ["Revenue trend this year", "Who owes me money?"],
+  expenses: ["Revenue trend this year", "What's my cash runway?"],
+  credit_notes: ["Top customers by revenue", "Revenue trend this year"],
+  profit_loss: ["Expense breakdown", "Revenue trend this year"],
+};
+const DEFAULT_FOLLOWUPS = [
+  "Revenue trend this year",
+  "Who owes me money?",
+  "What's my cash runway?",
+];
+
 export default function RikoBrainCard({ question }: { question: string }) {
   const [result, setResult] = useState<BrainAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -231,6 +256,27 @@ export default function RikoBrainCard({ question }: { question: string }) {
   const okTools = t.toolRuns.filter((r) => r.ok);
   const kbCount = t.kbStatic.length + t.kbCustomer.length;
   const guard = t.validator;
+
+  // Contextual follow-up chips, built from the tools that actually ran on
+  // this answer. Each routes back through the brain (riko:ask-riko), so the
+  // chips stay relevant to what was shown AND resolve live — never mock.
+  // Only shown when a real answer came back (okTools > 0); an NA answer
+  // offers no chips.
+  const followUps = (() => {
+    const qn = question.trim().toLowerCase();
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const push = (s: string) => {
+      const k = s.trim().toLowerCase();
+      if (k && k !== qn && !seen.has(k)) {
+        seen.add(k);
+        out.push(s);
+      }
+    };
+    for (const r of okTools) for (const f of FOLLOWUPS_BY_TOOL[r.tool] ?? []) push(f);
+    for (const f of DEFAULT_FOLLOWUPS) push(f);
+    return out.slice(0, 3);
+  })();
 
   return (
     <div className="rounded-xl overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
@@ -299,6 +345,35 @@ export default function RikoBrainCard({ question }: { question: string }) {
             {result.visuals.length} chart{result.visuals.length === 1 ? "" : "s"} in the side panel — export or share from there
           </div>
         </>
+      )}
+
+      {/* contextual follow-ups — live (route back through the brain), never
+          mock. Derived from the tools that actually answered this question. */}
+      {okTools.length > 0 && followUps.length > 0 && (
+        <div className="px-4 pb-3 flex flex-wrap items-center gap-1.5">
+          <span
+            className="text-[10px] font-bold uppercase tracking-wide mr-0.5"
+            style={{ color: "var(--text-4)" }}
+          >
+            Ask next
+          </span>
+          {followUps.map((q) => (
+            <button
+              key={q}
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: q }))
+              }
+              className="text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-opacity hover:opacity-80"
+              style={{
+                background: "var(--bg-primary)",
+                color: "var(--text-2)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
       )}
 
       {/* why this answer */}

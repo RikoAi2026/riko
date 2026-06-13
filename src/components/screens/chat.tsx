@@ -455,6 +455,21 @@ function isPostBatchIntent(text: string): boolean {
   return /to\s+tally|approved.*voucher|pending.*voucher|all.*voucher|voucher.*to\s+tally|write[-\s]?back\b/.test(q);
 }
 
+/* Data-question intents that must answer from LIVE Tally (riko-brain),
+   never the legacy hardcoded demo renderers. When live mode is on, any of
+   these routes to the brain — which returns real figures where a Tally RPC
+   exists and an honest "not available from your data" where one doesn't.
+   No mock data is shown for these on the live box. Action/flow intents
+   (run-procedure, create-voucher, post-to-tally, financing, ocr-live,
+   upload-*) are deliberately NOT here — they keep their own handlers. */
+const BRAIN_DATA_INTENTS = new Set<Intent>([
+  "current-ratio", "receivables", "payables", "mis", "revenue-trend",
+  "cash-flow", "runway", "expense-breakdown", "waterfall", "gst-recon",
+  "gst-health", "top-customers", "health-score", "inventory-dead", "returns",
+  "cohort-retention", "money-flow", "customer-ltv", "cyclic-transactions",
+  "related-party", "recurring-revenue", "hsn-wise", "state-wise", "filing-delay",
+]);
+
 /* ═══════════════════════════════════════════════════════════════
    Intent classifier — matches user text to an intent
    ═══════════════════════════════════════════════════════════════ */
@@ -5511,11 +5526,14 @@ export function ChatScreen({
     const aId = nextId("a");
     const delay = delayFor(intent);
 
-    /* Live-brain fallback: nothing in the demo's intent catalog matched,
-       but live data is connected — answer from real Tally + the KB
-       instead of shrugging. The card runs the pipeline itself, so the
-       assistant message lands immediately (no fake thinking delay). */
-    if (intent === "unknown" && liveMode === true) {
+    /* Live-brain route: every data question (matched OR unmatched) answers
+       from real Tally + the KB via riko-brain when live mode is on — no
+       legacy mock renderers. The brain returns real figures where a Tally
+       RPC exists and an honest "not available from your data" otherwise.
+       The card runs the pipeline itself, so the assistant message lands
+       immediately (no fake thinking delay). Action/flow intents (handled
+       earlier in this function) never reach here. */
+    if ((intent === "unknown" || BRAIN_DATA_INTENTS.has(intent)) && liveMode === true) {
       setMessages((prev) => [
         ...prev,
         { id: uId, role: "user", text, intent: "riko-brain" },
