@@ -36,7 +36,8 @@ import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
 import RikoBrainCard from "@/components/ui/riko-brain-card";
 import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-card";
 import BrainResultPanel from "@/components/ui/brain-result-panel";
-import { BRAIN_RESULT_EVENT } from "@/components/ui/brain-visuals";
+import { BRAIN_RESULT_EVENT, getLastBrainResult } from "@/components/ui/brain-visuals";
+import { detectExportIntent, downloadBrainExport } from "@/lib/brain-export";
 import { useLiveMode } from "@/lib/live-data";
 import {
   Send,
@@ -246,6 +247,9 @@ export type ChatMessage =
       /** Live OCR scan: the attached file's name (the File object
        *  itself is stashed non-persistently, keyed by message id). */
       ocrFileName?: string;
+      /** "make a spreadsheet/document of this" → a real .xls/.doc was
+       *  generated from the prior live answer; render a confirmation. */
+      exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string };
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -5264,6 +5268,29 @@ export function ChatScreen({
       setInput("");
       return;
     }
+    // Export-the-answer gate — "make a spreadsheet / document of this"
+    // turns the LAST live answer into a real downloadable .xls / .doc
+    // (built from the figures Riko already showed). Only fires when a
+    // brain answer exists to export; otherwise falls through.
+    const exportFmt = detectExportIntent(text);
+    if (exportFmt) {
+      const last = getLastBrainResult();
+      if (last) {
+        const filename = downloadBrainExport(last, exportFmt);
+        setMessages((prev) => [
+          ...prev,
+          { id: nextId("u"), role: "user", text },
+          {
+            id: nextId("a"),
+            role: "assistant",
+            intent: "unknown",
+            exportConfirm: { filename, format: exportFmt, title: last.question },
+          },
+        ]);
+        setInput("");
+        return;
+      }
+    }
     // Cross-tab shortcut chips — intercept before classification so they
     // don't get routed through the normal intent pipeline.
     if (/^open in entries$/i.test(text)) {
@@ -5913,6 +5940,29 @@ export function ChatScreen({
                 return (
                   <RikoMsg key={m.id}>
                     <ChatFinancingFlow />
+                  </RikoMsg>
+                );
+              }
+              // Export confirmation — a real .xls/.doc was generated from
+              // the prior live answer and is downloading.
+              if (m.exportConfirm) {
+                const ec = m.exportConfirm;
+                return (
+                  <RikoMsg key={m.id}>
+                    <div className="rounded-xl px-4 py-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+                      <p className="text-[13px]" style={{ color: "var(--text-1)" }}>
+                        Done — exported as a {ec.format === "xlsx" ? "spreadsheet" : "document"}. It&rsquo;s downloading now.
+                      </p>
+                      <div className="mt-2 flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
+                        <span className="text-[11px] font-mono truncate" style={{ color: "var(--text-2)" }}>{ec.filename}</span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full ml-auto flex-shrink-0" style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
+                          real file · live figures
+                        </span>
+                      </div>
+                      <p className="text-[11px] mt-2" style={{ color: "var(--text-3)" }}>
+                        Built from &ldquo;{ec.title}&rdquo; — opens in {ec.format === "xlsx" ? "Excel / Sheets" : "Word / Docs"}.
+                      </p>
+                    </div>
                   </RikoMsg>
                 );
               }
