@@ -98,19 +98,74 @@ function tablesHtml(tables: MdTable[]): string {
     .join("<br/>");
 }
 
-/** The workbook: tables (verbatim from the answer) + a "What this means"
- *  block from the code-computed insights. Falls back to the prose when
- *  the answer carried no table. */
+interface AnswerRow {
+  kind: "section" | "metric" | "note";
+  a: string;
+  b?: string;
+}
+
+/** Structure an answer that carries NO pipe-table into spreadsheet rows:
+ *  section titles → full-width bold rows, short "Label: value" bullets →
+ *  Metric|Value rows (the number lands in its own cell), longer prose →
+ *  note rows. Turns a bulleted answer into a real spreadsheet instead of
+ *  one cell of text. */
+function answerToRows(md: string): AnswerRow[] {
+  const rows: AnswerRow[] = [];
+  for (const raw of md.split("\n")) {
+    const l = raw.trim();
+    if (!l || l.startsWith("|") || /^-{3,}$/.test(l)) continue;
+    const isBullet = /^[-*•]\s+/.test(l);
+    const body = stripMd(l.replace(/^[-*•]\s+/, "").replace(/^#{1,6}\s+/, ""));
+    if (!body) continue;
+    // Short "Label: value" carrying a number → a metric row.
+    const kv = body.match(/^([^:]{1,44}):\s*(.{1,52})$/);
+    if (kv && body.length <= 90 && /[\d₹%]/.test(kv[2])) {
+      rows.push({ kind: "metric", a: kv[1].trim(), b: kv[2].trim() });
+      continue;
+    }
+    // A short non-bullet line with no sentence punctuation → section header.
+    if (!isBullet && body.length <= 56 && !/[.!?]$/.test(body)) {
+      rows.push({ kind: "section", a: body });
+      continue;
+    }
+    rows.push({ kind: "note", a: body });
+  }
+  return rows;
+}
+
+function answerRowsHtml(rows: AnswerRow[]): string {
+  const hasMetric = rows.some((r) => r.kind === "metric");
+  const cols = hasMetric ? 2 : 1;
+  const header = hasMetric
+    ? `<tr><th style="background:#f0f0f0;text-align:left">Metric</th><th style="background:#f0f0f0;text-align:left">Value</th></tr>`
+    : "";
+  const body = rows
+    .map((r) =>
+      r.kind === "metric"
+        ? `<tr><td>${esc(r.a)}</td><td style="text-align:right">${esc(r.b ?? "")}</td></tr>`
+        : r.kind === "section"
+          ? `<tr><td colspan="${cols}" style="font-weight:bold;background:#f0f0f0">${esc(r.a)}</td></tr>`
+          : `<tr><td colspan="${cols}" style="color:#444">${esc(r.a)}</td></tr>`,
+    )
+    .join("");
+  return `<table border="1" cellpadding="5" style="border-collapse:collapse;font-size:10pt;margin:6px 0">${header}${body}</table>`;
+}
+
+/** The workbook: tables (verbatim from the answer) when present, otherwise
+ *  the answer structured into Metric/Value rows, plus a "What this means"
+ *  block from the code-computed insights. */
 export function buildBrainWorkbookHtml(r: BrainResultDetail): string {
   const tables = parseMarkdownTables(r.answer);
-  const insightsBlock = r.insights.length
-    ? `<h2 style="font-size:12pt">What this means</h2><table border="1" cellpadding="5" style="border-collapse:collapse;font-size:10pt">${r.insights
-        .map((i) => `<tr><td>${esc(i.text)}</td></tr>`)
-        .join("")}</table>`
-    : "";
-  const body = tables.length
-    ? tablesHtml(tables)
-    : `<p style="font-size:10.5pt">${esc(stripMd(r.answer)).replace(/\n+/g, "<br/>").slice(0, 4000)}</p>`;
+  // Append the code-computed insights only for TABLE answers — a prose
+  // answer's structured rows already carry its "what this means" notes, so
+  // adding the insights block there would duplicate them.
+  const insightsBlock =
+    tables.length && r.insights.length
+      ? `<h2 style="font-size:12pt">What this means</h2><table border="1" cellpadding="5" style="border-collapse:collapse;font-size:10pt">${r.insights
+          .map((i) => `<tr><td>${esc(i.text)}</td></tr>`)
+          .join("")}</table>`
+      : "";
+  const body = tables.length ? tablesHtml(tables) : answerRowsHtml(answerToRows(r.answer));
   return `<html><head><meta charset="utf-8"></head><body style="font-family:Calibri,Arial,sans-serif">
 <h1 style="font-size:15pt">${esc(r.question)}</h1>
 <p style="color:#666;font-size:9pt">Exported from Riko · live read-only figures from your Tally books · ${r.deterministic ? "straight from your data" : "AI summary, figures verified"} · reviewer required.</p>
