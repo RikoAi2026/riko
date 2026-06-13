@@ -473,7 +473,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     fn: "get_payables_from_ledger",
     title: () => "Payables by vendor",
     description: "Who the business owes money to — outstanding payable per vendor (as of today).",
-    match: /\b(payab|we owe|owe to|vendor dues|dues to|creditors?)\b/i,
+    match: /\b(payab|we owe|owe to|do i owe|i owe|vendor dues|dues to|creditors?)\b/i,
     args: (cid) => ({ p_company_id: cid }),
     digest: (rows) => {
       const rs = asRows(rows);

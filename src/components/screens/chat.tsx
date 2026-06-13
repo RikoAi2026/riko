@@ -4402,6 +4402,19 @@ function UploadBatchResult({ kind }: { kind: UploadKind }) {
 /* ═══════════════════════════════════════════════════════════════
    Empty state — categorized prompts
    ═══════════════════════════════════════════════════════════════ */
+/* Empty-state prompts that are backed by REAL gateway data — these
+ *  skip the mock classifier and fire the live brain (when live mode is
+ *  on), so the demo's flagship questions show actual Tally figures.
+ *  Verified on company 77: receivables ₹14.05L, payables ₹37.68L,
+ *  monthly sales series, top customers. The rest stay mock until their
+ *  RPCs exist (2B recon, filing, cyclic, recurring %, state-wise, …). */
+const LIVE_PROMPTS = new Set<string>([
+  "Who owes me money?",
+  "Who do I owe?",
+  "Revenue trend this year",
+  "Top customers by revenue",
+]);
+
 const PROMPT_CATEGORIES = [
   {
     title: "Cash & runway",
@@ -5227,9 +5240,24 @@ export function ChatScreen({
     }
   };
 
-  const handleSend = (raw?: string) => {
+  const handleSend = (raw?: string, opts?: { forceLive?: boolean }) => {
     const text = (raw ?? input).trim();
     if (!text) return;
+    // Force-live chips: backed empty-state questions skip the mock
+    // classifier and go straight to the live brain so the demo's
+    // flagship questions return REAL Tally data, not canned mock. When
+    // live mode is off (Vercel), fall through to the normal mock path.
+    if (opts?.forceLive && liveMode === true) {
+      const uId = nextId("u");
+      const aId = nextId("a");
+      setMessages((prev) => [
+        ...prev,
+        { id: uId, role: "user", text, intent: "riko-brain" },
+        { id: aId, role: "assistant", intent: "riko-brain", brainQuestion: text },
+      ]);
+      setInput("");
+      return;
+    }
     // Cross-tab shortcut chips — intercept before classification so they
     // don't get routed through the normal intent pipeline.
     if (/^open in entries$/i.test(text)) {
@@ -5724,23 +5752,37 @@ export function ChatScreen({
                     </span>
                   </div>
                   <div className="space-y-1">
-                    {cat.prompts.map((p) => (
-                      <button
-                        key={p}
-                        onClick={() => handleSend(p)}
-                        className="flex items-center justify-between gap-2 w-full px-3 py-3 md:py-2 min-h-[44px] md:min-h-0 rounded-lg text-left cursor-pointer transition-colors hover:opacity-80"
-                        style={{
-                          background: "var(--bg-hover)",
-                          color: "var(--text-2)",
-                        }}
-                      >
-                        <span className="text-[12px] flex-1">{p}</span>
-                        <ChevronRight
-                          size={12}
-                          style={{ color: cat.color, flexShrink: 0 }}
-                        />
-                      </button>
-                    ))}
+                    {cat.prompts.map((p) => {
+                      const isLive = liveMode === true && LIVE_PROMPTS.has(p);
+                      return (
+                        <button
+                          key={p}
+                          onClick={() => handleSend(p, { forceLive: LIVE_PROMPTS.has(p) })}
+                          className="flex items-center justify-between gap-2 w-full px-3 py-3 md:py-2 min-h-[44px] md:min-h-0 rounded-lg text-left cursor-pointer transition-colors hover:opacity-80"
+                          style={{
+                            background: "var(--bg-hover)",
+                            color: "var(--text-2)",
+                          }}
+                        >
+                          <span className="text-[12px] flex-1">{p}</span>
+                          {isLive && (
+                            <span
+                              className="text-[9px] font-bold px-1.5 py-0.5 rounded flex-shrink-0"
+                              style={{
+                                background: "color-mix(in srgb, var(--green) 15%, transparent)",
+                                color: "var(--green)",
+                              }}
+                            >
+                              LIVE
+                            </span>
+                          )}
+                          <ChevronRight
+                            size={12}
+                            style={{ color: cat.color, flexShrink: 0 }}
+                          />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
