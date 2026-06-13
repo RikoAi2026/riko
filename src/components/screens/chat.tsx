@@ -37,7 +37,7 @@ import RikoBrainCard from "@/components/ui/riko-brain-card";
 import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-card";
 import BrainResultPanel from "@/components/ui/brain-result-panel";
 import { BRAIN_RESULT_EVENT, getLastBrainResult } from "@/components/ui/brain-visuals";
-import { detectExportIntent, downloadBrainExport } from "@/lib/brain-export";
+import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
 import { useLiveMode } from "@/lib/live-data";
 import {
   Send,
@@ -52,6 +52,7 @@ import {
   CheckCircle2,
   Paperclip,
   FileText,
+  FileSpreadsheet,
   X,
   AlertTriangle,
   Plus,
@@ -249,7 +250,7 @@ export type ChatMessage =
       ocrFileName?: string;
       /** "make a spreadsheet/document of this" → a real .xls/.doc was
        *  generated from the prior live answer; render a confirmation. */
-      exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string };
+      exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string; previewHtml: string };
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -4960,6 +4961,60 @@ function ChatOutline({
    header (edit/download/share are decorative). When conversation
    is empty, shows an onboarding state with category prompts.
    ═══════════════════════════════════════════════════════════════ */
+/** Side-panel preview of a chat-answer export ("make a spreadsheet of this").
+ *  Renders the exact generated .xls/.doc (same HTML the download carries) in
+ *  an isolated iframe, so the user sees the file content in the canvas like
+ *  any other deliverable — and can re-download it from here. */
+function ExportPreviewPanel({
+  preview,
+  onClose,
+}: {
+  preview: { filename: string; format: "xlsx" | "docx"; html: string };
+  onClose: () => void;
+}) {
+  const download = () => {
+    const mime = preview.format === "xlsx" ? "application/vnd.ms-excel" : "application/msword";
+    const blob = new Blob(["﻿", preview.html], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = preview.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <div
+        className="sticky top-0 z-10 flex items-center justify-between px-5 py-3"
+        style={{ background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)" }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {preview.format === "xlsx"
+            ? <FileSpreadsheet size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
+            : <FileText size={14} style={{ color: "var(--blue)", flexShrink: 0 }} />}
+          <span className="text-sm font-semibold truncate font-mono" style={{ color: "var(--text-1)" }}>{preview.filename}</span>
+        </div>
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <button onClick={download} className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70" style={{ color: "var(--text-3)" }} title="Download the file" aria-label="Download the file">
+            <Download size={14} />
+          </button>
+          <button onClick={onClose} className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70" style={{ color: "var(--text-3)" }} title="Close preview" aria-label="Close preview">
+            <X size={15} />
+          </button>
+        </div>
+      </div>
+      <div className="flex-1 overflow-hidden" style={{ background: "#fff" }}>
+        <iframe title={preview.filename} srcDoc={preview.html} className="w-full h-full" style={{ border: "none", background: "#fff" }} />
+      </div>
+      <div className="px-5 py-2 text-[10px]" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)", background: "var(--bg-secondary)" }}>
+        Live figures from your Tally books · {preview.format === "xlsx" ? "opens in Excel / Sheets" : "opens in Word / Docs"} · this is the file that downloaded.
+      </div>
+    </div>
+  );
+}
+
 function ResultPanel({
   currentIntent,
   hasMessages,
@@ -5263,6 +5318,9 @@ export function ChatScreen({
   const handleSend = (raw?: string, opts?: { forceLive?: boolean }) => {
     const text = (raw ?? input).trim();
     if (!text) return;
+    // A new question closes any export preview that was open in the canvas
+    // (the export gate below re-opens it for an export request).
+    setExportPreview(null);
     // Force-live chips: backed empty-state questions skip the mock
     // classifier and go straight to the live brain so the demo's
     // flagship questions return REAL Tally data, not canned mock. When
@@ -5427,6 +5485,7 @@ export function ChatScreen({
       const last = getLastBrainResult();
       if (last) {
         const filename = downloadBrainExport(last, exportFmt);
+        const previewHtml = exportFmt === "xlsx" ? buildBrainWorkbookHtml(last) : buildBrainDocHtml(last);
         setMessages((prev) => [
           ...prev,
           { id: nextId("u"), role: "user", text },
@@ -5434,9 +5493,14 @@ export function ChatScreen({
             id: nextId("a"),
             role: "assistant",
             intent: "unknown",
-            exportConfirm: { filename, format: exportFmt, title: last.question },
+            exportConfirm: { filename, format: exportFmt, title: last.question, previewHtml },
           },
         ]);
+        // Open the generated file in the side canvas right away, the same
+        // way a brain chart / deliverable opens — the user can also re-open
+        // it by clicking the card.
+        setExportPreview({ filename, format: exportFmt, html: previewHtml });
+        setCanvasDismissed(false);
         setInput("");
         return;
       }
@@ -5662,6 +5726,9 @@ export function ChatScreen({
       ? brainReady
       : !!RESULT_RENDERERS[currentIntent]);
   const [canvasDismissed, setCanvasDismissed] = useState(false);
+  // A chat-answer export ("make a spreadsheet of this") opened in the side
+  // canvas — the rendered .xls/.doc, previewed like any other deliverable.
+  const [exportPreview, setExportPreview] = useState<{ filename: string; format: "xlsx" | "docx"; html: string } | null>(null);
   const prevIntentRef = useRef<Intent | null>(null);
   useEffect(() => {
     if (currentIntent !== prevIntentRef.current) {
@@ -5688,7 +5755,7 @@ export function ChatScreen({
   useEffect(() => {
     if (brainReady) setCanvasDismissed(false);
   }, [brainReady]);
-  const canvasVisible = currentHasOutput && !canvasDismissed;
+  const canvasVisible = (currentHasOutput || !!exportPreview) && !canvasDismissed;
   const currentLabel = currentIntent ? INTENT_LABELS[currentIntent] : "Result";
 
   /* Outline of user turns for the long-conversation "jump to" navigator.
@@ -5960,20 +6027,36 @@ export function ChatScreen({
               // the prior live answer and is downloading.
               if (m.exportConfirm) {
                 const ec = m.exportConfirm;
+                const openPreview = () => {
+                  setExportPreview({ filename: ec.filename, format: ec.format, html: ec.previewHtml });
+                  setCanvasDismissed(false);
+                };
                 return (
                   <RikoMsg key={m.id}>
                     <div className="rounded-xl px-4 py-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
                       <p className="text-[13px]" style={{ color: "var(--text-1)" }}>
-                        Done — exported as a {ec.format === "xlsx" ? "spreadsheet" : "document"}. It&rsquo;s downloading now.
+                        Done — exported as a {ec.format === "xlsx" ? "spreadsheet" : "document"}. It&rsquo;s downloaded, and open in the panel.
                       </p>
-                      <div className="mt-2 flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
-                        <span className="text-[11px] font-mono truncate" style={{ color: "var(--text-2)" }}>{ec.filename}</span>
+                      {/* Clickable file chip — opens the rendered file in the
+                          side panel (like any other deliverable), and is the
+                          one the browser downloaded. */}
+                      <button
+                        onClick={openPreview}
+                        className="mt-2 w-full flex items-center gap-2 rounded-lg px-3 py-2 cursor-pointer transition-colors text-left hover:opacity-90"
+                        style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+                        title="Open in the side panel"
+                      >
+                        {ec.format === "xlsx"
+                          ? <FileSpreadsheet size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
+                          : <FileText size={14} style={{ color: "var(--blue)", flexShrink: 0 }} />}
+                        <span className="text-[11px] font-mono truncate" style={{ color: "var(--text-1)" }}>{ec.filename}</span>
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full ml-auto flex-shrink-0" style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
                           real file · live figures
                         </span>
-                      </div>
+                        <ChevronRight size={14} style={{ color: "var(--text-3)", flexShrink: 0 }} />
+                      </button>
                       <p className="text-[11px] mt-2" style={{ color: "var(--text-3)" }}>
-                        Built from &ldquo;{ec.title}&rdquo; — opens in {ec.format === "xlsx" ? "Excel / Sheets" : "Word / Docs"}.
+                        Built from &ldquo;{ec.title}&rdquo; — <button onClick={openPreview} className="underline cursor-pointer" style={{ color: "var(--green)" }}>view it here</button> or open the download in {ec.format === "xlsx" ? "Excel / Sheets" : "Word / Docs"}.
                       </p>
                     </div>
                   </RikoMsg>
@@ -6050,15 +6133,30 @@ export function ChatScreen({
             className="hidden md:flex md:flex-col min-w-0"
             style={{ flexBasis: "46%", background: "var(--bg-secondary)" }}
           >
-            <ResultPanel
-              currentIntent={currentIntent}
-              hasMessages={messages.length > 0}
-              onAsk={handleSend}
-              onClose={() => setCanvasDismissed(true)}
-            />
+            {exportPreview ? (
+              <ExportPreviewPanel
+                preview={exportPreview}
+                onClose={() => setExportPreview(null)}
+              />
+            ) : (
+              <ResultPanel
+                currentIntent={currentIntent}
+                hasMessages={messages.length > 0}
+                onAsk={handleSend}
+                onClose={() => setCanvasDismissed(true)}
+              />
+            )}
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Mobile: no side column, so the export preview opens as a full-screen
+          sheet (the desktop canvas is hidden below md). */}
+      {exportPreview && (
+        <div className="md:hidden fixed inset-0 z-50" style={{ background: "var(--bg-primary)" }}>
+          <ExportPreviewPanel preview={exportPreview} onClose={() => setExportPreview(null)} />
+        </div>
+      )}
     </motion.div>
     </div>
     </div>
