@@ -268,6 +268,11 @@ interface PlanArgs {
   period?: Period;
   party?: string;
   voucherType?: string;
+  /** Churn / at-risk / recency intent. When set, the customer tool leads
+   *  with last-order recency (who's gone quiet), not revenue ranking — a
+   *  "who might churn" question must never answer "who's biggest" and tell
+   *  the founder to double down on the very accounts they fear losing. */
+  churn?: boolean;
 }
 
 interface ToolDef {
@@ -782,11 +787,11 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "customer_ltv",
     fn: "get_top_customers_by_sales",
-    title: () => "Customer value & recency",
-    description: "Customers ranked by lifetime value (total sales) with last-order recency. Use for LTV / customer-value / who-to-reactivate questions.",
-    match: /\b(ltv|lifetime value|customer.*(value|recency|reactivat)|who.*reactivat|whales)\b/i,
+    title: (a) => (a.churn ? "Customers at risk (by order recency)" : "Customer value & recency"),
+    description: "Customers ranked by lifetime value (total sales) with last-order recency. Use for LTV / customer-value / who-to-reactivate AND churn / at-risk / who-might-leave questions — the recency signal answers both.",
+    match: /\b(ltv|lifetime value|whales|churn\w*|retention|dormant|inactive|reactivat\w*|laps(?:e|ed|ing)|slipping|at[\s-]?risk|going (?:to leave|cold|quiet)|about to (?:leave|churn)|might (?:leave|churn|go|drop)|stopped (?:buying|ordering)|haven'?t ordered|gone (?:quiet|cold)|customer.*(?:value|recency))\b/i,
     args: (cid) => ({ p_company_id: cid, p_limit: 12, p_start_date: "2000-01-01", p_end_date: iso(new Date()) }),
-    digest: (rows) => {
+    digest: (rows, a) => {
       const rs = asRows(rows);
       // Recency is measured against the data's latest sale, not "today"
       // (books may be historical), so stale ≠ just "old data".
@@ -797,27 +802,64 @@ export const BRAIN_TOOLS: ToolDef[] = [
         const days = isNaN(ls) ? null : Math.round((dataNow - ls) / 86400000);
         return { name: String(r.party_name ?? "—"), ltv: num(r.total_sales), days, orders: num(r.invoice_count) };
       });
+      const months = (d: number | null) => Math.round((d ?? 0) / 30);
+      const haveRecency = withDays.some((c) => c.days !== null);
+      const stale = withDays
+        .filter((c) => c.days !== null && c.days > 180)
+        .sort((x, y) => y.ltv - x.ltv);
       const insights: BrainInsight[] = [];
-      if (withDays.length) {
+
+      if (a.churn) {
+        // Churn / at-risk: lead with recency, and be honest that the signal is
+        // "no order in 180+ days vs your latest sale" — not a cadence model
+        // and not the fn's churn_risk flag. Never suggest doubling down.
+        if (!haveRecency) {
+          insights.push(ins("info", "neutral",
+            "I can rank these customers by value, but last-order dates aren't coming through, so I can't score churn risk from recency yet — NA on churn until those dates land."));
+        } else if (stale.length) {
+          insights.push(ins("clock", "warn",
+            `${stale.length} of your top customers have gone quiet — no order in 180+ days. Biggest at risk: ${stale[0].name} (${fmtINR(stale[0].ltv)} lifetime, last order ~${months(stale[0].days)} months ago).`,
+            stale[0].ltv));
+          insights.push(ins("info", "neutral",
+            "Churn here is a recency signal — no order in 180+ days vs your data's latest sale. Not a cadence-break or survival model."));
+        } else {
+          const quietest = [...withDays]
+            .filter((c) => c.days !== null)
+            .sort((x, y) => (y.days ?? 0) - (x.days ?? 0))[0];
+          insights.push(ins("check", "good",
+            `No churn signal from recency — all ${withDays.length} top customers ordered within the last 180 days${quietest ? ` (quietest: ${quietest.name}, ~${months(quietest.days)} months ago)` : ""}.`));
+        }
+      } else if (withDays.length) {
+        // Value / recency question — lead with highest LTV, stale as secondary.
         const top = withDays[0];
         insights.push(ins("target", "neutral", `Highest lifetime value: ${top.name} at ${fmtINR(top.ltv)} over ${top.orders} orders.`, top.ltv));
-        const stale = withDays.filter((c) => c.days !== null && c.days > 180).sort((a, b) => b.ltv - a.ltv);
         if (stale.length) {
           insights.push(ins("clock", "warn",
-            `${stale.length} of your top customers haven't ordered in 180+ days — the biggest is ${stale[0].name} (${fmtINR(stale[0].ltv)} lifetime, last order ${Math.round((stale[0].days ?? 0) / 30)} months ago). Reactivation target.`,
+            `${stale.length} of your top customers haven't ordered in 180+ days — the biggest is ${stale[0].name} (${fmtINR(stale[0].ltv)} lifetime, last order ${months(stale[0].days)} months ago). Reactivation target.`,
             stale[0].ltv));
         }
       }
-      const visuals: BrainVisual[] = withDays.length
-        ? [{ kind: "bars", title: "Top customers by lifetime value", currency: true,
-             series: withDays.slice(0, 8).map((c) => ({
-               label: c.name, value: c.ltv,
-               caption: c.days === null ? undefined : c.days > 180 ? `last order ${Math.round(c.days / 30)}mo ago` : "active",
-             })) }]
+
+      // For churn, order chart + table by who's been quiet longest (the answer
+      // to "who might leave"); otherwise by lifetime value (input order).
+      const ordered = a.churn
+        ? [...withDays].sort((x, y) => (y.days ?? -1) - (x.days ?? -1))
+        : withDays;
+      const visuals: BrainVisual[] = ordered.length
+        ? [{
+            kind: "bars",
+            title: a.churn ? "Top customers by days since last order" : "Top customers by lifetime value",
+            currency: !a.churn,
+            series: ordered.slice(0, 8).map((c) => ({
+              label: c.name,
+              value: a.churn ? (c.days ?? 0) : c.ltv,
+              caption: c.days === null ? undefined : c.days > 180 ? `${months(c.days)}mo quiet` : `last order ${months(c.days)}mo ago`,
+            })),
+          }]
         : [];
       return {
         canonicals: [],
-        rows: withDays.slice(0, 10).map((c) => ({ customer: c.name, lifetime_value: c.ltv, orders: c.orders, days_since_last: c.days ?? "—" })),
+        rows: ordered.slice(0, 10).map((c) => ({ customer: c.name, lifetime_value: c.ltv, orders: c.orders, days_since_last: c.days ?? "—" })),
         insights, visuals,
       };
     },
@@ -859,6 +901,11 @@ export const BRAIN_TOOLS: ToolDef[] = [
 const CONCEPT_RE = /\b(what is|what's the rule|how (do|does|should|to)|why|explain|rule|deadline|due date|last date|section \d|act\b|gst rate|itc|input credit|tds rate|msme|45 ?day|playbook|process for|when (is|are|should|do)|penalt|interest rate|compliance|eligib)\b/i;
 const BUSINESS_DATA_RE = /\b(show|list|give|get|what('s| is| are)|how (much|many)|total|compare|top|summar|kitn[ae])\b.*\b(sales|revenue|profit|loss|margin|expense|cash|bank|receivab|payab|outstanding|due|overdue|invoice|bill|voucher|stock|inventory|customer|party|vendor|credit note|payment|receipt)\b/i;
 
+/** Churn / at-risk / who-might-leave intent. Routes to last-order recency
+ *  (customer_ltv) and drops the revenue ranking, so we answer "who's slipping
+ *  away" rather than "who's biggest — double down on them". */
+const CHURN_RE = /\b(churn\w*|retention|dormant|inactive|reactivat\w*|laps(?:e|ed|ing)|slipping|at[\s-]?risk|going (?:to leave|cold|quiet)|about to (?:leave|churn)|might (?:leave|churn|go|drop)|stopped (?:buying|ordering)|haven'?t ordered|gone (?:quiet|cold)|los(?:e|ing)|leaving)\b/i;
+
 interface Plan {
   tools: { def: ToolDef; args: PlanArgs }[];
   conceptual: boolean;
@@ -867,17 +914,28 @@ interface Plan {
 
 function patternPlan(question: string): Plan | null {
   const period = extractBrainPeriod(question);
+  const churn = CHURN_RE.test(question);
   let hits = BRAIN_TOOLS.filter((t) => t.match && t.match.test(question));
+  // A churn / at-risk / who-might-leave question is answered by last-order
+  // recency (customer_ltv). Make sure that tool is in play even when only
+  // churn words were used (e.g. "who might churn" with no "customer" noun).
+  if (churn && !hits.some((t) => t.tool === "customer_ltv")) {
+    const ltv = BRAIN_TOOLS.find((t) => t.tool === "customer_ltv");
+    if (ltv) hits = [ltv, ...hits];
+  }
   // A "top/biggest customers" or LTV question is a ranking, not period sales —
   // drop the generic sales_total (+ its trend companion) so it doesn't lead
   // with an empty current-month ₹0 on historical books.
   if (hits.some((t) => t.tool === "top_customers" || t.tool === "customer_ltv")) {
     hits = hits.filter((t) => t.tool !== "sales_total" && t.tool !== "monthly_sales");
   }
+  // For churn, drop the revenue ranking entirely so the answer leads with who
+  // has gone quiet — not "who's biggest" with a "double down" recommendation.
+  if (churn) hits = hits.filter((t) => t.tool !== "top_customers");
   if (!hits.length) return null;
   // Pattern routing is deliberately narrow: take the 2 most specific hits.
   // Specificity proxy: later regex hits (party/aging) before broad "sales".
-  const picked = hits.slice(0, 3).map((def) => ({ def, args: { period } as PlanArgs }));
+  const picked = hits.slice(0, 3).map((def) => ({ def, args: { period, churn } as PlanArgs }));
   return { tools: picked, conceptual: CONCEPT_RE.test(question), planner: "pattern" };
 }
 
