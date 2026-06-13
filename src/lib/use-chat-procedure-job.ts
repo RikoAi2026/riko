@@ -47,6 +47,14 @@ import {
   liveMisSummary,
   type LiveMis,
 } from "./mis-live";
+import {
+  computeCashRunwayLive,
+  registerLiveRunway,
+  liveRunwayAssumptions,
+  liveRunwayKeyResults,
+  liveRunwaySummary,
+  type CashRunwayLive,
+} from "./cash-runway-live";
 
 /* ─── Live data hook-in (Daily Founder Briefing + Monthly MIS) ───
    When live mode is configured (EC2), these runs fetch REAL figures
@@ -58,7 +66,8 @@ import {
 
 type LiveRun =
   | { kind: "briefing"; data: LiveBriefing }
-  | { kind: "mis"; data: LiveMis };
+  | { kind: "mis"; data: LiveMis }
+  | { kind: "runway"; data: CashRunwayLive };
 
 function startLiveRunFetch(slug: string): Promise<LiveRun | null> | null {
   if (slug === "daily-founder-briefing") {
@@ -71,11 +80,16 @@ function startLiveRunFetch(slug: string): Promise<LiveRun | null> | null {
       .then((d): LiveRun | null => (d ? { kind: "mis", data: d } : null))
       .catch(() => null);
   }
+  if (slug === "cash-runway-scenarios") {
+    return computeCashRunwayLive()
+      .then((d): LiveRun | null => (d ? { kind: "runway", data: d } : null))
+      .catch(() => null);
+  }
   return null;
 }
 
 /** Skills that render live data ONLY — no simulated fallback exists. */
-const LIVE_ONLY_SLUGS = new Set(["daily-founder-briefing", "monthly-mis"]);
+const LIVE_ONLY_SLUGS = new Set(["daily-founder-briefing", "monthly-mis", "cash-runway-scenarios"]);
 
 const safeName = (s: string) => s.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "");
 
@@ -113,6 +127,17 @@ function applyLiveRun(job: Job, run: LiveRun | null): Job {
       summary_paragraph: liveBriefingSummary(run.data),
       key_results: liveBriefingKeyResults(run.data),
       assumptions: liveBriefingAssumptions(run.data),
+    };
+  }
+  if (run.kind === "runway") {
+    registerLiveRunway(job.id, run.data);
+    return {
+      ...job,
+      client_name: run.data.companyName,
+      deliverables: liveFilenames(job, run.data.companyName, null),
+      summary_paragraph: liveRunwaySummary(run.data),
+      key_results: liveRunwayKeyResults(run.data),
+      assumptions: liveRunwayAssumptions(run.data),
     };
   }
   registerLiveMis(job.id, run.data);

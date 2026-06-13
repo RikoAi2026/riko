@@ -75,6 +75,12 @@ import {
   liveMisAssumptions,
   type LiveMis,
 } from "@/lib/mis-live";
+import {
+  getLiveRunway,
+  downloadRunwayWorkbook,
+  downloadRunwayMemo,
+  type CashRunwayLive,
+} from "@/lib/cash-runway-live";
 import { formatINR } from "@/lib/data";
 import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
 
@@ -645,7 +651,9 @@ export function DeliverablePreviewPane({
             {/* Body — workbook table or memo preview */}
             <EditModeContext.Provider value={editing}>
               <div ref={bodyRef} className="flex-1 overflow-y-auto">
-                {deliverable.type === "xlsx" ? (
+                {getLiveRunway(job.id) ? (
+                  <RunwayLivePreview live={getLiveRunway(job.id)!} memo={deliverable.type !== "xlsx"} />
+                ) : deliverable.type === "xlsx" ? (
                   <XlsxWorkbookPreview job={job} deliverable={deliverable} />
                 ) : deliverable.type === "pdf" ? (
                   // pdf routes by skill: a statement is a ledger document,
@@ -851,11 +859,18 @@ function PreviewActionBar({
   // Live MIS runs produce a REAL downloadable report (.doc built from the
   // fetched figures + Bedrock commentary). Everything else stays a mock.
   const liveMis = job ? getLiveMis(job.id) : undefined;
+  const liveRunway = job ? getLiveRunway(job.id) : undefined;
   const handleDownload = () => {
     if (liveMis) {
       const filename =
         deliverable.type === "xlsx" ? downloadMisWorkbook(liveMis) : downloadMisReport(liveMis);
       paneToast(`Downloaded ${filename} — real figures + ${liveMis.commentary ? liveMis.commentary.model : "no"} commentary`);
+      return;
+    }
+    if (liveRunway) {
+      const filename =
+        deliverable.type === "xlsx" ? downloadRunwayWorkbook(liveRunway) : downloadRunwayMemo(liveRunway);
+      paneToast(`Downloaded ${filename} — real scenarios from your live books`);
       return;
     }
     paneToast(`Downloading ${deliverable.filename}`);
@@ -1223,6 +1238,88 @@ function MisLiveSheet({
           <li key={i} style={{ listStyle: "disc" }}>{a}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/* Live Cash Runway Scenarios — real figures from the gateway, rendered
+   the same whether the deliverable is the workbook or the memo (the
+   download produces a real .xls / .doc from the same data). */
+function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean }) {
+  const money = (n: number) => {
+    const s = n < 0 ? "-" : "";
+    const a = Math.abs(n);
+    if (a >= 1e7) return `${s}₹${(a / 1e7).toFixed(2)}Cr`;
+    if (a >= 1e5) return `${s}₹${(a / 1e5).toFixed(2)}L`;
+    return `${s}₹${Math.round(a).toLocaleString("en-IN")}`;
+  };
+  const runway = (m: number | null) => (m == null ? "cash-positive" : `${m.toFixed(1)} mo`);
+  return (
+    <div className="p-6" style={{ background: "#ffffff", color: "#111827" }}>
+      <div className="text-center pb-4 mb-4 border-b" style={{ borderColor: "#e5e7eb" }}>
+        <p className="text-xs uppercase tracking-widest text-gray-400 mb-1">
+          {memo ? "Founder's Recommendation — Cash Runway" : "Cash Runway Scenarios"}
+        </p>
+        <p className="text-lg font-bold text-gray-900">{live.companyName}</p>
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full mt-1" style={{ color: "#15803d", background: "#dcfce7" }}>
+          Live from your Tally · {live.windowFrom} → {live.windowTo}
+        </span>
+      </div>
+
+      <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Base position</p>
+      <div className="grid grid-cols-3 gap-2 mb-5">
+        {[
+          { l: "Cash on hand", v: money(live.baseCash) },
+          { l: "Net cash / month", v: money(live.baseMonthlyNet) },
+          { l: "Runway", v: runway(live.baseRunwayMonths) },
+        ].map((c) => (
+          <div key={c.l} className="rounded-lg px-3 py-2 bg-gray-50 border border-gray-100 text-center">
+            <p className="text-[10px] text-gray-400 uppercase">{c.l}</p>
+            <p className="text-sm font-bold text-gray-900 mt-0.5 tabular-nums">{c.v}</p>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Scenarios</p>
+      <table className="w-full text-sm mb-5">
+        <thead>
+          <tr className="border-b border-gray-200 text-gray-400 text-[11px]">
+            <th className="text-left py-1.5 font-medium">Scenario</th>
+            <th className="text-left py-1.5 font-medium">Lever</th>
+            <th className="text-right py-1.5 font-medium">Net / mo</th>
+            <th className="text-right py-1.5 font-medium">Runway</th>
+            <th className="text-right py-1.5 font-medium">Δ</th>
+            <th className="text-center py-1.5 font-medium">Basis</th>
+          </tr>
+        </thead>
+        <tbody>
+          {live.scenarios.map((s) => (
+            <tr key={s.name} className="border-b" style={{ borderColor: "#f3f4f6" }}>
+              <td className="py-1.5 text-gray-800 text-xs font-medium">{s.name}</td>
+              <td className="py-1.5 text-gray-500 text-[11px]">{s.lever}</td>
+              <td className="py-1.5 text-right font-mono text-gray-900 text-xs tabular-nums">{money(s.monthlyNetAfter)}</td>
+              <td className="py-1.5 text-right text-gray-700 text-xs">{runway(s.runwayAfterMonths)}</td>
+              <td className="py-1.5 text-right text-xs" style={{ color: (s.deltaVsBaseMonths ?? 0) >= 0 ? "#16a34a" : "#dc2626" }}>
+                {s.deltaVsBaseMonths == null ? "—" : `${s.deltaVsBaseMonths >= 0 ? "+" : ""}${s.deltaVsBaseMonths.toFixed(1)}`}
+              </td>
+              <td className="py-1.5 text-center">
+                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded" style={{ background: s.basis === "computed" ? "#dcfce7" : "#fef3c7", color: s.basis === "computed" ? "#15803d" : "#92400e" }}>
+                  {s.basis}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="rounded-lg p-3 mb-4" style={{ background: "#ecfdf5", border: "1px solid #a7f3d0" }}>
+        <p className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: "#065f46" }}>Recommendation</p>
+        <p className="text-sm" style={{ color: "#064e3b" }}>{live.recommendation}</p>
+      </div>
+
+      <p className="text-[10px] text-gray-400">
+        Computed levers use your real recent figures; assumption levers (hires, price elasticity) are flagged and stated below. Download generates a real .{memo ? "doc" : "xls"} with these numbers.
+      </p>
     </div>
   );
 }
