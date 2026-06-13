@@ -13,16 +13,31 @@
 import type { BrainResultDetail } from "@/components/ui/brain-visuals";
 
 /** Did the user ask to export the PRIOR answer, and in which format?
- *  Requires an export verb + a back-reference ("of this/that/the table"),
- *  so "create a sales invoice" or "make a journal entry" don't match. */
+ *  Needs an export verb + a format noun. "create a sales invoice" / "make a
+ *  journal entry" carry no format noun, so they never match. The format noun
+ *  fires the export when the user either references the prior answer ("of
+ *  this / the table") OR just issues a short bare command ("make a
+ *  spreadsheet"). A longer request that names a fresh subject ("make a
+ *  spreadsheet of last year's sales by region") is a NEW question — it falls
+ *  through to the brain instead of re-exporting the last answer.
+ *
+ *  The send handler runs this AFTER the procedure / post / voucher gates, so
+ *  an explicit "generate MIS report" still launches the procedure. */
 export function detectExportIntent(text: string): "xlsx" | "docx" | null {
-  const q = text.toLowerCase();
-  const verb = /\b(create|make|build|generate|export|download|give me|turn|save|convert|can you (create|make|export|generate|build|turn))\b/.test(q);
+  const q = text.toLowerCase().trim();
+  const verb =
+    /\b(create|make|build|generate|export|download|give me|turn|save|convert|prepare|put)\b/.test(q) ||
+    /\bcan you (create|make|export|generate|build|turn|give|prepare|save)\b/.test(q);
+  if (!verb) return null;
+  const fmt: "xlsx" | "docx" | null = /\b(spreadsheet|excel|xlsx?|sheet|workbook|csv)\b/.test(q)
+    ? "xlsx"
+    : /\b(document|docx?|word|memo|write[- ]?up|letter|pdf)\b/.test(q)
+      ? "docx"
+      : null;
+  if (!fmt) return null;
   const ref = /\b(this|that|it|above|these|those|the (data|numbers?|table|list|result|answer|report|chart|breakdown|figures?))\b/.test(q);
-  if (!verb || !ref) return null;
-  if (/\b(spreadsheet|excel|xlsx?|sheet|workbook|csv)\b/.test(q)) return "xlsx";
-  if (/\b(document|docx?|word|memo|report|write[- ]?up|letter|pdf)\b/.test(q)) return "docx";
-  return null;
+  const words = q.split(/\s+/).filter(Boolean).length;
+  return ref || words <= 6 ? fmt : null;
 }
 
 const esc = (s: string): string =>

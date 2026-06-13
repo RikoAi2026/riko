@@ -5278,29 +5278,6 @@ export function ChatScreen({
       setInput("");
       return;
     }
-    // Export-the-answer gate — "make a spreadsheet / document of this"
-    // turns the LAST live answer into a real downloadable .xls / .doc
-    // (built from the figures Riko already showed). Only fires when a
-    // brain answer exists to export; otherwise falls through.
-    const exportFmt = detectExportIntent(text);
-    if (exportFmt) {
-      const last = getLastBrainResult();
-      if (last) {
-        const filename = downloadBrainExport(last, exportFmt);
-        setMessages((prev) => [
-          ...prev,
-          { id: nextId("u"), role: "user", text },
-          {
-            id: nextId("a"),
-            role: "assistant",
-            intent: "unknown",
-            exportConfirm: { filename, format: exportFmt, title: last.question },
-          },
-        ]);
-        setInput("");
-        return;
-      }
-    }
     // Cross-tab shortcut chips — intercept before classification so they
     // don't get routed through the normal intent pipeline.
     if (/^open in entries$/i.test(text)) {
@@ -5437,6 +5414,32 @@ export function ChatScreen({
         ]);
       }, delayFor("create-voucher"));
       return;
+    }
+
+    // Export-the-answer gate — runs AFTER the procedure / post / voucher
+    // gates so an explicit "generate MIS report" still launches the
+    // procedure. "make a spreadsheet", "make a doc of this" → turn the
+    // LAST live answer into a real downloadable .xls / .doc (built from the
+    // figures Riko already showed). Only fires when a brain answer exists
+    // to export; otherwise falls through to the classifier / brain.
+    const exportFmt = detectExportIntent(text);
+    if (exportFmt) {
+      const last = getLastBrainResult();
+      if (last) {
+        const filename = downloadBrainExport(last, exportFmt);
+        setMessages((prev) => [
+          ...prev,
+          { id: nextId("u"), role: "user", text },
+          {
+            id: nextId("a"),
+            role: "assistant",
+            intent: "unknown",
+            exportConfirm: { filename, format: exportFmt, title: last.question },
+          },
+        ]);
+        setInput("");
+        return;
+      }
     }
 
     const intent = classifyIntent(text);
