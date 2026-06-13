@@ -16,7 +16,7 @@
 import { useEffect, useState } from "react";
 import { Brain, ChevronDown, Building2, History } from "lucide-react";
 import { useCompany } from "@/lib/company-context";
-import { useLiveMode } from "@/lib/live-data";
+import { useLiveMode, useLiveCompany, useRpc, type LiveCompanyRow } from "@/lib/live-data";
 import { useDashboardData } from "@/lib/dashboard-live";
 import { useInventoryData } from "@/lib/inventory-live";
 
@@ -110,8 +110,9 @@ function MemoryBody({ companyShort, companyFy }: { companyShort: string; company
   const d = dash.data;
   const sections: MemorySection[] = [];
 
-  // Profile — name + FY are known; revenue/net come from the books.
-  const profile: string[] = [`D2C skincare · ${companyFy}`];
+  // Profile — name is in the title; FY + revenue/net come from the books.
+  // Neutral descriptor (the live company isn't necessarily D2C/skincare).
+  const profile: string[] = [`Tally + GST books · ${companyFy}`];
   if (d) {
     const win = `${shortDate(d.windowFrom)}–${shortDate(d.windowTo)}`;
     const rev = d.pnl?.total_revenue ?? d.salesTotal;
@@ -173,6 +174,17 @@ export function ChatContextStrip({ onOpenHistory }: { onOpenHistory?: () => void
   const { current: COMPANY } = useCompany();
   const [open, setOpen] = useState(false);
 
+  // When live mode is on the brain answers about the LIVE company (the one
+  // in the header switcher), so the strip + memory card must name THAT
+  // company — not the mock context — or the label lies about whose numbers
+  // these are. Resolve it the same way the CompanySwitcher does.
+  const live = useLiveMode();
+  const liveCid = useLiveCompany();
+  const liveCompanies = useRpc<LiveCompanyRow>("get_user_companies", live ? {} : null);
+  const liveName =
+    live && liveCompanies.data ? liveCompanies.data.find((c) => c.id === liveCid)?.name : undefined;
+  const displayName = liveName ?? COMPANY.shortName;
+
   // Esc closes the memory popover (click-away handles outside clicks).
   useEffect(() => {
     if (!open) return;
@@ -201,7 +213,7 @@ export function ChatContextStrip({ onOpenHistory }: { onOpenHistory?: () => void
         )}
         <Building2 size={13} style={{ color: "var(--green)", flexShrink: 0 }} />
         <span className="text-[11.5px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
-          {COMPANY.shortName}
+          {displayName}
         </span>
         <span className="text-[11px] hidden sm:inline truncate" style={{ color: "var(--text-3)" }}>
           · {COMPANY.fy} · reads your Tally + GST
@@ -231,10 +243,10 @@ export function ChatContextStrip({ onOpenHistory }: { onOpenHistory?: () => void
             <div className="flex items-center gap-1.5 mb-2">
               <Brain size={13} style={{ color: "var(--green)" }} />
               <span className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
-                What Riko remembers about {COMPANY.shortName}
+                What Riko remembers about {displayName}
               </span>
             </div>
-            <MemoryBody companyShort={COMPANY.shortName} companyFy={COMPANY.fy} />
+            <MemoryBody companyShort={displayName} companyFy={COMPANY.fy} />
           </div>
         </>
       )}

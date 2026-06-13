@@ -77,6 +77,8 @@ export interface BrainTrace {
     repaired: boolean;
     replaced: boolean;
   };
+  /** The window this answer covered (for period follow-ups). */
+  answerPeriod?: TurnPeriod;
   totalMs: number;
 }
 
@@ -1057,10 +1059,20 @@ function expandCompanions(plan: Plan): Plan {
    restates from an earlier turn is still in the provenance pool. Keyed
    by the chat's conversation id; reset on a new thread / "Reset demo". */
 
+/** The time window an answer covered — so a follow-up "what dates is
+ *  this?" can be answered deterministically from the buffer. */
+interface TurnPeriod {
+  label: string;       // "all-time" | "May 2025" | "recent months" | "last 30 days"
+  from?: string;       // ISO, when it's a bounded range
+  to?: string;         // ISO
+  allTime?: boolean;   // true → every voucher through `to`
+}
+
 interface BrainTurn {
   question: string;
   canonicals: CanonicalValue[];
   headline: string;
+  period?: TurnPeriod;
 }
 
 const CONVOS = new Map<string, BrainTurn[]>();
@@ -1107,6 +1119,56 @@ function firstSentence(s: string): string {
   return (m?.[0] ?? clean.slice(0, 160)).trim();
 }
 
+/* ---------- period follow-ups ("what dates is this?") ----------
+   Some tools deliberately use an all-time window (every voucher on the
+   books); others use the period the user named. The buffer records what
+   each answer covered so a meta-follow-up is answered from code, never
+   guessed. */
+
+// Tools that always scan the full book history regardless of the asked period.
+const ALL_TIME_TOOLS = new Set(["money_flow", "customer_ltv"]);
+
+function fmtNiceDate(isoStr?: string): string {
+  const m = isoStr?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoStr ?? "";
+  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1];
+  return `${Number(m[3])} ${mon} ${m[1]}`;
+}
+
+/** What window did this plan actually cover? All-time tools win; else the
+ *  first dated tool's resolved period. */
+function derivePeriod(plan: Plan): TurnPeriod | undefined {
+  if (plan.tools.some((t) => ALL_TIME_TOOLS.has(t.def.tool))) {
+    return { label: "all-time", allTime: true };
+  }
+  const p = plan.tools.map((t) => t.args.period).find(Boolean);
+  if (!p) return undefined;
+  return { label: p.label, from: p.from, to: p.to };
+}
+
+/** Is the user asking what timeframe the PREVIOUS answer covered? Kept
+ *  narrow: needs a date/period word + a back-reference, and must NOT be a
+ *  fresh data ask (no business noun), so "sales in May?" still routes to a
+ *  tool. */
+const PERIOD_WORD_RE = /\b(date|dates|date range|time ?frame|time period|period|duration|window|range|how far back|since when|what month|which month|what year)\b/i;
+const BACKREF_RE = /\b(this|that|it|above|those|these|the (data|numbers|number|report|answer|chart|breakdown|figures?|total|view|expenses?|spend))\b/i;
+const DATA_NOUN_RE = /\b(sales|revenue|profit|loss|margin|expenses?|cash|bank|receivab|payab|outstanding|overdue|invoice|bill|voucher|stock|inventory|customer|party|vendor|ledger|gst|tds)\b/i;
+
+function isPeriodMetaQuestion(q: string): boolean {
+  return PERIOD_WORD_RE.test(q) && BACKREF_RE.test(q) && !DATA_NOUN_RE.test(q);
+}
+
+function periodMetaAnswer(period: TurnPeriod, prevHeadline: string): string {
+  const ref = prevHeadline ? `"${prevHeadline}"` : "that view";
+  if (period.allTime) {
+    return `That's an **all-time** view — it covers every voucher on the books, right through today (${fmtNiceDate(iso(new Date()))}). It isn't limited to a single month or financial year.`;
+  }
+  if (period.from && period.to) {
+    return `That covers **${period.label}** — ${fmtNiceDate(period.from)} to ${fmtNiceDate(period.to)}.`;
+  }
+  return `That covers **${period.label}**.`;
+}
+
 /** Public entry: resolves recent conversation context, runs the brain,
  *  then records this turn so the NEXT question can refer back. */
 export async function askRikoBrain(
@@ -1116,9 +1178,15 @@ export async function askRikoBrain(
   const convoId = opts?.conversationId ?? "_default";
   const recentTurns = getRecentTurns(convoId);
   const result = await runBrain(question, recentTurns);
-  // record the proven canonical facts this turn produced (for the next one)
+  // record the proven canonical facts + the window this turn covered, so
+  // the next question can refer back (figures AND "what dates was that?").
   const canonicals = result.trace.toolRuns.flatMap((r) => r.canonicals);
-  recordTurn(convoId, { question, canonicals, headline: firstSentence(result.answer) });
+  recordTurn(convoId, {
+    question,
+    canonicals,
+    headline: firstSentence(result.answer),
+    period: result.trace.answerPeriod,
+  });
   return result;
 }
 
@@ -1136,11 +1204,31 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     };
   }
 
+  /* 0. period follow-up — "what dates / period is this?" answered straight
+        from the previous turn's recorded window. No tools, no model, so it
+        can never invent a date; if we have no prior window it falls through
+        to the normal flow (which safely says it can't answer). */
+  const lastTurn = recentTurns[recentTurns.length - 1];
+  if (isPeriodMetaQuestion(question) && lastTurn?.period) {
+    return {
+      answer: periodMetaAnswer(lastTurn.period, lastTurn.headline),
+      deterministic: true,
+      insights: [],
+      visuals: [],
+      trace: {
+        ...emptyTrace(question, company.id, company.name, t0),
+        answerPeriod: lastTurn.period,
+        totalMs: Date.now() - t0,
+      },
+    };
+  }
+
   /* 1. plan — pattern fast-path first, LLM planner as fallback. Then
         attach companion tools that add trend/aging context + visuals. */
   let plan = patternPlan(question);
   if (!plan) plan = await llmPlan(question, convo);
   plan = expandCompanions(plan);
+  const answerPeriod = derivePeriod(plan);
 
   /* 2. execute tools in parallel (20s per tool) */
   const runs: ToolRun[] = await Promise.all(
@@ -1295,6 +1383,7 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         toolRuns: runs,
         kbMs,
         validator: { provenanceCount: poolCount, unprovenFigures: [], repaired: false, replaced: false },
+        answerPeriod,
         totalMs: Date.now() - t0,
       },
     };
@@ -1317,6 +1406,7 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         conceptual: plan.conceptual,
         toolRuns: runs,
         kbMs,
+        answerPeriod,
         totalMs: Date.now() - t0,
       },
     };
@@ -1425,6 +1515,7 @@ USER QUESTION: ${question}`;
         repaired,
         replaced,
       },
+      answerPeriod,
       totalMs: Date.now() - t0,
     },
   };
