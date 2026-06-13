@@ -11,8 +11,10 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight } from "lucide-react";
 import { askRikoBrain, type BrainAnswer } from "@/lib/riko-brain";
+import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visuals";
+import { InsightList } from "@/components/ui/brain-result-panel";
 
 /* ---------- mini-markdown (exactly the subset riko-brain emits) ----------
    **bold**, _italic_, ### headings, - lists, | tables |, --- separators,
@@ -183,7 +185,19 @@ export default function RikoBrainCard({ question }: { question: string }) {
     ran.current = true;
     const tick = setInterval(() => setStep((s) => Math.min(s + 1, PROGRESS_STEPS.length - 1)), 1700);
     askRikoBrain(question)
-      .then(setResult)
+      .then((r) => {
+        setResult(r);
+        // Publish to the desktop canvas (BrainResultPanel) + canvas-gating
+        // in chat.tsx. Caches the result so the panel — which mounts only
+        // after this fires — can seed from it. hasVisuals opens the canvas.
+        publishBrainResult({
+          question,
+          answer: r.answer,
+          insights: r.insights,
+          visuals: r.visuals,
+          deterministic: r.deterministic,
+        });
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Something went wrong"))
       .finally(() => clearInterval(tick));
     return () => clearInterval(tick);
@@ -259,6 +273,30 @@ export default function RikoBrainCard({ question }: { question: string }) {
       <div className="px-4 py-3">
         <BrainMarkdown text={result.answer} />
       </div>
+
+      {/* insights — code-computed, shown inline on every viewport */}
+      {result.insights.length > 0 && (
+        <div className="px-4 pb-3">
+          <InsightList insights={result.insights} />
+        </div>
+      )}
+
+      {/* visuals: inline on mobile (no canvas there); on desktop they
+          render in the right-hand panel, so show a pointer instead. */}
+      {result.visuals.length > 0 && (
+        <>
+          <div className="px-4 pb-3 md:hidden">
+            <BrainVisualStack visuals={result.visuals} />
+          </div>
+          <div
+            className="hidden md:flex items-center gap-1.5 mx-4 mb-3 px-3 py-1.5 rounded-lg text-[11px] font-semibold"
+            style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
+          >
+            <PanelRight size={12} style={{ color: "var(--green)" }} />
+            {result.visuals.length} chart{result.visuals.length === 1 ? "" : "s"} in the side panel — export or share from there
+          </div>
+        </>
+      )}
 
       {/* why this answer */}
       <button

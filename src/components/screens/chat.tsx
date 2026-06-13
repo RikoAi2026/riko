@@ -35,6 +35,8 @@ import {
 import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
 import RikoBrainCard from "@/components/ui/riko-brain-card";
 import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-card";
+import BrainResultPanel from "@/components/ui/brain-result-panel";
+import { BRAIN_RESULT_EVENT } from "@/components/ui/brain-visuals";
 import { useLiveMode } from "@/lib/live-data";
 import {
   Send,
@@ -5037,7 +5039,9 @@ function ResultPanel({
          follow-ups live in the chat on the left as <Chips>, avoiding
          duplication across panels. */}
       <div ref={contentRef} className="flex-1 overflow-y-auto px-5 py-4">
-        {Renderer ? (
+        {intent === "riko-brain" ? (
+          <BrainResultPanel />
+        ) : Renderer ? (
           <div>
             <Renderer onAsk={onAsk} />
           </div>
@@ -5526,6 +5530,40 @@ export function ChatScreen({
     return null;
   }, [messages]);
 
+  /* riko-brain publishes its result (with visuals) on BRAIN_RESULT_EVENT
+     once R1 resolves. We track which questions produced visuals so the
+     right canvas opens ONLY when there's a chart to show — a pure
+     concept/KB answer has no visuals → no canvas. */
+  const [brainVizQuestions, setBrainVizQuestions] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    const h = (e: Event) => {
+      const d = (e as CustomEvent).detail as { question?: string; hasVisuals?: boolean } | undefined;
+      if (d?.question && d.hasVisuals) {
+        setBrainVizQuestions((prev) => {
+          if (prev.has(d.question!)) return prev;
+          const next = new Set(prev);
+          next.add(d.question!);
+          return next;
+        });
+      }
+    };
+    window.addEventListener(BRAIN_RESULT_EVENT, h as EventListener);
+    return () => window.removeEventListener(BRAIN_RESULT_EVENT, h as EventListener);
+  }, []);
+  const latestBrainQuestion: string | null = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role === "assistant") {
+        return m.intent === "riko-brain" ? m.brainQuestion ?? null : null;
+      }
+    }
+    return null;
+  }, [messages]);
+  const brainReady =
+    currentIntent === "riko-brain" &&
+    !!latestBrainQuestion &&
+    brainVizQuestions.has(latestBrainQuestion);
+
   /* ── On-demand result canvas ──
      The right canvas is NOT a permanent column. It appears only when the
      latest answer actually produced a result (a chart / widget / job
@@ -5545,13 +5583,17 @@ export function ChatScreen({
     currentIntent !== "create-voucher" &&
     currentIntent !== "post-to-tally" &&
     currentIntent !== "financing" &&
-    !!RESULT_RENDERERS[currentIntent];
+    currentIntent !== "ocr-live" &&
+    (currentIntent === "riko-brain"
+      ? brainReady
+      : !!RESULT_RENDERERS[currentIntent]);
   const [canvasDismissed, setCanvasDismissed] = useState(false);
   const prevIntentRef = useRef<Intent | null>(null);
   useEffect(() => {
     if (currentIntent !== prevIntentRef.current) {
       prevIntentRef.current = currentIntent;
       // A fresh result re-opens the canvas even if the user had hidden it.
+      // riko-brain opens via its own effect below (visuals arrive async).
       if (
         currentIntent &&
         currentIntent !== "unknown" &&
@@ -5559,12 +5601,19 @@ export function ChatScreen({
         currentIntent !== "create-voucher" &&
         currentIntent !== "post-to-tally" &&
         currentIntent !== "financing" &&
+        currentIntent !== "ocr-live" &&
+        currentIntent !== "riko-brain" &&
         RESULT_RENDERERS[currentIntent]
       ) {
         setCanvasDismissed(false);
       }
     }
   }, [currentIntent]);
+  // Brain visuals land after R1 finishes (several seconds) — open the
+  // canvas the moment they're ready, even though the intent didn't change.
+  useEffect(() => {
+    if (brainReady) setCanvasDismissed(false);
+  }, [brainReady]);
   const canvasVisible = currentHasOutput && !canvasDismissed;
   const currentLabel = currentIntent ? INTENT_LABELS[currentIntent] : "Result";
 

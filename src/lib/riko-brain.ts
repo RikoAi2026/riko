@@ -45,6 +45,8 @@ export interface ToolRun {
   renderedTable?: string;
   summary?: string;
   canonicals: CanonicalValue[];
+  insights?: BrainInsight[];
+  visuals?: BrainVisual[];
 }
 
 export interface KbHit {
@@ -78,9 +80,40 @@ export interface BrainTrace {
   totalMs: number;
 }
 
+/** A code-computed observation (never the LLM's) — concentration,
+ *  aging, trend direction, an outlier, a recommended action. Its
+ *  numeric `value` (when present) is fed to the provenance pool so
+ *  the validator accepts it if the synthesis model restates it. */
+export interface BrainInsight {
+  icon: "trend-up" | "trend-down" | "alert" | "concentration" | "clock" | "target" | "check" | "info";
+  text: string;
+  tone: "good" | "warn" | "bad" | "neutral";
+  value?: number;
+}
+
+export type BrainVisualKind = "bars" | "donut" | "line" | "waterfall" | "stacked";
+
+/** A chart spec built deterministically from tool rows (NEVER by the
+ *  model). Rendered by brain-visuals.tsx into the existing animated
+ *  chat-chart components. */
+export interface BrainVisual {
+  kind: BrainVisualKind;
+  title: string;
+  subtitle?: string;
+  currency?: boolean;
+  /** bars / donut / line / stacked */
+  series?: { label: string; value: number; color?: string; caption?: string }[];
+  /** waterfall stages (bold = running-total marker) */
+  stages?: { label: string; value: number; color?: string; bold?: boolean }[];
+  centerValue?: string;
+  centerLabel?: string;
+}
+
 export interface BrainAnswer {
   answer: string;
   deterministic: boolean; // true = zero LLM creativity in the numbers path
+  insights: BrainInsight[];
+  visuals: BrainVisual[];
   trace: BrainTrace;
 }
 
@@ -225,11 +258,14 @@ interface ToolDef {
   match?: RegExp;      // pattern fast-path
   needsParty?: boolean;
   args: (cid: number, a: PlanArgs) => Record<string, unknown>;
-  /** Turn raw rows into canonicals + optionally override the table. */
+  /** Turn raw rows into canonicals + optionally override the table,
+   *  plus code-computed insights and grounded chart specs. */
   digest: (rows: unknown[], a: PlanArgs) => {
     canonicals: CanonicalValue[];
     rows?: Record<string, unknown>[];
     extraProvenance?: number[];
+    insights?: BrainInsight[];
+    visuals?: BrainVisual[];
   };
 }
 
@@ -242,6 +278,67 @@ const pct = (label: string, source: string, value: number): CanonicalValue =>
 
 const asRows = (rows: unknown[]): Record<string, unknown>[] =>
   rows.filter((r): r is Record<string, unknown> => typeof r === "object" && r !== null);
+
+/* ---------- insight + visual helpers (all code-computed) ---------- */
+
+const PALETTE = [
+  "var(--green)", "var(--blue)", "var(--purple)", "var(--orange)",
+  "var(--teal)", "var(--pink)", "var(--yellow)", "var(--red)",
+];
+
+const ins = (
+  icon: BrainInsight["icon"],
+  tone: BrainInsight["tone"],
+  text: string,
+  value?: number,
+): BrainInsight => ({ icon, tone, text, value });
+
+/** "2025-04" / "April 2025" / "April   25" → "Apr'25". */
+function shortMonth(s: string): string {
+  const m = String(s).trim();
+  const ym = m.match(/^(\d{4})-(\d{1,2})/);
+  if (ym) {
+    const mon = MONTHS[Number(ym[2]) - 1];
+    return `${mon ? mon[0].toUpperCase() + mon.slice(1, 3) : ym[2]}'${ym[1].slice(2)}`;
+  }
+  const named = m.match(/([A-Za-z]{3,})\.?\s*'?(\d{2,4})/);
+  if (named) return `${named[1][0].toUpperCase()}${named[1].slice(1, 3)}'${named[2].slice(-2)}`;
+  return m.slice(0, 6);
+}
+
+/** A wide window (2000 → today) for trend companions. We can't anchor
+ *  trailing-12 to "today" — many Tally books are historical (Bandra
+ *  Soap ends Apr 2025), so a year-from-now window returns ZERO rows.
+ *  Pull all months; the monthly digest keeps the last 12 WITH data. */
+function wideWindow(): Period {
+  return { from: "2000-01-01", to: iso(new Date()), label: "recent months" };
+}
+
+/** Sortable month key from a month_year string ("2025-04", "April 2025",
+ *  "April   25") so trend points are chronological regardless of RPC order. */
+function monthKey(v: unknown): number {
+  const s = String(v ?? "").trim();
+  const ym = s.match(/^(\d{4})-(\d{1,2})/);
+  if (ym) return Date.parse(`${ym[1]}-${String(ym[2]).padStart(2, "0")}-01`) || 0;
+  const named = s.match(/([A-Za-z]{3,})\.?\s*'?(\d{2,4})/);
+  if (named) {
+    const yr = named[2].length === 2 ? `20${named[2]}` : named[2];
+    const d = Date.parse(`${named[1]} 1, ${yr}`);
+    if (!isNaN(d)) return d;
+  }
+  const d = Date.parse(s);
+  return isNaN(d) ? 0 : d;
+}
+
+/** Companion tools auto-run alongside a primary to add context/visuals
+ *  the primary can't produce alone (a single scalar has no trend; a
+ *  party-total list has no aging). window:"all" overrides the asked
+ *  period with a wide window so a single-month ask still gets a trend. */
+interface CompanionSpec { tool: string; window?: "all"; }
+const COMPANIONS: Record<string, CompanionSpec[]> = {
+  sales_total: [{ tool: "monthly_sales", window: "all" }],
+  receivables: [{ tool: "overdue_bills" }],
+};
 
 export const BRAIN_TOOLS: ToolDef[] = [
   {
@@ -268,7 +365,36 @@ export const BRAIN_TOOLS: ToolDef[] = [
     description: "Month-by-month sales breakdown (value, invoice count, average invoice) for a date range.",
     match: /\b(trend|month(ly| by month| wise)|growth|compare months)\b/i,
     args: (cid, a) => ({ p_company_id: cid, p_start_date: a.period!.from, p_end_date: a.period!.to }),
-    digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+    digest: (rows) => {
+      // Chronological, then keep the most recent 12 months WITH activity
+      // (a wide window may return years of history or sparse months).
+      const ordered = asRows(rows)
+        .map((r) => ({ key: r.month_year ?? r.month ?? r.month_label ?? "", value: num(r.total_sales) }))
+        .filter((r) => r.value !== 0)
+        .sort((a, b) => monthKey(a.key) - monthKey(b.key));
+      const recent = ordered.slice(-12);
+      const pts = recent.map((r) => ({ label: shortMonth(String(r.key)), value: r.value }));
+      const insights: BrainInsight[] = [];
+      const visuals: BrainVisual[] = [];
+      if (pts.length >= 2) {
+        const last = pts[pts.length - 1];
+        const prev = pts[pts.length - 2];
+        const mom = prev.value !== 0 ? ((last.value - prev.value) / Math.abs(prev.value)) * 100 : 0;
+        insights.push(
+          ins(mom >= 0 ? "trend-up" : "trend-down", mom >= 0 ? "good" : "warn",
+            `${last.label}: ${fmtINR(last.value)}, ${mom >= 0 ? "up" : "down"} ${Math.abs(mom).toFixed(0)}% vs ${prev.label}.`,
+            last.value),
+        );
+        const best = pts.reduce((b, p) => (p.value > b.value ? p : b), pts[0]);
+        insights.push(ins("target", "neutral", `Best of the last ${pts.length} months: ${best.label} at ${fmtINR(best.value)}.`, best.value));
+        visuals.push({ kind: "line", title: "Sales trend (recent months)", currency: true, series: pts });
+      }
+      return {
+        canonicals: [],
+        rows: recent.map((r) => ({ month: shortMonth(String(r.key)), total_sales: r.value })),
+        insights, visuals,
+      };
+    },
   },
   {
     tool: "top_customers",
@@ -277,7 +403,23 @@ export const BRAIN_TOOLS: ToolDef[] = [
     description: "Top customers ranked by sales for a date range.",
     match: /\b(top|best|biggest|largest)\b.*\b(customers?|clients?|parties|buyers?)\b/i,
     args: (cid, a) => ({ p_company_id: cid, p_limit: 10, p_start_date: a.period!.from, p_end_date: a.period!.to }),
-    digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+    digest: (rows) => {
+      const rs = asRows(rows);
+      const total = rs.reduce((s, r) => s + num(r.total_sales), 0);
+      const insights: BrainInsight[] = [];
+      if (rs.length > 0 && total > 0) {
+        const top = rs[0];
+        const share = (num(top.total_sales) / total) * 100;
+        insights.push(ins("concentration", share > 40 ? "warn" : "neutral",
+          `${top.party_name} is the biggest at ${fmtINR(num(top.total_sales))} — ${share.toFixed(0)}% of the top list.`,
+          num(top.total_sales)));
+      }
+      const visuals: BrainVisual[] = rs.length
+        ? [{ kind: "bars", title: "Top customers by sales", currency: true,
+             series: rs.slice(0, 8).map((r) => ({ label: String(r.party_name ?? "—"), value: num(r.total_sales) })) }]
+        : [];
+      return { canonicals: [], rows: rs, insights, visuals };
+    },
   },
   {
     tool: "party_sales",
@@ -301,14 +443,28 @@ export const BRAIN_TOOLS: ToolDef[] = [
     digest: (rows) => {
       const rs = asRows(rows);
       const total = rs.reduce((s, r) => s + num(r.outstanding_amount), 0);
+      const sorted = rs.slice().sort((a, b) => num(b.outstanding_amount) - num(a.outstanding_amount));
+      const top3 = sorted.slice(0, 3).reduce((s, r) => s + num(r.outstanding_amount), 0);
+      const conc = total > 0 ? (top3 / total) * 100 : 0;
+      const insights: BrainInsight[] = [
+        ins("info", "neutral", `${fmtINR(total)} owed across ${rs.length} ${rs.length === 1 ? "party" : "parties"}.`, total),
+      ];
+      if (rs.length >= 3 && total > 0) {
+        insights.push(ins("concentration", conc > 60 ? "warn" : "neutral",
+          `Top 3 parties are ${conc.toFixed(0)}% of receivables (${fmtINR(top3)}) — ${conc > 60 ? "concentration risk if one slips" : "fairly spread"}.`,
+          top3));
+      }
+      const visuals: BrainVisual[] = sorted.length
+        ? [{ kind: "bars", title: "Top parties by outstanding", currency: true,
+             series: sorted.slice(0, 8).map((r) => ({ label: String(r.party_name ?? "—"), value: num(r.outstanding_amount) })) }]
+        : [];
       return {
         canonicals: [
           cur("Total receivables", "get_receivables_from_ledger.sum", total),
           cnt("Parties with dues", "get_receivables_from_ledger.count", rs.length),
         ],
-        rows: rs
-          .sort((a, b) => num(b.outstanding_amount) - num(a.outstanding_amount))
-          .map((r) => ({ party_name: r.party_name, outstanding_amount: r.outstanding_amount })),
+        rows: sorted.map((r) => ({ party_name: r.party_name, outstanding_amount: r.outstanding_amount })),
+        insights, visuals,
       };
     },
   },
@@ -322,14 +478,28 @@ export const BRAIN_TOOLS: ToolDef[] = [
     digest: (rows) => {
       const rs = asRows(rows);
       const total = rs.reduce((s, r) => s + num(r.outstanding_amount), 0);
+      const sorted = rs.slice().sort((a, b) => num(b.outstanding_amount) - num(a.outstanding_amount));
+      const insights: BrainInsight[] = [
+        ins("info", "neutral", `${fmtINR(total)} payable across ${rs.length} ${rs.length === 1 ? "vendor" : "vendors"}.`, total),
+      ];
+      if (sorted.length > 0 && total > 0) {
+        const top = sorted[0];
+        const share = (num(top.outstanding_amount) / total) * 100;
+        insights.push(ins("concentration", share > 50 ? "warn" : "neutral",
+          `${top.party_name} alone is ${share.toFixed(0)}% of payables (${fmtINR(num(top.outstanding_amount))}).`,
+          num(top.outstanding_amount)));
+      }
+      const visuals: BrainVisual[] = sorted.length
+        ? [{ kind: "bars", title: "Top vendors by payable", currency: true,
+             series: sorted.slice(0, 8).map((r) => ({ label: String(r.party_name ?? "—"), value: num(r.outstanding_amount) })) }]
+        : [];
       return {
         canonicals: [
           cur("Total payables", "get_payables_from_ledger.sum", total),
           cnt("Vendors owed", "get_payables_from_ledger.count", rs.length),
         ],
-        rows: rs
-          .sort((a, b) => num(b.outstanding_amount) - num(a.outstanding_amount))
-          .map((r) => ({ party_name: r.party_name, outstanding_amount: r.outstanding_amount })),
+        rows: sorted.map((r) => ({ party_name: r.party_name, outstanding_amount: r.outstanding_amount })),
+        insights, visuals,
       };
     },
   },
@@ -340,10 +510,42 @@ export const BRAIN_TOOLS: ToolDef[] = [
     description: "Open receivable bills with days overdue per invoice — use for aging/overdue questions.",
     match: /\b(overdue|aging|ageing|oldest|days? (late|overdue)|90 days|bill ?wise)\b/i,
     args: (cid) => ({ p_company_id: cid, p_only_open: true, _limit: 40, _offset: 0 }),
-    digest: (rows) => ({
-      canonicals: [],
-      rows: asRows(rows).sort((a, b) => num(b.days_overdue) - num(a.days_overdue)),
-    }),
+    digest: (rows) => {
+      const rs = asRows(rows).sort((a, b) => num(b.days_overdue) - num(a.days_overdue));
+      const bucketDefs = [
+        { label: "0–30d", color: "var(--green)", lo: -1e9, hi: 30 },
+        { label: "31–60d", color: "var(--blue)", lo: 31, hi: 60 },
+        { label: "61–90d", color: "var(--orange)", lo: 61, hi: 90 },
+        { label: "90+ d", color: "var(--red)", lo: 91, hi: 1e9 },
+      ];
+      const buckets = bucketDefs.map((b) => ({
+        label: b.label, color: b.color,
+        value: rs
+          .filter((r) => { const d = num(r.days_overdue); return d >= b.lo && d <= b.hi; })
+          .reduce((s, r) => s + num(r.outstanding_amount), 0),
+      }));
+      const over90 = buckets[3].value;
+      const over90Count = rs.filter((r) => num(r.days_overdue) > 90).length;
+      const oldest = rs[0];
+      const insights: BrainInsight[] = [];
+      if (over90 > 0) {
+        insights.push(ins("alert", "bad",
+          `${fmtINR(over90)} is over 90 days overdue across ${over90Count} bill${over90Count === 1 ? "" : "s"} — at real risk of going bad.`,
+          over90));
+      }
+      if (oldest) {
+        insights.push(ins("clock", num(oldest.days_overdue) > 365 ? "bad" : "warn",
+          `Oldest open bill: ${fmtINR(num(oldest.outstanding_amount))} from ${oldest.party_name}, ${num(oldest.days_overdue)} days overdue.`,
+          num(oldest.outstanding_amount)));
+      }
+      const open = buckets.reduce((s, b) => s + b.value, 0);
+      const visuals: BrainVisual[] = open > 0
+        ? [{ kind: "donut", title: "Receivables by age", currency: true,
+             centerValue: fmtINR(open), centerLabel: "open",
+             series: buckets.filter((b) => b.value > 0) }]
+        : [];
+      return { canonicals: [], rows: rs, insights, visuals };
+    },
   },
   {
     tool: "cash_position",
@@ -371,12 +573,30 @@ export const BRAIN_TOOLS: ToolDef[] = [
     args: (cid, a) => ({ p_company_id: cid, p_start_date: a.period!.from, p_end_date: a.period!.to }),
     digest: (rows, a) => {
       const r = asRows(rows)[0] ?? {};
+      const receipts = num(r.total_receipts);
+      const payments = num(r.total_payments);
+      const net = num(r.net_cash_flow);
+      const insights: BrainInsight[] = [
+        ins(net >= 0 ? "trend-up" : "trend-down", net >= 0 ? "good" : "bad",
+          net >= 0
+            ? `Net positive: ${fmtINR(net)} more came in than went out this period.`
+            : `Net negative: ${fmtINR(Math.abs(net))} more went out than came in — burning cash.`,
+          net),
+      ];
+      const visuals: BrainVisual[] = [{
+        kind: "bars", title: "Cash in vs out", currency: true,
+        series: [
+          { label: "Receipts", value: receipts, color: "var(--green)" },
+          { label: "Payments", value: payments, color: "var(--red)" },
+        ],
+      }];
       return {
         canonicals: [
-          cur(`Receipts (${a.period?.label})`, "get_cash_flow_summary.total_receipts", num(r.total_receipts)),
-          cur(`Payments (${a.period?.label})`, "get_cash_flow_summary.total_payments", num(r.total_payments)),
-          cur(`Net cash flow (${a.period?.label})`, "get_cash_flow_summary.net_cash_flow", num(r.net_cash_flow)),
+          cur(`Receipts (${a.period?.label})`, "get_cash_flow_summary.total_receipts", receipts),
+          cur(`Payments (${a.period?.label})`, "get_cash_flow_summary.total_payments", payments),
+          cur(`Net cash flow (${a.period?.label})`, "get_cash_flow_summary.net_cash_flow", net),
         ],
+        insights, visuals,
       };
     },
   },
@@ -390,15 +610,43 @@ export const BRAIN_TOOLS: ToolDef[] = [
     digest: (rows, a) => {
       const r = asRows(rows)[0] ?? {};
       const L = a.period?.label;
+      const revenue = num(r.total_revenue);
+      const cogs = num(r.total_cogs);
+      const gross = num(r.gross_profit);
+      const indirect = num(r.indirect_expenses);
+      const net = num(r.net_profit);
+      const nm = num(r.net_margin_percent);
+      const insights: BrainInsight[] = [
+        ins(net >= 0 ? "check" : "alert", net >= 0 ? "good" : "bad",
+          net >= 0
+            ? `Profitable: ${fmtINR(net)} net (${nm.toFixed(1)}% margin) for ${L}.`
+            : `Loss-making: ${fmtINR(net)} net (${nm.toFixed(1)}% margin) for ${L}.`,
+          net),
+      ];
+      if (indirect > 0 || cogs > 0) {
+        const bigger = indirect >= cogs ? { n: "indirect expenses", v: indirect } : { n: "cost of goods", v: cogs };
+        insights.push(ins("info", "neutral", `Biggest drag on profit: ${bigger.n} at ${fmtINR(bigger.v)}.`, bigger.v));
+      }
+      const visuals: BrainVisual[] = (revenue !== 0 || net !== 0)
+        ? [{ kind: "waterfall", title: `P&L bridge (${L})`,
+             stages: [
+               { label: "Revenue", value: revenue },
+               { label: "COGS", value: -Math.abs(cogs) },
+               { label: "Gross profit", value: gross, bold: true },
+               { label: "Indirect exp", value: -Math.abs(indirect) },
+               { label: "Net profit", value: net, bold: true, color: net >= 0 ? "var(--green)" : "var(--red)" },
+             ] }]
+        : [];
       return {
         canonicals: [
-          cur(`Revenue (${L})`, "get_profit_and_loss_statement.total_revenue", num(r.total_revenue)),
-          cur(`Gross profit (${L})`, "get_profit_and_loss_statement.gross_profit", num(r.gross_profit)),
+          cur(`Revenue (${L})`, "get_profit_and_loss_statement.total_revenue", revenue),
+          cur(`Gross profit (${L})`, "get_profit_and_loss_statement.gross_profit", gross),
           pct(`Gross margin (${L})`, "get_profit_and_loss_statement.gross_margin_percent", num(r.gross_margin_percent)),
-          cur(`Indirect expenses (${L})`, "get_profit_and_loss_statement.indirect_expenses", num(r.indirect_expenses)),
-          cur(`Net profit (${L})`, "get_profit_and_loss_statement.net_profit", num(r.net_profit)),
-          pct(`Net margin (${L})`, "get_profit_and_loss_statement.net_margin_percent", num(r.net_margin_percent)),
+          cur(`Indirect expenses (${L})`, "get_profit_and_loss_statement.indirect_expenses", indirect),
+          cur(`Net profit (${L})`, "get_profit_and_loss_statement.net_profit", net),
+          pct(`Net margin (${L})`, "get_profit_and_loss_statement.net_margin_percent", nm),
         ],
+        insights, visuals,
       };
     },
   },
@@ -614,6 +862,25 @@ function validateFigures(answer: string, provenance: number[]): string[] {
 
 /* ---------- the orchestrator ---------- */
 
+/** Add companion tools (context the primary can't produce alone) to a
+ *  resolved plan, deduped, capped at 4 total. */
+function expandCompanions(plan: Plan): Plan {
+  const have = new Set(plan.tools.map((t) => t.def.tool));
+  const extra: { def: ToolDef; args: PlanArgs }[] = [];
+  for (const t of plan.tools) {
+    for (const c of COMPANIONS[t.def.tool] ?? []) {
+      if (have.has(c.tool) || extra.some((e) => e.def.tool === c.tool)) continue;
+      const def = BRAIN_TOOLS.find((d) => d.tool === c.tool);
+      if (!def) continue;
+      const args: PlanArgs = c.window === "all"
+        ? { ...t.args, period: wideWindow() }
+        : { ...t.args };
+      extra.push({ def, args });
+    }
+  }
+  return { ...plan, tools: [...plan.tools, ...extra].slice(0, 4) };
+}
+
 export async function askRikoBrain(question: string): Promise<BrainAnswer> {
   const t0 = Date.now();
   const company = await resolveLiveCompany();
@@ -621,13 +888,17 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
     return {
       answer: "Live mode is not connected, so I can't pull your business data right now.",
       deterministic: true,
+      insights: [],
+      visuals: [],
       trace: emptyTrace(question, 0, "", t0),
     };
   }
 
-  /* 1. plan — pattern fast-path first, LLM planner as fallback */
+  /* 1. plan — pattern fast-path first, LLM planner as fallback. Then
+        attach companion tools that add trend/aging context + visuals. */
   let plan = patternPlan(question);
   if (!plan) plan = await llmPlan(question);
+  plan = expandCompanions(plan);
 
   /* 2. execute tools in parallel (20s per tool) */
   const runs: ToolRun[] = await Promise.all(
@@ -650,6 +921,8 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
           renderedTable: rendered?.table,
           summary: rendered?.summary,
           canonicals: digested.canonicals,
+          insights: digested.insights,
+          visuals: digested.visuals,
         };
       } catch (e) {
         return {
@@ -692,6 +965,20 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
   const okRuns = runs.filter((r) => r.ok);
   const failed = runs.filter((r) => !r.ok);
 
+  /* aggregate code-computed insights + grounded chart specs, and feed
+     every figure they carry into the provenance pool so the synthesis
+     model is allowed to restate them. */
+  const insights: BrainInsight[] = okRuns.flatMap((r) => r.insights ?? []);
+  const visuals: BrainVisual[] = okRuns.flatMap((r) => r.visuals ?? []);
+  for (const v of visuals) {
+    for (const s of v.series ?? []) provenance.push(s.value);
+    for (const s of v.stages ?? []) provenance.push(Math.abs(s.value));
+  }
+  for (const i of insights) if (typeof i.value === "number") provenance.push(i.value);
+  const insightText = insights.length
+    ? `\n\n**What this means**\n${insights.map((i) => `- ${i.text}`).join("\n")}`
+    : "";
+
   /* 4. deterministic bypass — pure data ask, all tools rendered/canonical */
   const deterministicBlocks = okRuns.map((r) => {
     const head = `**${r.title}**`;
@@ -705,10 +992,12 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
   const noKbNeeded = !plan.conceptual && kb.static.length === 0 && kb.customer.length === 0;
 
   if (allRendered && noKbNeeded && failed.length === 0) {
-    const answer = deterministicBlocks.join("\n\n---\n\n");
+    const answer = deterministicBlocks.join("\n\n---\n\n") + insightText;
     return {
       answer,
       deterministic: true,
+      insights,
+      visuals,
       trace: {
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
@@ -730,6 +1019,8 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
     return {
       answer: refusal,
       deterministic: true,
+      insights: [],
+      visuals: [],
       trace: {
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
@@ -757,13 +1048,15 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
   const synthesisPrompt = `You are Riko, an AI accountant for an Indian SMB (${company.name}). Answer the user's question using ONLY the material below. Today is ${iso(new Date())}.
 
 RULES (non-negotiable):
-1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES or the tables below. NEVER invent, estimate, add, subtract, or back-calculate a number.
+1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES, KEY INSIGHTS, or the tables below. NEVER invent, estimate, add, subtract, or back-calculate a number.
 2. Copy any table you use VERBATIM — do not reformat, re-order, extend, or merge tables.
 3. If something the user asked is not in the material, say "not available from your data" — do not guess.
 4. When you use knowledge-base content, cite it inline like [KB: <title>]. Knowledge content explains rules and process; it NEVER supplies your client's financial figures.
 5. When restating a rule, preserve EXACTLY who it applies to as written in the source (supplier vs buyer, deductor vs deductee, micro/small vs medium). Never swap the parties a rule protects or binds.
-6. Keep it tight: lead with the direct answer, then supporting detail. Use ₹ Indian formatting exactly as given.
+6. Be genuinely insightful, not a data dump. Structure the answer as: (a) ONE direct headline sentence answering the question; (b) 2–4 short sentences of analysis that say what the numbers MEAN — trend direction, concentration, risk, what changed, how it compares — drawing on KEY INSIGHTS; (c) ONE concrete recommended next action the founder can take. Charts render separately, so don't describe them — interpret them.
+7. Use ₹ Indian formatting (L/Cr) exactly as given. Keep it crisp — no preamble, no restating the question.
 ${canonicalLines.length ? `\nCANONICAL VALUES — copy these strings VERBATIM where referenced:\n${canonicalLines.join("\n")}` : ""}
+${insights.length ? `\nKEY INSIGHTS (already computed from the data — weave these into the analysis; you may rephrase the words but keep every figure exact):\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}
 ${tableBlocks.length ? `\nDATA TABLES:\n${tableBlocks.join("\n\n")}` : ""}
 ${failed.length ? `\nFAILED SOURCES (say these were unavailable if relevant): ${failed.map((f) => f.title).join(", ")}` : ""}
 ${kbBlock("ACCOUNTING KNOWLEDGE (static KB — general Indian accounting/Tally/GST canon)", kb.static)}
@@ -820,6 +1113,8 @@ USER QUESTION: ${question}`;
   return {
     answer,
     deterministic: !synthUsed || replaced,
+    insights,
+    visuals,
     trace: {
       question,
       companyId: company.id,
