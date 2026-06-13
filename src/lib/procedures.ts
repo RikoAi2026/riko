@@ -183,6 +183,10 @@ export interface Job {
   key_results?: JobKeyResult[];
   findings_paragraphs?: string[];
   assumptions?: string[];
+  /** The founder's intake-wizard answers for this run (decision keys →
+   *  chosen value(s)). Carried so the run's output reflects the choices
+   *  and the audit record shows what was asked. */
+  intake?: Record<string, string | string[]>;
   /** Steps for the right drawer (in detail view) and Working… checklist. */
   steps: JobStepTrace[];
   /** Optional hand-authored activity feed; if absent the Job-detail

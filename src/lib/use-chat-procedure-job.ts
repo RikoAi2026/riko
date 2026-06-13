@@ -91,6 +91,93 @@ function parseRunwayLevers(
   return Object.keys(out).length ? out : undefined;
 }
 
+/** Turn the founder's intake DECISIONS into honest first-person lines
+ *  describing how the run used them, appended to the done-state
+ *  assumptions. This is what makes every procedure's wizard functional
+ *  (not just cash-runway, whose levers feed the live computation): the
+ *  "Here's what I assumed" block reflects exactly what you picked. Keys
+ *  match CONTEXTUAL_QUESTIONS in procedure-intake-wizard.tsx. The rw_*
+ *  runway levers are owned by liveRunwayAssumptions, so they're skipped
+ *  here to avoid double-stating. Plain "confirm" slots (period/company)
+ *  aren't decisions, so they produce no line. */
+function intakeAssumptions(
+  answers?: Record<string, string | string[]>,
+): string[] {
+  if (!answers) return [];
+  const str = (k: string): string => {
+    const v = answers[k];
+    return (Array.isArray(v) ? v[0] : v) ?? "";
+  };
+  const arr = (k: string): string[] => {
+    const v = answers[k];
+    return Array.isArray(v) ? v : v ? [v] : [];
+  };
+  const lines: string[] = [];
+
+  const channels = arr("channels");
+  if (channels.length) {
+    const skipped = ["WhatsApp", "Email", "SMS"].filter((c) => !channels.includes(c));
+    lines.push(
+      `You picked ${channels.join(" + ")} — I drafted on those approved templates only${skipped.length ? `, leaving ${skipped.join(" / ")} out` : ""}.`,
+    );
+  }
+  const msme = str("msme");
+  if (msme)
+    lines.push(
+      /yes/i.test(msme)
+        ? "You asked me to clear MSME 45-day dues first, so those sort to the top ahead of plain due-date order."
+        : "You chose strict due-date order, so MSME dues aren't prioritised separately this run.",
+    );
+  const scope = str("scope");
+  if (scope)
+    lines.push(
+      /multiple|consolidat/i.test(scope)
+        ? "You're reconciling multiple GSTINs, so I consolidated across your registrations."
+        : "Single-GSTIN scope, so I didn't consolidate across registrations.",
+    );
+  const tolerance = str("tolerance");
+  if (tolerance) {
+    const t = /strict/i.test(tolerance)
+      ? "exact to the paisa"
+      : /loose/i.test(tolerance)
+      ? "within ₹1,000"
+      : "within ₹100";
+    lines.push(`I auto-matched invoices ${t} and flagged the rest for your eye.`);
+  }
+  const unmatched = str("unmatched");
+  if (unmatched)
+    lines.push(
+      /propose|corrective|voucher/i.test(unmatched)
+        ? "For unmatched lines I drafted corrective vouchers for review — anything over ₹5L I left for you to decide first."
+        : "For unmatched lines I only flagged them — I didn't draft any vouchers.",
+    );
+  const rcm = str("rcm");
+  if (rcm)
+    lines.push(
+      /yes/i.test(rcm)
+        ? "You confirmed reverse-charge this period, so I added RCM to output tax and ITC separately."
+        : "No reverse-charge this period, so RCM is left out of the summary.",
+    );
+  const form16a = str("form16a");
+  if (form16a)
+    lines.push(
+      /yes/i.test(form16a)
+        ? "You asked for Form 16A too, so I batched a certificate per deductee alongside the return."
+        : "Return only — I didn't generate Form 16A certificates this run.",
+    );
+  const lead = arr("lead");
+  if (lead.length) lines.push(`I led your brief with ${lead.join(", then ")}.`);
+  const action = str("action");
+  if (action)
+    lines.push(
+      /yes/i.test(action)
+        ? "Each customer carries my recommended next move — call, discount, upsell or hold."
+        : "Ranking only — I left the next-action column off this run.",
+    );
+
+  return lines;
+}
+
 function startLiveRunFetch(
   slug: string,
   answers?: Record<string, string | string[]>,
@@ -689,6 +776,9 @@ export function useChatProcedureJob(
   const cancelledRef = useRef(false);
   /** In-flight live-data fetch (founder briefing / monthly MIS). */
   const liveRunRef = useRef<Promise<LiveRun | null> | null>(null);
+  /** The founder's intake answers for this run — carried onto the job
+   *  and turned into "here's what I assumed" lines at finalize. */
+  const intakeRef = useRef<Record<string, string | string[]> | undefined>(undefined);
 
   /** Synthesise the initial Job object (all steps pending). */
   const buildInitialJob = (procedure: Procedure): Job => ({
@@ -733,7 +823,8 @@ export function useChatProcedureJob(
     jobIdRef.current = `job-chat-${procedure.slug}-${spec.company}-${spec.period}`
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-");
-    const job = buildInitialJob(procedure);
+    intakeRef.current = answers;
+    const job = { ...buildInitialJob(procedure), intake: answers };
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
     liveRunRef.current = startLiveRunFetch(procedure.slug, answers);
@@ -766,7 +857,7 @@ export function useChatProcedureJob(
         // done card + document carry real figures.
         const finalize = (live: LiveRun | null) => {
           if (cancelledRef.current) return;
-          const finalJob: Job = applyLiveRun(
+          const liveJob: Job = applyLiveRun(
             {
               ...jobAtStart,
               status: "ready_for_review",
@@ -777,6 +868,18 @@ export function useChatProcedureJob(
             },
             live,
           );
+          // Append the founder's intake decisions as honest first-person
+          // lines so the "here's what I assumed" block reflects exactly
+          // what they picked — every procedure's wizard now changes the
+          // output, not only cash-runway's levers.
+          const intakeLines = intakeAssumptions(intakeRef.current);
+          const finalJob: Job = {
+            ...liveJob,
+            intake: intakeRef.current,
+            assumptions: intakeLines.length
+              ? [...(liveJob.assumptions ?? []), ...intakeLines]
+              : liveJob.assumptions,
+          };
           upsertChatJob(finalJob);
           setState("done");
           setCurrentStepIndex(-1);

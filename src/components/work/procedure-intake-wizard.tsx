@@ -3,22 +3,29 @@
 /* ═══════════════════════════════════════════════════════════════
    ProcedureIntakeWizard — confirm-first paginated intake.
 
-   Ramp-informed (Addendum I, item 2). Instead of a single
-   Required|Value table, Riko asks one question per screen, confirms
-   the auto-resolved inputs, then echoes a summary before running.
+   Ramp / Claude-informed. Instead of a single Required|Value table,
+   Riko asks one question per screen, confirms the auto-resolved
+   inputs, then echoes a summary before running.
+
+   Keyboard-native (the Claude reference): number keys 1–9 pick an
+   option, Enter continues / runs, Backspace goes back, a single
+   choice auto-advances, and any choice/multi offers a free-text
+   "Other". Keys are bound to the CARD (a focusable container), not
+   window — so inline, in the chat thread, they never hijack the
+   message composer: focus the card and keys drive the wizard; click
+   into the composer and keys type there.
 
    Two render modes:
-   - inline (chat): renders the flow directly inside the procedure-
-     launch card so the questions are a visible cue in the thread, the
-     way Ramp / Claude surface them. No overlay, no global key handler.
+   - inline (chat): renders directly inside the procedure-launch card.
    - modal: the original centered overlay (kept for any non-chat use).
 
-   Questions are CONTEXTUAL per procedure (see CONTEXTUAL_QUESTIONS) —
-   a dunning run asks tone + channels, a TDS return asks which form.
-   Mockup-only: onConfirm starts the (mock) job.
+   Questions are CONTEXTUAL per procedure (see CONTEXTUAL_QUESTIONS),
+   and the answers are FUNCTIONAL: onConfirm hands them to the run,
+   which threads them into the computation (cash-runway levers) and
+   into the "here's what I assumed" block for every procedure.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState, useEffect, useCallback, type ReactNode } from "react";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   X,
@@ -28,6 +35,8 @@ import {
   Database,
   Sparkles,
   ArrowRight,
+  Plus,
+  Pencil,
 } from "lucide-react";
 import { type Procedure } from "@/lib/procedures";
 
@@ -97,7 +106,8 @@ interface Props {
   procedure: Procedure | null;
   open?: boolean;
   /** Receives the founder's intake answers so the run can use them
-   *  (e.g. cash-runway levers feed computeCashRunwayLive). */
+   *  (cash-runway levers feed computeCashRunwayLive; every procedure
+   *  turns them into "here's what I assumed" lines). */
   onConfirm: (answers: Record<string, string | string[]>) => void;
   onCancel?: () => void;
   /** Render inline (inside the chat launch card) instead of as a modal. */
@@ -105,6 +115,64 @@ interface Props {
   /** Content shown on the summary step (deliverables, template pick,
    *  column mapping…) — supplied by the chat launch card. */
   summaryExtras?: ReactNode;
+}
+
+/** Free-text "Other" row — type your own answer for a choice/multi. */
+function OtherRow({
+  placeholder,
+  value,
+  onChange,
+  onSubmit,
+  selected,
+}: {
+  placeholder: string;
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: (v: string) => void;
+  selected?: boolean;
+}) {
+  return (
+    <div
+      className="flex items-center gap-2 rounded-md px-3 py-2 mt-0.5"
+      style={{
+        background: selected
+          ? "color-mix(in srgb, var(--green) 12%, transparent)"
+          : "var(--bg-primary)",
+        border: `1px solid ${
+          selected
+            ? "color-mix(in srgb, var(--green) 40%, transparent)"
+            : "var(--border)"
+        }`,
+      }}
+    >
+      <Plus size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="flex-1 text-[12px] bg-transparent outline-none min-w-0"
+        style={{ color: "var(--text-1)" }}
+        // Keep keystrokes in the field — don't let them bubble to the
+        // card's number/Enter handler.
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter" && value.trim()) {
+            e.preventDefault();
+            onSubmit(value.trim());
+          }
+        }}
+      />
+      {value.trim() && (
+        <button
+          onClick={() => onSubmit(value.trim())}
+          className="text-[10px] font-semibold cursor-pointer flex-shrink-0"
+          style={{ color: "var(--green)" }}
+        >
+          Add
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function ProcedureIntakeWizard({
@@ -120,46 +188,82 @@ export function ProcedureIntakeWizard({
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [starting, setStarting] = useState(false);
-
-  useEffect(() => {
-    if (open || inline) {
-      setStep(0);
-      setAnswers({});
-      setStarting(false);
-    }
-  }, [open, inline, procedure?.slug]);
+  const [otherText, setOtherText] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const autoAdvanceRef = useRef<number | null>(null);
 
   const isSummary = step >= total;
-  const next = useCallback(() => setStep((s) => Math.min(s + 1, total)), [total]);
-  const back = useCallback(() => setStep((s) => Math.max(s - 1, 0)), []);
+
+  const clearAuto = useCallback(() => {
+    if (autoAdvanceRef.current != null) {
+      window.clearTimeout(autoAdvanceRef.current);
+      autoAdvanceRef.current = null;
+    }
+  }, []);
+  const next = useCallback(() => {
+    clearAuto();
+    setStep((s) => Math.min(s + 1, total));
+  }, [clearAuto, total]);
+  const back = useCallback(() => {
+    clearAuto();
+    setStep((s) => Math.max(s - 1, 0));
+  }, [clearAuto]);
+  const jumpTo = useCallback(
+    (i: number) => {
+      clearAuto();
+      setStep(Math.max(0, Math.min(i, total)));
+    },
+    [clearAuto, total],
+  );
+  // A single-choice pick auto-advances after a short beat so the
+  // selection is visible — the snappy Claude/Ramp feel.
+  const autoAdvance = useCallback(() => {
+    clearAuto();
+    autoAdvanceRef.current = window.setTimeout(() => next(), 260);
+  }, [clearAuto, next]);
+
   // Brief "Starting…" beat so confirming doesn't snap straight into the run.
   const confirmRun = useCallback(() => {
+    clearAuto();
     setStarting((p) => {
       if (p) return p;
       window.setTimeout(() => onConfirm(answers), 850);
       return true;
     });
-  }, [onConfirm, answers]);
+  }, [onConfirm, answers, clearAuto]);
 
+  // (Re)open → reset to question 1.
   useEffect(() => {
-    // Inline mode shares the page with the chat composer — a global
-    // Enter handler would hijack the user's typing, so keyboard nav is
-    // modal-only.
-    if (inline || !open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel?.();
-      else if (e.key === "Enter") {
-        if (isSummary) confirmRun();
-        else next();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [inline, open, isSummary, next, confirmRun, onCancel]);
+    if (open || inline) {
+      setStep(0);
+      setAnswers({});
+      setStarting(false);
+      setOtherText("");
+    }
+  }, [open, inline, procedure?.slug]);
+  // Clear the "Other" field whenever the step changes.
+  useEffect(() => {
+    setOtherText("");
+  }, [step]);
+  // Tidy any pending auto-advance on unmount.
+  useEffect(() => () => clearAuto(), [clearAuto]);
+  // Keep the keyboard live: focus the card on open and after each step
+  // change (a clicked option button unmounts on advance, which would
+  // otherwise drop focus to <body> and stop number/Enter from working).
+  // preventScroll so re-focusing never yanks the chat thread.
+  useEffect(() => {
+    if ((open || inline) && !starting) {
+      rootRef.current?.focus({ preventScroll: true });
+    }
+  }, [open, inline, step, starting, procedure?.slug]);
 
   const q = !isSummary ? questions[step] : null;
   const setChoice = (key: string, val: string) =>
     setAnswers((a) => ({ ...a, [key]: val }));
+  const chooseChoice = (key: string, val: string) => {
+    setChoice(key, val);
+    autoAdvance();
+  };
   const toggleMulti = (key: string, val: string) =>
     setAnswers((a) => {
       const cur = (a[key] as string[]) ?? [];
@@ -168,6 +272,52 @@ export function ProcedureIntakeWizard({
         [key]: cur.includes(val) ? cur.filter((v) => v !== val) : [...cur, val],
       };
     });
+
+  // Card-scoped key handler — never bound to window, so inline it can't
+  // hijack the chat composer. Ignores keystrokes aimed at the "Other"
+  // text field.
+  const handleKey = (e: React.KeyboardEvent) => {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (starting) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (isSummary) confirmRun();
+      else next();
+    } else if (e.key === "Backspace") {
+      if (step > 0) {
+        e.preventDefault();
+        back();
+      }
+    } else if (e.key === "Escape") {
+      if (!inline) onCancel?.();
+    } else if (q && /^[1-9]$/.test(e.key)) {
+      const i = Number(e.key) - 1;
+      if (q.kind === "choice" && q.options[i]) {
+        e.preventDefault();
+        chooseChoice(q.key, q.options[i]);
+      } else if (q.kind === "multi" && q.options[i]) {
+        e.preventDefault();
+        toggleMulti(q.key, q.options[i]);
+      }
+    }
+  };
+
+  // A custom (typed) choice answer that isn't one of the presets.
+  const customChoice =
+    q && q.kind === "choice" && typeof answers[q.key] === "string"
+      ? !q.options.includes(answers[q.key] as string)
+      : false;
+
+  const hint = starting
+    ? ""
+    : isSummary
+    ? "↵ run · ⌫ back"
+    : q?.kind === "choice"
+    ? `1–${(q.options.length)} pick · ↵ next${step > 0 ? " · ⌫ back" : ""}`
+    : q?.kind === "multi"
+    ? `1–${(q.options.length)} toggle · ↵ next${step > 0 ? " · ⌫ back" : ""}`
+    : `↵ continue${step > 0 ? " · ⌫ back" : ""}`;
 
   return (
     <AnimatePresence>
@@ -196,6 +346,9 @@ export function ProcedureIntakeWizard({
             }
           >
             <div
+              ref={rootRef}
+              tabIndex={0}
+              onKeyDown={handleKey}
               className={
                 inline
                   ? "w-full flex flex-col"
@@ -203,19 +356,18 @@ export function ProcedureIntakeWizard({
               }
               style={
                 inline
-                  ? { background: "transparent" }
+                  ? { background: "transparent", outline: "none" }
                   : {
                       background: "var(--bg-surface)",
                       border: "1px solid var(--border)",
                       boxShadow: "0 24px 60px rgba(0,0,0,0.5)",
                       maxHeight: "92vh",
+                      outline: "none",
                     }
               }
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Header — modal shows the name + a close button; inline
-                  shows a slim "Confirm with Riko · X of N" cue (the chat
-                  card already carries the procedure name above this). */}
+              {/* Header */}
               <div
                 className={
                   inline
@@ -268,7 +420,7 @@ export function ProcedureIntakeWizard({
                 <div
                   style={{
                     height: "100%",
-                    width: `${(Math.min(step, total) / total) * 100}%`,
+                    width: `${(Math.min(step, total) / (total || 1)) * 100}%`,
                     background: "var(--green)",
                     transition: "width 200ms",
                   }}
@@ -349,7 +501,7 @@ export function ProcedureIntakeWizard({
                           return (
                             <button
                               key={opt}
-                              onClick={() => setChoice(q.key, opt)}
+                              onClick={() => chooseChoice(q.key, opt)}
                               className="flex items-center gap-2 rounded-md px-3 py-2.5 text-left cursor-pointer text-[12px]"
                               style={{
                                 background: sel
@@ -373,7 +525,7 @@ export function ProcedureIntakeWizard({
                                 {sel && <Check size={10} style={{ color: "#fff" }} />}
                               </span>
                               <span
-                                className="text-[10px] font-bold"
+                                className="text-[10px] font-bold tabular-nums"
                                 style={{ color: "var(--text-4)" }}
                               >
                                 {i + 1}
@@ -382,12 +534,23 @@ export function ProcedureIntakeWizard({
                             </button>
                           );
                         })}
+                        <OtherRow
+                          placeholder="Other… (type your own)"
+                          value={otherText}
+                          onChange={setOtherText}
+                          selected={customChoice}
+                          onSubmit={(v) => {
+                            setChoice(q.key, v);
+                            setOtherText("");
+                            autoAdvance();
+                          }}
+                        />
                       </div>
                     )}
 
                     {q.kind === "multi" && (
                       <div className="flex flex-col gap-2 mt-2">
-                        {q.options.map((opt) => {
+                        {q.options.map((opt, i) => {
                           const cur = (answers[q.key] as string[]) ?? [];
                           const sel = cur.includes(opt);
                           return (
@@ -416,10 +579,25 @@ export function ProcedureIntakeWizard({
                               >
                                 {sel && <Check size={10} style={{ color: "#fff" }} />}
                               </span>
+                              <span
+                                className="text-[10px] font-bold tabular-nums"
+                                style={{ color: "var(--text-4)" }}
+                              >
+                                {i + 1}
+                              </span>
                               {opt}
                             </button>
                           );
                         })}
+                        <OtherRow
+                          placeholder="Add another…"
+                          value={otherText}
+                          onChange={setOtherText}
+                          onSubmit={(v) => {
+                            toggleMulti(q.key, v);
+                            setOtherText("");
+                          }}
+                        />
                       </div>
                     )}
                   </div>
@@ -435,30 +613,39 @@ export function ProcedureIntakeWizard({
                       Here&apos;s what I&apos;ll run
                     </p>
                     <p className="text-[11px] mb-3" style={{ color: "var(--text-3)" }}>
-                      Confirm and Riko starts. Nothing posts to Tally without your
-                      sign-off.
+                      Confirm and Riko starts. Tap any line to change it. Nothing
+                      posts to Tally without your sign-off.
                     </p>
                     <div className="flex flex-col gap-1.5">
-                      {questions.map((qq) => {
+                      {questions.map((qq, i) => {
                         const a = answers[qq.key];
                         const display = Array.isArray(a)
                           ? a.length
                             ? a.join(", ")
                             : "Skipped"
                           : a ?? (qq.kind === "confirm" ? qq.value : "Skipped");
+                        const editable = qq.kind !== "confirm";
                         return (
-                          <div
+                          <button
                             key={qq.key}
-                            className="flex items-start justify-between gap-3 rounded-md px-3 py-2"
+                            onClick={() => jumpTo(i)}
+                            className="group flex items-start justify-between gap-3 rounded-md px-3 py-2 text-left cursor-pointer w-full"
                             style={{
                               background: "var(--bg-primary)",
                               border: "1px solid var(--border)",
                             }}
                           >
                             <span
-                              className="text-[10.5px] flex-shrink-0"
+                              className="text-[10.5px] flex-shrink-0 flex items-center gap-1"
                               style={{ color: "var(--text-4)" }}
                             >
+                              {editable && (
+                                <Pencil
+                                  size={9}
+                                  className="opacity-0 group-hover:opacity-100 transition-opacity"
+                                  style={{ color: "var(--text-4)" }}
+                                />
+                              )}
                               {qq.label}
                             </span>
                             <span
@@ -467,82 +654,90 @@ export function ProcedureIntakeWizard({
                             >
                               {display}
                             </span>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
-                    {summaryExtras && (
-                      <div className="mt-3">{summaryExtras}</div>
-                    )}
+                    {summaryExtras && <div className="mt-3">{summaryExtras}</div>}
                   </div>
                 )}
               </div>
 
+              {/* Keyboard hint */}
+              {!starting && hint && (
+                <div
+                  className={inline ? "px-4 pb-1" : "px-5 pb-1"}
+                  style={{ color: "var(--text-4)" }}
+                >
+                  <span className="text-[9.5px] tracking-wide">{hint}</span>
+                </div>
+              )}
+
               {/* Footer nav — hidden during the Starting… beat */}
               {!starting && (
-              <div
-                className={
-                  inline
-                    ? "px-4 py-3 flex items-center justify-between gap-2"
-                    : "px-5 py-3 flex items-center justify-between gap-2"
-                }
-                style={{
-                  borderTop: "1px solid var(--border)",
-                  background: inline ? "transparent" : "var(--bg-secondary)",
-                }}
-              >
-                {step > 0 ? (
-                  <button
-                    onClick={back}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
-                    style={{ color: "var(--text-3)" }}
-                  >
-                    <ChevronLeft size={13} />
-                    Back
-                  </button>
-                ) : inline ? (
-                  <span />
-                ) : (
-                  <button
-                    onClick={() => onCancel?.()}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
-                    style={{ color: "var(--text-3)" }}
-                  >
-                    <ChevronLeft size={13} />
-                    Cancel
-                  </button>
-                )}
-                <div className="flex items-center gap-2">
-                  {!isSummary && (
+                <div
+                  className={
+                    inline
+                      ? "px-4 py-3 flex items-center justify-between gap-2"
+                      : "px-5 py-3 flex items-center justify-between gap-2"
+                  }
+                  style={{
+                    borderTop: "1px solid var(--border)",
+                    background: inline ? "transparent" : "var(--bg-secondary)",
+                  }}
+                >
+                  {step > 0 ? (
                     <button
-                      onClick={next}
-                      className="text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
-                      style={{ color: "var(--text-4)" }}
+                      onClick={back}
+                      className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                      style={{ color: "var(--text-3)" }}
                     >
-                      Skip
+                      <ChevronLeft size={13} />
+                      Back
                     </button>
-                  )}
-                  {isSummary ? (
-                    <button
-                      onClick={confirmRun}
-                      className="flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
-                      style={{ background: "var(--green)", color: "#fff" }}
-                    >
-                      Start job
-                      <ArrowRight size={12} />
-                    </button>
+                  ) : inline ? (
+                    <span />
                   ) : (
                     <button
-                      onClick={next}
-                      className="flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
-                      style={{ background: "var(--green)", color: "#fff" }}
+                      onClick={() => onCancel?.()}
+                      className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                      style={{ color: "var(--text-3)" }}
                     >
-                      {step === total - 1 ? "Review" : "Next"}
-                      <ChevronRight size={12} />
+                      <ChevronLeft size={13} />
+                      Cancel
                     </button>
                   )}
+                  <div className="flex items-center gap-2">
+                    {!isSummary && (
+                      <button
+                        onClick={next}
+                        className="text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                        style={{ color: "var(--text-4)" }}
+                      >
+                        Skip
+                      </button>
+                    )}
+                    {isSummary ? (
+                      <button
+                        onClick={confirmRun}
+                        className="flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                        style={{ background: "var(--green)", color: "#fff" }}
+                      >
+                        Start job
+                        <ArrowRight size={12} />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={next}
+                        className="flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                        style={{ background: "var(--green)", color: "#fff" }}
+                      >
+                        {step === total - 1 ? "Review" : "Next"}
+                        <ChevronRight size={12} />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
               )}
             </div>
           </motion.div>
