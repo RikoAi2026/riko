@@ -173,6 +173,24 @@ export function extractBrainPeriod(q: string, now = new Date()): Period {
     const start = new Date(fyY, 3 + qi * 3, 1);
     return span(start, new Date(fyY, 3 + qi * 3 + 3, 0), `Q${q4[1]} FY${fyY}`);
   }
+  // Indian financial year as a year-pair: "FY 2024-25", "FY24-25", "2024-25",
+  // "24-25", "2024-2025" → an Apr 1 → Mar 31 window. This lets a follow-up
+  // like "in 24-25?" re-scope the prior query to that year — essential on
+  // historical books where the current FY has no data.
+  const fyPair =
+    lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\s*[-/]\s*'?(\d{4}|\d{2})/) ||
+    lc.match(/\b(20\d{2})\s*[-/]\s*(\d{4}|\d{2})\b/) ||
+    lc.match(/\b(\d{2})\s*-\s*(\d{2})\b/);
+  if (fyPair) {
+    const norm = (v: number): number => (v < 100 ? 2000 + v : v);
+    const a = norm(Number(fyPair[1]));
+    const b = norm(Number(fyPair[2]));
+    // Only an FY if the two years are consecutive (rules out "12-30" etc.).
+    if (b === a + 1 && a >= 2000 && a <= 2100) {
+      return span(new Date(a, 3, 1), new Date(a + 1, 2, 31),
+        `FY ${a}-${String((a + 1) % 100).padStart(2, "0")}`);
+    }
+  }
   return monthSpan(y, m); // default: current month
 }
 
@@ -314,6 +332,19 @@ function shortMonth(s: string): string {
  *  Pull all months; the monthly digest keeps the last 12 WITH data. */
 function wideWindow(): Period {
   return { from: "2000-01-01", to: iso(new Date()), label: "recent months" };
+}
+
+/** Tools whose empty "current" window should widen to find real data.
+ *  A "this year / this month / default" ask ends at ~today; on historical
+ *  books that window is empty, so the trend would be blank and the model
+ *  could invent a number to fill it. We widen to all-time and label it
+ *  honestly. An explicitly historical FY ask (ends in the past) is left
+ *  alone — it has its own data. */
+const WIDEN_ON_EMPTY = new Set(["monthly_sales"]);
+function endsNearToday(p?: Period): boolean {
+  if (!p) return false;
+  const to = Date.parse(p.to);
+  return !isNaN(to) && to >= Date.now() - 45 * 864e5;
 }
 
 /** Sortable month key from a month_year string ("2025-04", "April 2025",
@@ -1249,11 +1280,27 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         title: def.title(args), canonicals: [],
       };
       try {
-        const rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
-        const digested = def.digest(rows, args);
+        let rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
+        let effArgs = args;
+        let widenedNote: string | null = null;
+        // Empty "current" sales window on historical books → widen to
+        // all-time so the user sees their real recent activity instead of
+        // a blank trend the model would be tempted to fill in.
+        if (rows.length === 0 && WIDEN_ON_EMPTY.has(def.tool) && endsNearToday(args.period)) {
+          const wide = wideWindow();
+          const wideRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, { ...args, period: wide }), 20000);
+          if (wideRows.length > 0) {
+            rows = wideRows;
+            effArgs = { ...args, period: { ...wide, label: "latest activity" } };
+            widenedNote = `No sales recorded in ${args.period?.label ?? "the current period"} — showing your most recent active months instead.`;
+          }
+        }
+        const digested = def.digest(rows, effArgs);
+        if (widenedNote) (digested.insights ??= []).unshift(ins("clock", "neutral", widenedNote));
         const rendered = digested.rows ? renderRows(digested.rows) : null;
         return {
           ...base,
+          title: def.title(effArgs),
           ms: Date.now() - started,
           ok: true,
           rowCount: digested.rows?.length ?? rows.length,
