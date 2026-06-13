@@ -870,7 +870,7 @@ async function bedrockChat(
   throw lastErr instanceof Error ? lastErr : new Error("bedrock-chat failed");
 }
 
-async function llmPlan(question: string): Promise<Plan> {
+async function llmPlan(question: string, convo = ""): Promise<Plan> {
   const catalog = BRAIN_TOOLS.map(
     (t) => `- ${t.tool}: ${t.description}${t.needsParty ? " (requires \"party\")" : ""}`,
   ).join("\n");
@@ -885,7 +885,7 @@ Reply with ONLY a JSON object, no prose:
 Rules: pick at most 3 tools; only tools from the list; if NO data tool fits (pure knowledge question), return "tools":[].
 Directionality: receivables/overdue_bills = CUSTOMERS who owe US (they pay us); payables = VENDORS that WE owe (we pay them). Never swap these.
 Named parties: if the question is about ONE specific customer/party (their sales, history, behaviour, payment habits), use party_sales with "party" set, and set conceptual=true so the client's own notes are also consulted.
-
+${convo ? `\nCONVERSATION SO FAR (the new question may be a FOLLOW-UP — resolve references like "that", "them", "the same customer", "what about last month" against this. Carry forward the SAME tool and party as the previous turn unless the user clearly changed the subject, and apply only the new period/party they mention):\n${convo}\n` : ""}
 Question: ${JSON.stringify(question)}`;
   try {
     const { text: raw } = await bedrockChat(prompt, 400);
@@ -935,9 +935,38 @@ export async function saveToCustomerKb(title: string, text: string): Promise<boo
   return res.ok;
 }
 
-/* ---------- provenance validation ---------- */
+/* ---------- provenance validation ----------
+   The guard checks THREE classes of figure the synthesis model could
+   invent — ₹ amounts, percentages, and entity counts — each against a
+   typed pool of numbers that DETERMINISTIC CODE produced (canonicals,
+   table cells, insight text, chart values). A figure that doesn't trace
+   to a real tool value is flagged or the whole summary is replaced. The
+   deterministic-bypass path never runs synthesis, so its numbers are
+   safe by construction; this guard protects the prose/synthesis path. */
 
 const FIG_RE = /₹\s*([\d,]+(?:\.\d+)?)\s*(cr|crore|l|lakh|k)?/gi;
+const PCT_RE = /(\d+(?:\.\d+)?)\s*%/g;
+// Counts are only validated in a business-entity context, so date spans
+// ("12 months", "90 days") and list-size descriptors ("top 3") don't
+// false-flag. The negative lookbehinds drop "top/last/next/first N".
+const COUNT_RE =
+  /(?<!top\s)(?<!last\s)(?<!next\s)(?<!first\s)(?<!past\s)(\d[\d,]*)\s+(?:parties|party|vendors?|customers?|clients?|buyers?|suppliers?|debtors?|creditors?|orders?|invoices?|bills?|skus?|items?|godowns?|ledgers?|deductees?|transactions?|vouchers?)/gi;
+
+// Standard Indian statutory rates a KB rule-citation may legitimately
+// mention (GST slabs, common TDS rates, cess). Seeded so quoting "GST
+// 18%" or "TDS 10%" from the knowledge base is never flagged as an
+// unproven *data* figure — those are rules, not this client's numbers.
+const STATUTORY_PCT = [0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 5, 6, 7.5, 9, 10, 12, 15, 18, 20, 28, 30];
+
+export interface ProvenancePools {
+  cur: number[]; // rupee amounts
+  pct: number[]; // percentage values (e.g. 31 for "31%")
+  cnt: number[]; // integer entity counts
+}
+
+function emptyPools(): ProvenancePools {
+  return { cur: [], pct: [...STATUTORY_PCT], cnt: [] };
+}
 
 function normalizeFigure(numStr: string, suffix?: string): number {
   const base = Number(numStr.replace(/,/g, ""));
@@ -949,8 +978,18 @@ function normalizeFigure(numStr: string, suffix?: string): number {
   }
 }
 
-function proven(value: number, provenance: number[], suffixed: boolean): boolean {
-  for (const p of provenance) {
+/** Pull every typed numeric token out of a deterministic string
+ *  (canonical formatted value, insight sentence, table) into the pools.
+ *  Permissive on the pool side: these are all real tool-derived numbers,
+ *  so over-collecting is safe — strictness lives in the matchers. */
+function harvestInto(pools: ProvenancePools, text: string): void {
+  for (const m of text.matchAll(FIG_RE)) pools.cur.push(normalizeFigure(m[1], m[2]));
+  for (const m of text.matchAll(PCT_RE)) pools.pct.push(Number(m[1]));
+  for (const m of text.matchAll(COUNT_RE)) pools.cnt.push(Number(m[1].replace(/,/g, "")));
+}
+
+function provenCur(value: number, pool: number[], suffixed: boolean): boolean {
+  for (const p of pool) {
     if (suffixed) {
       // compact forms are rounded to 2dp → allow 0.75% relative tolerance
       if (Math.abs(p) < 1 && Math.abs(value) < 1) return true;
@@ -962,12 +1001,29 @@ function proven(value: number, provenance: number[], suffixed: boolean): boolean
   return false;
 }
 
-function validateFigures(answer: string, provenance: number[]): string[] {
+function provenNear(value: number, pool: number[], absTol: number): boolean {
+  for (const p of pool) if (Math.abs(value - p) <= absTol) return true;
+  return false;
+}
+
+/** Returns every ₹ / % / count token in the answer that cannot be
+ *  traced to a deterministic tool value. Empty array = fully grounded. */
+function validateFigures(answer: string, pools: ProvenancePools): string[] {
   const unproven: string[] = [];
   for (const m of answer.matchAll(FIG_RE)) {
     const v = normalizeFigure(m[1], m[2]);
     if (v === 0) continue;
-    if (!proven(v, provenance, Boolean(m[2]))) unproven.push(m[0]);
+    if (!provenCur(v, pools.cur, Boolean(m[2]))) unproven.push(m[0]);
+  }
+  for (const m of answer.matchAll(PCT_RE)) {
+    const v = Number(m[1]);
+    if (v === 0 || v === 100) continue; // rhetorical 0%/100% are safe
+    if (!provenNear(v, pools.pct, 0.6)) unproven.push(m[0]); // 0.1pp rounding slack
+  }
+  for (const m of answer.matchAll(COUNT_RE)) {
+    const v = Number(m[1].replace(/,/g, ""));
+    if (v === 0) continue;
+    if (!provenNear(v, pools.cnt, 0)) unproven.push(m[0]); // counts must be exact
   }
   return unproven;
 }
@@ -993,8 +1049,82 @@ function expandCompanions(plan: Plan): Plan {
   return { ...plan, tools: [...plan.tools, ...extra].slice(0, 4) };
 }
 
-export async function askRikoBrain(question: string): Promise<BrainAnswer> {
+/* ---------- conversation memory (multi-turn) ----------
+   A small per-conversation buffer so follow-ups resolve ("and last
+   month?", "tell me more about that customer"). It carries prior
+   QUESTIONS and the prior turns' PROVEN canonical facts — never free
+   prose — so the synthesis model can refer back, and any figure it
+   restates from an earlier turn is still in the provenance pool. Keyed
+   by the chat's conversation id; reset on a new thread / "Reset demo". */
+
+interface BrainTurn {
+  question: string;
+  canonicals: CanonicalValue[];
+  headline: string;
+}
+
+const CONVOS = new Map<string, BrainTurn[]>();
+const MAX_TURNS = 6;
+
+export function resetBrainConversation(conversationId?: string): void {
+  if (conversationId) CONVOS.delete(conversationId);
+  else CONVOS.clear();
+}
+
+function getRecentTurns(id: string): BrainTurn[] {
+  return CONVOS.get(id) ?? [];
+}
+
+function recordTurn(id: string, turn: BrainTurn): void {
+  const list = CONVOS.get(id) ?? [];
+  // a re-mounted card re-running the same question replaces its record
+  const i = list.findIndex((t) => t.question === turn.question);
+  if (i >= 0) list.splice(i, 1);
+  list.push(turn);
+  while (list.length > MAX_TURNS) list.shift();
+  CONVOS.set(id, list);
+}
+
+/** Recent turns rendered for the planner + synthesis prompt: the prior
+ *  question plus the proven facts it surfaced. */
+function convoContext(turns: BrainTurn[]): string {
+  const recent = turns.slice(-4);
+  return recent
+    .map((t) => {
+      const facts = t.canonicals
+        .slice(0, 6)
+        .map((c) => `${c.label}: ${c.formatted}`)
+        .join("; ");
+      return `Q: ${t.question}${facts ? `\n   facts shown: ${facts}` : ""}`;
+    })
+    .join("\n");
+}
+
+/** First plain sentence of an answer, for the turn headline. */
+function firstSentence(s: string): string {
+  const clean = s.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").replace(/^[-•]\s*/gm, "").trim();
+  const m = clean.match(/^[^.\n]{0,160}/);
+  return (m?.[0] ?? clean.slice(0, 160)).trim();
+}
+
+/** Public entry: resolves recent conversation context, runs the brain,
+ *  then records this turn so the NEXT question can refer back. */
+export async function askRikoBrain(
+  question: string,
+  opts?: { conversationId?: string },
+): Promise<BrainAnswer> {
+  const convoId = opts?.conversationId ?? "_default";
+  const recentTurns = getRecentTurns(convoId);
+  const result = await runBrain(question, recentTurns);
+  // record the proven canonical facts this turn produced (for the next one)
+  const canonicals = result.trace.toolRuns.flatMap((r) => r.canonicals);
+  recordTurn(convoId, { question, canonicals, headline: firstSentence(result.answer) });
+  return result;
+}
+
+async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<BrainAnswer> {
   const t0 = Date.now();
+  const convo = convoContext(recentTurns);
   const company = await resolveLiveCompany();
   if (!company) {
     return {
@@ -1009,7 +1139,7 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
   /* 1. plan — pattern fast-path first, LLM planner as fallback. Then
         attach companion tools that add trend/aging context + visuals. */
   let plan = patternPlan(question);
-  if (!plan) plan = await llmPlan(question);
+  if (!plan) plan = await llmPlan(question, convo);
   plan = expandCompanions(plan);
 
   /* 2. execute tools in parallel (20s per tool) */
@@ -1057,19 +1187,33 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
     kbMs = Date.now() - k0;
   }
 
-  /* provenance pool: every number deterministic code produced */
-  const provenance: number[] = [];
+  /* provenance pools: every number deterministic code produced, typed
+     so the guard can validate ₹ amounts, percentages and counts each
+     against the right evidence. Canonicals carry their own kind; tables
+     and insight sentences are harvested. */
+  const pools = emptyPools();
+  // prior-turn proven facts stay in the pool so a follow-up that restates
+  // an earlier figure ("so from that ₹2.24L…") still validates.
+  for (const t of recentTurns) {
+    for (const c of t.canonicals) {
+      if (c.kind === "percent") pools.pct.push(c.value);
+      else if (c.kind === "count") pools.cnt.push(c.value);
+      else pools.cur.push(c.value);
+    }
+  }
   for (const r of runs) {
-    for (const c of r.canonicals) provenance.push(c.value);
+    for (const c of r.canonicals) {
+      if (c.kind === "percent") pools.pct.push(c.value);
+      else if (c.kind === "count") pools.cnt.push(c.value);
+      else pools.cur.push(c.value);
+    }
     if (r.renderedTable) {
-      // re-collect numbers from the table is lossy; instead rows were
-      // formatted through renderRows which pushed into its own pool —
-      // simplest robust approach: re-scan the rendered table figures.
-      for (const m of r.renderedTable.matchAll(FIG_RE)) {
-        provenance.push(normalizeFigure(m[1], m[2]));
-      }
+      harvestInto(pools, r.renderedTable); // ₹ + % tokens in the table
+      // bare pipe-cell numbers → currency + (if integer) count pools
       for (const m of r.renderedTable.matchAll(/\|\s*(-?[\d,]+(?:\.\d+)?)\s*(?=\|)/g)) {
-        provenance.push(Number(m[1].replace(/,/g, "")));
+        const n = Number(m[1].replace(/,/g, ""));
+        pools.cur.push(n);
+        if (Number.isInteger(n)) pools.cnt.push(Math.abs(n));
       }
     }
   }
@@ -1078,15 +1222,21 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
   const failed = runs.filter((r) => !r.ok);
 
   /* aggregate code-computed insights + grounded chart specs, and feed
-     every figure they carry into the provenance pool so the synthesis
-     model is allowed to restate them. */
+     every figure they carry into the pools so the synthesis model is
+     allowed to restate them (it may NOT introduce any others). */
   const insights: BrainInsight[] = okRuns.flatMap((r) => r.insights ?? []);
   const visuals: BrainVisual[] = okRuns.flatMap((r) => r.visuals ?? []);
   for (const v of visuals) {
-    for (const s of v.series ?? []) provenance.push(s.value);
-    for (const s of v.stages ?? []) provenance.push(Math.abs(s.value));
+    for (const s of v.series ?? []) {
+      pools.cur.push(Math.abs(s.value));
+      if (Number.isInteger(s.value)) pools.cnt.push(Math.abs(s.value));
+    }
+    for (const s of v.stages ?? []) pools.cur.push(Math.abs(s.value));
   }
-  for (const i of insights) if (typeof i.value === "number") provenance.push(i.value);
+  for (const i of insights) {
+    if (typeof i.value === "number") pools.cur.push(i.value);
+    harvestInto(pools, i.text); // ₹ / % / counts already written in the sentence
+  }
 
   /* Cross-tool derive: runway = real cash on hand ÷ recent monthly
      burn. Both numbers already came from tools (so they're proven);
@@ -1107,6 +1257,12 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
         cash));
     }
   }
+
+  /* the runway derive may have unshifted a new insight after the first
+     harvest — pool every insight sentence's figures so a synthesis
+     restatement of them stays proven. (Dupes are harmless.) */
+  for (const i of insights) harvestInto(pools, i.text);
+  const poolCount = pools.cur.length + pools.pct.length + pools.cnt.length;
 
   const insightText = insights.length
     ? `\n\n**What this means**\n${insights.map((i) => `- ${i.text}`).join("\n")}`
@@ -1138,7 +1294,7 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
         conceptual: plan.conceptual,
         toolRuns: runs,
         kbMs,
-        validator: { provenanceCount: provenance.length, unprovenFigures: [], repaired: false, replaced: false },
+        validator: { provenanceCount: poolCount, unprovenFigures: [], repaired: false, replaced: false },
         totalMs: Date.now() - t0,
       },
     };
@@ -1194,6 +1350,7 @@ ${tableBlocks.length ? `\nDATA TABLES:\n${tableBlocks.join("\n\n")}` : ""}
 ${failed.length ? `\nFAILED SOURCES (say these were unavailable if relevant): ${failed.map((f) => f.title).join(", ")}` : ""}
 ${kbBlock("ACCOUNTING KNOWLEDGE (static KB — general Indian accounting/Tally/GST canon)", kb.static)}
 ${kbBlock("CLIENT NOTES (this customer's own knowledge base)", kb.customer)}
+${convo ? `\nEARLIER IN THIS CHAT (for continuity — you may refer back to these so the conversation flows, but EVERY figure you state must still appear in CANONICAL VALUES / KEY INSIGHTS / the tables above; do not pull numbers from here that aren't repeated above):\n${convo}` : ""}
 
 USER QUESTION: ${question}`;
 
@@ -1212,12 +1369,14 @@ USER QUESTION: ${question}`;
     answer = "";
   }
 
-  /* 6. provenance guard — every ₹ figure must trace to a tool value */
+  /* 6. provenance guard — every ₹ amount, % and entity count in the
+        synthesis must trace to a deterministic tool value, or it's
+        flagged (≤2 figures) or the summary is replaced wholesale (>2). */
   let unproven: string[] = [];
   let repaired = false;
   let replaced = false;
   if (answer) {
-    unproven = validateFigures(answer, provenance);
+    unproven = validateFigures(answer, pools);
     if (unproven.length > 0) {
       if (deterministicBlocks.length > 0 && unproven.length > 2) {
         // too much drift → replace wholesale with the deterministic render
@@ -1261,7 +1420,7 @@ USER QUESTION: ${question}`;
       kbMs,
       synthesis: { used: synthUsed, model: synthModel, ms: synthMs },
       validator: {
-        provenanceCount: provenance.length,
+        provenanceCount: poolCount,
         unprovenFigures: unproven,
         repaired,
         replaced,

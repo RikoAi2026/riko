@@ -13,6 +13,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight } from "lucide-react";
 import { askRikoBrain, type BrainAnswer } from "@/lib/riko-brain";
+import { getActiveId } from "@/lib/use-chat-history";
 import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visuals";
 import { InsightList } from "@/components/ui/brain-result-panel";
 
@@ -184,7 +185,9 @@ export default function RikoBrainCard({ question }: { question: string }) {
     if (ran.current) return;
     ran.current = true;
     const tick = setInterval(() => setStep((s) => Math.min(s + 1, PROGRESS_STEPS.length - 1)), 1700);
-    askRikoBrain(question)
+    // conversationId lets the brain see this thread's prior turns, so
+    // follow-ups ("and last month?") resolve against earlier questions.
+    askRikoBrain(question, { conversationId: getActiveId() ?? undefined })
       .then((r) => {
         setResult(r);
         // Publish to the desktop canvas (BrainResultPanel) + canvas-gating

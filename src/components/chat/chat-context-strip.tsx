@@ -3,32 +3,40 @@
 /* ═══════════════════════════════════════════════════════════════
    ChatContextStrip — the "Riko knows this company + remembers"
    signal above the chat thread. A compact company line + a
-   "What Riko remembers" popover (illustrative, sample data).
+   "What Riko remembers" popover.
+
+   In LIVE mode the popover pulls REAL facts from the same gateway
+   RPCs the rest of the app uses (revenue, receivable parties, top
+   debtor, SKU count) — no invented numbers, and it honestly omits
+   what isn't tracked live (recent activity, CC/OD limits). When live
+   mode is off (the static Vercel demo) it falls back to a clearly
+   labelled illustrative card. Fetches lazily — only when opened.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
 import { Brain, ChevronDown, Building2, History } from "lucide-react";
 import { useCompany } from "@/lib/company-context";
+import { useLiveMode } from "@/lib/live-data";
+import { useDashboardData } from "@/lib/dashboard-live";
+import { useInventoryData } from "@/lib/inventory-live";
 
-/** Mock memory — illustrative of what a persistent agent would retain. */
-const MEMORY: { label: string; items: string[] }[] = [
+interface MemorySection {
+  label: string;
+  items: string[];
+}
+
+/** Illustrative fallback — only shown when live mode is OFF (Vercel). */
+const MOCK_MEMORY: MemorySection[] = [
   {
     label: "Profile",
-    items: ["D2C skincare · FY 2024-25", "Revenue ₹9.25Cr · EBITDA −₹20.4L · runway ~24 days"],
+    items: ["D2C skincare · FY 2024-25", "Revenue, margin and runway from your books"],
   },
   {
     label: "Knows your books",
     items: [
-      "47 parties · top buyers Amazon 31% + Nykaa 24%",
-      "ICICI CC/OD ····4021 · ₹2Cr limit · DP ₹1.82Cr",
-      "32 SKUs across 2 godowns · ledger + HSN mappings",
-    ],
-  },
-  {
-    label: "Recent",
-    items: [
-      "Ran Monthly MIS, CC/OD statement & GSTR-2B this week",
-      "Flagged ₹38L book debt aging past 90 days",
+      "Parties, top buyers and concentration",
+      "Bank / CC-OD limits and drawing power",
+      "SKUs across godowns · ledger + HSN mappings",
     ],
   },
   {
@@ -36,6 +44,130 @@ const MEMORY: { label: string; items: string[] }[] = [
     items: ["Hinglish nudges · WhatsApp reminders", "Amounts in lakhs / crores"],
   },
 ];
+
+function fmtCr(n: number): string {
+  const s = n < 0 ? "−" : "";
+  const a = Math.abs(n);
+  if (a >= 1e7) return `${s}₹${(a / 1e7).toFixed(2)}Cr`;
+  if (a >= 1e5) return `${s}₹${(a / 1e5).toFixed(2)}L`;
+  return `${s}₹${Math.round(a).toLocaleString("en-IN")}`;
+}
+
+/** "2024-04-01" → "Apr'24" */
+function shortDate(iso: string): string {
+  const m = iso?.match(/^(\d{4})-(\d{2})/);
+  if (!m) return iso ?? "";
+  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1];
+  return `${mon}'${m[1].slice(2)}`;
+}
+
+function SectionList({ sections, footer }: { sections: MemorySection[]; footer: string }) {
+  return (
+    <>
+      <div className="flex flex-col gap-2.5">
+        {sections.map((sec) => (
+          <div key={sec.label}>
+            <div
+              className="text-[9.5px] font-semibold uppercase tracking-wider mb-1"
+              style={{ color: "var(--text-4)" }}
+            >
+              {sec.label}
+            </div>
+            <ul className="flex flex-col gap-0.5">
+              {sec.items.map((it, i) => (
+                <li key={i} className="text-[11.5px] leading-snug" style={{ color: "var(--text-2)" }}>
+                  {it}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className="text-[10px] mt-2.5 pt-2" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
+        {footer}
+      </p>
+    </>
+  );
+}
+
+/** The popover body — mounted only when the popover is open, so the
+ *  live RPCs fire lazily (and hit the dashboard cache if already warm). */
+function MemoryBody({ companyShort, companyFy }: { companyShort: string; companyFy: string }) {
+  const live = useLiveMode();
+  const dash = useDashboardData();
+  const inv = useInventoryData();
+
+  // Live mode OFF → the labelled illustrative card (unchanged demo behaviour).
+  if (!live) {
+    return (
+      <SectionList
+        sections={MOCK_MEMORY}
+        footer="Illustrative · learned from your consented Tally + GST, local to this demo."
+      />
+    );
+  }
+
+  const d = dash.data;
+  const sections: MemorySection[] = [];
+
+  // Profile — name + FY are known; revenue/net come from the books.
+  const profile: string[] = [`D2C skincare · ${companyFy}`];
+  if (d) {
+    const win = `${shortDate(d.windowFrom)}–${shortDate(d.windowTo)}`;
+    const rev = d.pnl?.total_revenue ?? d.salesTotal;
+    if (rev != null) profile.push(`Revenue ${fmtCr(rev)} (${win})`);
+    if (d.pnl) profile.push(`Net ${fmtCr(d.pnl.net_profit)} · margin ${d.pnl.net_margin_percent.toFixed(1)}%`);
+  }
+  sections.push({ label: "Profile", items: profile });
+
+  // Knows your books — only lines we can actually pull.
+  if (d) {
+    const books: string[] = [];
+    if (d.receivableParties != null) {
+      books.push(
+        `${d.receivableParties} parties owe you${d.receivablesTotal != null ? ` ${fmtCr(d.receivablesTotal)}` : ""}`,
+      );
+    }
+    if (d.topReceivable) books.push(`Top debtor: ${d.topReceivable.name} · ${fmtCr(d.topReceivable.amount)}`);
+    if (d.payableParties != null) {
+      books.push(
+        `${d.payableParties} vendors you owe${d.payablesTotal != null ? ` ${fmtCr(d.payablesTotal)}` : ""}`,
+      );
+    }
+    if (d.expenseLedgers?.[0]) {
+      books.push(`Biggest cost: ${d.expenseLedgers[0].ledger_name} · ${fmtCr(d.expenseLedgers[0].total_amount)}`);
+    }
+    if (inv.data?.totalSkus) books.push(`${inv.data.totalSkus} SKUs across godowns`);
+    if (books.length) sections.push({ label: "Knows your books", items: books });
+  }
+
+  // Preferences are UI settings, not financial claims — safe to keep.
+  sections.push({
+    label: "Prefers",
+    items: ["Hinglish nudges · WhatsApp reminders", "Amounts in lakhs / crores"],
+  });
+
+  if ((dash.loading || inv.loading) && sections.length <= 2) {
+    return (
+      <div className="flex items-center gap-2 py-3">
+        <span
+          className="inline-block w-3 h-3 rounded-full border-2 border-t-transparent animate-spin"
+          style={{ borderColor: "var(--green)", borderTopColor: "transparent" }}
+        />
+        <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
+          Reading your live books…
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <SectionList
+      sections={sections}
+      footer={`Live from your Tally + GST · ${companyShort}. Recent activity and bank limits aren't tracked live yet.`}
+    />
+  );
+}
 
 export function ChatContextStrip({ onOpenHistory }: { onOpenHistory?: () => void }) {
   const { current: COMPANY } = useCompany();
@@ -102,28 +234,7 @@ export function ChatContextStrip({ onOpenHistory }: { onOpenHistory?: () => void
                 What Riko remembers about {COMPANY.shortName}
               </span>
             </div>
-            <div className="flex flex-col gap-2.5">
-              {MEMORY.map((sec) => (
-                <div key={sec.label}>
-                  <div
-                    className="text-[9.5px] font-semibold uppercase tracking-wider mb-1"
-                    style={{ color: "var(--text-4)" }}
-                  >
-                    {sec.label}
-                  </div>
-                  <ul className="flex flex-col gap-0.5">
-                    {sec.items.map((it, i) => (
-                      <li key={i} className="text-[11.5px] leading-snug" style={{ color: "var(--text-2)" }}>
-                        {it}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-            <p className="text-[10px] mt-2.5 pt-2" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
-              Illustrative · learned from your consented Tally + GST, local to this demo.
-            </p>
+            <MemoryBody companyShort={COMPANY.shortName} companyFy={COMPANY.fy} />
           </div>
         </>
       )}

@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from "react";
 import type { ChatMessage, Intent } from "@/components/screens/chat";
+import { resetBrainConversation } from "@/lib/riko-brain";
 
 export interface Conversation {
   id: string;
@@ -225,6 +226,7 @@ export function clearChatHistory(): void {
   }
   _conversations = buildSeeds(stamp);
   _activeId = null;
+  resetBrainConversation(); // clear the brain's multi-turn memory too
   notify();
 }
 
