@@ -49,7 +49,7 @@ import {
   AgentInResidence,
   type AgentInResidenceConfig,
 } from "@/components/screens-shared/agent-in-residence";
-import { usePendingEntries } from "@/lib/use-pending-entries";
+import { usePendingEntries, addPendingEntry } from "@/lib/use-pending-entries";
 
 /* ── Format money compactly ─────────────────────────────────── */
 function fmt(v: number): string {
@@ -198,7 +198,20 @@ export function EntriesScreen() {
   ];
 
   if (showUpload) {
-    return <OcrUpload onClose={() => setShowUpload(false)} />;
+    return (
+      <OcrUpload
+        onClose={() => setShowUpload(false)}
+        draftKind="purchase"
+        onDraft={(e) => {
+          // Stage the extracted bill as a pending purchase voucher; it
+          // lands in the right approver's queue (maker ≠ checker). Jump
+          // to the Pending tab so the user sees it immediately.
+          addPendingEntry(e);
+          setShowUpload(false);
+          setActiveTab("pending");
+        }}
+      />
+    );
   }
 
   if (selected) {

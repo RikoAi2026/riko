@@ -24,9 +24,13 @@ import {
   BANK_RECON_LINES,
   BANK_RECON_SUMMARY,
   formatINR,
+  type Entry,
 } from "@/lib/data";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
+import { OcrUpload } from "@/components/ui/ocr-upload";
+import { addPendingEntry } from "@/lib/use-pending-entries";
+import { ScanLine } from "lucide-react";
 
 /* ------------------------------------------------------------------ */
 /*  Animation                                                          */
@@ -65,6 +69,7 @@ export function BankReconScreen() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [dragging, setDragging] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showOcr, setShowOcr] = useState(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -87,6 +92,20 @@ export function BankReconScreen() {
     () => BANK_ACCOUNTS.find((a) => a.id === activeAccountId) ?? BANK_ACCOUNTS[0],
     [activeAccountId],
   );
+
+  /* OCR of a SINGLE transaction document (payment advice / deposit slip /
+     cheque / NEFT confirmation) → a matching Receipt voucher staged in
+     the Entries queue. Multi-row statement parsing stays a procedure
+     (the extractor is invoice-shaped, not a statement-table parser). */
+  const bankLedger = `${activeAccount.bank} ${activeAccount.type === "OD/CC" ? "CC" : "Bank"}`;
+  const handleOcrDraft = (e: Entry) => {
+    addPendingEntry(e);
+    setShowOcr(false);
+    setToast(`Drafted ${e.type} · ${formatINR(e.amount)} · routed to Accounts for approval`);
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "entries" }));
+    }, 1100);
+  };
 
   const filteredLines = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -678,14 +697,18 @@ export function BankReconScreen() {
             style={{ borderBottom: "1px solid var(--border)" }}
           >
             <h3 className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
-              Upload Bank Statement
+              Bring in bank activity
             </h3>
             <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-              Import PDF/Excel to auto-match against Tally
+              A full statement to auto-match every line, or scan a single document with live OCR
             </p>
           </div>
-          <div className="p-4">
+          <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Multi-row statement → the import PROCEDURE (layout detect +
+                line-by-line match). The extractor is invoice-shaped, so a
+                statement table runs as a procedure, not single-doc OCR. */}
             <div
+              onClick={() => askRiko(`Run bank statement import for ${activeAccount.bank} ${activeAccount.accountNumber}`)}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -694,8 +717,9 @@ export function BankReconScreen() {
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
+                askRiko(`Run bank statement import for ${activeAccount.bank} ${activeAccount.accountNumber}`);
               }}
-              className="flex flex-col items-center justify-center gap-2 py-8 px-4 rounded-md text-center cursor-pointer transition-colors"
+              className="flex flex-col items-center justify-center gap-2 py-7 px-4 rounded-md text-center cursor-pointer transition-colors"
               style={{
                 background: dragging
                   ? "color-mix(in srgb, var(--orange) 8%, var(--bg-secondary))"
@@ -703,39 +727,63 @@ export function BankReconScreen() {
                 border: `2px dashed ${dragging ? "var(--orange)" : "var(--border)"}`,
               }}
             >
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center"
-                style={{
-                  background: "color-mix(in srgb, var(--orange) 15%, transparent)",
-                }}
-              >
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: "color-mix(in srgb, var(--orange) 15%, transparent)" }}>
                 <UploadCloud size={20} style={{ color: "var(--orange)" }} />
               </div>
-              <p
-                className="text-sm font-semibold"
-                style={{ color: "var(--text-1)" }}
-              >
-                Upload bank statement PDF/Excel
-              </p>
-              <p
-                className="text-xs"
-                style={{ color: "var(--text-4)" }}
-              >
-                Drag & drop, or click to browse · Supports HDFC, ICICI, SBI, Kotak formats
+              <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>Full statement (PDF / Excel)</p>
+              <p className="text-xs" style={{ color: "var(--text-4)" }}>
+                Riko detects the layout and matches every line. Runs as a procedure · HDFC, ICICI, SBI, Kotak.
               </p>
               <button
                 className="mt-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
-                style={{
-                  background: "color-mix(in srgb, var(--orange) 15%, transparent)",
-                  color: "var(--orange)",
-                  border: "1px solid color-mix(in srgb, var(--orange) 35%, transparent)",
-                }}
+                style={{ background: "color-mix(in srgb, var(--orange) 15%, transparent)", color: "var(--orange)", border: "1px solid color-mix(in srgb, var(--orange) 35%, transparent)" }}
               >
-                Choose file
+                Import statement
+              </button>
+            </div>
+
+            {/* Single transaction document → REAL OCR → matching Receipt
+                voucher staged for approval. */}
+            <div
+              onClick={() => setShowOcr(true)}
+              className="flex flex-col items-center justify-center gap-2 py-7 px-4 rounded-md text-center cursor-pointer transition-colors"
+              style={{ background: "var(--bg-secondary)", border: "2px dashed var(--border)" }}
+            >
+              <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: "color-mix(in srgb, var(--green) 15%, transparent)" }}>
+                <ScanLine size={20} style={{ color: "var(--green)" }} />
+              </div>
+              <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>Scan one document (live OCR)</p>
+              <p className="text-xs" style={{ color: "var(--text-4)" }}>
+                Payment advice, deposit slip, cheque or NEFT confirmation → Riko drafts the matching voucher.
+              </p>
+              <button
+                className="mt-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
+                style={{ background: "color-mix(in srgb, var(--green) 15%, transparent)", color: "var(--green)", border: "1px solid color-mix(in srgb, var(--green) 35%, transparent)" }}
+              >
+                Scan document
               </button>
             </div>
           </div>
         </motion.div>
+
+        {/* Live-OCR modal for a single transaction document */}
+        {showOcr && (
+          <div className="fixed inset-0 z-50 overflow-y-auto" style={{ background: "rgba(0,0,0,0.45)" }} onClick={() => setShowOcr(false)}>
+            <div className="min-h-full flex items-start justify-center p-4">
+              <div className="w-full max-w-4xl my-6 rounded-xl p-4" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }} onClick={(e) => e.stopPropagation()}>
+                <OcrUpload
+                  onClose={() => setShowOcr(false)}
+                  backLabel="Close"
+                  title="Scan a bank transaction document"
+                  subtitle={`Payment advice, deposit slip, cheque or NEFT confirmation. Riko reads it and drafts a matching Receipt against ${bankLedger}.`}
+                  draftKind="receipt"
+                  bankLedger={bankLedger}
+                  onDraft={handleOcrDraft}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* -------------------------------------------------------- */}
         {/*  Bottom action buttons                                    */}

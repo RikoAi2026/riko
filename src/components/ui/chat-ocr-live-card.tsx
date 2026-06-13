@@ -15,7 +15,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Check, FileText, ScanLine, X } from "lucide-react";
+import { BookOpen, Check, FilePlus2, FileText, ScanLine, X } from "lucide-react";
 import {
   presignAndUpload,
   pollOcrStatus,
@@ -24,6 +24,9 @@ import {
 } from "@/lib/ocr-live";
 import { saveToCustomerKb } from "@/lib/riko-brain";
 import { resolveLiveCompany } from "@/lib/founder-briefing-live";
+import { ocrToPurchaseEntry } from "@/lib/ocr-to-entry";
+import { addPendingEntry } from "@/lib/use-pending-entries";
+import { useRbac } from "@/lib/rbac-context";
 
 /* ---------- File stash (module-level, non-persistent by design) ---------- */
 
@@ -91,8 +94,10 @@ export default function ChatOcrLiveCard({
   messageId: string;
   fileName: string;
 }) {
+  const { role } = useRbac();
   const [phase, setPhase] = useState<Phase>({ kind: "working", label: "Preparing upload…" });
   const [savingKb, setSavingKb] = useState(false);
+  const [drafted, setDrafted] = useState(false);
   const ran = useRef(false);
 
   useEffect(() => {
@@ -132,6 +137,24 @@ export default function ChatOcrLiveCard({
       /* the decision still shows locally; the queue row records the failure */
     }
     setPhase({ kind: "done", status, action, savedToKb: false });
+  };
+
+  /* Stage the extraction as a pending PURCHASE voucher in the Entries
+     queue, routed to the right approver (maker ≠ checker). Refuses
+     to draft if the vendor/total weren't read — no garbage voucher. */
+  const draftEntry = (status: OcrStatus) => {
+    const res = ocrToPurchaseEntry(status, { createdByRole: role, fileName });
+    if (!res.ok || !res.entry) {
+      window.dispatchEvent(new CustomEvent("riko:toast", { detail: res.reason ?? "Couldn't draft — open Entries to finish it." }));
+      return;
+    }
+    addPendingEntry(res.entry);
+    setDrafted(true);
+    window.dispatchEvent(
+      new CustomEvent("riko:toast", {
+        detail: `Drafted a purchase voucher · ₹${res.entry.amount.toLocaleString("en-IN")} · in your Entries queue for review`,
+      }),
+    );
   };
 
   const saveKb = async (status: OcrStatus) => {
@@ -246,7 +269,7 @@ export default function ChatOcrLiveCard({
     return shell(
       <>
         {body}
-        <div className="flex items-center gap-2 mt-3">
+        <div className="flex items-center gap-2 mt-3 flex-wrap">
           <button
             onClick={() => decide(status, "confirm")}
             className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-lg cursor-pointer"
@@ -254,6 +277,19 @@ export default function ChatOcrLiveCard({
           >
             <Check size={12} /> Looks right
           </button>
+          {!drafted ? (
+            <button
+              onClick={() => draftEntry(status)}
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+              style={{ background: "var(--bg-primary)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+            >
+              <FilePlus2 size={12} /> Create draft entry
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold" style={{ color: "var(--green)" }}>
+              <FilePlus2 size={10} /> Drafted · in your Entries queue
+            </span>
+          )}
           <button
             onClick={() => decide(status, "reject")}
             className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
@@ -261,10 +297,10 @@ export default function ChatOcrLiveCard({
           >
             <X size={12} /> Reject
           </button>
-          <p className="text-[10px] flex-1 text-right" style={{ color: "var(--text-3)" }}>
-            Nothing posts to Tally — this only files the extraction.
-          </p>
         </div>
+        <p className="text-[10px] mt-1.5" style={{ color: "var(--text-3)" }}>
+          “Create draft entry” stages a purchase voucher for approval — nothing posts to Tally until a checker approves it.
+        </p>
       </>,
     );
   }
@@ -284,6 +320,20 @@ export default function ChatOcrLiveCard({
         >
           {phase.action === "confirm" ? "Confirmed" : "Rejected"}
         </span>
+        {phase.action === "confirm" && !drafted && (
+          <button
+            onClick={() => draftEntry(status)}
+            className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+            style={{ background: "var(--green)", color: "#fff" }}
+          >
+            <FilePlus2 size={12} /> Create draft entry
+          </button>
+        )}
+        {drafted && (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold" style={{ color: "var(--green)" }}>
+            <FilePlus2 size={10} /> Drafted · in your Entries queue
+          </span>
+        )}
         {phase.action === "confirm" && !phase.savedToKb && (
           <button
             onClick={() => saveKb(status)}

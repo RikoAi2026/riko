@@ -4585,6 +4585,16 @@ function InputBar({
   const pickFile = (f: File) => {
     const name = f.name || "uploaded-file";
     const kind = classifyUpload(name);
+    // A single bill / invoice / photo (PDF or image) → run the REAL OCR
+    // pipeline inline (the same one behind /debug/ocr), so the field
+    // extraction is genuine, not a canned procedure. Batches (CSV/Excel)
+    // keep the attach → procedure path.
+    const isDoc = f.type === "application/pdf" || f.type.startsWith("image/");
+    const ocrKinds = ["bill", "invoice", "scanned-bill-photo", "purchase-order", "gr-note"];
+    if (isDoc && onScanDocument && ocrKinds.includes(kind)) {
+      onScanDocument(f);
+      return;
+    }
     setAttachment({ fileName: name, kind });
   };
 
