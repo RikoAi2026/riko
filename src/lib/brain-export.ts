@@ -166,11 +166,15 @@ export function buildBrainWorkbookHtml(r: BrainResultDetail): string {
           .join("")}</table>`
       : "";
   const body = tables.length ? tablesHtml(tables) : answerRowsHtml(answerToRows(r.answer));
-  return `<html><head><meta charset="utf-8"></head><body style="font-family:Calibri,Arial,sans-serif">
-<h1 style="font-size:15pt">${esc(r.question)}</h1>
-<p style="color:#666;font-size:9pt">Exported from Riko · live read-only figures from your Tally books · ${r.deterministic ? "straight from your data" : "AI summary, figures verified"} · reviewer required.</p>
+  return `<html><head><meta charset="utf-8"></head><body style="font-family:Calibri,Arial,sans-serif;color:#111827;padding:16px">
+<div style="text-align:center;border-bottom:1px solid #e5e7eb;padding-bottom:12px;margin-bottom:14px">
+  <div style="font-size:8.5pt;letter-spacing:2px;text-transform:uppercase;color:#9ca3af">Riko · Spreadsheet</div>
+  <div style="font-size:15pt;font-weight:bold;color:#111827;margin-top:2px">${esc(r.question)}</div>
+  <span style="display:inline-block;font-size:8pt;font-weight:bold;padding:2px 9px;border-radius:999px;color:#15803d;background:#dcfce7;margin-top:6px">Live from your Tally · read-only · ${r.deterministic ? "straight from your data" : "figures verified"}</span>
+</div>
 ${body}
 ${insightsBlock}
+<p style="color:#9ca3af;font-size:8.5pt;margin-top:14px">Exported from Riko · reviewer required before you rely on it.</p>
 </body></html>`;
 }
 
@@ -194,15 +198,23 @@ export function buildBrainDocHtml(r: BrainResultDetail): string {
     .filter(Boolean)
     .join("\n");
   return `<html><head><meta charset="utf-8"><style>
-  body { font-family: Georgia, 'Times New Roman', serif; color:#222; line-height:1.5; }
-  h1 { font-size:17pt; } h2 { font-size:12.5pt; margin-top:16px; }
+  body { font-family: Georgia, 'Times New Roman', serif; color:#222; line-height:1.65; padding:24px; max-width:760px; margin:0 auto; }
+  h1 { font-size:18pt; font-family:'DM Sans',Arial,sans-serif; margin:2px 0 0; } h2 { font-size:12.5pt; margin-top:16px; font-family:'DM Sans',Arial,sans-serif; }
   table { border-collapse:collapse; width:100%; font-size:10pt; margin:8px 0; }
   th,td { border:1px solid #bbb; padding:5px 8px; } th { background:#f0f0f0; text-align:left; }
+  .riko-eyebrow { font-size:8.5pt; letter-spacing:2px; text-transform:uppercase; color:#9ca3af; font-family:'DM Sans',Arial,sans-serif; }
+  .riko-badge { display:inline-block; font-size:8pt; font-weight:bold; padding:2px 9px; border-radius:999px; color:#15803d; background:#dcfce7; font-family:'DM Sans',Arial,sans-serif; }
+  .riko-rule { border:none; border-top:1px solid #e5e7eb; margin:14px 0; }
 </style></head><body>
+<div class="riko-eyebrow">Riko · Document</div>
 <h1>${esc(r.question)}</h1>
-<p style="color:#555;font-size:9.5pt">Prepared by Riko from your live read-only Tally books · ${r.deterministic ? "straight from your data" : "AI summary, figures verified"} · reviewer required.</p>
+<p style="margin-top:6px"><span class="riko-badge">Live from your Tally · read-only · ${r.deterministic ? "straight from your data" : "figures verified"}</span></p>
+<hr class="riko-rule"/>
 ${prose}
 ${tables.length ? `<h2>Detail</h2>${tablesHtml(tables)}` : ""}
+<hr class="riko-rule"/>
+<p style="font-size:11pt">— Riko</p>
+<p style="color:#9ca3af;font-size:9pt">Prepared from your live read-only Tally books · reviewer required before you rely on it.</p>
 </body></html>`;
 }
 

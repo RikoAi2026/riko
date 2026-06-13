@@ -1254,16 +1254,65 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
     return `${s}₹${Math.round(a).toLocaleString("en-IN")}`;
   };
   const runway = (m: number | null) => (m == null ? "cash-positive" : `${m.toFixed(1)} mo`);
+
+  /* DOCX → a written Founder's Recommendation memo (prose, bullets, sign-off,
+     serif/letter styling) — reads like a document, not a spreadsheet. */
+  if (memo) {
+    return (
+      <div className="px-8 py-7 mx-auto" style={{ background: "#ffffff", color: "#1f2937", maxWidth: 720, fontFamily: "Georgia, 'Times New Roman', serif", lineHeight: 1.65 }}>
+        <p className="text-[10px] uppercase tracking-[0.2em] text-gray-400">Founder&rsquo;s Recommendation — Cash Runway</p>
+        <h1 className="text-[22px] font-bold text-gray-900 mt-1" style={{ fontFamily: "'DM Sans', sans-serif" }}>{live.companyName}</h1>
+        <p className="text-[11px] text-gray-500 mt-1" style={{ fontFamily: "'DM Sans', sans-serif" }}>
+          Live from your Tally · {live.windowFrom} → {live.windowTo}
+        </p>
+        <hr className="my-4" style={{ borderColor: "#e5e7eb" }} />
+        <p className="text-[14px]">
+          You&rsquo;re holding <strong>{money(live.baseCash)}</strong> in cash and bank. Over the recent window your net cash has run at{" "}
+          <strong>{money(live.baseMonthlyNet)}/month</strong>, which puts your runway at <strong>{runway(live.baseRunwayMonths)}</strong> at the current burn.
+        </p>
+        <div className="rounded-lg p-3 my-4" style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", fontFamily: "'DM Sans', sans-serif" }}>
+          <p className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: "#065f46" }}>Recommendation</p>
+          <p className="text-[14px]" style={{ color: "#064e3b" }}>{live.recommendation}</p>
+        </div>
+        <h2 className="text-[12px] font-bold uppercase tracking-wider text-gray-500 mt-5 mb-2" style={{ fontFamily: "'DM Sans', sans-serif" }}>The levers I modelled</h2>
+        <ul className="space-y-2 list-disc pl-5 text-[13.5px]">
+          {live.scenarios.map((s) => (
+            <li key={s.name}>
+              <strong>{s.name}</strong> ({s.lever}) — net <strong>{money(s.monthlyNetAfter)}/mo</strong>, runway <strong>{runway(s.runwayAfterMonths)}</strong>
+              {s.deltaVsBaseMonths != null && s.deltaVsBaseMonths !== 0
+                ? ` (${s.deltaVsBaseMonths > 0 ? "+" : ""}${s.deltaVsBaseMonths.toFixed(1)} mo vs today)`
+                : ""}.{" "}
+              <em className="text-gray-500">{s.basis === "computed" ? "From your real figures." : "Assumption — confirm before acting."}</em>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 text-[11.5px] text-gray-500" style={{ fontFamily: "'DM Sans', sans-serif" }}>
+          Computed levers use your real recent figures; assumption levers (hires, price elasticity) are flagged above. Read-only on Tally — nothing posts. Download generates a real .doc with these numbers.
+        </p>
+        <p className="mt-5 text-[14px]">— Riko, for {live.companyName}</p>
+      </div>
+    );
+  }
+
+  /* XLSX → the workbook: sheet tabs + base-position cards + the full
+     scenarios grid (reads like a spreadsheet, not a memo). */
   return (
     <div className="p-6" style={{ background: "#ffffff", color: "#111827" }}>
       <div className="text-center pb-4 mb-4 border-b" style={{ borderColor: "#e5e7eb" }}>
-        <p className="text-xs uppercase tracking-widest text-gray-400 mb-1">
-          {memo ? "Founder's Recommendation — Cash Runway" : "Cash Runway Scenarios"}
-        </p>
+        <p className="text-xs uppercase tracking-widest text-gray-400 mb-1">Cash Runway Scenarios</p>
         <p className="text-lg font-bold text-gray-900">{live.companyName}</p>
         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full mt-1" style={{ color: "#15803d", background: "#dcfce7" }}>
           Live from your Tally · {live.windowFrom} → {live.windowTo}
         </span>
+      </div>
+
+      {/* sheet tabs — workbook affordance */}
+      <div className="flex items-center gap-1 mb-4">
+        {["BASE", "SCENARIOS", "ASSUMPTIONS"].map((t, i) => (
+          <span key={t} className="text-[9px] font-bold px-2 py-1 rounded-t" style={{ background: i === 1 ? "#16a34a" : "#f3f4f6", color: i === 1 ? "#fff" : "#6b7280", border: "1px solid #e5e7eb", borderBottom: "none" }}>
+            {t}
+          </span>
+        ))}
       </div>
 
       <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Base position</p>
