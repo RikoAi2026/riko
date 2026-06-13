@@ -4413,6 +4413,12 @@ const LIVE_PROMPTS = new Set<string>([
   "Who do I owe?",
   "Revenue trend this year",
   "Top customers by revenue",
+  // Round 2 — backed by real RPCs (cash + monthly burn / expense
+  // ledgers / top-customer LTV+recency). Dead stock stays mock: the
+  // inventory fn returns no last-sale/value data for this company.
+  "What's my cash runway?",
+  "Money flow diagram",
+  "Customer LTV vs recency",
 ]);
 
 const PROMPT_CATEGORIES = [

@@ -338,6 +338,7 @@ interface CompanionSpec { tool: string; window?: "all"; }
 const COMPANIONS: Record<string, CompanionSpec[]> = {
   sales_total: [{ tool: "monthly_sales", window: "all" }],
   receivables: [{ tool: "overdue_bills" }],
+  cash_position: [{ tool: "monthly_cashflow" }],
 };
 
 export const BRAIN_TOOLS: ToolDef[] = [
@@ -704,6 +705,117 @@ export const BRAIN_TOOLS: ToolDef[] = [
     args: (cid) => ({ p_company_id: cid, p_limit: 20, p_offset: 0 }),
     digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
   },
+  {
+    tool: "money_flow",
+    fn: "get_expense_breakdown_by_ledger",
+    title: () => "Where the money goes",
+    description: "Expense composition by ledger — where spend goes. Use for money-flow / spend-breakdown / cost-structure questions.",
+    match: /\b(money ?flow|where.*(money|cash|spend).*(go|going)|fund ?flow|spend(ing)? breakdown|cost (breakdown|structure)|expense breakdown)\b/i,
+    // Wide window: composition across the books, not a single month
+    // (a current-month default would be empty on historical data).
+    args: (cid) => ({ p_company_id: cid, start_date: "2000-01-01", end_date: iso(new Date()) }),
+    digest: (rows) => {
+      const r = asRows(rows)[0] ?? {};
+      const breakdown = (Array.isArray(r.breakdown) ? r.breakdown : []) as Record<string, unknown>[];
+      const total = num(r.total_expense) || breakdown.reduce((s, b) => s + num(b.total_amount), 0);
+      const sorted = breakdown.slice().sort((a, b) => num(b.total_amount) - num(a.total_amount));
+      const top = sorted.slice(0, 8);
+      const otherSum = sorted.slice(8).reduce((s, b) => s + num(b.total_amount), 0);
+      const series = top.map((b, i) => ({ label: String(b.ledger_name ?? "—"), value: num(b.total_amount), color: PALETTE[i % PALETTE.length] }));
+      if (otherSum > 0) series.push({ label: `Other (${sorted.length - 8} ledgers)`, value: otherSum, color: "var(--text-3)" });
+      const insights: BrainInsight[] = [];
+      if (sorted.length > 0 && total > 0) {
+        const big = sorted[0];
+        const share = (num(big.total_amount) / total) * 100;
+        insights.push(ins("concentration", share > 25 ? "warn" : "neutral",
+          `Biggest cost across your books is ${big.ledger_name} at ${fmtINR(num(big.total_amount))} — ${share.toFixed(0)}% of all-time spend.`,
+          num(big.total_amount)));
+        const top5 = sorted.slice(0, 5).reduce((s, b) => s + num(b.total_amount), 0);
+        insights.push(ins("info", "neutral", `Top 5 ledgers are ${((top5 / total) * 100).toFixed(0)}% of your ${fmtINR(total)} all-time spend across ${sorted.length} ledgers.`, top5));
+      }
+      const visuals: BrainVisual[] = series.length
+        ? [{ kind: "donut", title: "Where the money goes (all-time)", currency: true, centerValue: fmtINR(total), centerLabel: "spend", series }]
+        : [];
+      return {
+        canonicals: [cur("Total expenses (all-time)", "get_expense_breakdown_by_ledger.total_expense", total)],
+        rows: top.map((b) => ({ ledger: b.ledger_name, amount: b.total_amount, txns: b.transaction_count })),
+        insights, visuals,
+      };
+    },
+  },
+  {
+    tool: "customer_ltv",
+    fn: "get_top_customers_by_sales",
+    title: () => "Customer value & recency",
+    description: "Customers ranked by lifetime value (total sales) with last-order recency. Use for LTV / customer-value / who-to-reactivate questions.",
+    match: /\b(ltv|lifetime value|customer.*(value|recency|reactivat)|who.*reactivat|whales)\b/i,
+    args: (cid) => ({ p_company_id: cid, p_limit: 12, p_start_date: "2000-01-01", p_end_date: iso(new Date()) }),
+    digest: (rows) => {
+      const rs = asRows(rows);
+      // Recency is measured against the data's latest sale, not "today"
+      // (books may be historical), so stale ≠ just "old data".
+      const dates = rs.map((r) => Date.parse(String(r.last_sale_date ?? ""))).filter((d) => !isNaN(d));
+      const dataNow = dates.length ? Math.max(...dates) : Date.now();
+      const withDays = rs.map((r) => {
+        const ls = Date.parse(String(r.last_sale_date ?? ""));
+        const days = isNaN(ls) ? null : Math.round((dataNow - ls) / 86400000);
+        return { name: String(r.party_name ?? "—"), ltv: num(r.total_sales), days, orders: num(r.invoice_count) };
+      });
+      const insights: BrainInsight[] = [];
+      if (withDays.length) {
+        const top = withDays[0];
+        insights.push(ins("target", "neutral", `Highest lifetime value: ${top.name} at ${fmtINR(top.ltv)} over ${top.orders} orders.`, top.ltv));
+        const stale = withDays.filter((c) => c.days !== null && c.days > 180).sort((a, b) => b.ltv - a.ltv);
+        if (stale.length) {
+          insights.push(ins("clock", "warn",
+            `${stale.length} of your top customers haven't ordered in 180+ days — the biggest is ${stale[0].name} (${fmtINR(stale[0].ltv)} lifetime, last order ${Math.round((stale[0].days ?? 0) / 30)} months ago). Reactivation target.`,
+            stale[0].ltv));
+        }
+      }
+      const visuals: BrainVisual[] = withDays.length
+        ? [{ kind: "bars", title: "Top customers by lifetime value", currency: true,
+             series: withDays.slice(0, 8).map((c) => ({
+               label: c.name, value: c.ltv,
+               caption: c.days === null ? undefined : c.days > 180 ? `last order ${Math.round(c.days / 30)}mo ago` : "active",
+             })) }]
+        : [];
+      return {
+        canonicals: [],
+        rows: withDays.slice(0, 10).map((c) => ({ customer: c.name, lifetime_value: c.ltv, orders: c.orders, days_since_last: c.days ?? "—" })),
+        insights, visuals,
+      };
+    },
+  },
+  {
+    // Companion only (no match) — paired with cash_position to compute
+    // runway. get_comprehensive_cash_flow returns monthly inflow/outflow.
+    tool: "monthly_cashflow",
+    fn: "get_comprehensive_cash_flow",
+    title: () => "Monthly cash flow",
+    description: "Month-by-month inflows, outflows and net cash movement.",
+    args: (cid) => ({ p_company_id: cid }),
+    digest: (rows) => {
+      const rs = asRows(rows)
+        .map((r) => ({
+          key: r.period ?? r.period_start ?? "",
+          inflow: num(r.total_inflows),
+          outflow: num(r.total_outflows),
+          net: num(r.total_inflows) - num(r.total_outflows),
+        }))
+        .filter((r) => r.inflow !== 0 || r.outflow !== 0)
+        .sort((a, b) => monthKey(a.key) - monthKey(b.key));
+      const recent = rs.slice(-6);
+      const avgNet = recent.length ? recent.reduce((s, r) => s + r.net, 0) / recent.length : 0;
+      const series = rs.slice(-12).map((r) => ({ label: shortMonth(String(r.key)), value: r.net }));
+      const visuals: BrainVisual[] = series.length >= 2
+        ? [{ kind: "line", title: "Net cash flow by month", currency: true, series }]
+        : [];
+      return {
+        canonicals: [cur("Avg monthly net cash (recent)", "get_comprehensive_cash_flow.avg_monthly_net", avgNet)],
+        visuals,
+      };
+    },
+  },
 ];
 
 /* ---------- planning ---------- */
@@ -975,6 +1087,27 @@ export async function askRikoBrain(question: string): Promise<BrainAnswer> {
     for (const s of v.stages ?? []) provenance.push(Math.abs(s.value));
   }
   for (const i of insights) if (typeof i.value === "number") provenance.push(i.value);
+
+  /* Cross-tool derive: runway = real cash on hand ÷ recent monthly
+     burn. Both numbers already came from tools (so they're proven);
+     this only divides them. Lead with it for a runway question. */
+  const cashRun = okRuns.find((r) => r.tool === "cash_position");
+  const cfRun = okRuns.find((r) => r.tool === "monthly_cashflow");
+  if (cashRun && cfRun) {
+    const cash = cashRun.canonicals.find((c) => c.source.includes("total_cash_bank"))?.value ?? 0;
+    const avgNet = cfRun.canonicals.find((c) => c.source.includes("avg_monthly_net"))?.value ?? 0;
+    if (cash > 0 && avgNet < 0) {
+      const months = cash / Math.abs(avgNet);
+      insights.unshift(ins("clock", months < 6 ? "bad" : "warn",
+        `At the recent burn of ${fmtINR(Math.abs(avgNet))}/month, your ${fmtINR(cash)} cash on hand lasts about ${months.toFixed(1)} months.`,
+        cash));
+    } else if (cash > 0 && avgNet >= 0) {
+      insights.unshift(ins("check", "good",
+        `Cash-positive recently (avg ${fmtINR(avgNet)}/month coming in), so you're not burning — runway isn't the binding constraint. Cash on hand: ${fmtINR(cash)}.`,
+        cash));
+    }
+  }
+
   const insightText = insights.length
     ? `\n\n**What this means**\n${insights.map((i) => `- ${i.text}`).join("\n")}`
     : "";
