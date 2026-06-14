@@ -14,6 +14,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight } from "lucide-react";
 import { askRikoBrain, type BrainAnswer } from "@/lib/riko-brain";
 import { getActiveId } from "@/lib/use-chat-history";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visuals";
 import { InsightList } from "@/components/ui/brain-result-panel";
 
@@ -376,7 +377,11 @@ export default function RikoBrainCard({ question }: { question: string }) {
         </div>
       )}
 
-      {/* why this answer */}
+      {/* why this answer — DEV ONLY. Lists raw RPC fn names + planner/synthesis
+          internals; hidden in client mode so we don't expose our functions to
+          customers. The top provenance strip stays (sources count +
+          every-figure-traced) = trust without the internals. */}
+      {!IS_CLIENT_MODE && (<>
       <button
         onClick={() => setShowTrace(!showTrace)}
         className="w-full flex items-center gap-1.5 px-4 py-2 text-[11px] font-semibold cursor-pointer"
@@ -423,6 +428,7 @@ export default function RikoBrainCard({ question }: { question: string }) {
           </p>
         </div>
       )}
+      </>)}
     </div>
   );
 }

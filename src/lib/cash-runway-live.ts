@@ -24,6 +24,7 @@
 
 import { rpc, num, iso, resolveLiveCompany } from "./founder-briefing-live";
 import { formatINR } from "./data";
+import { clientSafe } from "./feature-flags";
 
 /** Full monthly cost of one hire (employer CTC incl. PF + statutory
  *  load), stated as an assumption — there's no headcount/payroll plan
@@ -322,7 +323,10 @@ ${scenarioRowsHtml(d)}
 <p style="font-size:10.5pt">${esc(d.recommendation)}</p>
 <h2 style="font-size:13pt">Here's what I assumed</h2>
 <ul style="font-size:9.5pt">${liveRunwayAssumptions(d).map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
-<p style="color:#666;font-size:8.5pt;margin-top:18px;border-top:1px solid #ccc;padding-top:8px">Figures from API Gateway → Lambda rpc-api → RDS (get_cash_bank_breakdown, get_comprehensive_cash_flow, get_expense_breakdown_by_ledger, get_profit_and_loss_statement).</p>
+${clientSafe(
+  `<p style="color:#666;font-size:8.5pt;margin-top:18px;border-top:1px solid #ccc;padding-top:8px">Figures from API Gateway → Lambda rpc-api → RDS (get_cash_bank_breakdown, get_comprehensive_cash_flow, get_expense_breakdown_by_ledger, get_profit_and_loss_statement).</p>`,
+  `<p style="color:#666;font-size:8.5pt;margin-top:18px;border-top:1px solid #ccc;padding-top:8px">Figures read live from your Tally books (read-only).</p>`,
+)}
 </body></html>`;
 }
 

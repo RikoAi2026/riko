@@ -61,3 +61,24 @@ export function debugRoutesVisible(): boolean {
 /** In client mode the role switcher is hidden and the role is locked to the
  *  founder/admin view (clients shouldn't see the dev role-impersonation tool). */
 export const SHOW_ROLE_SWITCHER = RIKO_MODE === "dev";
+
+/* ─────────────────────────────────────────────────────────────────
+   Function-name / internal-source redaction.
+
+   We don't expose our RPC/function names (get_*), planner internals, or the
+   AWS data-plane path to customers. These are DEV-ONLY provenance details. On
+   the client box they're stripped; the customer-facing trust signal ("read
+   live from your Tally · read-only", "every figure traced") stays.
+   ───────────────────────────────────────────────────────────────── */
+
+/** Drop a function-name / internal citation in client mode. Pass the WHOLE
+ *  suffix INCLUDING its leading separator so it collapses cleanly:
+ *  `Sales by month{fnCite(" · get_party_sales_by_month")}` →
+ *  dev: "Sales by month · get_party_sales_by_month"; client: "Sales by month". */
+export const fnCite = (text: string): string => (IS_CLIENT_MODE ? "" : text);
+
+/** Pick a dev vs client variant — use when the client needs a plain-English
+ *  replacement (keeps trust without naming internals) rather than nothing. */
+export function clientSafe<T>(dev: T, client: T): T {
+  return IS_CLIENT_MODE ? client : dev;
+}

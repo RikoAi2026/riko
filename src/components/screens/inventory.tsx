@@ -33,6 +33,7 @@ import {
 } from "@/lib/inventory-live";
 import { useLiveCompany } from "@/lib/live-data";
 import { ItemDetailSheet } from "@/components/ui/item-detail-sheet";
+import { fnCite, clientSafe } from "@/lib/feature-flags";
 
 const INVENTORY_AGENT_CONFIG: AgentInResidenceConfig = {
   header: {
@@ -149,7 +150,7 @@ export function InventoryScreen() {
           <StateCard
             icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
             title="Reading the item master…"
-            body="get_stock_items_paginated + get_inventory_forecasting_data + get_stock_in_hand_balances"
+            body={clientSafe("get_stock_items_paginated + get_inventory_forecasting_data + get_stock_in_hand_balances", "Reading your live Tally stock books · read-only")}
           />
         )}
         {error && (
@@ -249,7 +250,7 @@ export function InventoryScreen() {
                 sub={
                   data.booksOpening !== null
                     ? `opening ${fmtSigned(data.booksOpening)} · window ${data.windowFrom.slice(0, 7)}→${data.windowTo.slice(0, 7)}`
-                    : "get_stock_in_hand_balances"
+                    : clientSafe("get_stock_in_hand_balances", "")
                 }
                 warn={data.booksClosing !== null && data.booksClosing < 0
                   ? "Negative books valuation — the extract's purchase-side stock entries are incomplete; shown signed, never abs()'d."
@@ -452,7 +453,7 @@ export function InventoryScreen() {
                       >
                         {formatINR(data.dead.totalValue)}
                       </span>
-                      {` tied up (${data.dead.pctOfItemValue}% of item value) · per get_inventory_forecasting_data`}
+                      {` tied up (${data.dead.pctOfItemValue}% of item value)${fnCite(" · per get_inventory_forecasting_data")}`}
                     </p>
                   </div>
                 </div>

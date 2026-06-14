@@ -83,6 +83,7 @@ import {
 } from "@/lib/cash-runway-live";
 import { formatINR } from "@/lib/data";
 import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
+import { clientSafe } from "@/lib/feature-flags";
 
 interface DeliverablePreviewPaneProps {
   jobId: string | null;
@@ -1101,11 +1102,11 @@ function MisLiveSheet({
         <DataTable
           headers={["Sheet", "What it carries", "Source"]}
           rows={[
-            ["SUMMARY", "KPIs for the reporting month", "get_profit_and_loss_statement · get_cash_bank_breakdown"],
-            ["P&L", `${live.anchorLabel} vs ${live.prevLabel ?? "prior"} vs trailing 12`, "get_profit_and_loss_statement"],
-            ["REVENUE TREND", `last ${live.monthlySeries.length} months`, "get_monthly_sales_data"],
-            ["WORKING CAPITAL", "cash · receivables · payables · 90d cash flow", "get_cash_bank_breakdown · get_*_from_ledger · get_cash_flow_summary"],
-            ["TOP CUSTOMERS", "trailing 12 months, top 5", "get_top_customers_by_sales"],
+            ["SUMMARY", "KPIs for the reporting month", clientSafe("get_profit_and_loss_statement · get_cash_bank_breakdown", "Tally — read-only")],
+            ["P&L", `${live.anchorLabel} vs ${live.prevLabel ?? "prior"} vs trailing 12`, clientSafe("get_profit_and_loss_statement", "Tally — read-only")],
+            ["REVENUE TREND", `last ${live.monthlySeries.length} months`, clientSafe("get_monthly_sales_data", "Tally — read-only")],
+            ["WORKING CAPITAL", "cash · receivables · payables · 90d cash flow", clientSafe("get_cash_bank_breakdown · get_*_from_ledger · get_cash_flow_summary", "Tally — read-only")],
+            ["TOP CUSTOMERS", "trailing 12 months, top 5", clientSafe("get_top_customers_by_sales", "Tally — read-only")],
             ["ASSUMPTIONS", "what Riko assumed + data gaps", "—"],
           ]}
         />
@@ -1169,8 +1170,10 @@ function MisLiveSheet({
           ]}
         />
         <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
-          Source: get_profit_and_loss_statement — revenue/COGS from voucher (voucher_type_name, invoice_date, total_amount);
-          expenses from voucher_ledger_entries (group_name, debit, credit). Revenue is voucher-gross (GST not netted) — faithful to the source system.
+          {clientSafe(
+            "Source: get_profit_and_loss_statement — revenue/COGS from voucher (voucher_type_name, invoice_date, total_amount); expenses from voucher_ledger_entries (group_name, debit, credit). Revenue is voucher-gross (GST not netted) — faithful to the source system.",
+            "Source: Profit & Loss, read live from your Tally (read-only). Revenue is voucher-gross (GST not netted).",
+          )}
         </p>
       </div>
     );
@@ -1223,7 +1226,10 @@ function MisLiveSheet({
           rows={live.topCustomers.map((c) => [c.party_name, F(c.total_sales), String(c.invoice_count)])}
         />
         <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
-          Source: get_top_customers_by_sales — includes Sales Order / Delivery Note voucher types, so pre-invoice documents can inflate a customer&apos;s total.
+          {clientSafe(
+            "Source: get_top_customers_by_sales — includes Sales Order / Delivery Note voucher types, so pre-invoice documents can inflate a customer's total.",
+            "Source: Top customers, read live from your Tally. Includes Sales Order / Delivery Note types, so pre-invoice documents can inflate a customer's total.",
+          )}
         </p>
       </div>
     );

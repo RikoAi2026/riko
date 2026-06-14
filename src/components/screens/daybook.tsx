@@ -27,6 +27,7 @@ import {
 import { ENTRIES } from "@/lib/data";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { fnCite, clientSafe } from "@/lib/feature-flags";
 import {
   useDaybookData,
   fetchRange,
@@ -148,7 +149,7 @@ export function DaybookScreen() {
         <StateCard
           icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
           title="Reading voucher types…"
-          body="get_distinct_voucher_types · get_voucher_types_data · get_voucher_total_amount per type"
+          body={clientSafe("get_distinct_voucher_types · get_voucher_types_data · get_voucher_total_amount per type", "Live from your Tally day book · read-only")}
         />
       )}
       {error && (
@@ -217,7 +218,7 @@ export function DaybookScreen() {
             <StateCard
               icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
               title="Totalling the window…"
-              body={`get_voucher_total_amount × ${data.types.length} types`}
+              body={clientSafe(`get_voucher_total_amount × ${data.types.length} types`, "Totalling your live Tally day book")}
             />
           ) : (
             <>
@@ -259,7 +260,7 @@ export function DaybookScreen() {
                   Voucher type breakdown — {data.ranges[activeRange].label}
                 </p>
                 <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
-                  Σ window total {inr(rangeTotal)} · get_voucher_total_amount per type · counts shown only where a function provides them
+                  Σ window total {inr(rangeTotal)}{fnCite(" · get_voucher_total_amount per type")} · counts shown only where a function provides them
                 </p>
                 <div className="space-y-2">
                   {rangeRows
@@ -333,15 +334,24 @@ export function DaybookScreen() {
                 Money &amp; journal vouchers not listed — backend gap
               </p>
               <p className="text-[10.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
-                Sales and Purchase vouchers above come from real list functions. The debit/credit
-                legs for every voucher DO exist in voucher_ledger_entries — one line per ledger,
-                each tagged with the account group the voucher type assigns (a Receipt debits a
-                Bank Accounts ledger and credits a Sundry Debtors ledger; a Sales voucher credits
-                Sales Accounts and Duties &amp; Taxes) — but no curated function reads that table
-                yet, so Receipt / Payment / Journal / Contra show window totals only. A{" "}
-                <code className="text-[10px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
-                RPC returning each voucher with its ledger lines (ledger_name, group_name, debit,
-                credit) completes this table and unlocks the per-voucher Dr = Cr check.
+                {clientSafe(
+                  <>
+                    Sales and Purchase vouchers above come from real list functions. The debit/credit
+                    legs for every voucher DO exist in voucher_ledger_entries — one line per ledger,
+                    each tagged with the account group the voucher type assigns (a Receipt debits a
+                    Bank Accounts ledger and credits a Sundry Debtors ledger; a Sales voucher credits
+                    Sales Accounts and Duties &amp; Taxes) — but no curated function reads that table
+                    yet, so Receipt / Payment / Journal / Contra show window totals only. A{" "}
+                    <code className="text-[10px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
+                    RPC returning each voucher with its ledger lines (ledger_name, group_name, debit,
+                    credit) completes this table and unlocks the per-voucher Dr = Cr check.
+                  </>,
+                  <>
+                    Sales and Purchase vouchers above are read live from your Tally books. The
+                    per-voucher debit/credit legs for Receipt / Payment / Journal / Contra are a
+                    known gap, so those types show window totals only for now.
+                  </>,
+                )}
               </p>
             </div>
           </div>
@@ -384,7 +394,7 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
         Daily sales pulse — {label}
       </p>
       <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
-        get_daily_sales_total per day · Sales only (no daily function exists for other voucher types) ·{" "}
+        {fnCite("get_daily_sales_total per day · ")}Sales only (no daily function exists for other voucher types) ·{" "}
         {activeDays === 0 ? "no invoicing days" : `${activeDays} invoicing day${activeDays === 1 ? "" : "s"} this month`}
       </p>
       {/* Full-width at every size (a sparse month inside a scroll window
@@ -493,7 +503,7 @@ function VoucherTable({
         Vouchers — {rangeLabel} <span className="font-normal" style={{ color: "var(--text-4)" }}>(Sales + Purchase — the types with list functions)</span>
       </p>
       <p className="text-[10px] px-4 pb-2 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
-        <span>get_sales_bills_data_paginated + get_purchase_with_inventory_details</span>
+        {clientSafe(<span>get_sales_bills_data_paginated + get_purchase_with_inventory_details</span>, null)}
         <span style={{ color: tie(listedSales, salesTotal) ? "var(--green)" : "var(--red)" }}>
           Σ sales bills {inr(listedSales)} {tie(listedSales, salesTotal) ? "= type total ✓" : `≠ type total ${inr(salesTotal)} — flagged`}
         </span>

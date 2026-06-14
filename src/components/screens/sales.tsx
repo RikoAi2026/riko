@@ -29,6 +29,7 @@ import {
 } from "@/lib/sales-live";
 import { useLiveCompany, useRpc, type LiveCompanyRow } from "@/lib/live-data";
 import { PartySalesDrawer } from "@/components/ui/party-sales-drawer";
+import { fnCite, clientSafe } from "@/lib/feature-flags";
 
 const TABS = ["Overview", "Customers", "Products", "Insights"] as const;
 type Tab = (typeof TABS)[number];
@@ -98,7 +99,7 @@ export function SalesScreen() {
         <StateCard
           icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
           title="Reading the sales registers…"
-          body="get_monthly_sales_breakdown · get_sales_total · get_party_wise_sales · get_top_customers_by_sales · get_customer_sales_metrics · get_product_sales_metrics"
+          body={clientSafe("get_monthly_sales_breakdown · get_sales_total · get_party_wise_sales · get_top_customers_by_sales · get_customer_sales_metrics · get_product_sales_metrics", "Live from your Tally sales books · read-only")}
         />
       )}
       {error && (
@@ -171,19 +172,19 @@ function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           label="Sales (all books)"
           value={d.lifetimeSales !== null ? inr(d.lifetimeSales) : "NA"}
           color="var(--green)"
-          sub="get_sales_total · lifetime range"
+          sub={`${fnCite("get_sales_total · ")}lifetime range`}
         />
         <Kpi
           label="Return / credit notes (all books)"
           value={d.lifetimeCreditNotes !== null ? inr(d.lifetimeCreditNotes) : "NA"}
           color="var(--orange)"
-          sub="get_credit_note_total · lifetime range"
+          sub={`${fnCite("get_credit_note_total · ")}lifetime range`}
         />
         <Kpi
           label="Sales records (all books)"
           value={d.lifetimeInvoices !== null ? d.lifetimeInvoices.toLocaleString("en-IN") : "NA"}
           color="var(--blue)"
-          sub="get_sales_total.record_count"
+          sub={fnCite("get_sales_total.record_count")}
         />
       </div>
 
@@ -196,13 +197,13 @@ function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           Credit notes → get_credit_note_total (or Σ party_wise credit col)
           Avg invoice  → get_monthly_sales_breakdown.avg_invoice_value (latest month) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi label="Window sales" value={`₹${fL(d.fyTotal)}L`} color="var(--green)" sub="get_sales_total" />
+        <Kpi label="Window sales" value={`₹${fL(d.fyTotal)}L`} color="var(--green)" sub={fnCite("get_sales_total")} />
         <Kpi label="Sales vouchers" value={d.fyInvoices.toLocaleString("en-IN")} color="var(--blue)" sub="record_count" />
         <Kpi
           label="Credit notes (returns)"
           value={d.creditNoteTotal !== 0 ? inr(d.creditNoteTotal) : "₹0"}
           color="var(--orange)"
-          sub={d.creditNoteSource}
+          sub={fnCite(d.creditNoteSource)}
         />
         <Kpi
           label="Avg invoice (latest mo)"
@@ -219,7 +220,7 @@ function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           each row clickable into the party drill (rikoai Ledger parity). */}
       <LedgerTable d={d} cid={cid} onParty={onParty} />
 
-      <GapNote text="Channel/ledger mix, state-wise (place of supply) and HSN-wise splits are not shown — the curated function library has no function for them. Flagged as backend gaps (needs get_sales_by_ledger / get_state_wise_sales / get_hsn_wise_sales RPCs)." />
+      <GapNote text={clientSafe("Channel/ledger mix, state-wise (place of supply) and HSN-wise splits are not shown — the curated function library has no function for them. Flagged as backend gaps (needs get_sales_by_ledger / get_state_wise_sales / get_hsn_wise_sales RPCs).", "Channel/ledger mix, state-wise (place of supply) and HSN-wise splits are not shown — those are flagged backend gaps, not estimated.")} />
     </div>
   );
 }
@@ -259,7 +260,7 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
           </p>
           <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {d.monthSpan ? `${d.monthSpan.count} months (${d.monthSpan.first} – ${d.monthSpan.last})` : "lifetime"} ·
-            bars = Σ get_monthly_sales_data per calendar year (client Σ, labeled) · line = growth % vs prior year
+            bars = Σ{fnCite(" get_monthly_sales_data")} per calendar year (client Σ, labeled) · line = growth % vs prior year
           </p>
         </div>
         <span
@@ -270,7 +271,7 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
               ? "color-mix(in srgb, var(--green) 12%, transparent)"
               : "color-mix(in srgb, var(--red) 12%, transparent)",
           }}
-          title={`Σ years ${inr(sumYears)} vs get_sales_total lifetime ${d.lifetimeSales !== null ? inr(d.lifetimeSales) : "NA"}`}
+          title={`Σ years ${inr(sumYears)} vs${fnCite(" get_sales_total")} lifetime ${d.lifetimeSales !== null ? inr(d.lifetimeSales) : "NA"}`}
         >
           {tieOk ? "Σ years = lifetime fn total ✓" : "Σ years ≠ lifetime fn total — flagged"}
         </span>
@@ -350,7 +351,7 @@ function MonthlyChart({ d }: { d: LiveSales }) {
         Monthly sales — window vs prior year
       </p>
       <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
-        get_monthly_sales_breakdown · solid = current window · outline = same month last year · labels on months with sales
+        {fnCite("get_monthly_sales_breakdown · ")}solid = current window · outline = same month last year · labels on months with sales
       </p>
       <div className="overflow-x-auto">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Monthly sales bars">
@@ -439,8 +440,8 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           </p>
           <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {isSearch
-              ? `Full-books search via get_party_wise_sales_paginated · ${rows.length} match${rows.length === 1 ? "" : "es"} (lifetime amounts)`
-              : "get_party_wise_sales · anchored window · top 12 by net — search to reach ANY party on the books"}
+              ? `Full-books search${fnCite(" via get_party_wise_sales_paginated")} · ${rows.length} match${rows.length === 1 ? "" : "es"} (lifetime amounts)`
+              : `${fnCite("get_party_wise_sales · ")}anchored window · top 12 by net — search to reach ANY party on the books`}
             {" · "}click a party to open its ledger → invoices → voucher
           </p>
         </div>
@@ -535,15 +536,15 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
           label="Customers (all-time)"
           value={d.totalCustomers !== null ? d.totalCustomers.toLocaleString("en-IN") : "NA"}
           color="var(--blue)"
-          sub="get_total_customers"
+          sub={fnCite("get_total_customers")}
         />
         <Kpi
           label="Avg customer value"
           value={d.avgCustomerValue !== null ? inr(d.avgCustomerValue) : "NA"}
           color="var(--green)"
-          sub="get_average_customer_value"
+          sub={fnCite("get_average_customer_value")}
         />
-        <Kpi label="Top-3 share of window sales" value={`${share(3)}%`} color="var(--orange)" sub="topN ÷ get_sales_total" />
+        <Kpi label="Top-3 share of window sales" value={`${share(3)}%`} color="var(--orange)" sub={`topN${fnCite(" ÷ get_sales_total")}`} />
       </div>
 
       {/* Top customers — get_top_customers_by_sales. */}
@@ -552,7 +553,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
           Top customers (window)
         </p>
         <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
-          get_top_customers_by_sales · caveat: the fn also counts Sales Order / Delivery Note voucher
+          {fnCite("get_top_customers_by_sales · ")}caveat: this also counts Sales Order / Delivery Note voucher
           types — marketplace totals can exceed pure invoice revenue. Click a customer to open their
           ledger → invoices → voucher.
         </p>
@@ -606,7 +607,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
           Customer health (fn-scored)
         </p>
         <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
-          get_customer_sales_metrics · churn_risk + lifetime_value are computed by the fn
+          {fnCite("get_customer_sales_metrics · ")}churn_risk + lifetime_value are computed for you
         </p>
         {/* Mobile (<sm): AOV + LTV fold away so churn risk stays visible. */}
         <table className="w-full text-xs">
@@ -656,7 +657,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
         </table>
       </div>
 
-      <GapNote text="Cohort retention is not shown — no cohort function exists in the catalog (needs a get_cohort_retention RPC)." />
+      <GapNote text={clientSafe("Cohort retention is not shown — no cohort function exists in the catalog (needs a get_cohort_retention RPC).", "Cohort retention is not shown — it is a flagged gap, not estimated.")} />
     </div>
   );
 }
@@ -670,7 +671,7 @@ function ProductsTab({ d }: { d: LiveSales }) {
         <StateCard
           icon={<Info size={14} style={{ color: "var(--text-3)" }} />}
           title="No product metrics for the window"
-          body="get_product_sales_metrics returned no rows."
+          body={clientSafe("get_product_sales_metrics returned no rows.", "No product metrics for this window.")}
         />
       ) : (
         <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
@@ -678,8 +679,10 @@ function ProductsTab({ d }: { d: LiveSales }) {
             Top products by revenue
           </p>
           <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
-            get_product_sales_metrics · margin shown ONLY when the fn flags has_accurate_margin —
-            otherwise NA (get_product_gross_margin is broken at source, flagged).
+            {clientSafe(
+              "get_product_sales_metrics · margin shown ONLY when the fn flags has_accurate_margin — otherwise NA (get_product_gross_margin is broken at source, flagged).",
+              "Margin is shown ONLY where the source can support it accurately — otherwise NA, never estimated.",
+            )}
           </p>
           {/* Product name absorbs free width and truncates (tables ignore
               max-width on cells) so the numeric columns never overflow the
@@ -711,7 +714,7 @@ function ProductsTab({ d }: { d: LiveSales }) {
           </table>
         </div>
       )}
-      <GapNote text="HSN-wise sales table removed — no HSN-rollup function exists (needs a get_hsn_wise_sales RPC). Item HSN codes are visible on the Inventory screen." />
+      <GapNote text={clientSafe("HSN-wise sales table removed — no HSN-rollup function exists (needs a get_hsn_wise_sales RPC). Item HSN codes are visible on the Inventory screen.", "HSN-wise sales rollup is not shown — a flagged gap. Item HSN codes are visible on the Inventory screen.")} />
     </div>
   );
 }
@@ -734,7 +737,7 @@ function InsightsTab({ d }: { d: LiveSales }) {
           YoY divergence by month
         </p>
         <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
-          get_monthly_sales_breakdown (two windows) · green above = grew vs same month last year
+          {fnCite("get_monthly_sales_breakdown (two windows) · ")}green above = grew vs same month last year
         </p>
         <div className="flex items-center gap-1.5 h-32">
           {pairs.map((p) => {
@@ -762,7 +765,7 @@ function InsightsTab({ d }: { d: LiveSales }) {
           New vs existing customers by month
         </p>
         <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
-          get_monthly_revenue_breakdown · new_customers / existing_customers per the fn
+          {fnCite("get_monthly_revenue_breakdown · ")}new vs existing customers per month
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
           {d.revBreakdown.map((m) => (

@@ -21,6 +21,7 @@ import {
   type ItemDetail,
   type LiveStockItem,
 } from "@/lib/inventory-live";
+import { fnCite } from "@/lib/feature-flags";
 
 const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 const inrSigned = (v: number) => (v < 0 ? `−${inr(Math.abs(v))}` : inr(v));
@@ -96,7 +97,7 @@ export function ItemDetailSheet({
                 {item.name}
               </p>
               <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                get_item_overview · live books · read-only
+                {fnCite("get_item_overview · ")}live books · read-only
               </p>
             </div>
             <button
@@ -172,7 +173,7 @@ export function ItemDetailSheet({
             {detail && tab === "Recent transactions" && (
               <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
                 <p className="text-[10px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
-                  <CalendarDays size={11} /> get_item_transactions · latest {detail.transactions.length} voucher lines
+                  <CalendarDays size={11} /> {fnCite("get_item_transactions · ")}latest {detail.transactions.length} voucher lines
                 </p>
                 {detail.transactions.length === 0 ? (
                   <p className="px-3 py-3 text-[11px]" style={{ color: "var(--text-4)" }}>No transactions on the books for this item.</p>
@@ -200,7 +201,7 @@ export function ItemDetailSheet({
             {detail && tab === "Top parties" && (
               <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
                 <p className="text-[10px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
-                  <Users size={11} /> get_item_top_parties · by lifetime value
+                  <Users size={11} /> {fnCite("get_item_top_parties · ")}by lifetime value
                 </p>
                 {detail.parties.length === 0 ? (
                   <p className="px-3 py-3 text-[11px]" style={{ color: "var(--text-4)" }}>No parties on the books for this item.</p>
@@ -235,7 +236,7 @@ export function ItemDetailSheet({
             {detail && tab === "Monthly movement" && (
               <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
                 <p className="text-[10px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
-                  <TrendingUp size={11} /> get_item_monthly_movement · months with activity
+                  <TrendingUp size={11} /> {fnCite("get_item_monthly_movement · ")}months with activity
                 </p>
                 {detail.movement.length === 0 ? (
                   <p className="px-3 py-3 text-[11px]" style={{ color: "var(--text-4)" }}>No stock movement on the books for this item.</p>

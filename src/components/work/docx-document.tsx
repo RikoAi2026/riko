@@ -22,6 +22,7 @@ import { getProcedure } from "@/lib/procedures";
 import { getLiveBriefing, type LiveBriefing } from "@/lib/founder-briefing-live";
 import { getLiveMis, type LiveMis } from "@/lib/mis-live";
 import { formatINR } from "@/lib/data";
+import { clientSafe } from "@/lib/feature-flags";
 
 type Tone = "amber" | "blue" | "green" | "red" | "neutral";
 const TONE_VAR: Record<Tone, string> = {
@@ -197,8 +198,8 @@ function liveBriefingDoc(b: LiveBriefing): Section[] {
     tone: "green",
     title: "Live numbers, really",
     lines: [
-      `Read at ${b.generatedAt} via Riko's AWS data plane — API Gateway → Lambda → RDS (the migrated copy of the Tally books).`,
-      "Functions: get_cash_bank_breakdown · get_monthly_sales_data · get_receivables_from_ledger · get_payables_from_ledger · get_cash_flow_summary · get_expenses_by_date_range.",
+      clientSafe(`Read at ${b.generatedAt} via Riko's AWS data plane — API Gateway → Lambda → RDS (the migrated copy of the Tally books).`, `Read at ${b.generatedAt} live from your Tally books (read-only).`),
+      clientSafe("Functions: get_cash_bank_breakdown · get_monthly_sales_data · get_receivables_from_ledger · get_payables_from_ledger · get_cash_flow_summary · get_expenses_by_date_range.", "Source: read live from your Tally books (read-only)."),
     ],
   });
   if (b.errors.length) {
@@ -211,7 +212,7 @@ function liveBriefingDoc(b: LiveBriefing): Section[] {
   }
   sections.push({
     kind: "signoff",
-    text: `Prepared by Riko at ${b.generatedAt} from the live read-only AWS copy of ${b.companyName}'s Tally data. Reply in chat to action any of the above.`,
+    text: clientSafe(`Prepared by Riko at ${b.generatedAt} from the live read-only AWS copy of ${b.companyName}'s Tally data. Reply in chat to action any of the above.`, `Prepared by Riko at ${b.generatedAt} live from ${b.companyName}'s Tally data (read-only). Reply in chat to action any of the above.`),
   });
   return sections;
 }
@@ -312,8 +313,8 @@ function liveMisDoc(m: LiveMis): Section[] {
     tone: "green",
     title: "Live numbers, really",
     lines: [
-      `Read at ${m.generatedAt} via Riko's AWS data plane — API Gateway → Lambda rpc-api → RDS (the migrated copy of the Tally books).`,
-      `Commentary path: POST /chat/bedrock-chat${m.commentary ? ` · model ${m.commentary.model} (${Math.round(m.commentary.ms / 100) / 10}s${m.commentary.reasoning ? `, reasoning trace ${m.commentary.reasoning.length.toLocaleString("en-IN")} chars — preserved in the downloaded report` : ""})` : ""}.`,
+      clientSafe(`Read at ${m.generatedAt} via Riko's AWS data plane — API Gateway → Lambda rpc-api → RDS (the migrated copy of the Tally books).`, `Read at ${m.generatedAt} live from your Tally books (read-only).`),
+      clientSafe(`Commentary path: POST /chat/bedrock-chat${m.commentary ? ` · model ${m.commentary.model} (${Math.round(m.commentary.ms / 100) / 10}s${m.commentary.reasoning ? `, reasoning trace ${m.commentary.reasoning.length.toLocaleString("en-IN")} chars — preserved in the downloaded report` : ""})` : ""}.`, `Commentary is written strictly from the figures shown${m.commentary ? ` (${Math.round(m.commentary.ms / 100) / 10}s${m.commentary.reasoning ? `, reasoning trace preserved in the downloaded report` : ""})` : ""}.`),
       "Download in the footer gives you the filed copy (.doc) with the full appendix.",
     ],
   });
@@ -322,7 +323,7 @@ function liveMisDoc(m: LiveMis): Section[] {
   }
   sections.push({
     kind: "signoff",
-    text: `Prepared by Riko at ${m.generatedAt} from the live read-only AWS copy of ${m.companyName}'s Tally data. Reviewer required before this goes to the partners.`,
+    text: clientSafe(`Prepared by Riko at ${m.generatedAt} from the live read-only AWS copy of ${m.companyName}'s Tally data. Reviewer required before this goes to the partners.`, `Prepared by Riko at ${m.generatedAt} live from ${m.companyName}'s Tally data (read-only). Reviewer required before this goes to the partners.`),
   });
   return sections;
 }
@@ -334,7 +335,7 @@ function liveOnlyNotice(skillName: string): Section[] {
   return [
     {
       kind: "para",
-      text: `The ${skillName} renders live data only — figures are read from the AWS copy of the Tally books at run time and computed in SQL, never sampled.`,
+      text: clientSafe(`The ${skillName} renders live data only — figures are read from the AWS copy of the Tally books at run time and computed in SQL, never sampled.`, `The ${skillName} renders live data only — figures are read from your Tally books at run time and computed in SQL, never sampled.`),
     },
     {
       kind: "callout",

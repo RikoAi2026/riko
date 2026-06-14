@@ -26,6 +26,7 @@ import { useEffect, useState } from "react";
 import { X, FileText, Info, RefreshCw } from "lucide-react";
 import { amountInWords } from "@/components/work/invoice-document";
 import { fetchVoucherGP, type SalesInvoiceRow, type VoucherGP } from "@/lib/sales-live";
+import { fnCite, clientSafe } from "@/lib/feature-flags";
 
 const inr2 = (n: number) =>
   "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -100,9 +101,10 @@ export function LiveInvoiceSheet({
           >
             <Info size={12} style={{ color: "var(--green)", flexShrink: 0, marginTop: 1 }} />
             <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-2)" }}>
-              Rendered from the live books (read-only) — header and total from
-              get_sales_bills_data_paginated, economics from get_order_gross_profit. This is the
-              voucher as recorded in Tally, not a newly issued document.
+              {clientSafe(
+                "Rendered from the live books (read-only) — header and total from get_sales_bills_data_paginated, economics from get_order_gross_profit. This is the voucher as recorded in Tally, not a newly issued document.",
+                "Rendered from the live books (read-only) — header and total from the invoice trail, economics from voucher gross-profit. This is the voucher as recorded in Tally, not a newly issued document.",
+              )}
             </p>
           </div>
 
@@ -165,9 +167,10 @@ export function LiveInvoiceSheet({
               Line items not shown
             </p>
             <p className="text-[10px] mt-1 leading-snug" style={{ color: "var(--text-4)" }}>
-              The voucher's item lines live in Tally's inventory entries, but the curated catalog
-              has no sales line-items function (the purchase side has
-              get_purchase_with_inventory_details — the sales mirror is the flagged backend gap).
+              {clientSafe(
+                "The voucher's item lines live in Tally's inventory entries, but the curated catalog has no sales line-items function (the purchase side has get_purchase_with_inventory_details — the sales mirror is the flagged backend gap).",
+                "The voucher's item lines live in Tally's inventory entries, but the sales line-items view is a flagged backend gap.",
+              )}
             </p>
           </div>
 
@@ -177,7 +180,7 @@ export function LiveInvoiceSheet({
               <Row
                 label="Taxable value (net of GST)"
                 value={gpLoading ? "…" : gp ? inr2(gp.total_sales_amount) : "NA"}
-                sub="get_order_gross_profit.total_sales_amount"
+                sub={fnCite("get_order_gross_profit.total_sales_amount")}
               />
               <Row
                 label="GST portion"
@@ -199,7 +202,7 @@ export function LiveInvoiceSheet({
                 </span>
               </div>
               <p className="text-[9px] text-right" style={{ color: "var(--text-4)" }}>
-                get_sales_bills_data_paginated.total_amount
+                {fnCite("get_sales_bills_data_paginated.total_amount")}
               </p>
             </div>
           </div>
@@ -211,7 +214,7 @@ export function LiveInvoiceSheet({
           {/* Economics strip — the voucher's P&L, from the GP fn */}
           <div className="mt-5 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
             <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
-              Voucher economics · get_order_gross_profit
+              Voucher economics{fnCite(" · get_order_gross_profit")}
             </p>
             {gpLoading ? (
               <p className="text-[11px] flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>

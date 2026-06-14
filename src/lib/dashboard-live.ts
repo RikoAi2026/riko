@@ -51,6 +51,7 @@ import {
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
 import type { LiveStripProposal } from "./data";
+import { fnCite } from "./feature-flags";
 
 interface MonthlyRow {
   month_label: string;
@@ -174,7 +175,7 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
       urgency: "urgent",
       icon: "📞",
       headline: `Collect from ${d.topReceivable.name}`,
-      subtitle: `${fmtAmt(d.topReceivable.amount)} — your single largest receivable (net ledger balance, get_receivables_from_ledger)`,
+      subtitle: `${fmtAmt(d.topReceivable.amount)} — your single largest receivable (net ledger balance${fnCite(", get_receivables_from_ledger")})`,
       expectedValue: d.topReceivable.amount,
       ask: `Draft a call script for ${d.topReceivable.name} — ${fmtAmt(d.topReceivable.amount)} outstanding`,
     });
@@ -187,7 +188,7 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
       urgency: negMonths.length >= 6 ? "urgent" : "high",
       icon: "📉",
       headline: `${negMonths.length} of ${d.cashFlow.length} months burned cash`,
-      subtitle: `Worst: ${worst.period} at ${fmtAmt(num(worst.net_cash_flow))} net (get_comprehensive_cash_flow)`,
+      subtitle: `Worst: ${worst.period} at ${fmtAmt(num(worst.net_cash_flow))} net${fnCite(" (get_comprehensive_cash_flow)")}`,
       ask: "Run cash runway scenarios — which lever stops the cash-negative months?",
     });
   }
@@ -209,7 +210,7 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
       urgency: "high",
       icon: "🏛",
       headline: `${d.topCreditor.name} holds ${Math.round((d.topCreditor.amount / d.payablesTotal) * 100)}% of payables`,
-      subtitle: `${fmtAmt(d.topCreditor.amount)} of ${fmtAmt(d.payablesTotal)} total — concentration worth a conversation (get_payables_from_ledger)`,
+      subtitle: `${fmtAmt(d.topCreditor.amount)} of ${fmtAmt(d.payablesTotal)} total — concentration worth a conversation${fnCite(" (get_payables_from_ledger)")}`,
       expectedValue: -d.topCreditor.amount,
       ask: `Draft a call script for ${d.topCreditor.name} — discuss payment terms on ${fmtAmt(d.topCreditor.amount)} payable`,
     });

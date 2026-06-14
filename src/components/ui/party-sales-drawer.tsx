@@ -46,6 +46,7 @@ import {
   type BillRow,
 } from "@/lib/outstanding-live";
 import { LiveInvoiceSheet } from "./live-invoice-sheet";
+import { fnCite, clientSafe } from "@/lib/feature-flags";
 
 const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 const lakh = (v: number) =>
@@ -187,7 +188,7 @@ export function PartySalesDrawer({
                   />
                 </div>
                 <p className="text-[8.5px] mt-1" style={{ color: "var(--text-4)" }}>
-                  get_party_wise_sales_paginated (lifetime range) · netting done by the fn, not here
+                  {fnCite("get_party_wise_sales_paginated (lifetime range) · ")}netting done by the source, not here
                 </p>
               </div>
 
@@ -201,7 +202,7 @@ export function PartySalesDrawer({
                     Monthly sales to this party
                   </p>
                   <p className="text-[8.5px] mb-2" style={{ color: "var(--text-4)" }}>
-                    get_party_sales_by_month · last {last18.length} months with sales ·{" "}
+                    {fnCite("get_party_sales_by_month · ")}last {last18.length} months with sales ·{" "}
                     {monthsWithSales.length} active months lifetime
                   </p>
                   <div className="flex items-end gap-1 h-16">
@@ -228,7 +229,7 @@ export function PartySalesDrawer({
                   </div>
                   {hasSiblings && (
                     <p className="text-[9px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
-                      Flag: get_party_sales_by_month pattern-matches the name, so this trend also
+                      Flag:{fnCite(" get_party_sales_by_month")} this monthly trend pattern-matches the name, so it also
                       sweeps sibling ledgers (Σ {inr(monthlySum)} vs this ledger's own{" "}
                       {inr(exactSales ?? 0)}). The tiles above are the exact ledger only.
                     </p>
@@ -252,10 +253,10 @@ export function PartySalesDrawer({
                     </span>
                   </p>
                   <p className="text-[8.5px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                    get_sales_bills_data_paginated · newest first · counts every Sales voucher
+                    {fnCite("get_sales_bills_data_paginated · ")}newest first · counts every Sales voucher
                     incl. zero/negative adjustment vouchers (so it can exceed the invoice count
                     on History). Tap a bill for its voucher economics + the invoice document.
-                    Open-amount chips come from get_billwise_receivables (loaded with the
+                    Open-amount chips come from {fnCite("get_billwise_receivables") || "your live Tally bills"} (loaded with the
                     Outstanding screen).
                   </p>
                 </div>
@@ -336,8 +337,7 @@ export function PartySalesDrawer({
                   Credit notes against this party total{" "}
                   <span style={{ color: "var(--orange)" }}>
                     {trail.lifetime ? inr(trail.lifetime.credit_note_amount) : "NA"}
-                  </span>{" "}
-                  (get_party_wise_sales_paginated), but individual credit notes can't be listed —
+                  </span>{fnCite(" (get_party_wise_sales_paginated)")}, but individual credit notes can't be listed —
                   the catalog has no credit-note list fn. Flagged backend gap (the same
                   voucher_ledger_entries join specced for the Day Book unlocks it).
                 </p>
@@ -388,7 +388,7 @@ function VoucherEconomics({
     <div className="px-3 pb-3 pt-1" style={{ background: "var(--bg-secondary)" }}>
       {loading ? (
         <p className="text-[10px] flex items-center gap-1.5 py-1" style={{ color: "var(--text-3)" }}>
-          <RefreshCw size={10} className="animate-spin" /> get_order_gross_profit…
+          <RefreshCw size={10} className="animate-spin" /> {clientSafe("get_order_gross_profit", "Reading voucher economics")}…
         </p>
       ) : gp ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">

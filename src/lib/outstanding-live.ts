@@ -34,6 +34,7 @@ import {
   resolveLiveCompany,
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany, getLiveCompany } from "./live-data";
+import { clientSafe } from "./feature-flags";
 import {
   RECEIVABLES as MOCK_RECEIVABLES,
   PAYABLES as MOCK_PAYABLES,
@@ -212,7 +213,7 @@ export function computeOutstandingStats(
   /* Insights carry their own audit trail: the rule, the records, the
      arithmetic — plus the skill that acts on them. */
   const src = isLive
-    ? "get_receivables_from_ledger + get_billwise_receivables · RDS live"
+    ? clientSafe("get_receivables_from_ledger + get_billwise_receivables · RDS live", "read live from your Tally · read-only")
     : "simulated sample rows";
   const p1Count = recv.filter((r) => r.priority === "P1").length;
   const noTrail = recv.filter((r) => r.days === 0).length;

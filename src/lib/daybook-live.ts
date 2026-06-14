@@ -53,6 +53,7 @@ import {
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
 import type { LiveStripProposal } from "./data";
+import { fnCite } from "./feature-flags";
 
 interface MonthlyRow {
   month_label: string;
@@ -320,7 +321,7 @@ function buildLiveProposals(d: LiveDaybook): LiveStripProposal[] {
       urgency: "urgent",
       icon: "📊",
       headline: `${label} revenue = ${salesCount} invoice${salesCount === 1 ? "" : "s"}`,
-      subtitle: `${topBill.party} · bill ${topBill.invoice} · ${fmtAmt(topBill.amount)} (get_sales_bills_data_paginated) — thin invoicing month, worth confirming nothing is unposted`,
+      subtitle: `${topBill.party} · bill ${topBill.invoice} · ${fmtAmt(topBill.amount)}${fnCite(" (get_sales_bills_data_paginated)")} — thin invoicing month, worth confirming nothing is unposted`,
       ask: `Run voucher anomaly scan — only ${salesCount} sales invoice${salesCount === 1 ? "" : "s"} posted in ${label}`,
     });
   }
@@ -331,7 +332,7 @@ function buildLiveProposals(d: LiveDaybook): LiveStripProposal[] {
       urgency: "high",
       icon: "↩",
       headline: `No credit notes in ${label}`,
-      subtitle: `₹0 this window vs ${fmtAmt(lifetimeCredit)} lifetime (get_voucher_total_amount vs get_voucher_types_data) — returns stopped, or not being recorded?`,
+      subtitle: `₹0 this window vs ${fmtAmt(lifetimeCredit)} lifetime${fnCite(" (get_voucher_total_amount vs get_voucher_types_data)")} — returns stopped, or not being recorded?`,
       ask: `Run voucher anomaly scan — zero credit notes in ${label} against ${fmtAmt(lifetimeCredit)} lifetime`,
     });
   }
@@ -344,7 +345,7 @@ function buildLiveProposals(d: LiveDaybook): LiveStripProposal[] {
       urgency: net >= 0 ? "medium" : "high",
       icon: net >= 0 ? "📈" : "📉",
       headline: net >= 0 ? `Receipts outpaced payments in ${label}` : `Payments outpaced receipts in ${label}`,
-      subtitle: `${fmtAmt(rec)} in vs ${fmtAmt(pay)} out — ${fmtAmt(net)} net (get_voucher_total_amount per type)`,
+      subtitle: `${fmtAmt(rec)} in vs ${fmtAmt(pay)} out — ${fmtAmt(net)} net${fnCite(" (get_voucher_total_amount per type)")}`,
       expectedValue: net,
       ask: "Run monthly MIS — walk me through the month's money movement",
     });

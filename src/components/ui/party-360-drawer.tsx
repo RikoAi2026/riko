@@ -41,6 +41,7 @@ import {
 } from "@/lib/outstanding-live";
 import { searchPartiesLifetime, type PartyLifetimeRow } from "@/lib/sales-live";
 import { MessageTemplateModal } from "./message-template-modal";
+import { fnCite, clientSafe } from "@/lib/feature-flags";
 
 interface Party360DrawerProps {
   open: boolean;
@@ -328,9 +329,10 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                   </div>
                   {isLive && (
                     <p className="text-[9.5px] -mt-2" style={{ color: "var(--text-4)" }}>
-                      Sources: get_party_wise_sales_paginated (exact ledger) +
-                      get_party_sales_by_month + get_billwise_receivables. Avg days to
-                      pay has no working function on this dataset, so it shows a dash, never an estimate.
+                      {clientSafe(
+                        "Sources: get_party_wise_sales_paginated (exact ledger) + get_party_sales_by_month + get_billwise_receivables. Avg days to pay has no working function on this dataset, so it shows a dash, never an estimate.",
+                        "Read live from your Tally (read-only). Avg days to pay has no source on this dataset, so it shows a dash, never an estimate.",
+                      )}
                     </p>
                   )}
 
@@ -357,7 +359,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
                       >
                         <p className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
-                          Sales by month · get_party_sales_by_month
+                          Sales by month{fnCite(" · get_party_sales_by_month")}
                         </p>
                         <div className="flex items-end gap-1 h-16">
                           {monthly.slice(-18).map((m) => {
@@ -381,7 +383,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         </p>
                         {hasSiblings && (
                           <p className="text-[9px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
-                            Flag: get_party_sales_by_month pattern-matches the name, so this series
+                            Flag:{fnCite(" get_party_sales_by_month")} this monthly series pattern-matches the name, so it
                             also sweeps sibling ledgers (Σ {formatINR(lifetimeSales ?? 0)} vs this
                             ledger's own {formatINR(lifetimeExact ?? 0)}, Δ {formatINR(Math.abs(siblingDelta))}).
                             The lifetime tile above is the exact ledger only.
@@ -450,7 +452,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                       party (the rikoai.in Bills tab). Status derives from
                       the fn's own adjusted_amount column. */}
                   <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
-                    {liveBills.length} open bill{liveBills.length === 1 ? "" : "s"} · get_billwise_receivables
+                    {liveBills.length} open bill{liveBills.length === 1 ? "" : "s"}{fnCite(" · get_billwise_receivables")}
                   </p>
                   <p className="text-[9.5px] mb-3" style={{ color: "var(--text-4)" }}>
                     Open receivable bills only. The full Dr/Cr ledger statement (sales, receipts,
@@ -638,7 +640,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
                   >
                     <p className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
-                      Relationship · get_party_sales_by_month
+                      Relationship{fnCite(" · get_party_sales_by_month")}
                     </p>
                     {monthly === null ? (
                       <p className="text-[11px]" style={{ color: "var(--text-4)" }}>Reading sales history…</p>
@@ -667,7 +669,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         {hasSiblings && (
                           <p className="text-[9px] leading-snug" style={{ color: "var(--orange)" }}>
                             Flag: the month series (and its invoice/month counts) comes from
-                            get_party_sales_by_month, which pattern-matches the name and sweeps
+                            {" "}{fnCite("get_party_sales_by_month") || "a name-matched lookup"}, which pattern-matches the name and sweeps
                             sibling ledgers too (Δ {formatINR(Math.abs(siblingDelta))} vs this
                             ledger alone). Lifetime sales above is the exact ledger's own row.
                           </p>

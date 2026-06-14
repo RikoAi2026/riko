@@ -1,4 +1,6 @@
 // Bandra Soap Pvt Ltd — Real financial data from Supabase
+import { clientSafe } from "./feature-flags";
+
 export const COMPANY = {
   name: "Bandra Soap Pvt Ltd",
   shortName: "Bandra Soap",
@@ -975,7 +977,7 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     icon: "📞",
     evidence: {
       summary: "298 bills · oldest 2,195d · ₹12.6L",
-      tool: "get_outstanding_by_party(party='Nykaa E-Retail')",
+      tool: clientSafe("get_outstanding_by_party(party='Nykaa E-Retail')", "Outstanding bills · Nykaa E-Retail"),
       rowCount: 298,
       sampleRows: [
         { label: "INV-1142 · 14 Mar 2024", value: "₹78,400" },
@@ -1037,7 +1039,7 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     icon: "📲",
     evidence: {
       summary: "14 parties · all WABA-approved · gentle tone",
-      tool: "get_reminder_eligible_parties()",
+      tool: clientSafe("get_reminder_eligible_parties()", "Reminder-eligible parties"),
       rowCount: 14,
       sampleRows: [
         { label: "Lakme Cosmetics · ₹84,300", value: "8d overdue" },
@@ -1220,7 +1222,7 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     icon: "💬",
     evidence: {
       summary: "Last promise · 18 Nov · ₹12.6L · no receipt landed yet",
-      tool: "get_party_promise_log(party='Nykaa E-Retail')",
+      tool: clientSafe("get_party_promise_log(party='Nykaa E-Retail')", "Promise log · Nykaa E-Retail"),
       rowCount: 1,
       sampleRows: [
         { label: "Promise via WhatsApp", value: "18 Nov 2025 · 14:22 IST" },
@@ -1250,7 +1252,7 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     icon: "📊",
     evidence: {
       summary: "MIS sent by CA · awaiting client approval",
-      tool: "get_pending_ca_artifacts()",
+      tool: clientSafe("get_pending_ca_artifacts()", "Pending CA artifacts"),
       rowCount: 1,
       sampleRows: [
         { label: "MIS · March 2026", value: "Sent 19 May 2026" },
@@ -2020,7 +2022,7 @@ export const AGENT_PROPOSALS: AgentProposal[] = [
     icon: "⏰",
     evidence: {
       summary: "Last sync 1d ago · 23 entries pending review",
-      tool: "get_bank_sync_status()",
+      tool: clientSafe("get_bank_sync_status()", "Bank sync status"),
       rowCount: 1,
       sampleRows: [
         { label: "Bank", value: "HDFC Current 4521" },

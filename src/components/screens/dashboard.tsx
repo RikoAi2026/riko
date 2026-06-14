@@ -26,6 +26,7 @@ import {
 import { fL } from "@/lib/data";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
+import { fnCite, clientSafe } from "@/lib/feature-flags";
 import {
   useDashboardData,
   retryLiveDashboard,
@@ -96,7 +97,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
         <StateCard
           icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
           title="Reading the books…"
-          body="get_profit_and_loss_statement · get_sales_total · get_cash_bank_breakdown · summaries · get_monthly_profit_breakdown · get_comprehensive_cash_flow"
+          body={clientSafe("get_profit_and_loss_statement · get_sales_total · get_cash_bank_breakdown · summaries · get_monthly_profit_breakdown · get_comprehensive_cash_flow", "Live from your Tally books · read-only")}
         />
       )}
       {error && (
@@ -129,7 +130,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
                           (the one-call get_total_*_summary fns return
                           NULL at source on this dataset — flagged) */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Revenue (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub="get_sales_total" />
+            <Kpi label="Revenue (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} />
             <Kpi
               label="Gross margin"
               value={data.pnl ? `${data.pnl.gross_margin_percent.toFixed(1)}%` : "NA"}
@@ -140,7 +141,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               label="Net P&L (window)"
               value={data.pnl ? inrSigned(data.pnl.net_profit) : "NA"}
               color={data.pnl && data.pnl.net_profit < 0 ? "var(--red)" : "var(--green)"}
-              sub={data.pnl ? `${data.pnl.net_margin_percent.toFixed(1)}% net` : "get_profit_and_loss_statement"}
+              sub={data.pnl ? `${data.pnl.net_margin_percent.toFixed(1)}% net` : clientSafe("get_profit_and_loss_statement", "")}
             />
             <Kpi
               label="Cash + bank"
@@ -171,7 +172,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
                 Monthly revenue & net result
               </p>
               <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
-                get_monthly_profit_breakdown(p_year, p_company_id) · bar = total_revenue · dot = net_profit sign
+                {fnCite("get_monthly_profit_breakdown(p_year, p_company_id) · ")}bar = total_revenue · dot = net_profit sign
               </p>
               <div className="flex items-end gap-1.5 h-32">
                 {(() => {
@@ -308,7 +309,7 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Cash flow by month</p>
       <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
-        get_comprehensive_cash_flow · inflows up, outflows down, line = net per month
+        {fnCite("get_comprehensive_cash_flow · ")}inflows up, outflows down, line = net per month
       </p>
       {/* Mobile: keep SVG text readable by letting the chart scroll
           sideways instead of shrinking to ~50%. */}
@@ -384,7 +385,7 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Where the money went (window P&amp;L)</p>
       <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
-        get_profit_and_loss_statement — each step is the fn&apos;s own column; revenue is voucher-gross (labeled caveat)
+        {fnCite("get_profit_and_loss_statement — ")}each step is the fn&apos;s own column; revenue is voucher-gross (labeled caveat)
       </p>
       <div className="overflow-x-auto">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Profit and loss waterfall">
@@ -437,7 +438,7 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Where expenses go — top ledgers</p>
       <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
-        get_expense_breakdown_by_ledger.breakdown · total {lakh(total)} (direct {lakh(direct)} · indirect {lakh(indirect)}) ·
+        {fnCite("get_expense_breakdown_by_ledger.breakdown · ")}total {lakh(total)} (direct {lakh(direct)} · indirect {lakh(indirect)}) ·
         share = ledger ÷ the same fn&apos;s total_expense
       </p>
       {/* Column widths shrink below sm — the fixed name+amount+share

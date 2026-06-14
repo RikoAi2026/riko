@@ -30,6 +30,7 @@ import {
   resolveLiveCompany,
 } from "./founder-briefing-live";
 import { formatINR } from "./data";
+import { clientSafe } from "./feature-flags";
 
 /* ---------- row shapes ---------- */
 
@@ -388,9 +389,9 @@ export function liveMisKeyResults(m: LiveMis): { label: string; value: string }[
 
 export function liveMisAssumptions(m: LiveMis): string[] {
   const out = [
-    `Live numbers: every figure was read at ${m.generatedAt} from the AWS migration copy (RDS, read-only) of ${m.companyName}'s Tally books — computed in SQL, never by a model.`,
+    clientSafe(`Live numbers: every figure was read at ${m.generatedAt} from the AWS migration copy (RDS, read-only) of ${m.companyName}'s Tally books — computed in SQL, never by a model.`, `Live numbers: every figure was read at ${m.generatedAt} from ${m.companyName}'s Tally books (read-only) — computed in SQL, never by a model.`),
     `The synced books run through ${m.anchorLabel}, so this MIS reports that month${m.dataIsHistorical ? " — reconnect the Tally sync to bring it current" : ""}.`,
-    "P&L lines come from get_profit_and_loss_statement — COGS = ledgers under Direct Expenses, opex = Indirect Expenses, per the ledger grouping.",
+    clientSafe("P&L lines come from get_profit_and_loss_statement — COGS = ledgers under Direct Expenses, opex = Indirect Expenses, per the ledger grouping.", "P&L lines: COGS = ledgers under Direct Expenses, opex = Indirect Expenses, per the ledger grouping."),
   ];
   if (m.commentary) {
     out.push(
@@ -499,7 +500,10 @@ ${commentaryHtml}
 
 ${reasoningHtml}
 
-<p class="muted" style="margin-top:24px;border-top:1px solid #ccc;padding-top:8px;">Prepared by Riko · figures from API Gateway → Lambda rpc-api → RDS (functions: get_profit_and_loss_statement, get_monthly_sales_data, get_expenses_by_date_range, get_cash_bank_breakdown, get_cash_flow_summary, get_receivables_from_ledger, get_payables_from_ledger, get_top_customers_by_sales)${m.commentary ? ` · commentary via POST /chat/bedrock-chat (${esc(m.commentary.model)})` : ""}.</p>
+${clientSafe(
+  `<p class="muted" style="margin-top:24px;border-top:1px solid #ccc;padding-top:8px;">Prepared by Riko · figures from API Gateway → Lambda rpc-api → RDS (functions: get_profit_and_loss_statement, get_monthly_sales_data, get_expenses_by_date_range, get_cash_bank_breakdown, get_cash_flow_summary, get_receivables_from_ledger, get_payables_from_ledger, get_top_customers_by_sales)${m.commentary ? ` · commentary via POST /chat/bedrock-chat (${esc(m.commentary.model)})` : ""}.</p>`,
+  `<p class="muted" style="margin-top:24px;border-top:1px solid #ccc;padding-top:8px;">Prepared by Riko · figures read live from your Tally books (read-only).</p>`,
+)}
 </body></html>`;
 }
 

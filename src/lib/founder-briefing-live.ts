@@ -25,6 +25,7 @@
 
 import { checkLiveMode, getLiveCompany, setLiveCompany } from "./live-data";
 import { formatINR } from "./data";
+import { clientSafe } from "./feature-flags";
 
 /* ---------- row shapes (subset of rpc-catalog OUT columns we read) ---------- */
 
@@ -424,7 +425,7 @@ export function liveBriefingKeyResults(b: LiveBriefing): { label: string; value:
 
 export function liveBriefingAssumptions(b: LiveBriefing): string[] {
   const out = [
-    `Live numbers: every figure was read at ${b.generatedAt} from the AWS migration copy (RDS, read-only) of ${b.companyName}'s Tally books — nothing in this brief is simulated.`,
+    clientSafe(`Live numbers: every figure was read at ${b.generatedAt} from the AWS migration copy (RDS, read-only) of ${b.companyName}'s Tally books — nothing in this brief is simulated.`, `Live numbers: every figure was read at ${b.generatedAt} from ${b.companyName}'s Tally books (read-only) — nothing in this brief is simulated.`),
     b.anchorLabel
       ? `The synced books run through ${b.anchorLabel}, so I anchored every window there instead of today's date${b.dataIsHistorical ? " — reconnect the Tally sync to bring this current" : ""}.`
       : "No monthly sales history was found, so windows end today.",
