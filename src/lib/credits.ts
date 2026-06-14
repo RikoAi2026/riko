@@ -143,7 +143,10 @@ async function rikoRpc(fn: string, params: Record<string, unknown>): Promise<Rec
   try {
     const res = await fetch(`/api/riko/rpc/${fn}`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      // Custom header (NOT Authorization) so it never collides with the
+      // nginx basic-auth gate in front of the EC2 box. The proxy turns this
+      // back into Authorization: Bearer for the API gateway.
+      headers: { "content-type": "application/json", "x-riko-token": token },
       body: JSON.stringify(params),
     });
     const json = (await res.json().catch(() => null)) as { success?: boolean; data?: unknown } | null;
@@ -164,7 +167,10 @@ async function rikoPost(path: string, body: unknown): Promise<{ ok: boolean; sta
   try {
     const res = await fetch(`/api/riko/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      // Custom header (NOT Authorization) so it never collides with the
+      // nginx basic-auth gate in front of the EC2 box. The proxy turns this
+      // back into Authorization: Bearer for the API gateway.
+      headers: { "content-type": "application/json", "x-riko-token": token },
       body: JSON.stringify(body),
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

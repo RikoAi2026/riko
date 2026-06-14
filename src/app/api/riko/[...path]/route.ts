@@ -212,12 +212,14 @@ async function proxy(
     "x-dev-user-id": devUser,
     "content-type": "application/json",
   };
-  // Real-auth path: forward the signed-in user's Cognito JWT. The gateway
-  // verifies it and prefers it over the dev header, so per-user credit calls
-  // are scoped to the real account; the dev header stays as the fallback the
-  // (still company-scoped) live-data screens ride until their tenancy cutover.
-  const authz = req.headers.get("authorization");
-  if (authz) headers["authorization"] = authz;
+  // Real-auth path: the browser sends the Cognito JWT in a CUSTOM header
+  // (x-riko-token), NOT Authorization — because the EC2 box sits behind nginx
+  // basic-auth, which owns the Authorization header. We translate it back into
+  // Authorization: Bearer here (server-side, past nginx) so the API gateway
+  // verifies it and scopes per-user credit calls to the real account; the dev
+  // header stays as the fallback the live-data screens ride.
+  const rikoToken = req.headers.get("x-riko-token");
+  if (rikoToken) headers["authorization"] = `Bearer ${rikoToken}`;
   const init: RequestInit = { method, headers, cache: "no-store" };
   if (method === "POST") init.body = await req.text();
 
