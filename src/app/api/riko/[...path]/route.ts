@@ -203,11 +203,17 @@ async function proxy(
   }
 
   const url = `${base.replace(/\/$/, "")}/${joined}${req.nextUrl.search}`;
-  const init: RequestInit = {
-    method,
-    headers: { "x-dev-user-id": devUser, "content-type": "application/json" },
-    cache: "no-store",
+  const headers: Record<string, string> = {
+    "x-dev-user-id": devUser,
+    "content-type": "application/json",
   };
+  // Real-auth path: forward the signed-in user's Cognito JWT. The gateway
+  // verifies it and prefers it over the dev header, so per-user credit calls
+  // are scoped to the real account; the dev header stays as the fallback the
+  // (still company-scoped) live-data screens ride until their tenancy cutover.
+  const authz = req.headers.get("authorization");
+  if (authz) headers["authorization"] = authz;
+  const init: RequestInit = { method, headers, cache: "no-store" };
   if (method === "POST") init.body = await req.text();
 
   try {

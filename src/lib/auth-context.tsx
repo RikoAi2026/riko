@@ -1,146 +1,315 @@
 "use client";
 
 /* ═══════════════════════════════════════════════════════════════
-   auth-context — the Riko login system, ported from the old app.
+   auth-context — REAL Cognito auth (Milestone B, live).
 
-   Mirrors the old app's useAuth shape ({ user, loading, signOut } +
-   signIn / signUp) and its demo-mode fallback (localStorage), which
-   the old AuthProvider used alongside Supabase. FUNCTIONAL: real
-   signup/signin/signout with per-account persistence; the user.id
-   keys the credit wallet (lib/credits.ts).
+   Talks to the Cognito User Pool directly over its public JSON API
+   (SignUp → email code → ConfirmSignUp → InitiateAuth USER_PASSWORD
+   → JWT). The ID token is the identity Riko's API gateway verifies;
+   its `sub` is the user id that keys the RDS credit wallet (a
+   PostConfirmation Lambda seeds auth.users + a trial wallet on
+   signup, satisfying the user_credits FK).
 
-   ── FLIP TO REAL (Cognito — "Milestone B") ─────────────────────
-   The auth Lambdas are already deployed (auth/login-otp, msg91-otp,
-   cognito-user-migration, public-password-reset). Swap signUp/signIn
-   to the Cognito hosted flow / OTP endpoints and read the JWT 'sub'
-   as user.id. The UI + gate below never change. Real signup also
-   creates the auth.users row that the credit ledger's FK needs.
+   Tokens live in localStorage and auto-refresh via the refresh token.
+   `getValidIdToken()` is the module-level accessor non-React code
+   (credits.ts, the rpc helper) uses to attach `Authorization: Bearer`.
+
+   Pool + client ids are PUBLIC (the client ships in every SPA), so
+   they default in-code and can be overridden by NEXT_PUBLIC env.
    ═══════════════════════════════════════════════════════════════ */
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
+const REGION = process.env.NEXT_PUBLIC_COGNITO_REGION || "ap-south-1";
+const CLIENT_ID = process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID || "72v9q1qorrm7m5eupp4vpp2f4u";
+const COGNITO_URL = `https://cognito-idp.${REGION}.amazonaws.com/`;
+const TOKENS_KEY = "riko_auth_tokens";
+
 export interface RikoUser {
-  id: string;
+  id: string; // Cognito sub — also the credit wallet key
   email: string;
   fullName: string;
   phone?: string;
   createdAt: number;
-  isDemo?: boolean;
 }
 
-interface Account extends RikoUser {
-  /** demo-only, localStorage — NOT real security. Cognito owns this in prod. */
-  password: string;
+interface StoredTokens {
+  idToken: string;
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number; // epoch ms when the id/access tokens expire
+  email: string;
 }
+
+export type AuthResult = { ok: boolean; error?: string; needsConfirm?: boolean };
 
 interface AuthContextValue {
   user: RikoUser | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  signUp: (
-    email: string,
-    password: string,
-    fullName: string,
-    phone?: string,
-  ) => Promise<{ ok: boolean; error?: string }>;
-  signInDemo: () => void;
+  signIn: (email: string, password: string) => Promise<AuthResult>;
+  signUp: (email: string, password: string, fullName: string, phone?: string) => Promise<AuthResult>;
+  confirmSignUp: (email: string, code: string) => Promise<AuthResult>;
+  resendCode: (email: string) => Promise<AuthResult>;
   signOut: () => void;
 }
 
-const SESSION_KEY = "riko_auth_session";
-const ACCOUNTS_KEY = "riko_auth_accounts";
-
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function loadAccounts(): Account[] {
-  if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) ?? "[]") as Account[];
-  } catch {
-    return [];
+/* ───────────────────────── Cognito JSON API ───────────────────────── */
+
+class CognitoError extends Error {
+  type: string;
+  constructor(type: string, message: string) {
+    super(message);
+    this.type = type;
   }
 }
-function saveAccounts(a: Account[]): void {
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(a));
+
+async function cognito(action: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = await fetch(COGNITO_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-amz-json-1.1",
+      "x-amz-target": `AWSCognitoIdentityProviderService.${action}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const type = String(json.__type ?? "Error").split("#").pop() ?? "Error";
+    throw new CognitoError(type, String(json.message ?? type));
+  }
+  return json;
 }
-function publicUser(a: Account): RikoUser {
-  const { password: _pw, ...rest } = a;
-  void _pw;
-  return rest;
+
+/** Map Cognito error types to founder-friendly copy. */
+function friendly(err: unknown): string {
+  if (err instanceof CognitoError) {
+    switch (err.type) {
+      case "UsernameExistsException":
+        return "An account with this email already exists. Sign in instead.";
+      case "NotAuthorizedException":
+        return /disabled/i.test(err.message) ? "This account is disabled." : "Incorrect email or password.";
+      case "UserNotFoundException":
+        return "No account found for that email. Create one first.";
+      case "UserNotConfirmedException":
+        return "Please verify your email — we just sent you a code.";
+      case "CodeMismatchException":
+        return "That code isn't right. Check and try again.";
+      case "ExpiredCodeException":
+        return "That code has expired. Resend a fresh one.";
+      case "InvalidPasswordException":
+        return "Password must be at least 8 characters with a lowercase letter and a number.";
+      case "LimitExceededException":
+        return "Too many attempts. Wait a minute and try again.";
+      case "InvalidParameterException":
+        return err.message || "Please check your details and try again.";
+      default:
+        return err.message || "Something went wrong. Try again.";
+    }
+  }
+  return "Network error. Check your connection and try again.";
 }
+
+/* ───────────────────────── token store ───────────────────────── */
+
+let memTokens: StoredTokens | null = null;
+
+function readTokens(): StoredTokens | null {
+  if (memTokens) return memTokens;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(TOKENS_KEY);
+    if (!raw) return null;
+    memTokens = JSON.parse(raw) as StoredTokens;
+    return memTokens;
+  } catch {
+    return null;
+  }
+}
+
+function writeTokens(t: StoredTokens | null): void {
+  memTokens = t;
+  if (typeof window === "undefined") return;
+  if (t) localStorage.setItem(TOKENS_KEY, JSON.stringify(t));
+  else localStorage.removeItem(TOKENS_KEY);
+}
+
+/** Decode a JWT payload (no verification — the gateway verifies). */
+function decodeJwt(token: string): Record<string, unknown> {
+  try {
+    const part = token.split(".")[1];
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const json = decodeURIComponent(
+      atob(b64)
+        .split("")
+        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+        .join(""),
+    );
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function userFromIdToken(idToken: string): RikoUser {
+  const c = decodeJwt(idToken);
+  return {
+    id: String(c.sub ?? ""),
+    email: String(c.email ?? ""),
+    fullName: String(c.name ?? c.email ?? "Founder"),
+    phone: c.phone_number ? String(c.phone_number) : undefined,
+    createdAt: typeof c.iat === "number" ? c.iat * 1000 : Date.now(),
+  };
+}
+
+function storeAuthResult(authResult: Record<string, unknown>, email: string, prevRefresh?: string): StoredTokens {
+  const idToken = String(authResult.IdToken ?? "");
+  const accessToken = String(authResult.AccessToken ?? "");
+  // REFRESH_TOKEN_AUTH does not return a new refresh token — keep the old one.
+  const refreshToken = authResult.RefreshToken ? String(authResult.RefreshToken) : prevRefresh ?? "";
+  const expiresIn = typeof authResult.ExpiresIn === "number" ? authResult.ExpiresIn : 3600;
+  const tokens: StoredTokens = {
+    idToken,
+    accessToken,
+    refreshToken,
+    expiresAt: Date.now() + expiresIn * 1000,
+    email,
+  };
+  writeTokens(tokens);
+  return tokens;
+}
+
+/** Module-level accessor for non-React callers (credits.ts / rpc helper).
+ *  Returns a valid ID token, refreshing if it's within 60s of expiry.
+ *  Null when signed out or the refresh fails. */
+export async function getValidIdToken(): Promise<string | null> {
+  const t = readTokens();
+  if (!t) return null;
+  if (Date.now() < t.expiresAt - 60_000) return t.idToken;
+  if (!t.refreshToken) return null;
+  try {
+    const res = await cognito("InitiateAuth", {
+      ClientId: CLIENT_ID,
+      AuthFlow: "REFRESH_TOKEN_AUTH",
+      AuthParameters: { REFRESH_TOKEN: t.refreshToken },
+    });
+    const ar = res.AuthenticationResult as Record<string, unknown> | undefined;
+    if (!ar) return null;
+    const next = storeAuthResult(ar, t.email, t.refreshToken);
+    return next.idToken;
+  } catch {
+    writeTokens(null); // refresh token expired/revoked → force re-login
+    return null;
+  }
+}
+
+/* ───────────────────────── provider ───────────────────────── */
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<RikoUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Restore session on mount.
+  // Restore session on mount — refresh the token if it's stale.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) setUser(JSON.parse(raw) as RikoUser);
-    } catch {
-      /* ignore */
-    }
-    setLoading(false);
+    let cancelled = false;
+    (async () => {
+      const t = readTokens();
+      if (t) {
+        const valid = await getValidIdToken();
+        if (!cancelled) setUser(valid ? userFromIdToken(valid) : null);
+      }
+      if (!cancelled) setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const persist = (u: RikoUser | null) => {
-    setUser(u);
-    if (typeof window === "undefined") return;
-    if (u) localStorage.setItem(SESSION_KEY, JSON.stringify(u));
-    else localStorage.removeItem(SESSION_KEY);
-  };
-
   const signUp = useCallback(
-    async (email: string, password: string, fullName: string, phone?: string) => {
+    async (email: string, password: string, fullName: string): Promise<AuthResult> => {
       email = email.trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: "Enter a valid email." };
-      if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
+      if (password.length < 8) return { ok: false, error: "Password must be at least 8 characters." };
       if (!fullName.trim()) return { ok: false, error: "Enter your name." };
-      const accounts = loadAccounts();
-      if (accounts.some((a) => a.email === email))
-        return { ok: false, error: "An account with this email already exists. Sign in instead." };
-      const acct: Account = {
-        id: crypto.randomUUID(),
-        email,
-        fullName: fullName.trim(),
-        phone,
-        password,
-        createdAt: Date.now(),
-      };
-      saveAccounts([...accounts, acct]);
-      persist(publicUser(acct));
-      return { ok: true };
+      try {
+        await cognito("SignUp", {
+          ClientId: CLIENT_ID,
+          Username: email,
+          Password: password,
+          UserAttributes: [
+            { Name: "email", Value: email },
+            { Name: "name", Value: fullName.trim() },
+          ],
+        });
+        // Email verification required → the screen shows the code step.
+        return { ok: true, needsConfirm: true };
+      } catch (err) {
+        return { ok: false, error: friendly(err) };
+      }
     },
     [],
   );
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const confirmSignUp = useCallback(async (email: string, code: string): Promise<AuthResult> => {
     email = email.trim().toLowerCase();
-    const accounts = loadAccounts();
-    const acct = accounts.find((a) => a.email === email);
-    if (!acct) return { ok: false, error: "No account found for that email. Sign up first." };
-    if (acct.password !== password) return { ok: false, error: "Incorrect password." };
-    persist(publicUser(acct));
-    return { ok: true };
+    if (!/^\d{4,8}$/.test(code.trim())) return { ok: false, error: "Enter the code from your email." };
+    try {
+      await cognito("ConfirmSignUp", {
+        ClientId: CLIENT_ID,
+        Username: email,
+        ConfirmationCode: code.trim(),
+      });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: friendly(err) };
+    }
   }, []);
 
-  const signInDemo = useCallback(() => {
-    // A stable demo account so the wallet + history persist across the
-    // session — mirrors the old app's demo_user bypass.
-    persist({
-      id: "demo-user",
-      email: "demo@riko.ai",
-      fullName: "Demo Founder",
-      createdAt: Date.now(),
-      isDemo: true,
-    });
+  const resendCode = useCallback(async (email: string): Promise<AuthResult> => {
+    try {
+      await cognito("ResendConfirmationCode", { ClientId: CLIENT_ID, Username: email.trim().toLowerCase() });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: friendly(err) };
+    }
   }, []);
 
-  const signOut = useCallback(() => persist(null), []);
+  const signIn = useCallback(async (email: string, password: string): Promise<AuthResult> => {
+    email = email.trim().toLowerCase();
+    try {
+      const res = await cognito("InitiateAuth", {
+        ClientId: CLIENT_ID,
+        AuthFlow: "USER_PASSWORD_AUTH",
+        AuthParameters: { USERNAME: email, PASSWORD: password },
+      });
+      const ar = res.AuthenticationResult as Record<string, unknown> | undefined;
+      if (!ar) return { ok: false, error: "Sign-in failed. Try again." };
+      const tokens = storeAuthResult(ar, email);
+      setUser(userFromIdToken(tokens.idToken));
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof CognitoError && err.type === "UserNotConfirmedException") {
+        // Auto-resend a code so the confirm step is actionable.
+        await cognito("ResendConfirmationCode", { ClientId: CLIENT_ID, Username: email }).catch(() => undefined);
+        return { ok: false, needsConfirm: true, error: "Verify your email — we sent you a code." };
+      }
+      return { ok: false, error: friendly(err) };
+    }
+  }, []);
+
+  const signOut = useCallback(() => {
+    const t = readTokens();
+    if (t?.accessToken) {
+      // Best-effort global sign-out (revokes refresh tokens server-side).
+      cognito("GlobalSignOut", { AccessToken: t.accessToken }).catch(() => undefined);
+    }
+    writeTokens(null);
+    setUser(null);
+  }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signInDemo, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signOut }}>
       {children}
     </AuthContext.Provider>
   );

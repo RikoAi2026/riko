@@ -12,9 +12,14 @@ const LOW = 3;
 
 export function CreditBadge({ compact = false }: { compact?: boolean }) {
   const { user } = useAuth();
-  const { balance } = useCredits(user?.id ?? null);
-  const tone =
-    balance.total <= 0 ? "var(--red)" : balance.total <= LOW ? "var(--orange)" : "var(--green)";
+  const { balance, loading } = useCredits(user?.id ?? null);
+  const tone = loading
+    ? "var(--text-4)"
+    : balance.total <= 0
+      ? "var(--red)"
+      : balance.total <= LOW
+        ? "var(--orange)"
+        : "var(--green)";
 
   const go = () => window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "credits" }));
 
@@ -31,7 +36,7 @@ export function CreditBadge({ compact = false }: { compact?: boolean }) {
     >
       <Coins size={compact ? 12 : 13} style={{ color: tone }} />
       <span className="text-[12px] font-bold tabular-nums" style={{ color: tone }}>
-        {fmtCredits(balance.total)}
+        {loading ? "—" : fmtCredits(balance.total)}
       </span>
       {!compact && (
         <span className="text-[10px] font-medium" style={{ color: "var(--text-4)" }}>

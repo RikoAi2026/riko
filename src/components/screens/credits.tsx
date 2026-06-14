@@ -49,20 +49,20 @@ export function CreditsScreen() {
 
   const low = balance.total <= 3;
 
-  const buy = (packId: string, name: string) => {
-    const r = credits.purchasePack(packId);
+  const buy = async (packId: string, name: string) => {
+    const r = await credits.purchasePack(packId);
     toast(r.success ? `Added ${name} — balance ${fmtCredits(r.remaining)} credits.` : r.error ?? "Failed.");
   };
-  const switchPlan = (p: PlanType, name: string) => {
-    credits.setPlan(p);
-    toast(`Switched to the ${name} plan.`);
+  const switchPlan = async (p: PlanType, name: string) => {
+    await credits.setPlan(p);
+    toast(`Plan changes go live with card payments — ${name} coming soon.`);
   };
-  const claim = (key: string, name: string, reward: number) => {
-    const r = credits.claimBonus(key);
+  const claim = async (key: string, name: string, reward: number) => {
+    const r = await credits.claimBonus(key);
     toast(r.success ? `Claimed ${name} — +${reward} credits.` : r.error ?? "Can't claim.");
   };
-  const redeem = () => {
-    const r = credits.redeemReferral(redeemCode);
+  const redeem = async () => {
+    const r = await credits.redeemReferral(redeemCode);
     toast(r.success ? `Code applied — +${REFERRAL_CONSTANTS.WELCOME_CREDITS} credits.` : r.error ?? "Invalid code.");
     if (r.success) setRedeemCode("");
   };

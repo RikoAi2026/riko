@@ -1,34 +1,29 @@
 "use client";
 
 /* ═══════════════════════════════════════════════════════════════
-   credits — the Riko credit system, ported from the old app.
+   credits — the Riko credit system, now LIVE on RDS.
 
-   FAITHFUL to the old riko-ai app's model (src/lib/creditCosts.ts +
-   the user_credits / use_credits / get_user_credit_balance backend):
-   pools (daily / monthly / purchased / referral), per-feature costs,
-   trial tier (5/day, cap 15, 12h reset), 4 credit packs, engagement
-   bonuses, referrals. Every number below matches the old app.
+   Balance, deduction and referrals read/write the real per-user
+   wallet in Postgres through the migrated RPCs, authenticated with
+   the signed-in user's Cognito JWT (the proxy forwards it; the
+   gateway verifies it and self-scopes every call to the token's own
+   sub). The pool model (daily / monthly bonus / purchased / referral,
+   trial 5/day cap 15) lives in RDS and is byte-identical to the old
+   app — we just render it.
 
-   FUNCTIONAL, client-side: the wallet is a real working ledger kept
-   in localStorage, keyed per account. Credits genuinely deduct per
-   action, block at zero, reset daily, and top up on a pack purchase.
+   - get_user_credit_balance  → the wallet
+   - use_credits              → deduct on AI actions (the one write)
+   - get_referral_stats / redeem_referral_code → referrals
 
-   ── FLIP TO REAL (when Cognito / the RDS ledger is live) ────────
-   The backend already exists (deployed Lambdas + RDS functions):
-     • balance  → POST /api/riko/rpc/get_user_credit_balance {_user_id}
-     • deduct   → POST /api/riko/rpc/use_credits {_user_id,_amount,_feature}
-     • referral → redeem_referral_code / get_referral_stats
-     • bonus    → claim_bonus_reward {_bonus_id}
-   Swap loadWallet()/spend()/topUp() to call those (the RPCs are
-   already in the proxy allowlist). The only blocker today is that
-   user_credits.user_id is FK'd to auth.users, so a real auth.users
-   row (Cognito signup — "Milestone B") must exist first. Until then
-   this client ledger is the working stand-in. The UI never changes.
+   Packs (Razorpay), plan changes and bonus claims are wired but
+   gated until the payment + bonus endpoints come online — the UI
+   says so honestly rather than faking a top-up.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { getValidIdToken } from "./auth-context";
 
-/* ---------- the model (byte-identical to the old app) ---------- */
+/* ---------- the model (matches the RDS wallet) ---------- */
 
 export const CREDIT_COSTS = {
   AI_CHAT: 1,
@@ -66,7 +61,7 @@ export interface CreditPack {
   bestFor: string;
 }
 
-/* The 4 packs from the old app's seed (credit_packs). */
+/* The 4 packs from the RDS seed (credit_packs). */
 export const CREDIT_PACKS: CreditPack[] = [
   { id: "day-pass", name: "Day Pass", credits: 200, priceInr: 79, priceUsd: 0.99, discountPercentage: 0, popular: false, validity: "24 hours", bestFor: "Quick tasks" },
   { id: "starter", name: "Starter Pack", credits: 100, priceInr: 299, priceUsd: 3.99, discountPercentage: 0, popular: false, validity: "Never expires", bestFor: "Light users" },
@@ -84,7 +79,7 @@ export interface EngagementBonus {
   icon: string;
 }
 
-/* The 8 engagement bonuses from the old app's seed. */
+/* The 8 engagement bonuses from the RDS seed. */
 export const ENGAGEMENT_BONUSES: EngagementBonus[] = [
   { actionKey: "first_ai_chat", name: "First AI Chat", description: "Have your first conversation with Riko AI", creditsReward: 5, actionType: "one_time", targetCount: 1, icon: "MessageSquare" },
   { actionKey: "connect_tally", name: "Connect Tally", description: "Connect your Tally ERP system", creditsReward: 20, actionType: "one_time", targetCount: 1, icon: "Link" },
@@ -96,28 +91,11 @@ export const ENGAGEMENT_BONUSES: EngagementBonus[] = [
   { actionKey: "weekly_power_user", name: "Power User", description: "Use Riko 5 days in a week", creditsReward: 10, actionType: "weekly", targetCount: 5, icon: "Zap" },
 ];
 
-/* ---------- the wallet (per account, localStorage) ---------- */
-
 export interface UsageEntry {
   ts: number;
   feature: string;
   amount: number;
   remainingAfter: number;
-}
-
-export interface Wallet {
-  /** pools, mirroring user_credits */
-  daily: number;
-  monthly: number;
-  purchased: number;
-  referral: number;
-  planType: PlanType;
-  lastDailyReset: number; // epoch ms
-  usage: UsageEntry[];
-  claimedBonuses: string[]; // actionKeys claimed (one_time)
-  referralCode: string;
-  referralsCount: number;
-  redeemedReferral: boolean;
 }
 
 export interface CreditBalance {
@@ -131,185 +109,14 @@ export interface CreditBalance {
   totalCap: number;
 }
 
-const KEY = (userId: string) => `riko_credits_${userId}`;
-const ROUND = (n: number) => Math.round(n * 100) / 100; // costs can be 0.2
-
-function genReferralCode(): string {
-  const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let s = "RIKO";
-  for (let i = 0; i < 4; i++) s += a[Math.floor(Math.random() * a.length)];
-  return s;
-}
-
-function freshWallet(): Wallet {
-  return {
-    daily: TIER_LIMITS.TRIAL.dailyCredits,
-    monthly: 0,
-    purchased: 0,
-    referral: 0,
-    planType: "trial",
-    lastDailyReset: Date.now(),
-    usage: [],
-    claimedBonuses: [],
-    referralCode: genReferralCode(),
-    referralsCount: 0,
-    redeemedReferral: false,
-  };
-}
-
-/** Trial daily reset: every resetHours (12h), top daily back to the
- *  daily allowance, but never let the WALLET total exceed totalCap (15).
- *  Mirrors the old app's trial reset semantics. */
-function applyDailyReset(w: Wallet): Wallet {
-  if (w.planType !== "trial") {
-    // monthly: top daily to 2 each calendar day
-    const dayMs = 24 * 3600 * 1000;
-    if (Date.now() - w.lastDailyReset >= dayMs) {
-      return { ...w, daily: TIER_LIMITS.MONTHLY.dailyCredits, lastDailyReset: Date.now() };
-    }
-    return w;
-  }
-  const resetMs = TIER_LIMITS.TRIAL.resetHours * 3600 * 1000;
-  if (Date.now() - w.lastDailyReset < resetMs) return w;
-  const cap = TIER_LIMITS.TRIAL.totalCap;
-  const otherPools = w.monthly + w.purchased + w.referral;
-  const room = Math.max(0, cap - otherPools);
-  const newDaily = Math.min(TIER_LIMITS.TRIAL.dailyCredits, room);
-  return { ...w, daily: ROUND(Math.max(w.daily, newDaily)), lastDailyReset: Date.now() };
-}
-
-function read(userId: string): Wallet {
-  if (typeof window === "undefined") return freshWallet();
-  try {
-    const raw = localStorage.getItem(KEY(userId));
-    if (!raw) {
-      const w = freshWallet();
-      localStorage.setItem(KEY(userId), JSON.stringify(w));
-      return w;
-    }
-    const w = applyDailyReset({ ...freshWallet(), ...(JSON.parse(raw) as Wallet) });
-    return w;
-  } catch {
-    return freshWallet();
-  }
-}
-
-function write(userId: string, w: Wallet): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(KEY(userId), JSON.stringify(w));
-  } catch {
-    /* ignore quota */
-  }
-  notify();
-}
-
-/* ---------- pub-sub (React reactivity) ---------- */
-
-const subs = new Set<() => void>();
-function notify() {
-  for (const fn of subs) fn();
-}
-
-/* ---------- public API ---------- */
-
-export function getBalance(userId: string): CreditBalance {
-  const w = read(userId);
-  const total = ROUND(w.daily + w.monthly + w.purchased + w.referral);
-  return {
-    daily: w.daily,
-    monthly: w.monthly,
-    purchased: w.purchased,
-    referral: w.referral,
-    total,
-    planType: w.planType,
-    dailyLimit:
-      w.planType === "trial" ? TIER_LIMITS.TRIAL.dailyCredits : TIER_LIMITS.MONTHLY.dailyCredits,
-    totalCap: w.planType === "trial" ? TIER_LIMITS.TRIAL.totalCap : TIER_LIMITS.MONTHLY.dailyCap,
-  };
-}
-
-export function featureCost(feature: CreditFeature): number {
-  return CREDIT_COSTS[feature] ?? 1;
-}
-
-export function hasEnough(userId: string, amount: number): boolean {
-  return getBalance(userId).total >= amount;
-}
-
 export interface SpendResult {
   success: boolean;
   remaining: number;
   error?: string;
 }
 
-/** Deduct credits across pools in priority order (daily → monthly →
- *  referral → purchased), matching the old use_credits drain order
- *  (daily first so the trial allowance is spent before bought credits). */
-export function spend(userId: string, amount: number, feature: string): SpendResult {
-  const w = read(userId);
-  const total = ROUND(w.daily + w.monthly + w.purchased + w.referral);
-  if (total < amount) {
-    return { success: false, remaining: total, error: "Not enough credits" };
-  }
-  let left = amount;
-  const take = (pool: number): number => {
-    const t = Math.min(pool, left);
-    left = ROUND(left - t);
-    return ROUND(pool - t);
-  };
-  w.daily = take(w.daily);
-  w.monthly = take(w.monthly);
-  w.referral = take(w.referral);
-  w.purchased = take(w.purchased);
-  const remaining = ROUND(w.daily + w.monthly + w.purchased + w.referral);
-  w.usage = [{ ts: Date.now(), feature, amount, remainingAfter: remaining }, ...w.usage].slice(0, 100);
-  write(userId, w);
-  return { success: true, remaining };
-}
-
-/** Top up purchased credits from a pack purchase (instant in demo;
- *  FLIP TO REAL: route through razorpay-create-order + purchase-credit-pack). */
-export function purchasePack(userId: string, packId: string): SpendResult {
-  const pack = CREDIT_PACKS.find((p) => p.id === packId);
-  if (!pack) return { success: false, remaining: getBalance(userId).total, error: "Unknown pack" };
-  const w = read(userId);
-  w.purchased = ROUND(w.purchased + pack.credits);
-  w.usage = [
-    { ts: Date.now(), feature: `pack:${pack.name}`, amount: -pack.credits, remainingAfter: ROUND(w.daily + w.monthly + w.purchased + w.referral) },
-    ...w.usage,
-  ].slice(0, 100);
-  write(userId, w);
-  return { success: true, remaining: getBalance(userId).total };
-}
-
-/** Switch the plan tier (monthly/yearly) — grants the tier's credits. */
-export function setPlan(userId: string, plan: PlanType): void {
-  const w = read(userId);
-  w.planType = plan;
-  if (plan === "monthly") w.monthly = ROUND(w.monthly + TIER_LIMITS.MONTHLY.monthlyBonus);
-  if (plan === "yearly") w.purchased = ROUND(w.purchased + TIER_LIMITS.YEARLY.purchasedUpfront);
-  write(userId, w);
-}
-
 export interface BonusState extends EngagementBonus {
   claimed: boolean;
-}
-export function listBonuses(userId: string): BonusState[] {
-  const w = read(userId);
-  return ENGAGEMENT_BONUSES.map((b) => ({ ...b, claimed: w.claimedBonuses.includes(b.actionKey) }));
-}
-export function claimBonus(userId: string, actionKey: string): SpendResult {
-  const w = read(userId);
-  const bonus = ENGAGEMENT_BONUSES.find((b) => b.actionKey === actionKey);
-  if (!bonus) return { success: false, remaining: getBalance(userId).total, error: "Unknown bonus" };
-  if (w.claimedBonuses.includes(actionKey))
-    return { success: false, remaining: getBalance(userId).total, error: "Already claimed" };
-  w.claimedBonuses = [...w.claimedBonuses, actionKey];
-  w.referral = w.referral; // no-op keep
-  w.purchased = ROUND(w.purchased + bonus.creditsReward);
-  write(userId, w);
-  return { success: true, remaining: getBalance(userId).total };
 }
 
 export interface ReferralState {
@@ -319,57 +126,184 @@ export interface ReferralState {
   earned: number;
   redeemed: boolean;
 }
-export function referralState(userId: string): ReferralState {
-  const w = read(userId);
-  return {
-    code: w.referralCode,
-    count: w.referralsCount,
-    maxPerMonth: REFERRAL_CONSTANTS.MAX_REFERRALS_PER_MONTH,
-    earned: w.referralsCount * REFERRAL_CONSTANTS.REFERRER_CREDITS,
-    redeemed: w.redeemedReferral,
-  };
-}
-/** Redeem someone's referral code → welcome credits (once). */
-export function redeemReferral(userId: string, code: string): SpendResult {
-  const w = read(userId);
-  if (w.redeemedReferral) return { success: false, remaining: getBalance(userId).total, error: "Already redeemed a code" };
-  if (!/^RIKO[A-Z0-9]{4}$/.test(code.trim().toUpperCase()))
-    return { success: false, remaining: getBalance(userId).total, error: "Invalid code" };
-  w.redeemedReferral = true;
-  w.referral = ROUND(w.referral + REFERRAL_CONSTANTS.WELCOME_CREDITS);
-  write(userId, w);
-  return { success: true, remaining: getBalance(userId).total };
+
+const EMPTY_BALANCE: CreditBalance = {
+  daily: 0, monthly: 0, purchased: 0, referral: 0, total: 0,
+  planType: "trial", dailyLimit: 5, totalCap: 15,
+};
+const EMPTY_REFERRAL: ReferralState = {
+  code: "", count: 0, maxPerMonth: REFERRAL_CONSTANTS.MAX_REFERRALS_PER_MONTH, earned: 0, redeemed: false,
+};
+
+/* ---------- live RPC plumbing (JWT via the proxy) ---------- */
+
+async function rikoRpc(fn: string, params: Record<string, unknown>): Promise<Record<string, unknown>[] | null> {
+  const token = await getValidIdToken();
+  if (!token) return null;
+  try {
+    const res = await fetch(`/api/riko/rpc/${fn}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(params),
+    });
+    const json = (await res.json().catch(() => null)) as { success?: boolean; data?: unknown } | null;
+    if (!res.ok || !json || json.success !== true) return null;
+    return (json.data ?? []) as Record<string, unknown>[];
+  } catch {
+    return null;
+  }
 }
 
-export function getUsage(userId: string): UsageEntry[] {
-  return read(userId).usage;
+const num = (v: unknown, d = 0): number => (typeof v === "number" ? v : Number(v ?? d) || d);
+
+async function fetchBalance(userId: string): Promise<CreditBalance | null> {
+  const rows = await rikoRpc("get_user_credit_balance", { _user_id: userId });
+  const r = rows?.[0];
+  if (!r) return null;
+  const plan = String(r.plan_type ?? "trial");
+  return {
+    daily: num(r.daily),
+    monthly: num(r.monthly),
+    purchased: num(r.purchased),
+    referral: num(r.referral),
+    total: num(r.total),
+    planType: (plan === "monthly" || plan === "yearly" ? plan : "trial") as PlanType,
+    dailyLimit: num(r.daily_limit, 5),
+    totalCap: num(r.total_cap, 15),
+  };
+}
+
+async function fetchReferral(userId: string): Promise<ReferralState | null> {
+  const rows = await rikoRpc("get_referral_stats", { _user_id: userId });
+  const r = rows?.[0];
+  if (!r) return null;
+  return {
+    code: String(r.code ?? r.referral_code ?? ""),
+    count: num(r.count ?? r.total_referrals ?? r.referrals_count),
+    maxPerMonth: REFERRAL_CONSTANTS.MAX_REFERRALS_PER_MONTH,
+    earned: num(r.earned ?? r.credits_earned),
+    redeemed: Boolean(r.redeemed ?? r.has_redeemed ?? false),
+  };
+}
+
+/* Session-local usage log (display convenience — the wallet's source of
+   truth is RDS). Keyed per user; "recent activity on this device". */
+const usageKey = (u: string) => `riko_usage_${u}`;
+function readUsage(userId: string): UsageEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return JSON.parse(localStorage.getItem(usageKey(userId)) ?? "[]") as UsageEntry[];
+  } catch {
+    return [];
+  }
+}
+function appendUsage(userId: string, feature: string, amount: number, remainingAfter: number): void {
+  if (typeof window === "undefined") return;
+  const next = [{ ts: Date.now(), feature, amount, remainingAfter }, ...readUsage(userId)].slice(0, 100);
+  try {
+    localStorage.setItem(usageKey(userId), JSON.stringify(next));
+  } catch {
+    /* ignore quota */
+  }
+}
+
+export function featureCost(feature: CreditFeature): number {
+  return CREDIT_COSTS[feature] ?? 1;
 }
 
 /* ---------- React hook ---------- */
 
 export function useCredits(userId: string | null) {
-  const [, setTick] = useState(0);
+  const [balance, setBalance] = useState<CreditBalance>(EMPTY_BALANCE);
+  const [usage, setUsage] = useState<UsageEntry[]>([]);
+  const [referral, setReferral] = useState<ReferralState>(EMPTY_REFERRAL);
+  const [loading, setLoading] = useState(true);
+  // True once a real RDS balance has loaded. When the credit backend is
+  // unreachable (e.g. the pure Vercel mock with no API base), this stays
+  // false and the chat gate below never blocks — credits only gate where
+  // the live wallet actually answers.
+  const [live, setLive] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!userId) {
+      setBalance(EMPTY_BALANCE);
+      setLive(false);
+      setLoading(false);
+      return;
+    }
+    const [bal, ref] = await Promise.all([fetchBalance(userId), fetchReferral(userId)]);
+    if (bal) {
+      setBalance(bal);
+      setLive(true);
+    }
+    if (ref) setReferral(ref);
+    setUsage(readUsage(userId));
+    setLoading(false);
+  }, [userId]);
+
   useEffect(() => {
-    const fn = () => setTick((t) => t + 1);
-    subs.add(fn);
-    return () => {
-      subs.delete(fn);
-    };
-  }, []);
-  const id = userId ?? "anon";
+    setLoading(true);
+    void refresh();
+  }, [refresh]);
+
+  const spend = useCallback(
+    async (amount: number, feature: string): Promise<SpendResult> => {
+      if (!userId) return { success: false, remaining: 0, error: "Not signed in." };
+      const rows = await rikoRpc("use_credits", {
+        _user_id: userId,
+        _amount: Math.max(1, Math.ceil(amount)),
+        _feature: feature,
+      });
+      const r = rows?.[0];
+      if (!r || r.success !== true) {
+        await refresh();
+        return { success: false, remaining: num(r?.remaining, balance.total), error: "Not enough credits" };
+      }
+      const remaining = num(r.remaining);
+      appendUsage(userId, feature, amount, remaining);
+      await refresh();
+      return { success: true, remaining };
+    },
+    [userId, refresh, balance.total],
+  );
+
   return {
-    balance: getBalance(id),
-    usage: getUsage(id),
-    bonuses: listBonuses(id),
-    referral: referralState(id),
-    hasEnough: (amount: number) => hasEnough(id, amount),
+    balance,
+    usage,
+    referral,
+    loading,
+    // Display-only until the bonus-claim endpoint is exposed.
+    bonuses: ENGAGEMENT_BONUSES.map((b): BonusState => ({ ...b, claimed: false })),
+    // Gate only when a real wallet has loaded. Permissive while loading and
+    // when the backend is unreachable; server-side use_credits is the real gate.
+    hasEnough: (amount: number) => !live || balance.total >= amount,
     cost: (feature: CreditFeature) => featureCost(feature),
-    spend: (amount: number, feature: string) => spend(id, amount, feature),
-    spendFeature: (feature: CreditFeature) => spend(id, featureCost(feature), feature.toLowerCase()),
-    purchasePack: (packId: string) => purchasePack(id, packId),
-    setPlan: (plan: PlanType) => setPlan(id, plan),
-    claimBonus: (actionKey: string) => claimBonus(id, actionKey),
-    redeemReferral: (code: string) => redeemReferral(id, code),
+    refresh,
+    spend,
+    spendFeature: (feature: CreditFeature) => spend(featureCost(feature), feature.toLowerCase()),
+    purchasePack: async (_packId: string): Promise<SpendResult> => ({
+      success: false,
+      remaining: balance.total,
+      error: "Card payments (Razorpay) are being wired up — top-ups go live shortly.",
+    }),
+    setPlan: async (_plan: PlanType): Promise<void> => {
+      /* Plan changes arrive with the subscription/payment endpoints. */
+    },
+    claimBonus: async (_actionKey: string): Promise<SpendResult> => ({
+      success: false,
+      remaining: balance.total,
+      error: "Bonus claiming goes live with the next release.",
+    }),
+    redeemReferral: async (code: string): Promise<SpendResult> => {
+      if (!userId) return { success: false, remaining: 0, error: "Not signed in." };
+      const rows = await rikoRpc("redeem_referral_code", { _user_id: userId, _code: code.trim().toUpperCase() });
+      const r = rows?.[0];
+      await refresh();
+      if (!r || r.success !== true) {
+        return { success: false, remaining: balance.total, error: String(r?.error ?? r?.message ?? "Invalid or already-used code.") };
+      }
+      return { success: true, remaining: num(r.remaining, balance.total) };
+    },
   };
 }
 
