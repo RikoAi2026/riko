@@ -186,8 +186,9 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
               <div className="flex-1 flex flex-col md:flex-row min-h-0">
                 {/* Master — party list */}
                 <aside
-                  className="flex-shrink-0 flex flex-col min-h-0 max-h-[38vh] md:max-h-none w-full md:w-[280px] md:max-w-[280px] border-b md:border-b-0 md:border-r border-[color:var(--border)]"
+                  className="flex-shrink-0 flex flex-col min-h-0 max-h-[38vh] md:max-h-none w-full md:w-[280px] md:max-w-[280px]"
                   style={{
+                    borderRight: "1px solid var(--border)",
                     background: "var(--bg-primary)",
                   }}
                 >
