@@ -123,6 +123,11 @@ async function proxy(
   // Monthly MIS Pack for AI management commentary. Read-only AWS-native
   // model call; no DB writes.
   const isBedrockChat = method === "POST" && joined === "chat/bedrock-chat";
+  // Razorpay credit-pack checkout (Stage C). order = create a Razorpay order
+  // (non-VPC Lambda); verify = confirm the payment signature + grant credits
+  // (in-VPC). Both require the user's JWT, forwarded below.
+  const isPayment =
+    method === "POST" && (joined === "payments/pack/order" || joined === "payments/pack/verify");
 
   /* STANDALONE OCR pipeline (riko-ocr-dev stack) — entirely separate
      infra from the fleet. Forwards to its own Function URL with its own
@@ -198,7 +203,7 @@ async function proxy(
     }
   }
 
-  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat) {
+  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
   }
 

@@ -16,11 +16,50 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import {
   useCredits, fmtCredits, CREDIT_PACKS, CREDIT_COSTS, TIER_LIMITS,
-  REFERRAL_CONSTANTS, type PlanType,
+  REFERRAL_CONSTANTS, createPackOrder, verifyPackPayment, type PlanType,
 } from "@/lib/credits";
 
 const toast = (message: string) =>
   window.dispatchEvent(new CustomEvent("riko:toast", { detail: { message } }));
+
+/* Razorpay Checkout — loaded on demand (Stage C live payments). */
+interface RazorpayResponse {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+interface RazorpayOptions {
+  key: string;
+  order_id: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description?: string;
+  prefill?: { email?: string; name?: string };
+  theme?: { color?: string };
+  handler: (r: RazorpayResponse) => void;
+  modal?: { ondismiss?: () => void };
+}
+interface RazorpayInstance {
+  open: () => void;
+}
+declare global {
+  interface Window {
+    Razorpay?: new (o: RazorpayOptions) => RazorpayInstance;
+  }
+}
+
+function loadRazorpay(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve(false);
+    if (window.Razorpay) return resolve(true);
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+}
 
 const COST_ROWS: { feature: keyof typeof CREDIT_COSTS; label: string; icon: typeof MessageSquare }[] = [
   { feature: "AI_CHAT", label: "AI chat message", icon: MessageSquare },
@@ -49,9 +88,49 @@ export function CreditsScreen() {
 
   const low = balance.total <= 3;
 
-  const buy = async (packId: string, name: string) => {
-    const r = await credits.purchasePack(packId);
-    toast(r.success ? `Added ${name} — balance ${fmtCredits(r.remaining)} credits.` : r.error ?? "Failed.");
+  const buy = async (packId: string, _name: string) => {
+    // Step 1 — backend creates a Razorpay order (returns the public key + a
+    // signed grant token binding this order to the pack's credit count).
+    const ord = await createPackOrder(packId);
+    if (!ord.ok) {
+      toast(ord.error);
+      return;
+    }
+    const ready = await loadRazorpay();
+    if (!ready || !window.Razorpay) {
+      toast("Couldn't open the payment window. Please try again.");
+      return;
+    }
+    const o = ord.order;
+    // Step 2 — Razorpay's hosted Checkout collects the payment.
+    const rzp = new window.Razorpay({
+      key: o.key_id,
+      order_id: o.order_id,
+      amount: o.amount,
+      currency: o.currency,
+      name: "Riko",
+      description: `${o.pack.name} · ${o.pack.credits} credits`,
+      prefill: { email: user?.email },
+      theme: { color: "#16A34A" },
+      // Step 3 — verify the signature server-side, then credits are granted.
+      handler: async (resp) => {
+        const v = await verifyPackPayment({
+          razorpay_payment_id: resp.razorpay_payment_id,
+          razorpay_order_id: resp.razorpay_order_id,
+          razorpay_signature: resp.razorpay_signature,
+          pack_id: packId,
+          grant_token: o.grant_token,
+        });
+        if (v.ok) {
+          toast(`Added ${v.creditsAdded} credits — balance ${v.newTotal ?? "updated"}.`);
+          void credits.refresh();
+        } else {
+          toast(v.error ?? "Payment couldn't be confirmed.");
+        }
+      },
+      modal: { ondismiss: () => toast("Payment cancelled.") },
+    });
+    rzp.open();
   };
   const switchPlan = async (p: PlanType, name: string) => {
     await credits.setPlan(p);

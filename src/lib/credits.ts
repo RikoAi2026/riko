@@ -156,6 +156,70 @@ async function rikoRpc(fn: string, params: Record<string, unknown>): Promise<Rec
 
 const num = (v: unknown, d = 0): number => (typeof v === "number" ? v : Number(v ?? d) || d);
 
+/* ---------- Razorpay pack checkout (Stage C) ---------- */
+
+async function rikoPost(path: string, body: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+  const token = await getValidIdToken();
+  if (!token) return { ok: false, status: 401, data: { error: "Please sign in again." } };
+  try {
+    const res = await fetch(`/api/riko/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: "Network error — check your connection." } };
+  }
+}
+
+export interface PackOrder {
+  order_id: string;
+  amount: number;
+  currency: string;
+  key_id: string;
+  pack: { id: string; name: string; credits: number; price_inr: number };
+  grant_token: string;
+}
+
+/** Step 1 — ask the backend to create a Razorpay order for a pack. */
+export async function createPackOrder(
+  packId: string,
+): Promise<{ ok: true; order: PackOrder } | { ok: false; error: string }> {
+  const r = await rikoPost("payments/pack/order", { pack_id: packId });
+  if (!r.ok || !r.data.order_id) {
+    return { ok: false, error: String(r.data.error ?? "Could not start the payment.") };
+  }
+  return { ok: true, order: r.data as unknown as PackOrder };
+}
+
+export interface PackVerifyResult {
+  ok: boolean;
+  creditsAdded: number;
+  newTotal: number | null;
+  error?: string;
+}
+
+/** Step 2 — after Razorpay returns, verify the signature + grant credits. */
+export async function verifyPackPayment(payload: {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+  pack_id: string;
+  grant_token: string;
+}): Promise<PackVerifyResult> {
+  const r = await rikoPost("payments/pack/verify", payload);
+  if (!r.ok || r.data.success !== true) {
+    return { ok: false, creditsAdded: 0, newTotal: null, error: String(r.data.error ?? "Could not confirm the payment.") };
+  }
+  return {
+    ok: true,
+    creditsAdded: num(r.data.credits_added),
+    newTotal: r.data.new_total == null ? null : num(r.data.new_total),
+  };
+}
+
 async function fetchBalance(userId: string): Promise<CreditBalance | null> {
   const rows = await rikoRpc("get_user_credit_balance", { _user_id: userId });
   const r = rows?.[0];
