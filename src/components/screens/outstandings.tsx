@@ -756,6 +756,7 @@ export default function OutstandingsScreen() {
       payableCashThisWeek,
       payableCashNext30,
       payableBuckets,
+      payAgingAvailable,
     },
   } = useOutstandingData();
   const liveCid = useLiveCompany();
@@ -2364,7 +2365,9 @@ export default function OutstandingsScreen() {
                 </div>
               </div>
 
-              {/* Aging bar */}
+              {/* Aging bar — NA when no bill-wise payable trail exists */}
+              {payAgingAvailable ? (
+              <>
               <div className="flex gap-0.5 h-3 rounded-full overflow-hidden">
                 {payableBuckets.map((b) => (
                   <div
@@ -2393,6 +2396,20 @@ export default function OutstandingsScreen() {
                   </span>
                 ))}
               </div>
+              </>
+              ) : (
+                <div
+                  className="rounded-md px-3 py-2 text-[11px] leading-relaxed"
+                  style={{
+                    background: "color-mix(in srgb, var(--blue) 6%, transparent)",
+                    border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+                    color: "var(--text-3)",
+                  }}
+                >
+                  Bill-level aging unavailable — Tally&apos;s bill-wise payable breakup
+                  isn&apos;t in this extract. Showing ledger balances only.
+                </div>
+              )}
             </motion.div>
 
             {/* Desktop: Aging buckets as cards */}
@@ -2407,6 +2424,7 @@ export default function OutstandingsScreen() {
               <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
                 Aging Buckets
               </p>
+              {payAgingAvailable ? (
               <div className="grid grid-cols-3 gap-3">
                 {payableBuckets.map((b) => (
                   <div
@@ -2432,6 +2450,23 @@ export default function OutstandingsScreen() {
                   </div>
                 ))}
               </div>
+              ) : (
+                <div
+                  className="rounded-lg p-3 text-[11px] leading-relaxed"
+                  style={{
+                    background: "color-mix(in srgb, var(--blue) 6%, var(--bg-secondary))",
+                    border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+                    color: "var(--text-3)",
+                  }}
+                >
+                  <span className="font-semibold" style={{ color: "var(--text-2)" }}>
+                    Bill-level aging unavailable.
+                  </span>{" "}
+                  Tally&apos;s bill-wise payable breakup isn&apos;t in this extract, so
+                  Riko can&apos;t age these payables \u2014 the totals above are real ledger
+                  balances, but the 0-30 / 30-60 / 60+ split would be guesswork.
+                </div>
+              )}
             </motion.div>
 
             {/* Payables table (desktop) / cards (mobile) */}

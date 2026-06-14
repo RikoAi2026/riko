@@ -147,6 +147,10 @@ export interface OutstandingStats {
   payableCashThisWeek: ReturnType<typeof computePayableCashImpact>;
   payableCashNext30: ReturnType<typeof computePayableCashImpact>;
   payableBuckets: { label: string; amount: number; pct: number; color: string }[];
+  /** false = no bill-wise payable trail in the extract → aging can't be
+   *  computed; the screen shows "ledger balances only", not fabricated
+   *  0-30d buckets. */
+  payAgingAvailable: boolean;
 }
 
 const fmtRow = (v: number) =>
@@ -168,6 +172,7 @@ export function computeOutstandingStats(
   liveDso: number | null,
   isLive: boolean,
   evidence?: Record<string, BillEvidence>,
+  payAgingAvailable: boolean = true,
 ): OutstandingStats {
   const totalOutstanding = recv.reduce((s, r) => s + r.amount, 0);
 
@@ -347,11 +352,17 @@ export function computeOutstandingStats(
   const b3060 = pay.filter((p) => p.days > 30 && p.days <= 60).reduce((s, p) => s + p.amount, 0);
   const b60 = pay.filter((p) => p.days > 60).reduce((s, p) => s + p.amount, 0);
   const pt = Math.max(1, b030 + b3060 + b60);
-  const payableBuckets = [
-    { label: "0-30d", amount: b030, pct: Math.round((b030 / pt) * 100), color: "var(--green)" },
-    { label: "30-60d", amount: b3060, pct: Math.round((b3060 / pt) * 100), color: "var(--blue)" },
-    { label: "60+", amount: b60, pct: Math.round((b60 / pt) * 100), color: "var(--red)" },
-  ];
+  // Payables aging needs the bill-wise trail (days_overdue per bill). When
+  // it's absent for this company, every payable carries days=0 and these
+  // buckets would fabricate "0-30d" for the whole balance — so render NA
+  // (empty) instead, and the screen shows the ledger-balances-only note.
+  const payableBuckets = payAgingAvailable
+    ? [
+        { label: "0-30d", amount: b030, pct: Math.round((b030 / pt) * 100), color: "var(--green)" },
+        { label: "30-60d", amount: b3060, pct: Math.round((b3060 / pt) * 100), color: "var(--blue)" },
+        { label: "60+", amount: b60, pct: Math.round((b60 / pt) * 100), color: "var(--red)" },
+      ]
+    : [];
 
   /* Agent-strip proposals from the live rows: the call, the escalation,
      the payables review. Same intelligence as the insights, different
@@ -416,6 +427,7 @@ export function computeOutstandingStats(
     payableCashThisWeek,
     payableCashNext30,
     payableBuckets,
+    payAgingAvailable,
   };
 }
 
@@ -427,6 +439,10 @@ interface LiveOutstanding {
   dso: number | null;
   /** Oldest open bill per receivable party — insight citations. */
   evidence: Record<string, BillEvidence>;
+  /** Whether the bill-wise PAYABLE trail returned any rows. When false,
+   *  payable aging can't be computed (every payable shows days=0) → the
+   *  screen renders aging as NA instead of fabricating 0-30d buckets. */
+  payAgingAvailable: boolean;
 }
 
 const cache = new Map<number, LiveOutstanding>();
@@ -641,7 +657,7 @@ async function fetchLiveOutstanding(): Promise<void> {
       if (v.oldestBill) evidence[k] = v.oldestBill;
     });
 
-    cache.set(cid, { receivables, payables, dso, evidence });
+    cache.set(cid, { receivables, payables, dso, evidence, payAgingAvailable: payBills.size > 0 });
     notify();
   } finally {
     pending.delete(cid);
@@ -709,10 +725,27 @@ export function useOutstandingData(): {
     if (live) void fetchLiveOutstanding();
   }, [live, cid]);
 
-  const data = live ? cache.get(cid) : undefined;
-  const receivables = data?.receivables ?? MOCK_RECEIVABLES;
-  const payables = data?.payables ?? MOCK_PAYABLES;
-  const isLive = !!data;
-  const stats = computeOutstandingStats(receivables, payables, data?.dso ?? null, isLive, data?.evidence);
+  const data = live === true ? cache.get(cid) : undefined;
+  // No mock data when live mode is ON (or still resolving): show the live
+  // ledger rows, or an honest empty/loading state — NEVER the simulated
+  // rows. The simulated rows are only for the pure-mock deploy where live
+  // mode is explicitly OFF (Vercel). This keeps the screen consistent with
+  // the chat brain (both read get_payables_from_ledger) and removes the
+  // brief mock "flash" while the live fetch lands.
+  const showMock = live === false;
+  const receivables = data?.receivables ?? (showMock ? MOCK_RECEIVABLES : []);
+  const payables = data?.payables ?? (showMock ? MOCK_PAYABLES : []);
+  const isLive = live === true;
+  // Live with no bill-wise payable trail → aging is NA (don't fabricate).
+  // Mock keeps its hand-authored aging story.
+  const payAgingAvailable = isLive ? data?.payAgingAvailable ?? true : true;
+  const stats = computeOutstandingStats(
+    receivables,
+    payables,
+    data?.dso ?? null,
+    isLive,
+    data?.evidence,
+    payAgingAvailable,
+  );
   return { receivables, payables, isLive, dso: data?.dso ?? null, stats };
 }
