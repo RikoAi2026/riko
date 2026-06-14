@@ -29,6 +29,7 @@ import { RikoMark } from "@/components/ui/riko-mark";
 import { useRbac } from "@/lib/rbac-context";
 import { ENTRIES } from "@/lib/data";
 import { canApproveAmount, canEntryAction } from "@/lib/rbac";
+import { isTabVisible } from "@/lib/feature-flags";
 
 type NavItem = { id: string; label: string; icon: LucideIcon };
 
@@ -103,14 +104,14 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
   /* Primary rail — the short, calm, always-visible set. */
   const primaryItems = PRIMARY_IDS.map((id) =>
     navItems.find((n) => n.id === id),
-  ).filter((n): n is NavItem => !!n && canSee(n.id));
+  ).filter((n): n is NavItem => !!n && canSee(n.id) && isTabVisible(n.id));
 
   /* More — everything else, still grouped + RBAC-filtered. */
   const moreGroups = navGroups
     .map((g) =>
       g.filter(
         (n) =>
-          !(PRIMARY_IDS as readonly string[]).includes(n.id) && canSee(n.id),
+          !(PRIMARY_IDS as readonly string[]).includes(n.id) && canSee(n.id) && isTabVisible(n.id),
       ),
     )
     .filter((g) => g.length > 0);

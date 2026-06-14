@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
+import { isTabVisible } from "@/lib/feature-flags";
 import { ThemeToggle } from "../theme-toggle";
 import { LanguageToggle } from "../language-toggle";
 
@@ -57,7 +58,7 @@ interface MoreDrawerProps {
 
 export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawerProps) {
   const { canSee, roleConfig, role } = useRbac();
-  const visible = allSections.filter((s) => canSee(s.id));
+  const visible = allSections.filter((s) => canSee(s.id) && isTabVisible(s.id));
 
   const handleSelect = (id: string) => {
     onTabChange(id);

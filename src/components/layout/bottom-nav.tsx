@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
 import { ROLES } from "@/lib/rbac";
+import { isTabVisible } from "@/lib/feature-flags";
 
 const MORE_TAB_ID = "__more__";
 
@@ -88,7 +89,7 @@ interface BottomNavProps {
 
 export function BottomNav({ activeTab, onTabChange, onOpenMore }: BottomNavProps) {
   const { canSee, role } = useRbac();
-  const quickTabIds = pickBottomTabs(role, canSee);
+  const quickTabIds = pickBottomTabs(role, (id) => canSee(id) && isTabVisible(id));
 
   /* Highlight "More" only when the active tab isn't one of our 4 quick
      tabs. This way a role whose homeTab IS in the quick tabs gets the

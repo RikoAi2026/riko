@@ -33,6 +33,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { useRbac } from "@/lib/rbac-context";
+import { isTabVisible, SHOW_ROLE_SWITCHER } from "@/lib/feature-flags";
 import { useCompany } from "@/lib/company-context";
 import { useAuth } from "@/lib/auth-context";
 import { AuthScreen } from "@/components/auth/auth-screen";
@@ -77,6 +78,14 @@ export default function Home() {
     setTab(roleConfig.homeTab as TabId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
+
+  /* Client mode (RIKO_MODE=client) hides not-ready features. If any
+     navigation path (riko:navigate, a role's homeTab, a deep link) lands
+     on a hidden tab, bounce to Today so a client never reaches a gated
+     screen. No-op in dev mode — isTabVisible is always true there. */
+  useEffect(() => {
+    if (!isTabVisible(tab)) setTab("today");
+  }, [tab]);
 
   /* Listen for cross-screen navigation events (e.g. Day Book links to
      Entries, Bank Recon "Create matching entry" → Entries). Any screen
@@ -234,7 +243,7 @@ export default function Home() {
               {COMPANY.fy.replace("FY ", "FY")}
             </span>
             <CreditBadge />
-            <RoleSwitcher />
+            {SHOW_ROLE_SWITCHER && <RoleSwitcher />}
             <LanguageToggle />
             <div className="md:hidden">
               <ThemeToggle />
