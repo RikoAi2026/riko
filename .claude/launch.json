@@ -7,6 +7,13 @@
       "runtimeArgs": ["run", "dev", "--", "--port", "3100"],
       "port": 3100,
       "cwd": "C:\\Users\\Seth\\Downloads\\riko-ux-prototype"
+    },
+    {
+      "name": "riko-prod",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["start-prod.cjs"],
+      "port": 3101,
+      "cwd": "C:\\Users\\Seth\\Downloads\\riko-ux-prototype"
     }
   ]
 }

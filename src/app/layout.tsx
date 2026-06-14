@@ -4,6 +4,7 @@ import "./globals.css";
 import { I18nProvider } from "@/lib/i18n-context";
 import { RbacProvider } from "@/lib/rbac-context";
 import { CompanyProvider } from "@/lib/company-context";
+import { AuthProvider } from "@/lib/auth-context";
 
 // Riko Brand Manual v1.0 — three voices in concert.
 // Inter: primary workhorse (body + UI). Stylistic sets ss01, cv11 are
@@ -60,7 +61,9 @@ export default function RootLayout({
       <body className="min-h-full">
         <I18nProvider>
           <RbacProvider>
-            <CompanyProvider>{children}</CompanyProvider>
+            <CompanyProvider>
+              <AuthProvider>{children}</AuthProvider>
+            </CompanyProvider>
           </RbacProvider>
         </I18nProvider>
       </body>

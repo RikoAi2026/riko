@@ -21,6 +21,7 @@ import {
   Sun,
   Send,
   Upload,
+  Coins,
   MoreHorizontal,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";

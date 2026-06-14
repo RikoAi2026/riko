@@ -39,6 +39,8 @@ import BrainResultPanel from "@/components/ui/brain-result-panel";
 import { BRAIN_RESULT_EVENT, getLastBrainResult } from "@/components/ui/brain-visuals";
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
 import { useLiveMode } from "@/lib/live-data";
+import { useAuth } from "@/lib/auth-context";
+import { useCredits, CREDIT_COSTS } from "@/lib/credits";
 import {
   Send,
   ChevronRight,
@@ -5262,6 +5264,11 @@ export function ChatScreen({
   // "I didn't quite catch that" dead end, and the + menu offers a live
   // document scan. When false (Vercel), the pure mock is untouched.
   const liveMode = useLiveMode();
+  // Credit wallet, keyed to the signed-in account (old-app parity).
+  // Every AI question spends 1 AI_CHAT credit; at zero the send is
+  // blocked and the user is bounced to the Credits page to top up.
+  const { user } = useAuth();
+  const credits = useCredits(user?.id ?? null);
 
   /* Auto-scroll only when user is near the bottom already.
      If they've scrolled up to re-read something, don't hijack their position. */
@@ -5333,6 +5340,22 @@ export function ChatScreen({
   const handleSend = (raw?: string, opts?: { forceLive?: boolean }) => {
     const text = (raw ?? input).trim();
     if (!text) return;
+    // Credit gate (old-app parity) — a real AI question costs 1 AI_CHAT
+    // credit. Pure cross-tab / upload shortcuts below are free. At zero,
+    // block the send, toast, and bounce to Credits so the user tops up.
+    const NAV_ONLY = /^(open in (entries|day ?book|bank ?recon)|upload another)/i;
+    if (!NAV_ONLY.test(text)) {
+      if (!credits.hasEnough(CREDIT_COSTS.AI_CHAT)) {
+        window.dispatchEvent(
+          new CustomEvent("riko:toast", {
+            detail: { message: "You're out of credits. Top up to keep chatting with Riko." },
+          }),
+        );
+        window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "credits" }));
+        return;
+      }
+      credits.spendFeature("AI_CHAT");
+    }
     // A new question closes any export preview that was open in the canvas
     // (the export gate below re-opens it for an export request).
     setExportPreview(null);

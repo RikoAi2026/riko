@@ -34,9 +34,14 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { useRbac } from "@/lib/rbac-context";
 import { useCompany } from "@/lib/company-context";
-import { ArrowLeft } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import { AuthScreen } from "@/components/auth/auth-screen";
+import { CreditsScreen as Credits } from "@/components/screens/credits";
+import { CreditBadge } from "@/components/credits/credit-badge";
+import { ArrowLeft, LogOut } from "lucide-react";
 
 export default function Home() {
+  const { user, loading: authLoading, signOut } = useAuth();
   const [tab, setTab] = useState<TabId>("today");
   const [moreOpen, setMoreOpen] = useState(false);
   // Cross-tab chat handoff: any screen can dispatch a question into Chat.
@@ -145,6 +150,11 @@ export default function Home() {
     setTab(id as TabId);
   };
 
+  // Auth gate — no session → the login/signup screen (the old app's
+  // gate + demo bypass). All hooks above run unconditionally first.
+  if (authLoading) return <div className="min-h-[100dvh]" style={{ background: "var(--bg-primary)" }} />;
+  if (!user) return <AuthScreen />;
+
   return (
     <div className="flex app-h-screen overflow-hidden">
       <Sidebar activeTab={tab} onTabChange={(id) => setTab(id as TabId)} />
@@ -223,11 +233,29 @@ export default function Home() {
             >
               {COMPANY.fy.replace("FY ", "FY")}
             </span>
+            <CreditBadge />
             <RoleSwitcher />
             <LanguageToggle />
             <div className="md:hidden">
               <ThemeToggle />
             </div>
+            {/* Sign out — the old app's session control. Demo accounts
+                included; clears the localStorage session + wallet key. */}
+            <button
+              onClick={signOut}
+              className="flex items-center justify-center rounded-md cursor-pointer transition-colors"
+              style={{
+                width: 30,
+                height: 30,
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border)",
+                color: "var(--text-3)",
+              }}
+              title={user?.email ? `Sign out (${user.email})` : "Sign out"}
+              aria-label="Sign out"
+            >
+              <LogOut size={14} />
+            </button>
           </div>
         </header>
 
@@ -264,6 +292,7 @@ export default function Home() {
               {tab === "settings" && <Settings />}
               {tab === "templates" && <Templates />}
               {tab === "upload-templates" && <UploadTemplates />}
+              {tab === "credits" && <Credits />}
             </div>
           </div>
         )}

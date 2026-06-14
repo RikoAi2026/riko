@@ -82,6 +82,15 @@ const RPC_ALLOWLIST = new Set([
   "get_comprehensive_cash_flow",
   "get_expense_breakdown_by_ledger",
   "forecast_cash_flow",
+  // Credit system (real RDS ledger — login + credits feature). These take
+  // an explicit _user_id arg (the credit identity), so they run per-user
+  // even on the shared dev-auth gateway. use_credits is the one WRITE the
+  // credits feature performs (deduct on AI actions); the rest are reads.
+  "get_user_credit_balance",
+  "use_credits",
+  "get_referral_stats",
+  "redeem_referral_code",
+  "claim_bonus_reward",
 ]);
 
 async function proxy(
