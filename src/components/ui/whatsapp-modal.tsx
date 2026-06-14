@@ -9,12 +9,35 @@ const WA_GREEN = "#25D366";
 const WA_DARK_TEAL = "#075E54";
 const WA_BUBBLE = "#DCF8C6";
 
+/** Normalise a stored phone into a WAMe-ready digit string: strip non-digits,
+ *  prefix India's 91 onto a bare 10-digit number. "" when unknown (the
+ *  deep-link then opens WhatsApp's contact picker instead). Mirrors the
+ *  backend's normalizeWhatsAppPhone so mock and live behave identically. */
+function toWaPhone(raw?: string): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.length === 10 ? "91" + digits : digits;
+}
+
+/** Display form: 91XXXXXXXXXX -> "+91 XXXXX XXXXX". */
+function prettyWaPhone(waPhone: string): string {
+  if (waPhone.length === 12 && waPhone.startsWith("91")) {
+    const n = waPhone.slice(2);
+    return `+91 ${n.slice(0, 5)} ${n.slice(5)}`;
+  }
+  return waPhone ? `+${waPhone}` : "";
+}
+
 interface WhatsAppModalProps {
   open: boolean;
   onClose: () => void;
   partyName: string;
   amount: string;
   days: number;
+  /** Recipient phone (party's primary contact). Drives the wa.me/<phone>
+   *  deep-link; when absent the link opens WhatsApp's contact picker. */
+  phone?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -27,9 +50,10 @@ interface ModalBodyProps {
   partyName: string;
   amount: string;
   days: number;
+  phone?: string;
 }
 
-function ModalBody({ onClose, partyName, amount, days }: ModalBodyProps) {
+function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) {
   const [sent, setSent] = React.useState(false);
   const [sentTime, setSentTime] = React.useState<string>("");
 
@@ -43,8 +67,22 @@ function ModalBody({ onClose, partyName, amount, days }: ModalBodyProps) {
   }, [sent, onClose]);
 
   const template = WHATSAPP_TEMPLATES.reminder(partyName, amount, days);
+  const message = template.preview;
+  const waPhone = toWaPhone(phone);
+  // WAMe deep-link: opens WhatsApp with the message pre-filled. With a number
+  // it lands on that chat; without one, WhatsApp asks who to send to.
+  const waUrl = waPhone
+    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
 
   const handleSend = () => {
+    // Open WhatsApp Web/Desktop/app with the message pre-filled so the owner
+    // reviews and hits Send THERE. Riko never auto-sends — this matches
+    // rikoai.in, where manual WhatsApp is paste-and-send via WAMe (no BSP API,
+    // no ban risk). Honest by design: we open the draft, the human sends it.
+    if (typeof window !== "undefined") {
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+    }
     setSentTime(
       new Date().toLocaleTimeString("en-IN", {
         hour: "2-digit",
@@ -101,7 +139,7 @@ function ModalBody({ onClose, partyName, amount, days }: ModalBodyProps) {
               className="text-[11px] leading-tight truncate"
               style={{ color: "var(--text-3)" }}
             >
-              via WhatsApp Business
+              via WhatsApp · WAMe
             </p>
           </div>
         </div>
@@ -145,7 +183,7 @@ function ModalBody({ onClose, partyName, amount, days }: ModalBodyProps) {
                 className="text-[11px] mb-2 font-medium"
                 style={{ color: WA_DARK_TEAL }}
               >
-                To: +91 98765 43210
+                {waPhone ? `To: ${prettyWaPhone(waPhone)}` : "WhatsApp will ask which contact to send to"}
               </p>
 
               <div className="flex justify-end">
@@ -174,6 +212,15 @@ function ModalBody({ onClose, partyName, amount, days }: ModalBodyProps) {
                 </div>
               </div>
             </div>
+
+            {/* Honest WAMe note — Riko opens WhatsApp, the owner sends. */}
+            <p
+              className="text-[10.5px] mt-2.5 leading-relaxed"
+              style={{ color: "var(--text-4)" }}
+            >
+              Riko opens WhatsApp with this message ready — you review and hit
+              Send. Nothing is sent automatically.
+            </p>
 
             {/* Actions row ------------------------------------ */}
             <div className="flex items-center justify-end gap-2 mt-4">
@@ -212,7 +259,7 @@ function ModalBody({ onClose, partyName, amount, days }: ModalBodyProps) {
                 }}
               >
                 <Send size={13} strokeWidth={2.25} />
-                Send via WhatsApp
+                Open in WhatsApp
               </button>
             </div>
           </>
@@ -247,13 +294,13 @@ function ModalBody({ onClose, partyName, amount, days }: ModalBodyProps) {
               className="text-sm font-semibold"
               style={{ color: "var(--text-1)" }}
             >
-              Reminder sent
+              Opened in WhatsApp
             </p>
             <p
-              className="text-xs mt-0.5"
+              className="text-xs mt-0.5 text-center px-4"
               style={{ color: "var(--text-3)" }}
             >
-              Sent at {sentTime}
+              Review the message and hit Send in WhatsApp to deliver
             </p>
           </motion.div>
         )}
@@ -268,6 +315,7 @@ export function WhatsAppModal({
   partyName,
   amount,
   days,
+  phone,
 }: WhatsAppModalProps) {
   return (
     <AnimatePresence>
@@ -287,6 +335,7 @@ export function WhatsAppModal({
             partyName={partyName}
             amount={amount}
             days={days}
+            phone={phone}
           />
         </motion.div>
       )}

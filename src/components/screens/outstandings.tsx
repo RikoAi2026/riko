@@ -770,7 +770,7 @@ export default function OutstandingsScreen() {
   const [viewMode, setViewMode] = useState<ViewMode>("detailed");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
-  const [whatsappTarget, setWhatsappTarget] = useState<{ name: string; amount: string; days: number } | null>(null);
+  const [whatsappTarget, setWhatsappTarget] = useState<{ name: string; amount: string; days: number; phone?: string } | null>(null);
   const [partyDrawer, setPartyDrawer] = useState<string | null>(null);
 
   // Reminder-list state (PRD Priority 2 enhancements)
@@ -1581,7 +1581,7 @@ export default function OutstandingsScreen() {
                               }}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setWhatsappTarget({ name: r.name, amount: fmt(r.amount), days: r.days });
+                                setWhatsappTarget({ name: r.name, amount: fmt(r.amount), days: r.days, phone: getPartyContact(r.name).phone });
                               }}
                             >
                               <MessageSquareIcon size={11} />
@@ -1911,7 +1911,7 @@ export default function OutstandingsScreen() {
                             background: "var(--green)",
                           }}
                           onClick={() =>
-                            setWhatsappTarget({ name: r.name, amount: fmt(r.amount), days: r.days })
+                            setWhatsappTarget({ name: r.name, amount: fmt(r.amount), days: r.days, phone: contact.phone })
                           }
                         >
                           📲 Remind
@@ -1933,6 +1933,7 @@ export default function OutstandingsScreen() {
               partyName={whatsappTarget?.name ?? ""}
               amount={whatsappTarget?.amount ?? ""}
               days={whatsappTarget?.days ?? 0}
+              phone={whatsappTarget?.phone}
             />
 
             {/* Party 360 drawer */}
