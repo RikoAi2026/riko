@@ -25,6 +25,12 @@ const CLIENT_ID = process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID || "72v9q1qorrm7m5eu
 const COGNITO_URL = `https://cognito-idp.${REGION}.amazonaws.com/`;
 const TOKENS_KEY = "riko_auth_tokens";
 
+// Shared, always-ready demo account (pre-confirmed in Cognito, has a wallet).
+// Powers the one-click "Continue to demo" button so anyone can see the full
+// app without signing up. Not sensitive — a throwaway demo identity.
+const DEMO_EMAIL = process.env.NEXT_PUBLIC_DEMO_EMAIL || "demo@rikoai.in";
+const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD || "RikoDemo2026";
+
 export interface RikoUser {
   id: string; // Cognito sub — also the credit wallet key
   email: string;
@@ -50,6 +56,7 @@ interface AuthContextValue {
   signUp: (email: string, password: string, fullName: string, phone?: string) => Promise<AuthResult>;
   confirmSignUp: (email: string, code: string) => Promise<AuthResult>;
   resendCode: (email: string) => Promise<AuthResult>;
+  signInDemo: () => Promise<AuthResult>;
   signOut: () => void;
 }
 
@@ -298,6 +305,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // One-click demo: just a normal sign-in with the shared demo credentials.
+  const signInDemo = useCallback(() => signIn(DEMO_EMAIL, DEMO_PASSWORD), [signIn]);
+
   const signOut = useCallback(() => {
     const t = readTokens();
     if (t?.accessToken) {
@@ -309,7 +319,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signInDemo, signOut }}>
       {children}
     </AuthContext.Provider>
   );
