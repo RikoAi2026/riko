@@ -75,7 +75,7 @@ export function InventoryScreen() {
   const liveCid = useLiveCompany();
   const [searchQuery, setSearchQuery] = useState("");
   const [reconOpen, setReconOpen] = useState(false);
-  const [justReconciled, setJustReconciled] = useState<{ major: number; bulk: number } | null>(null);
+  const [justReconciled, setJustReconciled] = useState<{ minor: number; major: number; counted: number } | null>(null);
   /** Clicked item → the rikoai-style drill-in sheet (live only). */
   const [selectedItem, setSelectedItem] = useState<LiveStockItem | null>(null);
 
@@ -97,9 +97,9 @@ export function InventoryScreen() {
     );
   }, [searchQuery, items]);
 
-  const handleReconConfirm = (summary: { majorCount: number; bulkCount: number }) => {
-    setJustReconciled({ major: summary.majorCount, bulk: summary.bulkCount });
-    window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "entries" }));
+  const handleReconConfirm = (summary: { minor: number; major: number; counted: number }) => {
+    // Preview-only: surface the review outcome; nothing is posted to Tally.
+    setJustReconciled(summary);
   };
 
   return (
@@ -129,7 +129,7 @@ export function InventoryScreen() {
             onClick={() => setReconOpen(true)}
             className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
             style={{ background: "var(--green)", color: "#fff" }}
-            title="Upload physical count sheet → draft Stock Journal entries"
+            title="Download a count sheet of live book qtys → upload your physical count → review variances (read-only)"
           >
             <Upload size={12} />
             Reconcile physical stock
@@ -186,11 +186,11 @@ export function InventoryScreen() {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
-                Reconciliation complete · {justReconciled.major + justReconciled.bulk} Stock Journal
-                {justReconciled.major + justReconciled.bulk !== 1 ? "s" : ""} drafted
+                Variance reviewed · {justReconciled.major + justReconciled.minor} variance
+                {justReconciled.major + justReconciled.minor !== 1 ? "s" : ""} across {justReconciled.counted} counted SKUs
               </p>
               <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
-                Review in the Entries queue.
+                Report exported. Read-only — nothing was posted to Tally.
               </p>
             </div>
             <button
@@ -552,7 +552,6 @@ export function InventoryScreen() {
       <PhysicalStockModal
         open={reconOpen}
         onClose={() => setReconOpen(false)}
-        godownId="bhiwandi"
         onConfirm={handleReconConfirm}
       />
 
