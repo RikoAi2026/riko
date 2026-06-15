@@ -26,7 +26,8 @@ import {
 import { useRbac } from "@/lib/rbac-context";
 import { isTabVisible } from "@/lib/feature-flags";
 import { ThemeToggle } from "../theme-toggle";
-import { LanguageToggle } from "../language-toggle";
+// Language toggle hidden for now (see drawer footer). Restore with the render.
+// import { LanguageToggle } from "../language-toggle";
 
 const allSections: { id: string; label: string; icon: LucideIcon; description: string }[] = [
   { id: "today", label: "Today", icon: Sun, description: "Morning brief · what to run today" },
@@ -178,7 +179,8 @@ export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawer
                 Viewing as {roleConfig.icon} {role}
               </span>
               <div className="flex items-center gap-2">
-                <LanguageToggle />
+                {/* Language toggle hidden for now — restore when real
+                    Hindi/Hinglish coverage lands. <LanguageToggle /> */}
                 <ThemeToggle />
               </div>
             </div>

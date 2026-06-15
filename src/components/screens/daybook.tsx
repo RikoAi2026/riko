@@ -542,7 +542,19 @@ function VoucherTable({
               const showDate = v.date !== lastDate;
               lastDate = v.date;
               return (
-                <tr key={`${v.type}-${v.invoice}-${idx}`} style={{ borderTop: "1px solid var(--border)" }}>
+                <tr
+                  key={`${v.type}-${v.invoice}-${idx}`}
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("riko:ask-riko", {
+                        detail: `Break down the ${v.type} voucher ${v.invoice} with ${v.party} for ${inr(v.amount)} dated ${v.date} — what's on it (line items, GST split, ledger entries)?`,
+                      }),
+                    )
+                  }
+                  title="Ask Riko to break down this voucher"
+                  className="cursor-pointer transition-colors hover:[background-color:var(--bg-secondary)]"
+                  style={{ borderTop: "1px solid var(--border)" }}
+                >
                   <td className="px-2.5 sm:px-4 py-2 text-[11px] hidden sm:table-cell whitespace-nowrap" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
                     {v.date}
                   </td>

@@ -30,7 +30,8 @@ import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
 import { FinancingLeadModal } from "@/components/banking/financing-lead-modal";
 import { ToastHost } from "@/components/ui/toast-host";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { LanguageToggle } from "@/components/language-toggle";
+// Language toggle hidden for now (see header below). Restore with the render.
+// import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { useRbac } from "@/lib/rbac-context";
 import { isTabVisible, SHOW_ROLE_SWITCHER, DEFAULT_LANDING_TAB, IS_CLIENT_MODE } from "@/lib/feature-flags";
@@ -215,7 +216,7 @@ export default function Home() {
                     {COMPANY.shortName}
                   </h1>
                   <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                    {COMPANY.industry} · {COMPANY.fy}
+                    Tally · read-only
                   </p>
                 </div>
               }
@@ -239,17 +240,13 @@ export default function Home() {
               className="hidden lg:inline rounded-md px-2 py-0.5 text-[10px] font-semibold"
               style={{ background: "var(--bg-surface)", color: "var(--text-3)", border: "1px solid var(--border)" }}
             >
-              {COMPANY.tag}
-            </span>
-            <span
-              className="hidden lg:inline rounded-md px-2 py-0.5 text-[10px] font-semibold"
-              style={{ background: "var(--bg-surface)", color: "var(--text-3)", border: "1px solid var(--border)" }}
-            >
               {COMPANY.fy.replace("FY ", "FY")}
             </span>
             <CreditBadge />
             {SHOW_ROLE_SWITCHER && <RoleSwitcher />}
-            <LanguageToggle />
+            {/* Language toggle hidden for now — i18n only covers ~18 strings
+                in 3 components; restore when real Hindi/Hinglish coverage lands.
+                <LanguageToggle /> */}
             <div className="md:hidden">
               <ThemeToggle />
             </div>

@@ -29,7 +29,7 @@ interface MemorySection {
 const MOCK_MEMORY: MemorySection[] = [
   {
     label: "Profile",
-    items: ["D2C skincare · FY 2024-25", "Revenue, margin and runway from your books"],
+    items: ["Your books · FY 2024-25", "Revenue, margin and runway from your books"],
   },
   {
     label: "Knows your books",

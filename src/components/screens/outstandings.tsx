@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MessageCircle,
@@ -761,6 +761,16 @@ export default function OutstandingsScreen() {
   } = useOutstandingData();
   const liveCid = useLiveCompany();
   const [activeTab, setActiveTab] = useState<"receivables" | "payables">("receivables");
+  // Deep-link from other surfaces (e.g. the Dashboard Receivables / Payables
+  // tiles) into the right AR/AP tab via a riko:outstanding-tab event.
+  useEffect(() => {
+    const onTab = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      if (d === "receivables" || d === "payables") setActiveTab(d);
+    };
+    window.addEventListener("riko:outstanding-tab", onTab);
+    return () => window.removeEventListener("riko:outstanding-tab", onTab);
+  }, []);
   // Density was a Compact/Regular/Relaxed toggle in the toolbar. Removed
   // after the View toggle (Detailed/Ageing) covered the meaningful axis;
   // density was redundant chrome. Regular is locked as the default.

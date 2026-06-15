@@ -156,11 +156,66 @@ interface State {
   error: string | null;
 }
 
-const cache = new Map<number, LiveDashboard>();
-const errors = new Map<number, string>();
-const pending = new Set<number>();
+/* Cache/errors/pending are keyed by company id + selected period, so
+   switching the dashboard window fetches + caches each period separately
+   (re-selecting a window you've seen before is instant). */
+const cache = new Map<string, LiveDashboard>();
+const errors = new Map<string, string>();
+const pending = new Set<string>();
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
+
+/** A reporting window the dashboard can be scoped to. null = the default
+    trailing 12 months ending at the latest month with sales. */
+export interface DashboardPeriod { label: string; from: string; to: string }
+let selectedPeriod: DashboardPeriod | null = null;
+const keyOf = (cid: number): string => `${cid}|${selectedPeriod?.label ?? "latest12"}`;
+
+export function getDashboardPeriod(): DashboardPeriod | null {
+  return selectedPeriod;
+}
+export function setDashboardPeriod(p: DashboardPeriod | null): void {
+  selectedPeriod = p;
+  void fetchLiveDashboard(); // fetch the new window (cached if seen before)
+  notify(); // re-render readers onto the new key
+}
+
+/** Window options the picker offers, company-aware: "Latest 12 months"
+    (default) + one entry per financial year (Apr–Mar) present in the
+    books, newest first. Same month source as the fetch, so the options
+    always match the data. */
+export async function fetchDashboardPeriods(): Promise<
+  { company: { id: number; name: string }; periods: DashboardPeriod[]; defaultLabel: string } | null
+> {
+  const company = await resolveLiveCompany();
+  if (!company) return null;
+  let monthly: MonthlyRow[] = [];
+  try {
+    monthly = await rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: company.id });
+  } catch {
+    return { company, periods: [], defaultLabel: "Latest 12 months" };
+  }
+  const parsed = monthly
+    .map((m) => ({ p: parseMonthLabel(m.month_label), total: num(m.total_sales) }))
+    .filter((x): x is { p: NonNullable<ReturnType<typeof parseMonthLabel>>; total: number } => x.p !== null)
+    .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
+  const withSales = parsed.filter((x) => x.total > 0);
+  const months = withSales.length ? withSales : parsed;
+  const periods: DashboardPeriod[] = [];
+  const latest = months[months.length - 1];
+  if (latest) {
+    periods.push({ label: "Latest 12 months", from: iso(addDays(latest.p.end, -364)), to: iso(latest.p.end) });
+  }
+  const fyStarts = new Set<number>();
+  for (const x of months) {
+    const e = x.p.end;
+    fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
+  }
+  [...fyStarts]
+    .sort((a, b) => b - a)
+    .forEach((y) => periods.push({ label: `FY ${y}-${String(y + 1).slice(2)}`, from: `${y}-04-01`, to: `${y + 1}-03-31` }));
+  return { company, periods, defaultLabel: "Latest 12 months" };
+}
 
 const fmtAmt = (v: number): string =>
   `${v < 0 ? "−" : ""}${Math.abs(v) >= 100000 ? `₹${(Math.abs(v) / 100000).toFixed(1)}L` : `₹${Math.round(Math.abs(v)).toLocaleString("en-IN")}`}`;
@@ -222,10 +277,11 @@ async function fetchLiveDashboard(force = false): Promise<void> {
   const company = await resolveLiveCompany();
   if (!company) return;
   const cid = company.id;
-  if (!force && (cache.has(cid) || pending.has(cid))) return;
-  if (pending.has(cid)) return;
-  pending.add(cid);
-  errors.delete(cid);
+  const key = keyOf(cid);
+  if (!force && (cache.has(key) || pending.has(key))) return;
+  if (pending.has(key)) return;
+  pending.add(key);
+  errors.delete(key);
   try {
     const monthly = await rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: cid });
     const parsed = monthly
@@ -233,14 +289,16 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       .filter((x): x is { p: NonNullable<ReturnType<typeof parseMonthLabel>>; total: number } => x.p !== null)
       .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
     const latest = parsed.filter((x) => x.total > 0).pop();
-    if (!latest) {
-      errors.set(cid, "No sales months on the books for this company");
+    if (!latest && !selectedPeriod) {
+      errors.set(key, "No sales months on the books for this company");
       notify();
       return;
     }
-    const windowTo = iso(latest.p.end);
-    const windowFrom = iso(addDays(latest.p.end, -364));
-    const yearTo = latest.p.end.getFullYear();
+    // Default window = trailing 12 months ending at the latest month with
+    // sales; a picked period (e.g. an FY) overrides both ends.
+    const windowTo = selectedPeriod ? selectedPeriod.to : iso(latest!.p.end);
+    const windowFrom = selectedPeriod ? selectedPeriod.from : iso(addDays(latest!.p.end, -364));
+    const yearTo = new Date(windowTo).getFullYear();
     const yearFrom = new Date(windowFrom).getFullYear();
     const years = yearFrom === yearTo ? [yearTo] : [yearFrom, yearTo];
 
@@ -273,7 +331,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       .sort((a, b) => a.period_start.localeCompare(b.period_start));
 
     if (!pnl.length && !salesTotal.length) {
-      errors.set(cid, "Dashboard functions returned no rows for the anchored window");
+      errors.set(key, "Dashboard functions returned no rows for this window");
       notify();
       return;
     }
@@ -324,13 +382,13 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       topReceivable: topOf(recvSum),
       topCreditor: topOf(paySum),
     };
-    cache.set(cid, { ...base, liveProposals: buildLiveProposals(base) });
+    cache.set(key, { ...base, liveProposals: buildLiveProposals(base) });
     notify();
   } catch (e) {
-    errors.set(cid, e instanceof Error ? e.message : "Live dashboard fetch failed");
+    errors.set(key, e instanceof Error ? e.message : "Live dashboard fetch failed");
     notify();
   } finally {
-    pending.delete(cid);
+    pending.delete(key);
   }
 }
 
@@ -353,8 +411,8 @@ export function useDashboardData(): State & { isLive: boolean | null } {
     if (live) void fetchLiveDashboard();
   }, [live, cid]);
 
-  const data = live ? (cache.get(cid) ?? null) : null;
-  const error = live ? (errors.get(cid) ?? null) : null;
+  const data = live ? (cache.get(keyOf(cid)) ?? null) : null;
+  const error = live ? (errors.get(keyOf(cid)) ?? null) : null;
   const loading = live === true && !data && !error;
   return { data, loading, error, isLive: live };
 }
