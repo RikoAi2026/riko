@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
 import { ROLES } from "@/lib/rbac";
-import { isTabVisible } from "@/lib/feature-flags";
+import { isTabVisible, IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 const MORE_TAB_ID = "__more__";
 
@@ -63,7 +63,10 @@ const FALLBACK_ORDER: Record<string, string[]> = {
  *  role's fallback preference (skipping tabs they can't see). */
 function pickBottomTabs(role: string, canSee: (id: string) => boolean): string[] {
   const homeTab = ROLES[role as keyof typeof ROLES]?.homeTab ?? "dashboard";
-  const picks: string[] = canSee(homeTab) ? [homeTab] : [];
+  // Client mode (new.rikoai.in) lands on Dashboard and pins it first in the
+  // rail (Today is hidden there); dev keeps the role's homeTab first.
+  const lead = IS_CLIENT_MODE ? "dashboard" : homeTab;
+  const picks: string[] = canSee(lead) ? [lead] : [];
   const fallback = FALLBACK_ORDER[role] ?? FALLBACK_ORDER.admin;
   for (const id of fallback) {
     if (picks.length >= 4) break;

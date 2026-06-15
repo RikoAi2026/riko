@@ -29,7 +29,7 @@ import { RikoMark } from "@/components/ui/riko-mark";
 import { useRbac } from "@/lib/rbac-context";
 import { ENTRIES } from "@/lib/data";
 import { canApproveAmount, canEntryAction } from "@/lib/rbac";
-import { isTabVisible } from "@/lib/feature-flags";
+import { isTabVisible, IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 type NavItem = { id: string; label: string; icon: LucideIcon };
 
@@ -80,9 +80,15 @@ const navItems: readonly NavItem[] = navGroups.flat();
 export type TabId = (typeof navItems)[number]["id"];
 
 /* The short, always-visible primary rail. Everything else collapses
-   under "More" so the first impression is ~6 doors, not 18 — the
-   desktop mirror of the mobile bottom-nav's 4+More model. */
-const PRIMARY_IDS = ["today", "chat", "work", "entries", "outstanding", "icici"] as const;
+   under "More" so the first impression is ~5 doors, not 18 — the
+   desktop mirror of the mobile bottom-nav's 4+More model.
+
+   Client mode (new.rikoai.in) leads with Dashboard (the sign-in landing)
+   and drops the tabs hidden there (today / work / icici); dev keeps the
+   full developer rail. */
+const PRIMARY_IDS: readonly string[] = IS_CLIENT_MODE
+  ? ["dashboard", "chat", "entries", "outstanding"]
+  : ["today", "chat", "work", "entries", "outstanding", "icici"];
 
 interface SidebarProps {
   activeTab: string;

@@ -33,7 +33,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { useRbac } from "@/lib/rbac-context";
-import { isTabVisible, SHOW_ROLE_SWITCHER } from "@/lib/feature-flags";
+import { isTabVisible, SHOW_ROLE_SWITCHER, DEFAULT_LANDING_TAB, IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { useCompany } from "@/lib/company-context";
 import { useAuth } from "@/lib/auth-context";
 import { AuthScreen } from "@/components/auth/auth-screen";
@@ -43,7 +43,7 @@ import { ArrowLeft, LogOut } from "lucide-react";
 
 export default function Home() {
   const { user, loading: authLoading, signOut } = useAuth();
-  const [tab, setTab] = useState<TabId>("today");
+  const [tab, setTab] = useState<TabId>(DEFAULT_LANDING_TAB as TabId);
   const [moreOpen, setMoreOpen] = useState(false);
   // Cross-tab chat handoff: any screen can dispatch a question into Chat.
   // Example: clicking a Causal Chain node on Dashboard opens Chat with
@@ -74,17 +74,22 @@ export default function Home() {
      but lands on full CFO dashboard instead of their Sales home).
      Always-redirect makes "viewing as X" a clean point-in-time switch. */
   useEffect(() => {
+    // Dev: "viewing as X" jumps to X's homeTab. Client (new.rikoai.in):
+    // the role is locked and some homeTabs (e.g. admin → Today) are hidden,
+    // so always land on the mode's default — Dashboard — at sign-in.
+    const home = IS_CLIENT_MODE ? DEFAULT_LANDING_TAB : roleConfig.homeTab;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTab(roleConfig.homeTab as TabId);
+    setTab(home as TabId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
 
   /* Client mode (RIKO_MODE=client) hides not-ready features. If any
      navigation path (riko:navigate, a role's homeTab, a deep link) lands
-     on a hidden tab, bounce to Today so a client never reaches a gated
-     screen. No-op in dev mode — isTabVisible is always true there. */
+     on a hidden tab, bounce to the default landing (Dashboard in client)
+     so a client never reaches a gated screen. No-op in dev mode —
+     isTabVisible is always true there. */
   useEffect(() => {
-    if (!isTabVisible(tab)) setTab("today");
+    if (!isTabVisible(tab)) setTab(DEFAULT_LANDING_TAB as TabId);
   }, [tab]);
 
   /* Listen for cross-screen navigation events (e.g. Day Book links to
