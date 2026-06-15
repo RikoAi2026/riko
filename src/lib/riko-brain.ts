@@ -22,6 +22,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { rpc, num, iso, scalarOf, resolveLiveCompany } from "./founder-briefing-live";
+import { MANUAL_CHAT_TOOLS } from "./chat-tools.generated";
 
 /* ---------- public types ---------- */
 
@@ -206,7 +207,7 @@ export function fmtINR(n: number): string {
 
 /* ---------- auto-renderer: rows → markdown, deterministically ---------- */
 
-const HIDE_COLS = /(^|_)(id|tally_id|total_count|row_count|result_type|requested_|matched_|contact_number|email)($|_)/i;
+const HIDE_COLS = /(^|_)(id|tally_id|total_count|row_count|result_type|requested_|matched_|contact_number|email)($|_)|^(calculation_basis|party_match_note|party_breakdown|active_party_names|active_party_match_count)$/i;
 const CURRENCY_COL = /(value|balance|sales|purchase|amount|debit|credit|rate|total|net|profit|income|expense|outstanding|receivable|payable|cash|bank)/i;
 const COUNT_COL = /(qty|quantity|count|rank|days?_|invoice_count|record_count|months_of)/i;
 const COL_PRIORITY = (c: string): number => {
@@ -467,13 +468,103 @@ export const BRAIN_TOOLS: ToolDef[] = [
     tool: "party_sales",
     fn: "get_party_wise_sales_paginated",
     title: (a) => `Ledger sales — ${a.party ?? "party"}`,
-    description: "Sales for ONE named customer/party (lifetime window). Set party to the customer name.",
+    description: "Ledger-level revenue summary for ONE named customer/party — net amount, sales total, credit notes. NOT item or product breakdown. Use party_items for 'what did they buy / top items sold to [party]'.",
     needsParty: true,
     args: (cid, a) => ({
       p_company_id: cid, p_start_date: "2000-01-01", p_end_date: iso(new Date()),
       p_search: a.party ?? "", p_limit: 8, p_offset: 0,
     }),
     digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+  },
+  {
+    tool: "party_items",
+    fn: "get_party_wise_sold_stock_items",
+    title: (a) => `Items sold to ${a.party ?? "party"}`,
+    description: "Item/SKU/product breakdown sold to ONE named customer for a date range. Use for 'top items sold to [party]', 'what did [party] buy', 'which products did [customer] purchase', 'SKU-level or product-level sales to [party]'. Returns stock_item_name, quantity_sold, sales_value per item. NOT for ledger totals.",
+    needsParty: true,
+    // no `match`: party-scoped, so it routes via the LLM planner (which extracts
+    // the party). The pattern planner can't fill a party. See PARTY_SCOPED_ITEM_RE.
+    args: (cid, a) => ({
+      p_company_id: cid,
+      p_start_date: a.period?.from ?? "2000-01-01",
+      p_end_date: a.period?.to ?? iso(new Date()),
+      p_party_name: a.party ?? null,
+      p_limit: 20,
+    }),
+    digest: (rows, a) => {
+      const rs = asRows(rows);
+      const total = rs.reduce((s, r) => s + num(r.sales_value), 0);
+      const top = rs[0];
+      const insights: BrainInsight[] = rs.length > 0
+        ? [ins("info", "neutral",
+            `${rs.length} item${rs.length === 1 ? "" : "s"} sold${a.party ? ` to ${a.party}` : ""}${top ? `. Top: ${String(top.stock_item_name ?? "—")} at ${fmtINR(num(top.sales_value))}` : ""}.`,
+            total)]
+        : [];
+      return {
+        canonicals: total > 0 ? [cur(`Total sold${a.party ? ` to ${a.party}` : ""}`, "get_party_wise_sold_stock_items.total", total)] : [],
+        rows: rs,
+        insights,
+      };
+    },
+  },
+  {
+    tool: "party_sold_stock",
+    fn: "get_party_wise_sold_stock",
+    title: (a) => a.party ? `Items sold to ${a.party}` : "Items sold by party",
+    description: "Cross-party item sales — which products/SKUs each customer bought, one row per party + item. Use for 'items sold to each party', 'party-wise product breakdown', or 'item-wise sales across customers'. Optional p_party_name filter narrows to one party.",
+    match: /\b(party[\s-]wise\s+sold|sold\s+stock|items?\s+per\s+party|product\s+mix\s+by\s+party)\b/i,
+    args: (cid, a) => ({
+      p_company_id: cid,
+      p_start_date: a.period?.from ?? "2000-01-01",
+      p_end_date: a.period?.to ?? iso(new Date()),
+      p_party_name: a.party ?? null,
+      p_limit: 50,
+    }),
+    digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+  },
+  {
+    tool: "stock_ranking",
+    fn: "get_stock_item_ranking",
+    title: (a) => a.party ? `Top products sold to ${a.party}` : "Top products sold",
+    description: "Ranked stock items / products by sales — top or bottom N products over a period. Use for 'top 10 products sold', 'best-selling items', 'highest/lowest selling products', 'top SKUs', 'which products sold the most'. Optional party narrows to one customer ('top products sold to Amazon').",
+    match: /\b(top|bottom|best|worst|highest|lowest|most|least)[\s-]*(?:\d+\s+)?(?:selling\s+)?(products?|items?|skus?|stock\s+items?)\b|\b(products?|items?|skus?)\s+(?:sold|sales)\b/i,
+    args: (cid, a) => ({
+      p_company_id: cid,
+      p_start_date: a.period?.from ?? "2000-01-01",
+      p_end_date: a.period?.to ?? iso(new Date()),
+      p_limit: 10,
+      p_metric: "sales_value",
+      p_direction: "desc",
+      ...(a.party ? { p_party_name: a.party, p_party_breakdown: "ledger" } : {}),
+    }),
+    digest: (rows) => {
+      const rs = asRows(rows);
+      // tolerate either {stock_item_name|item_name} + {sales_value}
+      const nameOf = (r: Record<string, unknown>) =>
+        String(r.stock_item_name ?? r.item_name ?? r.name ?? "—");
+      const valOf = (r: Record<string, unknown>) => num(r.sales_value ?? r.total_sales ?? r.value);
+      const series = rs.slice(0, 8).map((r) => ({ label: nameOf(r), value: valOf(r) }));
+      const total = rs.reduce((s, r) => s + valOf(r), 0);
+      const insights: BrainInsight[] = rs.length
+        ? [ins("info", "neutral",
+            `${rs.length} product${rs.length === 1 ? "" : "s"} ranked${rs[0] ? `. Top: ${nameOf(rs[0])} at ${fmtINR(valOf(rs[0]))}` : ""}.`,
+            valOf(rs[0] ?? {}))]
+        : [];
+      const visuals: BrainVisual[] = series.some((s) => s.value > 0)
+        ? [{ kind: "bars", title: "Top products by sales value", currency: true, series }]
+        : [];
+      // project to a clean table (the RPC returns ~35 metadata columns)
+      const projected = rs.map((r) => ({
+        product: nameOf(r),
+        stock_group: r.stock_group_name ?? "—",
+        quantity_sold: num(r.quantity_sold),
+        sales_value: valOf(r),
+      }));
+      return {
+        canonicals: total > 0 ? [cur("Total (ranked products)", "get_stock_item_ranking.sum", total)] : [],
+        rows: projected, insights, visuals,
+      };
+    },
   },
   {
     tool: "receivables",
@@ -896,6 +987,72 @@ export const BRAIN_TOOLS: ToolDef[] = [
   },
 ];
 
+/* ---------- generic dynamic tools ----------
+   Every hand-authored RPC in ai_tool_definitions (is_manual_written=true,
+   is_active=true) is exposed to the planner via a GENERIC ToolDef built from
+   the generated catalog — so the chat can reach all of them, not just the
+   curated subset above. Tools whose fn already has a curated ToolDef (richer
+   args/digest/visuals) are skipped, so those keep their bespoke behaviour.
+   The generic arg builder only emits arg names that exist in the function's
+   richest overload (matching the gateway's resolveOverload), mapping the
+   planner's period/party onto whatever spelling that function uses. Unmapped
+   args fall to the SQL function's own defaults. Generic digest just renders
+   the rows as a table (renderRows), which is enough to answer; provenance is
+   harvested from the table the same way as curated tools. */
+
+const CURATED_FNS = new Set(BRAIN_TOOLS.map((t) => t.fn));
+
+// fns the generic builder can't serve correctly: they need a non-date/non-party
+// arg with no planner source AND are already covered by a curated tool.
+// get_calculated_group_ledgers_signed needs p_group + p_balance_side (its
+// receivables/payables intents are already served by the curated
+// get_receivables_from_ledger / get_payables_from_ledger).
+const GENERIC_SKIP_FNS = new Set(["get_calculated_group_ledgers_signed"]);
+
+// candidate arg-name spellings, in priority order, for each planner concept
+const START_ARGS = ["p_start_date", "start_date", "p_from_date", "p_current_start"];
+const END_ARGS = ["p_end_date", "end_date", "p_to_date", "p_current_end"];
+const ASOF_ARGS = ["p_as_of_date", "p_voucher_date"];
+const PARTY_ARGS = ["p_party_name", "p_search_term", "p_ledger_search", "p_ledger_name", "p_name", "p_search"];
+
+function genericArgs(inArgs: string[], cid: number, a: PlanArgs): Record<string, unknown> {
+  const has = new Set(inArgs);
+  const out: Record<string, unknown> = {};
+  if (has.has("p_company_id")) out.p_company_id = cid;
+  else if (has.has("company_id")) out.company_id = cid;
+
+  // date range — fill the FIRST matching start+end spelling this fn uses.
+  // extractBrainPeriod always yields a window (explicit or wide fallback).
+  const from = a.period?.from ?? "2000-01-01";
+  const to = a.period?.to ?? iso(new Date());
+  const startArg = START_ARGS.find((n) => has.has(n));
+  const endArg = END_ARGS.find((n) => has.has(n));
+  if (startArg && endArg) { out[startArg] = from; out[endArg] = to; }
+  const asOfArg = ASOF_ARGS.find((n) => has.has(n));
+  if (asOfArg) out[asOfArg] = to;
+
+  // party — only when the planner extracted one, onto this fn's spelling
+  if (a.party) {
+    const partyArg = PARTY_ARGS.find((n) => has.has(n));
+    if (partyArg) out[partyArg] = a.party;
+  }
+  if (a.voucherType && has.has("p_voucher_type")) out.p_voucher_type = a.voucherType;
+  return out;
+}
+
+for (const t of MANUAL_CHAT_TOOLS) {
+  if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
+  BRAIN_TOOLS.push({
+    tool: t.tool,
+    fn: t.fn,
+    title: (a) => (a.party ? `${t.tool.replace(/_/g, " ")} — ${a.party}` : t.tool.replace(/_/g, " ")),
+    description: t.description,
+    args: (cid, a) => genericArgs(t.inArgs, cid, a),
+    digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+  });
+  CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
+}
+
 /* ---------- planning ---------- */
 
 const CONCEPT_RE = /\b(what is|what's the rule|how (do|does|should|to)|why|explain|rule|deadline|due date|last date|section \d|act\b|gst rate|itc|input credit|tds rate|msme|45 ?day|playbook|process for|when (is|are|should|do)|penalt|interest rate|compliance|eligib)\b/i;
@@ -912,10 +1069,20 @@ interface Plan {
   planner: "pattern" | "llm" | "none";
 }
 
+/** An item/product question scoped to a NAMED party ("items sold to X",
+ *  "what did X buy"). The pattern planner can't extract the party, so these
+ *  must fall through to the LLM planner (which fills party → party_items). */
+const PARTY_SCOPED_ITEM_RE = /\b(sold|supplied|delivered|invoiced)\s+to\b|\bbought\s+by\b|\bwhat\s+did\s+.+\bbuy\b|\bwhich\s+(?:items?|products?|skus?)\s+did\b/i;
+
 function patternPlan(question: string): Plan | null {
   const period = extractBrainPeriod(question);
   const churn = CHURN_RE.test(question);
   let hits = BRAIN_TOOLS.filter((t) => t.match && t.match.test(question));
+  // Party-scoped item asks: drop the party-less product ranking so the LLM
+  // planner can route to party_items with the named party filled in.
+  if (PARTY_SCOPED_ITEM_RE.test(question)) {
+    hits = hits.filter((t) => t.tool !== "stock_ranking" && t.tool !== "party_sold_stock");
+  }
   // A churn / at-risk / who-might-leave question is answered by last-order
   // recency (customer_ltv). Make sure that tool is in play even when only
   // churn words were used (e.g. "who might churn" with no "customer" noun).
