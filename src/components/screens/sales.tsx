@@ -402,6 +402,8 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
   const [q, setQ] = useState("");
   const [serverRows, setServerRows] = useState<PartyLifetimeRow[] | null>(null);
   const [searching, setSearching] = useState(false);
+  // Default to top 12 by net; expand to every billed party on demand.
+  const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     const query = q.trim();
     if (query.length < 2) {
@@ -422,7 +424,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
   const isSearch = serverRows !== null;
   const rows = isSearch
     ? serverRows
-    : d.partyWise.slice(0, 12).map((p) => ({
+    : (showAll ? d.partyWise : d.partyWise.slice(0, 12)).map((p) => ({
         party_id: null,
         party_name: p.party_name,
         sales_amount: p.sales_amount,
@@ -441,7 +443,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {isSearch
               ? `Full-books search${fnCite(" via get_party_wise_sales_paginated")} · ${rows.length} match${rows.length === 1 ? "" : "es"} (lifetime amounts)`
-              : `${fnCite("get_party_wise_sales · ")}anchored window · top 12 by net — search to reach ANY party on the books`}
+              : `${fnCite("get_party_wise_sales · ")}anchored window · ${showAll ? `all ${d.partyWise.length}` : `top 12 of ${d.partyWise.length}`} by net — search to reach ANY party on the books`}
             {" · "}click a party to open its ledger → invoices → voucher
           </p>
         </div>
@@ -513,6 +515,15 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           ))}
         </tbody>
       </table>
+      {!isSearch && d.partyWise.length > 12 && (
+        <button
+          onClick={() => setShowAll((v) => !v)}
+          className="w-full text-[11px] font-semibold py-2.5 cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+          style={{ borderTop: "1px solid var(--border)", color: "var(--green)" }}
+        >
+          {showAll ? "Show top 12" : `Show all ${d.partyWise.length} parties`}
+        </button>
+      )}
     </div>
   );
 }

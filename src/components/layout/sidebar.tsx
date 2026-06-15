@@ -107,20 +107,31 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
       e.createdByRole !== role,
   ).length;
 
-  /* Primary rail — the short, calm, always-visible set. */
-  const primaryItems = PRIMARY_IDS.map((id) =>
-    navItems.find((n) => n.id === id),
-  ).filter((n): n is NavItem => !!n && canSee(n.id) && isTabVisible(n.id));
-
-  /* More — everything else, still grouped + RBAC-filtered. */
-  const moreGroups = navGroups
-    .map((g) =>
-      g.filter(
-        (n) =>
-          !(PRIMARY_IDS as readonly string[]).includes(n.id) && canSee(n.id) && isTabVisible(n.id),
-      ),
-    )
+  /* Every visible section, grouped + RBAC-filtered. Client mode
+     (new.rikoai.in) renders these directly — no "More" collapse. */
+  const visibleGroups = navGroups
+    .map((g) => g.filter((n) => canSee(n.id) && isTabVisible(n.id)))
     .filter((g) => g.length > 0);
+
+  /* Primary rail — the short, calm, always-visible set (dev only). */
+  const primaryItems = IS_CLIENT_MODE
+    ? []
+    : PRIMARY_IDS.map((id) => navItems.find((n) => n.id === id)).filter(
+        (n): n is NavItem => !!n && canSee(n.id) && isTabVisible(n.id),
+      );
+
+  /* More — everything else, still grouped + RBAC-filtered. Empty in
+     client mode, where every section already shows above. */
+  const moreGroups = IS_CLIENT_MODE
+    ? []
+    : navGroups
+        .map((g) =>
+          g.filter(
+            (n) =>
+              !(PRIMARY_IDS as readonly string[]).includes(n.id) && canSee(n.id) && isTabVisible(n.id),
+          ),
+        )
+        .filter((g) => g.length > 0);
   const moreIds = new Set(moreGroups.flat().map((n) => n.id));
 
   const [moreExpanded, setMoreExpanded] = useState(false);
@@ -217,12 +228,33 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
         }}
       >
         <style>{`nav::-webkit-scrollbar { display: none; }`}</style>
-        {/* Primary rail — short + calm */}
-        <div className="w-full flex flex-col items-center gap-0.5">
-          {primaryItems.map(renderItem)}
-        </div>
+        {/* Client mode (new.rikoai.in) — every section visible,
+            grouped with separators, no "More" collapse. */}
+        {IS_CLIENT_MODE &&
+          visibleGroups.map((group, gi) => (
+            <div
+              key={gi}
+              className="w-full flex flex-col items-center gap-0.5"
+            >
+              {group.map(renderItem)}
+              {gi < visibleGroups.length - 1 && (
+                <div
+                  className="my-1"
+                  style={{ width: "70%", height: 1, background: "var(--border)" }}
+                  aria-hidden
+                />
+              )}
+            </div>
+          ))}
 
-        {/* More — everything else, one tap away */}
+        {/* Primary rail — short + calm (dev) */}
+        {!IS_CLIENT_MODE && (
+          <div className="w-full flex flex-col items-center gap-0.5">
+            {primaryItems.map(renderItem)}
+          </div>
+        )}
+
+        {/* More — everything else, one tap away (dev) */}
         {moreGroups.length > 0 && (
           <>
             <div
