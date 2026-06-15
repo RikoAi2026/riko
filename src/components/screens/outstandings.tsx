@@ -54,6 +54,7 @@ import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { approvedTemplateCount } from "@/lib/templates";
 
 /* Stable "today" for the demo — keeps filters purity-safe (React 19's
@@ -127,6 +128,8 @@ const rowVariants = {
 /*  use the same dropdown shape with their own option sets.            */
 /* ------------------------------------------------------------------ */
 function RunDropdown({ partyName }: { partyName: string }) {
+  // Per-row Run dropdown is WIP for clients — dev only (hidden on new.rikoai.in).
+  if (IS_CLIENT_MODE) return null;
   return (
     <SharedRunDropdown
       entityName={partyName}

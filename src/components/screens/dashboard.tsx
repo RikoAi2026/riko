@@ -29,7 +29,7 @@ import {
 import { fL } from "@/lib/data";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { fnCite, clientSafe } from "@/lib/feature-flags";
+import { fnCite, clientSafe, IS_CLIENT_MODE } from "@/lib/feature-flags";
 import {
   useDashboardData,
   retryLiveDashboard,
@@ -317,7 +317,8 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               (f) => num2(f.expected_inflows) !== 0 || num2(f.expected_outflows) !== 0 || num2(f.cumulative_balance) !== 0,
             );
             if (!hasSignal) {
-              return (
+              // Dev-only honest empty-state; hidden from clients (WIP / names a fn).
+              return IS_CLIENT_MODE ? null : (
                 <div
                   className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
                   style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
@@ -353,18 +354,21 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             );
           })()}
 
-          {/* What still has no data source — owner phrasing, not jargon. */}
-          <div
-            className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
-            style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
-          >
-            <Info size={11} style={{ flexShrink: 0, marginTop: 1 }} />
-            Not shown because no function in the migrated library computes them yet: health score,
-            alert thresholds, channel-wise revenue, liquidity ratios (needs a balance-sheet
-            function) and the cash conversion cycle. Riko shows real figures or nothing —
-            these return as the backend adds the functions (calculate_financial_kpis is
-            broken at source and flagged).
-          </div>
+          {/* What still has no data source — owner phrasing, not jargon.
+              Dev-only: internal gap note (and names a fn), hidden from clients. */}
+          {!IS_CLIENT_MODE && (
+            <div
+              className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
+              style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
+            >
+              <Info size={11} style={{ flexShrink: 0, marginTop: 1 }} />
+              Not shown because no function in the migrated library computes them yet: health score,
+              alert thresholds, channel-wise revenue, liquidity ratios (needs a balance-sheet
+              function) and the cash conversion cycle. Riko shows real figures or nothing —
+              these return as the backend adds the functions (calculate_financial_kpis is
+              broken at source and flagged).
+            </div>
+          )}
         </>
       )}
     </motion.div>
