@@ -36,14 +36,15 @@ export const IS_CLIENT_MODE = RIKO_MODE === "client";
    this is the single knob for what clients can and can't see.
 
    Shown to clients by default (polished / live-wired / core story):
-     dashboard · chat · entries · outstanding · inventory · daybook
-     · sales · settings   (today/work/gst/reports hidden — not ready yet)
+     dashboard · chat · outstanding · inventory · daybook · sales · settings
+     (today/work/gst/reports/entries hidden — not ready yet)
    ───────────────────────────────────────────────────────────────── */
 export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "today",            // morning-brief surface — not complete yet (client lands on Dashboard)
   "work",             // Procedures / Jobs / Skills hub — not complete yet
   "gst",              // GST agent — not complete yet
   "reports",          // MIS / report templates — not complete yet
+  "entries",          // voucher entry + maker-checker queue — WIP, kept on dev only
   "upload-templates", // "Imports" — OCR/batch-import pipeline still WIP (live OCR is debug-only)
   "icici",            // "ICICI Desk" — bank-partner-specific demo scenario, not general-client
   "tds",              // mock-heavy compliance — not live-wired yet
