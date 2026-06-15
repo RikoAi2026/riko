@@ -122,6 +122,10 @@ interface Props {
    *  turns them into "here's what I assumed" lines). */
   onConfirm: (answers: Record<string, string | string[]>) => void;
   onCancel?: () => void;
+  /** Counterparty named in the launching command — overrides the
+   *  procedure's static "party" slot so the clicked/typed party shows
+   *  instead of the hardcoded default. */
+  partyOverride?: string;
   /** Render inline (inside the chat launch card) instead of as a modal. */
   inline?: boolean;
   /** Content shown on the summary step (deliverables, template pick,
@@ -192,6 +196,7 @@ export function ProcedureIntakeWizard({
   open = false,
   onConfirm,
   onCancel,
+  partyOverride,
   inline = false,
   summaryExtras,
 }: Props) {
@@ -228,27 +233,28 @@ export function ProcedureIntakeWizard({
     };
   }, [isLiveGst, procedure?.slug]);
 
-  const questions: WizardQ[] = isLiveGst
-    ? baseQuestions.map((q) => {
-        if (q.kind !== "confirm") return q;
-        if (q.key === "company") {
-          return {
-            ...q,
-            value: liveCompany
-              ? liveCompany.name
-              : liveResolved
-              ? q.value // live mode off → keep the mock company
-              : "Resolving from your live books…",
-          };
-        }
-        if (q.key === "gstin") {
-          // The live RDS extract doesn't carry the company GSTIN — show an
-          // honest NA rather than a fabricated one once live mode is confirmed.
-          return liveCompany ? { ...q, value: "— not in the live extract" } : q;
-        }
-        return q;
-      })
-    : baseQuestions;
+  const questions: WizardQ[] = baseQuestions.map((q) => {
+    if (q.kind !== "confirm") return q;
+    // Party named in the launching command beats the slot's static default
+    // (so "draft a call script for Buy More" shows Buy More, not the mock).
+    if (q.key === "party" && partyOverride) return { ...q, value: partyOverride };
+    if (isLiveGst && q.key === "company") {
+      return {
+        ...q,
+        value: liveCompany
+          ? liveCompany.name
+          : liveResolved
+          ? q.value // live mode off → keep the mock company
+          : "Resolving from your live books…",
+      };
+    }
+    if (isLiveGst && q.key === "gstin") {
+      // The live RDS extract doesn't carry the company GSTIN — show an
+      // honest NA rather than a fabricated one once live mode is confirmed.
+      return liveCompany ? { ...q, value: "— not in the live extract" } : q;
+    }
+    return q;
+  });
   const total = questions.length;
 
   const isSummary = step >= total;

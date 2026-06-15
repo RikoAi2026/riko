@@ -62,6 +62,10 @@ export interface ChatProcedureSpec {
   slug: string;
   period: string;
   company: string;
+  /** Counterparty named in the launching command ("...for Buy More") —
+   *  overrides the procedure's static party slot in the intake wizard so
+   *  the clicked/typed party flows through instead of a hardcoded default. */
+  party?: string;
 }
 
 interface ChatProcedureLaunchProps {
@@ -145,6 +149,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
               key="confirm"
               inline
               procedure={procedure}
+              partyOverride={spec.party}
               onConfirm={start}
               summaryExtras={
                 <ConfirmSummaryExtras

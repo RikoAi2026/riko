@@ -328,6 +328,10 @@ export interface ChatProcedureSpec {
   slug: string;
   period: string;
   company: string;
+  /** Counterparty named in the launching command ("...for Buy More") —
+   *  overrides the procedure's static party slot in the intake wizard so
+   *  the clicked/typed party flows through instead of a hardcoded default. */
+  party?: string;
 }
 
 /* ─── Module-level shared store of chat-spawned jobs ────────────
