@@ -55,6 +55,24 @@ import {
   liveRunwaySummary,
   type CashRunwayLive,
 } from "./cash-runway-live";
+import {
+  fetchLiveGstr1,
+  registerLiveGstr1,
+  liveGstr1Assumptions,
+  liveGstr1KeyResults,
+  liveGstr1Summary,
+  getGstr1PickedPeriod,
+  type LiveGstr1,
+} from "./gstr1-live";
+import {
+  fetchLiveGstr2b,
+  registerLiveGstr2b,
+  liveGstr2bAssumptions,
+  liveGstr2bKeyResults,
+  liveGstr2bSummary,
+  getGstr2bPickedPeriod,
+  type LiveGstr2b,
+} from "./gstr2b-live";
 
 /* ─── Live data hook-in (Daily Founder Briefing + Monthly MIS) ───
    When live mode is configured (EC2), these runs fetch REAL figures
@@ -67,7 +85,9 @@ import {
 type LiveRun =
   | { kind: "briefing"; data: LiveBriefing }
   | { kind: "mis"; data: LiveMis }
-  | { kind: "runway"; data: CashRunwayLive };
+  | { kind: "runway"; data: CashRunwayLive }
+  | { kind: "gstr1"; data: LiveGstr1 }
+  | { kind: "gstr2b"; data: LiveGstr2b };
 
 /** Turn the cash-runway intake choices into the lever overrides the
  *  computation accepts. Absent answers fall back to the defaults inside
@@ -197,11 +217,24 @@ function startLiveRunFetch(
       .then((d): LiveRun | null => (d ? { kind: "runway", data: d } : null))
       .catch(() => null);
   }
+  if (slug === "gstr-1-outward-prep") {
+    // Month comes from the confirm-card picker (module-level store); null
+    // falls back to the company's latest month with sales.
+    return fetchLiveGstr1(getGstr1PickedPeriod())
+      .then((d): LiveRun | null => (d ? { kind: "gstr1", data: d } : null))
+      .catch(() => null);
+  }
+  if (slug === "gstr-2b-recon") {
+    // Books/ITC side from the purchase register; the portal-2B match stays NA.
+    return fetchLiveGstr2b(getGstr2bPickedPeriod())
+      .then((d): LiveRun | null => (d ? { kind: "gstr2b", data: d } : null))
+      .catch(() => null);
+  }
   return null;
 }
 
 /** Skills that render live data ONLY — no simulated fallback exists. */
-const LIVE_ONLY_SLUGS = new Set(["daily-founder-briefing", "monthly-mis", "cash-runway-scenarios"]);
+const LIVE_ONLY_SLUGS = new Set(["daily-founder-briefing", "monthly-mis", "cash-runway-scenarios", "gstr-1-outward-prep", "gstr-2b-recon"]);
 
 const safeName = (s: string) => s.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "");
 
@@ -250,6 +283,32 @@ function applyLiveRun(job: Job, run: LiveRun | null): Job {
       summary_paragraph: liveRunwaySummary(run.data),
       key_results: liveRunwayKeyResults(run.data),
       assumptions: liveRunwayAssumptions(run.data),
+    };
+  }
+  if (run.kind === "gstr1") {
+    registerLiveGstr1(job.id, run.data);
+    return {
+      ...job,
+      client_name: run.data.companyName,
+      // The picked month becomes the job's period — the card, board and
+      // filenames all show the real reporting month, not the static default.
+      period: run.data.periodLabel,
+      deliverables: liveFilenames(job, run.data.companyName, run.data.periodLabel),
+      summary_paragraph: liveGstr1Summary(run.data),
+      key_results: liveGstr1KeyResults(run.data),
+      assumptions: liveGstr1Assumptions(run.data),
+    };
+  }
+  if (run.kind === "gstr2b") {
+    registerLiveGstr2b(job.id, run.data);
+    return {
+      ...job,
+      client_name: run.data.companyName,
+      period: run.data.periodLabel,
+      deliverables: liveFilenames(job, run.data.companyName, run.data.periodLabel),
+      summary_paragraph: liveGstr2bSummary(run.data),
+      key_results: liveGstr2bKeyResults(run.data),
+      assumptions: liveGstr2bAssumptions(run.data),
     };
   }
   registerLiveMis(job.id, run.data);
