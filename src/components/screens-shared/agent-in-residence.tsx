@@ -22,6 +22,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState } from "react";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import {
   ArrowRight,
   ChevronDown,
@@ -139,6 +140,11 @@ interface AgentInResidenceProps {
 }
 
 export function AgentInResidence({ config }: AgentInResidenceProps) {
+  // Hidden on the client build (new.rikoai.in): the agent strips
+  // (proposals + procedure quick-launch) are still WIP. Kept on the dev
+  // box, where we iterate, then release. IS_CLIENT_MODE is a build-time
+  // constant, so this early return is stable across renders.
+  if (IS_CLIENT_MODE) return null;
   const {
     header,
     bodySlot,
