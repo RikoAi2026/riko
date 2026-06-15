@@ -33,7 +33,7 @@ import {
 } from "@/lib/inventory-live";
 import { useLiveCompany } from "@/lib/live-data";
 import { ItemDetailSheet } from "@/components/ui/item-detail-sheet";
-import { fnCite, clientSafe } from "@/lib/feature-flags";
+import { fnCite, clientSafe, IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 const INVENTORY_AGENT_CONFIG: AgentInResidenceConfig = {
   header: {
@@ -125,15 +125,18 @@ export function InventoryScreen() {
                 : "Live stock from the migrated books"}
             </p>
           </div>
-          <button
-            onClick={() => setReconOpen(true)}
-            className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
-            style={{ background: "var(--green)", color: "#fff" }}
-            title="Download a count sheet of live book qtys → upload your physical count → review variances (read-only)"
-          >
-            <Upload size={12} />
-            Reconcile physical stock
-          </button>
+          {/* Reconcile is WIP for clients — dev only (hidden on new.rikoai.in). */}
+          {!IS_CLIENT_MODE && (
+            <button
+              onClick={() => setReconOpen(true)}
+              className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+              style={{ background: "var(--green)", color: "#fff" }}
+              title="Download a count sheet of live book qtys → upload your physical count → review variances (read-only)"
+            >
+              <Upload size={12} />
+              Reconcile physical stock
+            </button>
+          )}
         </div>
 
         <AgentInResidence config={INVENTORY_AGENT_CONFIG} />
@@ -207,20 +210,24 @@ export function InventoryScreen() {
         {data && (
           <>
             {/* Catalog gap, stated honestly: no function exposes
-                stock_item_batch_allocations → no godown/batch split. */}
-            <div
-              className="mb-4 rounded-lg px-3 py-2 flex items-center gap-2 text-[10.5px]"
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px dashed var(--border)",
-                color: "var(--text-4)",
-              }}
-            >
-              <Info size={11} />
-              Godown / batch split is not available — the curated function library has no
-              batch-allocations function. Flagged as a backend gap (needs a
-              get_stock_godown_split RPC).
-            </div>
+                stock_item_batch_allocations → no godown/batch split.
+                Dev-only — this is an internal backend-gap note (and names an
+                RPC), so it's hidden from clients (new.rikoai.in). */}
+            {!IS_CLIENT_MODE && (
+              <div
+                className="mb-4 rounded-lg px-3 py-2 flex items-center gap-2 text-[10.5px]"
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px dashed var(--border)",
+                  color: "var(--text-4)",
+                }}
+              >
+                <Info size={11} />
+                Godown / batch split is not available — the curated function library has no
+                batch-allocations function. Flagged as a backend gap (needs a
+                get_stock_godown_split RPC).
+              </div>
+            )}
 
             {/* Summary cards.
                 Total SKUs   → get_stock_items_paginated.total_count
