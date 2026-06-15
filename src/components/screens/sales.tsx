@@ -17,6 +17,7 @@ import {
   RefreshCw,
   ArrowRight,
   Search,
+  CalendarClock,
 } from "lucide-react";
 import { fL, formatINR } from "@/lib/data";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -24,8 +25,12 @@ import {
   useSalesData,
   retryLiveSales,
   searchPartiesLifetime,
+  fetchSalesPeriods,
+  setSalesPeriod,
+  getSalesPeriod,
   type LiveSales,
   type PartyLifetimeRow,
+  type SalesPeriod,
 } from "@/lib/sales-live";
 import { useLiveCompany, useRpc, type LiveCompanyRow } from "@/lib/live-data";
 import { PartySalesDrawer } from "@/components/ui/party-sales-drawer";
@@ -39,6 +44,53 @@ const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 /** Compact lakh/crore for chart labels. */
 const lakh = (v: number) =>
   v >= 10000000 ? `₹${(v / 10000000).toFixed(2)}Cr` : v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : inr(v);
+
+/* Reporting-window picker — re-scopes every windowed Sales fn to the
+   chosen FY (or the default trailing 12 months). Mirrors the Dashboard
+   period picker; renders nothing until the company's windows load. */
+function SalesPeriodPicker() {
+  const [periods, setPeriods] = useState<SalesPeriod[] | null>(null);
+  const [selected, setSelected] = useState<string>(getSalesPeriod()?.label ?? "Latest 12 months");
+  useEffect(() => {
+    let alive = true;
+    fetchSalesPeriods()
+      .then((r) => {
+        if (alive) setPeriods(r?.periods ?? []);
+      })
+      .catch(() => {
+        if (alive) setPeriods([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!periods || periods.length === 0) return null;
+  return (
+    <div className="flex items-center gap-1.5 flex-shrink-0">
+      <CalendarClock size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+      <select
+        value={selected}
+        onChange={(e) => {
+          const label = e.target.value;
+          setSelected(label);
+          const p = periods.find((x) => x.label === label);
+          // "Latest 12 months" is the default window → clear the override.
+          setSalesPeriod(p && p.label !== "Latest 12 months" ? p : null);
+        }}
+        className="text-[11px] px-2 py-1 rounded-md cursor-pointer outline-none"
+        style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+        aria-label="Sales reporting window"
+        title="Re-scope sales, customers, products and the charts to this window"
+      >
+        {periods.map((p) => (
+          <option key={p.label} value={p.label}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 export function SalesScreen() {
   const [activeTab, setActiveTab] = useState<Tab>("Overview");
@@ -58,10 +110,13 @@ export function SalesScreen() {
       transition={{ duration: 0.4 }}
       className="px-4 py-4 max-w-6xl w-full"
     >
-      <h2 className="text-lg font-bold mb-1" style={{ color: "var(--text-1)" }}>
-        Sales
-      </h2>
-      {/* Window: anchored to the latest month with sales (frozen books). */}
+      <div className="flex items-start justify-between gap-3 mb-1">
+        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>
+          Sales
+        </h2>
+        <SalesPeriodPicker />
+      </div>
+      {/* Window: the picked period, or anchored to the latest month with sales. */}
       <p className="text-[11px] mb-4" style={{ color: "var(--text-4)" }}>
         {data
           ? `Window ${data.windowFrom} → ${data.windowTo} · prior-year ghost ${data.prevFrom.slice(0, 7)} → ${data.prevTo.slice(0, 7)}`

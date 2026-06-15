@@ -245,23 +245,80 @@ interface State {
   error: string | null;
 }
 
-const cache = new Map<number, LiveSales>();
-const errors = new Map<number, string>();
-const pending = new Set<number>();
+/* Cache keyed by company + selected window, so switching periods keeps
+   each window's result hot. Mirrors dashboard-live's keyOf. */
+const cache = new Map<string, LiveSales>();
+const errors = new Map<string, string>();
+const pending = new Set<string>();
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
+
+/** A reporting window the Sales screen can be scoped to. null = the
+    default trailing 12 months ending at the latest month with sales. */
+export interface SalesPeriod { label: string; from: string; to: string }
+let selectedPeriod: SalesPeriod | null = null;
+const keyOf = (cid: number): string => `${cid}|${selectedPeriod?.label ?? "latest12"}`;
+
+export function getSalesPeriod(): SalesPeriod | null {
+  return selectedPeriod;
+}
+export function setSalesPeriod(p: SalesPeriod | null): void {
+  selectedPeriod = p;
+  void fetchLiveSales(); // fetch the new window (cached if seen before)
+  notify(); // re-render readers onto the new key
+}
+
+/** Window options the picker offers, company-aware: "Latest 12 months"
+    (default) + one entry per financial year (Apr–Mar) present in the
+    books, newest first. Same month source as the fetch, so options
+    always match the data. */
+export async function fetchSalesPeriods(): Promise<
+  { company: { id: number; name: string }; periods: SalesPeriod[]; defaultLabel: string } | null
+> {
+  const company = await resolveLiveCompany();
+  if (!company) return null;
+  let monthly: MonthlyRow[] = [];
+  try {
+    monthly = await rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: company.id });
+  } catch {
+    return { company, periods: [], defaultLabel: "Latest 12 months" };
+  }
+  const parsed = monthly
+    .map((m) => ({ p: parseMonthLabel(m.month_label), total: num(m.total_sales) }))
+    .filter((x): x is { p: NonNullable<ReturnType<typeof parseMonthLabel>>; total: number } => x.p !== null)
+    .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
+  const withSales = parsed.filter((x) => x.total > 0);
+  const months = withSales.length ? withSales : parsed;
+  const periods: SalesPeriod[] = [];
+  const latest = months[months.length - 1];
+  if (latest) {
+    periods.push({ label: "Latest 12 months", from: iso(addDays(latest.p.end, -364)), to: iso(latest.p.end) });
+  }
+  const fyStarts = new Set<number>();
+  for (const x of months) {
+    const e = x.p.end;
+    fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
+  }
+  [...fyStarts]
+    .sort((a, b) => b - a)
+    .forEach((y) => periods.push({ label: `FY ${y}-${String(y + 1).slice(2)}`, from: `${y}-04-01`, to: `${y + 1}-03-31` }));
+  return { company, periods, defaultLabel: "Latest 12 months" };
+}
 
 async function fetchLiveSales(force = false): Promise<void> {
   const company = await resolveLiveCompany();
   if (!company) return;
   const cid = company.id;
-  if (!force && (cache.has(cid) || pending.has(cid))) return;
-  if (pending.has(cid)) return;
-  pending.add(cid);
-  errors.delete(cid);
+  const key = keyOf(cid);
+  if (!force && (cache.has(key) || pending.has(key))) return;
+  if (pending.has(key)) return;
+  pending.add(key);
+  errors.delete(key);
   try {
     /* Anchor the FY window to the latest month WITH sales (frozen
-       snapshot — never "today"). Prior window = same span, -1 year. */
+       snapshot — never "today"). Prior window = same span, -1 year.
+       When a period is picked, use its from/to and shift the prior
+       window back exactly one year. */
     const monthlyAll = await rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: cid });
     const parsed = monthlyAll
       .map((m) => ({ p: parseMonthLabel(m.month_label), total: num(m.total_sales) }))
@@ -269,14 +326,14 @@ async function fetchLiveSales(force = false): Promise<void> {
       .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
     const latest = parsed.filter((x) => x.total > 0).pop();
     if (!latest) {
-      errors.set(cid, "No sales months on the books for this company");
+      errors.set(key, "No sales months on the books for this company");
       notify();
       return;
     }
-    const windowTo = iso(latest.p.end);
-    const windowFrom = iso(addDays(latest.p.end, -364));
-    const prevTo = iso(addDays(latest.p.end, -365));
-    const prevFrom = iso(addDays(latest.p.end, -729));
+    const windowTo = selectedPeriod ? selectedPeriod.to : iso(latest.p.end);
+    const windowFrom = selectedPeriod ? selectedPeriod.from : iso(addDays(latest.p.end, -364));
+    const prevTo = selectedPeriod ? iso(addDays(new Date(selectedPeriod.to), -365)) : iso(addDays(latest.p.end, -365));
+    const prevFrom = selectedPeriod ? iso(addDays(new Date(selectedPeriod.from), -365)) : iso(addDays(latest.p.end, -729));
 
     /* Yearly growth series — calendar-year Σ of the SAME fn rows used
        for anchoring (get_monthly_sales_data). Growth % is Δ vs the
@@ -332,7 +389,7 @@ async function fetchLiveSales(force = false): Promise<void> {
       ]);
 
     if (!monthly.length && !partyWise.length) {
-      errors.set(cid, "Sales functions returned no rows for the anchored window");
+      errors.set(key, "Sales functions returned no rows for this window");
       notify();
       return;
     }
@@ -343,7 +400,7 @@ async function fetchLiveSales(force = false): Promise<void> {
     const fnCredit = raw !== null && raw !== 0 ? raw : null;
     const sumCredit = partyWise.reduce((s, p) => s + num(p.credit_note_amount), 0);
 
-    cache.set(cid, {
+    cache.set(key, {
       windowFrom,
       windowTo,
       prevFrom,
@@ -369,10 +426,10 @@ async function fetchLiveSales(force = false): Promise<void> {
     });
     notify();
   } catch (e) {
-    errors.set(cid, e instanceof Error ? e.message : "Live sales fetch failed");
+    errors.set(key, e instanceof Error ? e.message : "Live sales fetch failed");
     notify();
   } finally {
-    pending.delete(cid);
+    pending.delete(key);
   }
 }
 
@@ -474,8 +531,8 @@ export function useSalesData(): State & { isLive: boolean | null } {
     if (live) void fetchLiveSales();
   }, [live, cid]);
 
-  const data = live ? (cache.get(cid) ?? null) : null;
-  const error = live ? (errors.get(cid) ?? null) : null;
+  const data = live ? (cache.get(keyOf(cid)) ?? null) : null;
+  const error = live ? (errors.get(keyOf(cid)) ?? null) : null;
   const loading = live === true && !data && !error;
   return { data, loading, error, isLive: live };
 }
