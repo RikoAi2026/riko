@@ -34,7 +34,7 @@ import { useInventoryData } from "./inventory-live";
 import { useCompany } from "./company-context";
 import { useAuth } from "./auth-context";
 import { formatINR, type LiveStripProposal } from "./data";
-import { fnCite } from "./feature-flags";
+import { fnCite, IS_CLIENT_MODE } from "./feature-flags";
 
 /* ---------- types ---------- */
 
@@ -94,6 +94,12 @@ export interface DashboardWow {
   leadId: string | null;
   shouldShowReveal: boolean;
   markRevealSeen: () => void;
+  /** First-login welcome gate (client mode only). The whole wow layer
+   *  (hero + ticker + "Riko noticed") holds behind this until the founder
+   *  taps "Get started", which marks onboarding done and lets the reveal
+   *  fire. Always false in dev mode (the playground shows everything). */
+  shouldShowWelcome: boolean;
+  markOnboarded: () => void;
 }
 
 /* ---------- small utils ---------- */
@@ -114,6 +120,7 @@ const cite = (fn: string) => fnCite(` · ${fn}`);
 /* ---------- localStorage: reveal-seen + per-login rotation ---------- */
 
 const REVEAL_KEY = (id: string) => `riko_dash_reveal_seen_v1_${id}`;
+const ONBOARDED_KEY = (id: string) => `riko_dash_onboarded_v1_${id}`;
 const LOGIN_COUNT_KEY = "riko_dash_login_count";
 const SESSION_SENTINEL = "riko_dash_session";
 
@@ -432,10 +439,16 @@ export function useDashboardWow(): DashboardWow {
 
   const [loginCount, setLoginCount] = useState(0);
   const [revealSeen, setRevealSeen] = useState(true); // default-suppressed until confirmed (no flash)
+  const [onboarded, setOnboarded] = useState(true); // default-suppressed until confirmed (no welcome flash)
   const identity = user?.id || user?.email || "anon";
 
   useEffect(() => {
     setLoginCount(readLoginCountAndBump());
+    try {
+      setOnboarded(localStorage.getItem(ONBOARDED_KEY(identity)) === "1");
+    } catch {
+      setOnboarded(false);
+    }
     try {
       setRevealSeen(localStorage.getItem(REVEAL_KEY(identity)) === "1");
     } catch {
@@ -450,6 +463,15 @@ export function useDashboardWow(): DashboardWow {
       /* ignore (private mode → at worst one replay) */
     }
     setRevealSeen(true);
+  };
+
+  const markOnboarded = () => {
+    try {
+      localStorage.setItem(ONBOARDED_KEY(identity), "1");
+    } catch {
+      /* ignore (private mode → welcome may replay next session) */
+    }
+    setOnboarded(true);
   };
 
   const d = dash.data;
@@ -512,7 +534,14 @@ export function useDashboardWow(): DashboardWow {
     ticker = [...merged.slice(lead), ...merged.slice(0, lead)];
   }
 
-  const shouldShowReveal = isLive === true && reveal != null && !revealSeen;
+  // Dev mode has no welcome gate, so it's always "onboarded". On the client
+  // box the whole wow layer (and the reveal) waits for the welcome's
+  // "Get started", so a first-time prospect isn't dropped straight into a
+  // wall of (demo) numbers.
+  const onboardedEffective = !IS_CLIENT_MODE || onboarded;
+  const shouldShowWelcome = IS_CLIENT_MODE && !onboarded;
+  const shouldShowReveal =
+    isLive === true && reveal != null && !revealSeen && onboardedEffective;
 
   return {
     loading,
@@ -523,5 +552,7 @@ export function useDashboardWow(): DashboardWow {
     leadId: ticker[0]?.id ?? null,
     shouldShowReveal,
     markRevealSeen,
+    shouldShowWelcome,
+    markOnboarded,
   };
 }

@@ -33,6 +33,7 @@ import { HeroBand } from "@/components/dashboard/hero-band";
 import { InsightTicker } from "@/components/dashboard/insight-ticker";
 import { InsightStrip } from "@/components/dashboard/insight-strip";
 import { FirstRunReveal } from "@/components/dashboard/first-run-reveal";
+import { OnboardingWelcome } from "@/components/dashboard/onboarding-welcome";
 import {
   useDashboardData,
   retryLiveDashboard,
@@ -146,12 +147,19 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           (replaces the client-hidden AgentInResidence proposals; same
           live figures, every number derived from this page). Mock mode
           (Vercel) keeps the sample AGENT_PROPOSALS feed. */}
-      <HeroBand hero={wow.hero} loading={wow.loading} />
-      <InsightTicker items={wow.ticker} loading={wow.loading} />
-      {data && data.liveProposals.length > 0 ? (
-        <InsightStrip proposals={data.liveProposals} max={3} />
-      ) : (
-        isLive === false && <AgentProposalsSection />
+      {/* Held behind the first-login welcome on the client box (so a brand-new
+          prospect gets the warm intro before the numbers); mounts fresh — and
+          the reveal fires — once they tap "Get started". Always shown in dev. */}
+      {!wow.shouldShowWelcome && (
+        <>
+          <HeroBand hero={wow.hero} loading={wow.loading} />
+          <InsightTicker items={wow.ticker} loading={wow.loading} />
+          {data && data.liveProposals.length > 0 ? (
+            <InsightStrip proposals={data.liveProposals} max={3} />
+          ) : (
+            isLive === false && <AgentProposalsSection />
+          )}
+        </>
       )}
 
       {isLive === false && (
@@ -371,6 +379,11 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
       )}
       </motion.div>
       <FirstRunReveal reveal={wow.reveal} open={wow.shouldShowReveal} onClose={wow.markRevealSeen} />
+      <OnboardingWelcome
+        open={wow.shouldShowWelcome}
+        companyName={wow.hero?.companyName ?? wow.reveal?.companyName}
+        onGetStarted={wow.markOnboarded}
+      />
     </>
   );
 }
