@@ -212,3 +212,22 @@ select:focus-visible {
   0%, 100% { transform: scale(1); opacity: 0.3; }
   50% { transform: scale(1.7); opacity: 0; }
 }
+
+/* Loading skeleton — used by the Dashboard wow layer (HeroBand / ticker). */
+.riko-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-secondary) 25%,
+    color-mix(in srgb, var(--text-4) 12%, var(--bg-secondary)) 37%,
+    var(--bg-secondary) 63%
+  );
+  background-size: 400% 100%;
+  animation: riko-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes riko-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .riko-skeleton { animation: none; }
+}

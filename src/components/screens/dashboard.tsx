@@ -19,7 +19,6 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
-  BarChart3,
   Info,
   RefreshCw,
   ArrowRight,
@@ -28,8 +27,12 @@ import {
 } from "lucide-react";
 import { fL } from "@/lib/data";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
-import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { fnCite, clientSafe, IS_CLIENT_MODE } from "@/lib/feature-flags";
+import { useDashboardWow } from "@/lib/dashboard-wow";
+import { HeroBand } from "@/components/dashboard/hero-band";
+import { InsightTicker } from "@/components/dashboard/insight-ticker";
+import { InsightStrip } from "@/components/dashboard/insight-strip";
+import { FirstRunReveal } from "@/components/dashboard/first-run-reveal";
 import {
   useDashboardData,
   retryLiveDashboard,
@@ -101,6 +104,9 @@ function DashboardPeriodPicker() {
 export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}) {
   void onAskRiko;
   const { data, loading, error, isLive } = useDashboardData();
+  // First-impression layer: hero vitals, rotating insight ticker, the
+  // one-time reveal — all composed from the live figures below.
+  const wow = useDashboardWow();
 
   // KPI drill-down: receivables/payables/revenue jump to their deep screen;
   // the P&L / cash metrics scroll to the breakdown chart already on this page.
@@ -115,7 +121,8 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
-    <motion.div
+    <>
+      <motion.div
       initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.05 }}
@@ -134,24 +141,15 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           : "Live financials from the migrated books"}
       </p>
 
-      {/* Agent strip on TOP — same placement as every other screen.
-          Live mode derives proposals from the figures below
-          (buildLiveProposals in dashboard-live, every number cited);
-          mock mode keeps the sample AGENT_PROPOSALS feed. */}
+      {/* Wow layer — at-a-glance hero vitals, a per-login rotating
+          insight ticker, and the client-safe "Riko noticed" strip
+          (replaces the client-hidden AgentInResidence proposals; same
+          live figures, every number derived from this page). Mock mode
+          (Vercel) keeps the sample AGENT_PROPOSALS feed. */}
+      <HeroBand hero={wow.hero} loading={wow.loading} />
+      <InsightTicker items={wow.ticker} loading={wow.loading} />
       {data && data.liveProposals.length > 0 ? (
-        <AgentInResidence
-          config={{
-            header: {
-              title: "Riko proposed — from the books",
-              subtitle: `${data.liveProposals.length} suggestions derived from the live figures on this page · every number names its function`,
-              icon: BarChart3,
-            },
-            proposalIds: [],
-            liveProposals: data.liveProposals,
-            procedureSlugs: ["cash-runway-scenarios", "monthly-mis"],
-            maxProposals: 4,
-          }}
-        />
+        <InsightStrip proposals={data.liveProposals} max={3} />
       ) : (
         isLive === false && <AgentProposalsSection />
       )}
@@ -371,7 +369,9 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           )}
         </>
       )}
-    </motion.div>
+      </motion.div>
+      <FirstRunReveal reveal={wow.reveal} open={wow.shouldShowReveal} onClose={wow.markRevealSeen} />
+    </>
   );
 }
 

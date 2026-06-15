@@ -79,7 +79,7 @@ import { RikoMark } from "@/components/ui/riko-mark";
  *  authored in AGENT_PROPOSALS act as semantic keys; we render the Lucide
  *  equivalent. FE0F variation selectors are stripped before lookup, and
  *  anything unmapped falls back to Sparkles — so no emoji ever renders. */
-const PROPOSAL_EMOJI_ICON: Record<string, LucideIcon> = {
+export const PROPOSAL_EMOJI_ICON: Record<string, LucideIcon> = {
   "📞": Phone,
   "🏛": Landmark,
   "📲": Smartphone,
