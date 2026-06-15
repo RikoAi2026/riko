@@ -34,6 +34,7 @@ import { InsightTicker } from "@/components/dashboard/insight-ticker";
 import { InsightStrip } from "@/components/dashboard/insight-strip";
 import { FirstRunReveal } from "@/components/dashboard/first-run-reveal";
 import { OnboardingWelcome } from "@/components/dashboard/onboarding-welcome";
+import { useCompany } from "@/lib/company-context";
 import {
   useDashboardData,
   retryLiveDashboard,
@@ -59,10 +60,19 @@ const inrSigned = (v: number) => (v < 0 ? `−${inr(Math.abs(v))}` : inr(v));
    sets the module store; useDashboardData re-reads onto that window's key
    (cached if seen before). Hidden when live mode is off / no months. */
 function DashboardPeriodPicker() {
+  const { current } = useCompany();
   const [periods, setPeriods] = useState<DashboardPeriod[] | null>(null);
   const [selected, setSelected] = useState<string>(getDashboardPeriod()?.label ?? "Latest 12 months");
+  // Re-resolve the available financial years whenever the company changes —
+  // each company's books span different years, so the window options (and the
+  // active window) must follow the selection. A prior company's FY choice
+  // wouldn't apply to the new books, so reset to the default trailing-12
+  // window to keep the picker and the data coherent.
   useEffect(() => {
     let alive = true;
+    setSelected("Latest 12 months");
+    setDashboardPeriod(null);
+    setPeriods(null);
     fetchDashboardPeriods()
       .then((r) => {
         if (alive) setPeriods(r?.periods ?? []);
@@ -73,7 +83,7 @@ function DashboardPeriodPicker() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [current.id]);
   if (!periods || periods.length === 0) return null;
   return (
     <div className="flex items-center gap-1.5 flex-shrink-0">
