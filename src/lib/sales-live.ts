@@ -508,7 +508,9 @@ export async function searchPartiesLifetime(cid: number, q: string): Promise<Par
     p_start_date: WIDE_FROM,
     p_end_date: WIDE_TO,
     p_search: q,
-    p_limit: 30,
+    // Surface every match for a search (was capped at 30). 250 is a high
+    // ceiling — a 2+ char query never realistically returns more.
+    p_limit: 250,
     p_offset: 0,
   }).catch(() => [] as PartyLifetimeRow[]);
   const sorted = [...rows].sort((a, b) => num(b.net_amount) - num(a.net_amount));
