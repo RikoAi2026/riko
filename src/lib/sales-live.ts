@@ -381,7 +381,7 @@ async function fetchLiveSales(force = false): Promise<void> {
         safe(rpc<CustomerMetricRow>("get_customer_sales_metrics", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo, p_limit: 20 })),
         safe(rpc<unknown>("get_total_customers", { p_company_id: cid })),
         safe(rpc<unknown>("get_average_customer_value", { p_company_id: cid })),
-        safe(rpc<ProductMetricRow>("get_product_sales_metrics", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo, p_limit: 25 })),
+        safe(rpc<ProductMetricRow>("get_product_sales_metrics", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo, p_limit: 250 })),
         safe(rpc<RevBreakdownRow>("get_monthly_revenue_breakdown", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<unknown>("get_credit_note_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<SalesTotalRow>("get_sales_total", { p_company_id: cid, p_start_date: WIDE_FROM, p_end_date: WIDE_TO })),
