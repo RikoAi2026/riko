@@ -900,26 +900,34 @@ function InsightsTab({ d }: { d: LiveSales }) {
   const pct = (v: number) => (totalSales > 0 ? Math.min(100, (v / totalSales) * 100) : 0);
   return (
     <div className="space-y-5">
-      {totalSales > 0 && (
+      {/* Gate EACH card on its own data: a company can have window sales
+          but no product-level metrics (get_product_sales_metrics empty) —
+          summing an empty list would read "Top 5 products ₹0 · 0%", which
+          is misleading. Show a card only when its source has rows. */}
+      {totalSales > 0 && (d.products.length > 0 || cust.length > 0) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <ConcentrationCard
-            title="Revenue concentration"
-            subtitle="cumulative top-N products ÷ window sales"
-            rows={[
-              { n: 5, label: "Top 5 products", value: cumProd(5), share: pct(cumProd(5)) },
-              { n: 10, label: "Top 10 products", value: cumProd(10), share: pct(cumProd(10)) },
-              { n: 25, label: "Top 25 products", value: cumProd(25), share: pct(cumProd(25)) },
-            ]}
-          />
-          <ConcentrationCard
-            title="Customer concentration"
-            subtitle="cumulative top-N customers ÷ window sales"
-            rows={[
-              { n: 5, label: "Top 5 customers", value: cumCust(5), share: pct(cumCust(5)) },
-              { n: 10, label: "Top 10 customers", value: cumCust(10), share: pct(cumCust(10)) },
-              { n: 25, label: "Top 25 customers", value: cumCust(25), share: pct(cumCust(25)) },
-            ]}
-          />
+          {d.products.length > 0 && (
+            <ConcentrationCard
+              title="Revenue concentration"
+              subtitle="cumulative top-N products ÷ window sales"
+              rows={[
+                { n: 5, label: "Top 5 products", value: cumProd(5), share: pct(cumProd(5)) },
+                { n: 10, label: "Top 10 products", value: cumProd(10), share: pct(cumProd(10)) },
+                { n: 25, label: "Top 25 products", value: cumProd(25), share: pct(cumProd(25)) },
+              ]}
+            />
+          )}
+          {cust.length > 0 && (
+            <ConcentrationCard
+              title="Customer concentration"
+              subtitle="cumulative top-N customers ÷ window sales"
+              rows={[
+                { n: 5, label: "Top 5 customers", value: cumCust(5), share: pct(cumCust(5)) },
+                { n: 10, label: "Top 10 customers", value: cumCust(10), share: pct(cumCust(10)) },
+                { n: 25, label: "Top 25 customers", value: cumCust(25), share: pct(cumCust(25)) },
+              ]}
+            />
+          )}
         </div>
       )}
       <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
