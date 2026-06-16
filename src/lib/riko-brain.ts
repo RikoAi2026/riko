@@ -22,7 +22,15 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { rpc, num, iso, scalarOf, resolveLiveCompany } from "./founder-briefing-live";
-import { MANUAL_CHAT_TOOLS } from "./chat-tools.generated";
+import { MANUAL_CHAT_TOOLS, type ManualChatTool, type ToolParamSchema } from "./chat-tools.generated";
+import { PROCEDURES } from "./procedures";
+
+/* Manual tools keyed by their rpc function name. The schema-driven planner and
+ * the generic arg builder look up each function's real IN-arg names + JSON Schema
+ * here, so ANY rpc parameter (direction / metric / limit / stock_group / …) is
+ * reachable without per-tool code. */
+const MANUAL_BY_FN = new Map<string, ManualChatTool>();
+for (const mt of MANUAL_CHAT_TOOLS) if (!MANUAL_BY_FN.has(mt.fn)) MANUAL_BY_FN.set(mt.fn, mt);
 
 /* ---------- public types ---------- */
 
@@ -112,11 +120,21 @@ export interface BrainVisual {
   centerLabel?: string;
 }
 
+/** When the planner recognises a workflow/report request (typo-tolerant), it
+ *  returns an action instead of a data answer; chat launches the real procedure. */
+export interface BrainAction {
+  type: "procedure";
+  slug: string;
+  period?: string;
+}
+
 export interface BrainAnswer {
   answer: string;
   deterministic: boolean; // true = zero LLM creativity in the numbers path
   insights: BrainInsight[];
   visuals: BrainVisual[];
+  /** set instead of an answer when the user asked to run a procedure/report */
+  action?: BrainAction;
   trace: BrainTrace;
 }
 
@@ -269,6 +287,11 @@ interface PlanArgs {
   period?: Period;
   party?: string;
   voucherType?: string;
+  /** Raw parameter object the schema-driven LLM planner filled, keyed by the
+   *  tool's JSON-Schema property names (e.g. {direction:"asc", metric:"quantity_sold",
+   *  limit:5}). The generic arg builder maps these onto the function's real DB
+   *  params. Empty for pattern-planned / companion calls. */
+  input?: Record<string, unknown>;
   /** Churn / at-risk / recency intent. When set, the customer tool leads
    *  with last-order recency (who's gone quiet), not revenue ranking — a
    *  "who might churn" question must never answer "who's biggest" and tell
@@ -282,6 +305,10 @@ interface ToolDef {
   title: (a: PlanArgs) => string;
   description: string; // shown to the LLM planner
   match?: RegExp;      // pattern fast-path
+  /** JSON Schema of this tool's params (from ai_tool_definitions). When set, the
+   *  schema-aware planner lists these params + enums so the LLM can fill any of
+   *  them. Auto-attached for every tool whose fn is a manual tool. */
+  inputSchema?: ToolParamSchema;
   needsParty?: boolean;
   args: (cid: number, a: PlanArgs) => Record<string, unknown>;
   /** Turn raw rows into canonicals + optionally override the table,
@@ -340,13 +367,9 @@ function wideWindow(): Period {
   return { from: "2000-01-01", to: iso(new Date()), label: "recent months" };
 }
 
-/** Tools whose empty "current" window should widen to find real data.
- *  A "this year / this month / default" ask ends at ~today; on historical
- *  books that window is empty, so the trend would be blank and the model
- *  could invent a number to fill it. We widen to all-time and label it
- *  honestly. An explicitly historical FY ask (ends in the past) is left
- *  alone — it has its own data. */
-const WIDEN_ON_EMPTY = new Set(["monthly_sales"]);
+/** An empty near-today window on a historical book widens to all-time (see the
+ *  retry in runBrain). This guard keeps explicitly historical asks (window ends in
+ *  the past — they have their own data) from being widened. */
 function endsNearToday(p?: Period): boolean {
   if (!p) return false;
   const to = Date.parse(p.to);
@@ -375,7 +398,9 @@ function monthKey(v: unknown): number {
  *  period with a wide window so a single-month ask still gets a trend. */
 interface CompanionSpec { tool: string; window?: "all"; }
 const COMPANIONS: Record<string, CompanionSpec[]> = {
-  sales_total: [{ tool: "monthly_sales", window: "all" }],
+  // no window override → the trend follows the ASKED period (FY22-23 → that FY's
+  // months), not a fixed recent-12. expandCompanions drops it for single-month asks.
+  sales_total: [{ tool: "monthly_sales" }],
   receivables: [{ tool: "overdue_bills" }],
   cash_position: [{ tool: "monthly_cashflow" }],
 };
@@ -482,15 +507,9 @@ export const BRAIN_TOOLS: ToolDef[] = [
     title: (a) => `Items sold to ${a.party ?? "party"}`,
     description: "Item/SKU/product breakdown sold to ONE named customer for a date range. Use for 'top items sold to [party]', 'what did [party] buy', 'which products did [customer] purchase', 'SKU-level or product-level sales to [party]'. Returns stock_item_name, quantity_sold, sales_value per item. NOT for ledger totals.",
     needsParty: true,
-    // no `match`: party-scoped, so it routes via the LLM planner (which extracts
-    // the party). The pattern planner can't fill a party. See PARTY_SCOPED_ITEM_RE.
-    args: (cid, a) => ({
-      p_company_id: cid,
-      p_start_date: a.period?.from ?? "2000-01-01",
-      p_end_date: a.period?.to ?? iso(new Date()),
-      p_party_name: a.party ?? null,
-      p_limit: 20,
-    }),
+    // no `match`: party-scoped, routes via the schema-aware LLM planner (fills party
+    // + any item/stock_group/godown filter). Args mapped generically from the schema.
+    args: (cid, a) => genericArgsFor("get_party_wise_sold_stock_items", cid, a),
     digest: (rows, a) => {
       const rs = asRows(rows);
       const total = rs.reduce((s, r) => s + num(r.sales_value), 0);
@@ -511,57 +530,64 @@ export const BRAIN_TOOLS: ToolDef[] = [
     tool: "party_sold_stock",
     fn: "get_party_wise_sold_stock",
     title: (a) => a.party ? `Items sold to ${a.party}` : "Items sold by party",
-    description: "Cross-party item sales — which products/SKUs each customer bought, one row per party + item. Use for 'items sold to each party', 'party-wise product breakdown', or 'item-wise sales across customers'. Optional p_party_name filter narrows to one party.",
-    match: /\b(party[\s-]wise\s+sold|sold\s+stock|items?\s+per\s+party|product\s+mix\s+by\s+party)\b/i,
-    args: (cid, a) => ({
-      p_company_id: cid,
-      p_start_date: a.period?.from ?? "2000-01-01",
-      p_end_date: a.period?.to ?? iso(new Date()),
-      p_party_name: a.party ?? null,
-      p_limit: 50,
-    }),
+    description: "Cross-party item sales — which products/SKUs each customer bought, one row per party + item. Use for 'items sold to each party', 'party-wise product breakdown', or 'item-wise sales across customers'. Optional party filter narrows to one party.",
+    args: (cid, a) => genericArgsFor("get_party_wise_sold_stock", cid, a),
     digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
   },
   {
     tool: "stock_ranking",
     fn: "get_stock_item_ranking",
-    title: (a) => a.party ? `Top products sold to ${a.party}` : "Top products sold",
-    description: "Ranked stock items / products by sales — top or bottom N products over a period. Use for 'top 10 products sold', 'best-selling items', 'highest/lowest selling products', 'top SKUs', 'which products sold the most'. Optional party narrows to one customer ('top products sold to Amazon').",
-    match: /\b(top|bottom|best|worst|highest|lowest|most|least)[\s-]*(?:\d+\s+)?(?:selling\s+)?(products?|items?|skus?|stock\s+items?)\b|\b(products?|items?|skus?)\s+(?:sold|sales)\b/i,
-    args: (cid, a) => ({
-      p_company_id: cid,
-      p_start_date: a.period?.from ?? "2000-01-01",
-      p_end_date: a.period?.to ?? iso(new Date()),
-      p_limit: 10,
-      p_metric: "sales_value",
-      p_direction: "desc",
-      ...(a.party ? { p_party_name: a.party, p_party_breakdown: "ledger" } : {}),
-    }),
-    digest: (rows) => {
+    // schema-driven: direction (top/worst), metric (sales/quantity/…), limit, party,
+    // stock_group, etc. all come from the LLM via inputSchema. No `match` — routes
+    // through the schema-aware planner so "worst 5 by quantity" is honoured.
+    title: (a) => {
+      const dir = a.input?.direction === "asc" ? "Worst" : "Top";
+      const n = a.input?.limit != null ? Number(a.input.limit) : 10;
+      const by = a.input?.metric === "quantity_sold" ? " by quantity" : "";
+      const who = a.party ?? (a.input?.party_name as string | undefined);
+      return who ? `${dir} ${n} products sold to ${who}${by}` : `${dir} ${n} products${by}`;
+    },
+    description: "Ranked stock items / products — top or bottom N over a period. Use for 'top/best/highest' or 'worst/bottom/lowest' selling products/items/SKUs, by sales value OR quantity. Honours any limit (top 5, worst 7). Optional party narrows to one customer ('products sold to Amazon').",
+    args: (cid, a) => {
+      const out = genericArgsFor("get_stock_item_ranking", cid, a);
+      // a customer-scoped ranking ("sold to X") splits similar ledgers
+      if (out.p_party_name && out.p_party_breakdown == null) out.p_party_breakdown = "ledger";
+      return out;
+    },
+    digest: (rows, a) => {
       const rs = asRows(rows);
-      // tolerate either {stock_item_name|item_name} + {sales_value}
+      const metric = String(a.input?.metric ?? "sales_value");
+      const isQty = metric !== "sales_value";
       const nameOf = (r: Record<string, unknown>) =>
         String(r.stock_item_name ?? r.item_name ?? r.name ?? "—");
-      const valOf = (r: Record<string, unknown>) => num(r.sales_value ?? r.total_sales ?? r.value);
+      const valOf = (r: Record<string, unknown>) =>
+        num(isQty ? (r[metric] ?? r.quantity_sold ?? r.qty) : (r.sales_value ?? r.total_sales ?? r.value));
+      const dir = a.input?.direction === "asc" ? "Lowest" : "Top";
+      const metricLabel = isQty ? "quantity" : "sales value";
+      const fmtVal = (n: number) => (isQty ? n.toLocaleString("en-IN") : fmtINR(n));
       const series = rs.slice(0, 8).map((r) => ({ label: nameOf(r), value: valOf(r) }));
       const total = rs.reduce((s, r) => s + valOf(r), 0);
       const insights: BrainInsight[] = rs.length
         ? [ins("info", "neutral",
-            `${rs.length} product${rs.length === 1 ? "" : "s"} ranked${rs[0] ? `. Top: ${nameOf(rs[0])} at ${fmtINR(valOf(rs[0]))}` : ""}.`,
+            `${rs.length} product${rs.length === 1 ? "" : "s"} ranked by ${metricLabel}${rs[0] ? `. ${dir}: ${nameOf(rs[0])} at ${fmtVal(valOf(rs[0]))}` : ""}.`,
             valOf(rs[0] ?? {}))]
         : [];
       const visuals: BrainVisual[] = series.some((s) => s.value > 0)
-        ? [{ kind: "bars", title: "Top products by sales value", currency: true, series }]
+        ? [{ kind: "bars", title: `${dir} products by ${metricLabel}`, currency: !isQty, series }]
         : [];
       // project to a clean table (the RPC returns ~35 metadata columns)
       const projected = rs.map((r) => ({
         product: nameOf(r),
         stock_group: r.stock_group_name ?? "—",
         quantity_sold: num(r.quantity_sold),
-        sales_value: valOf(r),
+        sales_value: num(r.sales_value ?? r.total_sales ?? r.value),
       }));
       return {
-        canonicals: total > 0 ? [cur("Total (ranked products)", "get_stock_item_ranking.sum", total)] : [],
+        canonicals: total > 0
+          ? [isQty
+              ? cnt("Total (ranked products, qty)", "get_stock_item_ranking.sum", total)
+              : cur("Total (ranked products)", "get_stock_item_ranking.sum", total)]
+          : [],
         rows: projected, insights, visuals,
       };
     },
@@ -832,8 +858,10 @@ export const BRAIN_TOOLS: ToolDef[] = [
     tool: "stock_items",
     fn: "get_stock_items_paginated",
     title: () => "Stock items",
-    description: "Current stock items with quantity and value.",
-    match: /\b(stock|inventory|godown|items? in hand|maal)\b/i,
+    // no `match`: "stock/inventory" is too broad and co-fired on ranking asks
+    // ("worst 5 products in inventory"). Routes via the planner, which picks this
+    // only for a genuine stock-on-hand listing — never for best/worst rankings.
+    description: "Plain listing of current stock items with quantity and value (stock on hand). Use ONLY for 'show/list my stock', 'inventory on hand', 'what items do I have'. NOT for best/worst-selling or ranking questions — use stock_ranking for those.",
     args: (cid) => ({ p_company_id: cid, p_limit: 20, p_offset: 0 }),
     digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
   },
@@ -1009,35 +1037,59 @@ const CURATED_FNS = new Set(BRAIN_TOOLS.map((t) => t.fn));
 // get_receivables_from_ledger / get_payables_from_ledger).
 const GENERIC_SKIP_FNS = new Set(["get_calculated_group_ledgers_signed"]);
 
-// candidate arg-name spellings, in priority order, for each planner concept
+// start/end date arg spellings a function may use (for the all-time default + the
+// widen-on-empty gate). Every other parameter is mapped generically by name.
 const START_ARGS = ["p_start_date", "start_date", "p_from_date", "p_current_start"];
 const END_ARGS = ["p_end_date", "end_date", "p_to_date", "p_current_end"];
-const ASOF_ARGS = ["p_as_of_date", "p_voucher_date"];
-const PARTY_ARGS = ["p_party_name", "p_search_term", "p_ledger_search", "p_ledger_name", "p_name", "p_search"];
 
-function genericArgs(inArgs: string[], cid: number, a: PlanArgs): Record<string, unknown> {
-  const has = new Set(inArgs);
+/** Convert a PlanArgs into a single schema-style input object keyed like the
+ *  tool's JSON Schema (start_date / end_date / party_name / voucher_type / …).
+ *  The LLM-supplied `input` wins; the legacy period/party/voucher fields (used by
+ *  the pattern fast-path and companions) fill any gaps. */
+function planArgsToInput(a: PlanArgs): Record<string, unknown> {
+  const inp: Record<string, unknown> = { ...(a.input ?? {}) };
+  if (a.period?.from != null && inp.start_date == null) inp.start_date = a.period.from;
+  if (a.period?.to != null && inp.end_date == null) inp.end_date = a.period.to;
+  if (a.party != null && inp.party_name == null) inp.party_name = a.party;
+  if (a.voucherType != null && inp.voucher_type == null) inp.voucher_type = a.voucherType;
+  return inp;
+}
+
+/** Generic arg builder — mirrors the backend tool-registry's
+ *  buildArgsWithIntrospection. Maps every model-supplied input key onto the
+ *  function's REAL parameter name (trying [key, p_key, stripped] in turn), drops
+ *  anything that doesn't belong to this function, and injects the company id under
+ *  whichever name it declares. If the function takes a start+end date range and
+ *  none was supplied, defaults to ALL-TIME — historical books are common, so a
+ *  current-window default would silently return zero rows (the widen-on-empty net
+ *  in runBrain then covers explicit near-today windows that come back empty). */
+function buildRpcArgs(inArgs: string[], cid: number, input: Record<string, unknown>): Record<string, unknown> {
+  const params = new Set(inArgs);
   const out: Record<string, unknown> = {};
-  if (has.has("p_company_id")) out.p_company_id = cid;
-  else if (has.has("company_id")) out.company_id = cid;
+  if (params.has("p_company_id")) out.p_company_id = cid;
+  else if (params.has("company_id")) out.company_id = cid;
 
-  // date range — fill the FIRST matching start+end spelling this fn uses.
-  // extractBrainPeriod always yields a window (explicit or wide fallback).
-  const from = a.period?.from ?? "2000-01-01";
-  const to = a.period?.to ?? iso(new Date());
-  const startArg = START_ARGS.find((n) => has.has(n));
-  const endArg = END_ARGS.find((n) => has.has(n));
-  if (startArg && endArg) { out[startArg] = from; out[endArg] = to; }
-  const asOfArg = ASOF_ARGS.find((n) => has.has(n));
-  if (asOfArg) out[asOfArg] = to;
-
-  // party — only when the planner extracted one, onto this fn's spelling
-  if (a.party) {
-    const partyArg = PARTY_ARGS.find((n) => has.has(n));
-    if (partyArg) out[partyArg] = a.party;
+  for (const [k, v] of Object.entries(input ?? {})) {
+    if (v === null || v === undefined || v === "") continue;
+    if (k === "company_id" || k === "companyId" || k === "p_company_id") continue;
+    const stripped = k.replace(/^p_/, "");
+    const real = [k, `p_${stripped}`, stripped].find((c) => params.has(c));
+    if (real && out[real] === undefined) out[real] = v;
   }
-  if (a.voucherType && has.has("p_voucher_type")) out.p_voucher_type = a.voucherType;
+
+  const startArg = START_ARGS.find((n) => params.has(n));
+  const endArg = END_ARGS.find((n) => params.has(n));
+  if (startArg && endArg) {
+    if (out[startArg] == null) out[startArg] = "2000-01-01";
+    if (out[endArg] == null) out[endArg] = iso(new Date());
+  }
   return out;
+}
+
+/** PlanArgs → real rpc args for any tool whose fn is a known manual tool. */
+function genericArgsFor(fn: string, cid: number, a: PlanArgs): Record<string, unknown> {
+  const inArgs = MANUAL_BY_FN.get(fn)?.inArgs ?? ["p_company_id"];
+  return buildRpcArgs(inArgs, cid, planArgsToInput(a));
 }
 
 for (const t of MANUAL_CHAT_TOOLS) {
@@ -1047,10 +1099,18 @@ for (const t of MANUAL_CHAT_TOOLS) {
     fn: t.fn,
     title: (a) => (a.party ? `${t.tool.replace(/_/g, " ")} — ${a.party}` : t.tool.replace(/_/g, " ")),
     description: t.description,
-    args: (cid, a) => genericArgs(t.inArgs, cid, a),
+    inputSchema: t.inputSchema,
+    args: (cid, a) => buildRpcArgs(t.inArgs, cid, planArgsToInput(a)),
     digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
   });
   CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
+}
+
+/* Auto-attach each tool's real JSON Schema (from ai_tool_definitions) to every
+ * curated ToolDef whose fn is a manual tool, so the schema-aware planner can list
+ * + fill that function's parameters generically — no per-tool schema upkeep. */
+for (const def of BRAIN_TOOLS) {
+  if (!def.inputSchema && MANUAL_BY_FN.has(def.fn)) def.inputSchema = MANUAL_BY_FN.get(def.fn)!.inputSchema;
 }
 
 /* ---------- planning ---------- */
@@ -1067,7 +1127,19 @@ interface Plan {
   tools: { def: ToolDef; args: PlanArgs }[];
   conceptual: boolean;
   planner: "pattern" | "llm" | "none";
+  /** set when the LLM router recognised a procedure/report request */
+  action?: BrainAction;
 }
+
+/* Action catalog for the unified router — the procedures the chat can launch
+ * (slug + short description), sourced from the same registry the UI uses. The
+ * planner returns ONE of these instead of data tools when the user asks to run
+ * a report/workflow, so typos/phrasing ("creat an MIS", "board deck pls") still
+ * route correctly. PROCEDURE_SLUGS validates the model's choice. */
+const PROCEDURE_SLUGS = new Set(PROCEDURES.map((p) => p.slug));
+const ACTION_CATALOG = PROCEDURES.map(
+  (p) => `- ${p.slug}: ${p.description.replace(/\s+/g, " ").trim().slice(0, 110)}`,
+).join("\n");
 
 /** An item/product question scoped to a NAMED party ("items sold to X",
  *  "what did X buy"). The pattern planner can't extract the party, so these
@@ -1137,37 +1209,93 @@ async function bedrockChat(
   throw lastErr instanceof Error ? lastErr : new Error("bedrock-chat failed");
 }
 
+/** Indian period signals extractBrainPeriod recognises. Used to decide whether
+ *  the user actually NAMED a period; if not (and the model gave no dates), we
+ *  default to ALL-TIME rather than the current month, so a no-period ask still
+ *  returns real data on historical books. */
+const EXPLICIT_PERIOD_RE = /\b(today|aaj|yesterday|last\s+month|pichh?la\s+mah?ina|this\s+month|current\s+month|is\s+mah?ine|last\s+\d{1,3}\s+days?|this\s+(?:fy|financial\s+year|year)|current\s+fy|last\s+(?:fy|financial\s+year|year)|q[1-4]\b|(?:fy|f\.?y\.?|financial\s+year)\s*'?\d|\b\d{4}\s*[-/]\s*(?:\d{4}|\d{2})\b|\b\d{2}\s*-\s*\d{2}\b|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+
+/** Compact per-tool parameter hint for the planner: schema property names with
+ *  their enum values or type, and a * for required ones. This is what lets the
+ *  LLM fill direction / metric / limit / stock_group / … for ANY rpc. */
+function paramHint(def: ToolDef): string {
+  const props = def.inputSchema?.properties;
+  if (!props) return "";
+  const req = new Set(def.inputSchema?.required ?? []);
+  const parts = Object.entries(props)
+    .filter(([k]) => k !== "company_id")
+    .map(([k, p]) => `${k}${req.has(k) ? "*" : ""}:${p.enum?.length ? p.enum.join("|") : (p.type ?? "string")}`);
+  return parts.length ? ` | params: ${parts.join(", ")}` : "";
+}
+
+function rangeLabel(from: string, to: string): string {
+  const fm = from.match(/^(\d{4})-04-01$/);
+  const tm = to.match(/^(\d{4})-03-31$/);
+  if (fm && tm && Number(tm[1]) === Number(fm[1]) + 1) {
+    return `FY ${fm[1]}-${String((Number(fm[1]) + 1) % 100).padStart(2, "0")}`;
+  }
+  return `${fmtNiceDate(from)} – ${fmtNiceDate(to)}`;
+}
+
 async function llmPlan(question: string, convo = ""): Promise<Plan> {
   const catalog = BRAIN_TOOLS.map(
-    (t) => `- ${t.tool}: ${t.description}${t.needsParty ? " (requires \"party\")" : ""}`,
+    (t) => `- ${t.tool}: ${t.description}${t.needsParty ? " (requires party_name)" : ""}${paramHint(t)}`,
   ).join("\n");
-  const prompt = `You are a tool-routing planner for an Indian SMB finance assistant. Map the user's question to data tools.
+  const prompt = `You are a router + planner for an Indian SMB finance assistant. First decide: is the user asking a DATA QUESTION (answer from tools) or do they want to RUN AN ACTION (a multi-step report/workflow)? Then fill the details.
 
-TOOLS:
+TOOLS — for data questions (each line: name: description | params: name:type-or-enum, where * marks a required param):
 ${catalog}
 
-Reply with ONLY a JSON object, no prose:
-{"tools":[{"name":"<tool>","period":"<as said by user, e.g. last month / May 2026 / this fy, or null>","party":"<party name or null>","voucher_type":"<Payment|Receipt|Purchase|Journal|Contra or null>"}],"conceptual":<true if the question also asks about rules/process/compliance knowledge>}
+ACTIONS — multi-step workflows that produce a report/deliverable or run a task. Pick ONE when the user asks to run / create / generate / prepare / make / draft / build one (tolerate typos and loose phrasing):
+${ACTION_CATALOG}
 
-Rules: pick at most 3 tools; only tools from the list; if NO data tool fits (pure knowledge question), return "tools":[].
-Directionality: receivables/overdue_bills = CUSTOMERS who owe US (they pay us); payables = VENDORS that WE owe (we pay them). Never swap these.
-Named parties: if the question is about ONE specific customer/party (their sales, history, behaviour, payment habits), use party_sales with "party" set, and set conceptual=true so the client's own notes are also consulted.
-${convo ? `\nCONVERSATION SO FAR (the new question may be a FOLLOW-UP — resolve references like "that", "them", "the same customer", "what about last month" against this. Carry forward the SAME tool and party as the previous turn unless the user clearly changed the subject, and apply only the new period/party they mention):\n${convo}\n` : ""}
+Reply with ONLY a JSON object, no prose — EITHER an action:
+{"action":{"slug":"<one slug from ACTIONS>","period":"<period as the user said it, e.g. fy 23-24 / May 2025, or null>"}}
+OR data tools:
+{"tools":[{"name":"<tool>","input":{<param>:<value>, ...}}],"conceptual":<true if the question also needs rules/process/compliance knowledge>}
+
+RULES:
+- If the user wants a report/pack/workflow (MIS, board deck, dunning, bank/GST reconciliation, GST/TDS return, statement of account, audit pack, etc.), return an ACTION with the best-matching slug — even with typos or paraphrase ("creat an mis", "board deck pls", "chase overdue").
+- Otherwise answer as a DATA question: pick at most 3 tools; only tools from the list; if NO data tool fits (pure knowledge question), return {"tools":[]}.
+- Fill "input" using ONLY that tool's listed params. Use enum values exactly as written. Omit params you don't need.
+- Dates: YYYY-MM-DD. Indian financial year = 1 Apr → 31 Mar (FY 2024-25 = 2024-04-01 to 2025-03-31). If the user names NO period, OMIT start_date/end_date (the tool defaults to all-time) — do NOT invent a recent date.
+- Ranking: "worst/bottom/lowest" → direction=asc; "top/best/highest" → direction=desc. "by quantity/units" → metric=quantity_sold. Put the requested count in limit ("worst 5" → limit:5).
+- Directionality: receivables/overdue_bills = CUSTOMERS who owe US; payables = VENDORS that WE owe. Never swap.
+- A question about ONE named customer/party: set party_name and conceptual=true.
+${convo ? `\nCONVERSATION SO FAR (resolve "that / them / the same customer / what about last month" against this; carry the SAME tool/action + party as the previous turn unless the subject clearly changed; apply only the new period/party):\n${convo}\n` : ""}
 Question: ${JSON.stringify(question)}`;
   try {
-    const { text: raw } = await bedrockChat(prompt, 400);
+    const { text: raw } = await bedrockChat(prompt, 700);
     const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];
     if (!jsonText) throw new Error("no JSON in plan");
     const parsed = JSON.parse(jsonText) as {
-      tools?: { name?: string; period?: string | null; party?: string | null; voucher_type?: string | null }[];
+      tools?: { name?: string; input?: Record<string, unknown> }[];
+      action?: { slug?: string; period?: string | null };
       conceptual?: boolean;
     };
+    // Action route wins — the user asked to run a report/workflow. Validate the
+    // slug against the real registry so a hallucinated slug can't break launch.
+    if (parsed.action && typeof parsed.action.slug === "string" && PROCEDURE_SLUGS.has(parsed.action.slug)) {
+      const period = typeof parsed.action.period === "string" && parsed.action.period.trim()
+        ? parsed.action.period.trim()
+        : undefined;
+      return { tools: [], conceptual: false, planner: "llm", action: { type: "procedure", slug: parsed.action.slug, period } };
+    }
+    const named = EXPLICIT_PERIOD_RE.test(question);
     const tools = (parsed.tools ?? [])
       .map((t): { def: ToolDef; args: PlanArgs } | null => {
         const def = BRAIN_TOOLS.find((d) => d.tool === t.name);
         if (!def) return null;
-        const period = extractBrainPeriod(t.period || question);
-        return { def, args: { period, party: t.party ?? undefined, voucherType: t.voucher_type ?? undefined } };
+        const input = (t.input && typeof t.input === "object") ? (t.input as Record<string, unknown>) : {};
+        const ds = typeof input.start_date === "string" ? input.start_date : null;
+        const de = typeof input.end_date === "string" ? input.end_date : null;
+        // model dates win; else the named period (deterministic); else all-time.
+        const period: Period = ds && de
+          ? { from: ds, to: de, label: rangeLabel(ds, de) }
+          : named ? extractBrainPeriod(question) : wideWindow();
+        const party = typeof input.party_name === "string" ? input.party_name : undefined;
+        const voucherType = typeof input.voucher_type === "string" ? input.voucher_type : undefined;
+        return { def, args: { input, period, party, voucherType } };
       })
       .filter((x): x is { def: ToolDef; args: PlanArgs } => x !== null)
       .slice(0, 3);
@@ -1295,6 +1423,35 @@ function validateFigures(answer: string, pools: ProvenancePools): string[] {
   return unproven;
 }
 
+/** A short, genuinely analytical read of the VERIFIED figures — added to data
+ *  answers so they aren't a plain table dump. Grounded strictly in the proven
+ *  canonicals/insights and re-checked by the provenance guard; returns "" if it
+ *  can't be validated (caller then falls back to the code-computed bullets), so
+ *  the exact data is never put at risk. */
+async function synthesizeInsight(
+  companyName: string,
+  question: string,
+  canonicalLines: string[],
+  insights: BrainInsight[],
+  pools: ProvenancePools,
+): Promise<string> {
+  if (!canonicalLines.length && !insights.length) return "";
+  const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}".
+The VERIFIED figures below were already pulled from their books. In 2–4 crisp sentences, say what these numbers MEAN — trend direction, concentration, what changed, or the one risk/opportunity a founder might miss — then ONE concrete next action.
+RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. No heading, no table, no restating the question — just the insight and the action.
+
+VERIFIED FIGURES:
+${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}`;
+  try {
+    const r = await bedrockChat(prompt, 400);
+    const text = r.text.trim();
+    if (!text) return "";
+    return validateFigures(text, pools).length === 0 ? text : "";
+  } catch {
+    return "";
+  }
+}
+
 /* ---------- the orchestrator ---------- */
 
 /** Add companion tools (context the primary can't produce alone) to a
@@ -1303,6 +1460,13 @@ function expandCompanions(plan: Plan): Plan {
   const have = new Set(plan.tools.map((t) => t.def.tool));
   const extra: { def: ToolDef; args: PlanArgs }[] = [];
   for (const t of plan.tools) {
+    // Single-month asks ("sales in May 2020") get no trend/context companion —
+    // a one-point trend is noise. Multi-month / FY / quarter / all-time keep it.
+    const p = t.args.period;
+    const spanDays = p?.from && p?.to
+      ? Math.round((new Date(p.to).getTime() - new Date(p.from).getTime()) / 86_400_000)
+      : Infinity;
+    if (spanDays <= 45) continue;
     for (const c of COMPANIONS[t.def.tool] ?? []) {
       if (have.has(c.tool) || extra.some((e) => e.def.tool === c.tool)) continue;
       const def = BRAIN_TOOLS.find((d) => d.tool === c.tool);
@@ -1492,6 +1656,21 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         attach companion tools that add trend/aging context + visuals. */
   let plan = patternPlan(question);
   if (!plan) plan = await llmPlan(question, convo);
+
+  /* Action route — the router recognised a report/workflow request (typo &
+     phrasing tolerant). Hand the action back to chat, which launches the real
+     procedure (e.g. the Monthly MIS pack → fetchLiveMis). No tools, no synthesis. */
+  if (plan.action) {
+    return {
+      answer: "",
+      deterministic: true,
+      insights: [],
+      visuals: [],
+      action: plan.action,
+      trace: { ...emptyTrace(question, company.id, company.name, t0), planner: plan.planner, totalMs: Date.now() - t0 },
+    };
+  }
+
   plan = expandCompanions(plan);
   const answerPeriod = derivePeriod(plan);
 
@@ -1508,16 +1687,23 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         let rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
         let effArgs = args;
         let widenedNote: string | null = null;
-        // Empty "current" sales window on historical books → widen to
-        // all-time so the user sees their real recent activity instead of
-        // a blank trend the model would be tempted to fill in.
-        if (rows.length === 0 && WIDEN_ON_EMPTY.has(def.tool) && endsNearToday(args.period)) {
+        // Empty near-today window on a historical book → widen to all-time so the
+        // user sees real data instead of a blank the model would be tempted to fill.
+        // Fires for ANY date-ranged tool (it sent a start-date arg); explicit
+        // historical asks (window ends in the past) and already-wide windows skip.
+        const isDated = START_ARGS.some((k) => k in fnArgs);
+        if (rows.length === 0 && isDated && endsNearToday(args.period) && args.period?.from !== "2000-01-01") {
           const wide = wideWindow();
-          const wideRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, { ...args, period: wide }), 20000);
+          const wideArgs: PlanArgs = {
+            ...args,
+            period: wide,
+            input: { ...(args.input ?? {}), start_date: wide.from, end_date: wide.to },
+          };
+          const wideRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, wideArgs), 20000);
           if (wideRows.length > 0) {
             rows = wideRows;
-            effArgs = { ...args, period: { ...wide, label: "latest activity" } };
-            widenedNote = `No sales recorded in ${args.period?.label ?? "the current period"} — showing your most recent active months instead.`;
+            effArgs = { ...wideArgs, period: { ...wide, label: "all-time" } };
+            widenedNote = `No records for ${args.period?.label ?? "the current period"} — showing all-time results instead.`;
           }
         }
         const digested = def.digest(rows, effArgs);
@@ -1646,11 +1832,22 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     const table = r.renderedTable ?? "";
     return [head, canon, table].filter(Boolean).join("\n\n");
   });
+  // proven figure lines — fed to BOTH the insight pass and the synthesis turn.
+  const canonicalLines = okRuns.flatMap((r) =>
+    r.canonicals.map((c) => `- ${c.label} (from ${c.source}): ${c.formatted}`),
+  );
   const allRendered = okRuns.length > 0 && okRuns.every((r) => r.renderedTable || r.canonicals.length);
   const noKbNeeded = !plan.conceptual && kb.static.length === 0 && kb.customer.length === 0;
 
   if (allRendered && noKbNeeded && failed.length === 0) {
-    const answer = deterministicBlocks.join("\n\n---\n\n") + insightText;
+    // Genuine AI insight (guarded) above the verified tables — so a data answer
+    // reads as analysis, not a dump. Dropped silently if any figure in it can't
+    // be traced; the exact figures/tables are never at risk.
+    const aiInsight = await synthesizeInsight(company.name, question, canonicalLines, insights, pools);
+    const body = deterministicBlocks.join("\n\n---\n\n");
+    const answer = aiInsight
+      ? `**What this means**\n\n${aiInsight}\n\n---\n\n${body}`
+      : `${body}${insightText}`;
     return {
       answer,
       deterministic: true,
@@ -1663,6 +1860,7 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         conceptual: plan.conceptual,
         toolRuns: runs,
         kbMs,
+        synthesis: { used: Boolean(aiInsight) },
         validator: { provenanceCount: poolCount, unprovenFigures: [], repaired: false, replaced: false },
         answerPeriod,
         totalMs: Date.now() - t0,
@@ -1694,9 +1892,6 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
   }
 
   /* 5. synthesis turn — strict renderer persona, canonical values, citations */
-  const canonicalLines = okRuns.flatMap((r) =>
-    r.canonicals.map((c) => `- ${c.label} (from ${c.source}): ${c.formatted}`),
-  );
   const tableBlocks = okRuns
     .filter((r) => r.renderedTable)
     .map((r) => `### ${r.title}\n${r.renderedTable}`);

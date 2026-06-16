@@ -84,20 +84,26 @@ const CONTEXTUAL_QUESTIONS: Record<string, WizardQ[]> = {
   ],
 };
 
-function buildQuestions(p: Procedure): WizardQ[] {
-  const qs: WizardQ[] = p.input_schema.map((s) => ({
-    kind: "confirm" as const,
-    key: s.slot_key,
-    label: s.label,
-    value:
-      s.accepts === "tally"
-        ? s.tally_resolved ?? "Pulled from Tally"
-        : s.accepts === "file"
-        ? "You'll attach this at run"
-        : s.tally_resolved ?? "—",
-    hint: s.hint,
-  }));
-  // Contextual decision questions for THIS procedure (if any).
+function buildQuestions(
+  p: Procedure,
+  resolvedOverrides: Record<string, string> = {},
+): WizardQ[] {
+  const qs: WizardQ[] = p.input_schema.map((s) => {
+    const resolved = resolvedOverrides[s.slot_key] ?? s.tally_resolved;
+    return {
+      kind: "confirm" as const,
+      key: s.slot_key,
+      label: s.label,
+      value:
+        s.accepts === "tally"
+          ? resolved ?? "Pulled from Tally"
+          : s.accepts === "file"
+          ? "You'll attach this at run"
+          : resolved ?? "-",
+      hint: s.hint,
+    };
+  });
+
   for (const q of CONTEXTUAL_QUESTIONS[p.slug] ?? []) qs.push(q);
   return qs;
 }
@@ -115,6 +121,7 @@ interface Props {
   /** Content shown on the summary step (deliverables, template pick,
    *  column mapping…) — supplied by the chat launch card. */
   summaryExtras?: ReactNode;
+  resolvedOverrides?: Record<string, string>;
 }
 
 /** Free-text "Other" row — type your own answer for a choice/multi. */
@@ -182,8 +189,9 @@ export function ProcedureIntakeWizard({
   onCancel,
   inline = false,
   summaryExtras,
+  resolvedOverrides,
 }: Props) {
-  const questions = procedure ? buildQuestions(procedure) : [];
+  const questions = procedure ? buildQuestions(procedure, resolvedOverrides) : [];
   const total = questions.length;
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});

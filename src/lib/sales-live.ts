@@ -86,6 +86,8 @@ import {
   scalarOf,
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
+import { formatINR } from "./data";
+import type { LiveInsight, Advisory, RiskMatrix } from "./insights-types";
 
 /* ---------- row shapes ---------- */
 
@@ -237,6 +239,187 @@ export interface LiveSales {
   yearly: YearlyRow[];
   /** First/last month labels of the lifetime series, for captions. */
   monthSpan: { first: string; last: string; count: number } | null;
+}
+
+/* ---------- sales insight block (mirrors the Outstanding pattern) ----------
+   Ranked insights, advisories and a customer risk matrix — all derived from
+   the live sales rows, each carrying its own audit trail. Shapes are shared
+   with the Outstanding screen (insights-types.ts) so the same UI renders all. */
+export interface SalesInsightBundle {
+  insights: LiveInsight[];
+  advisories: Advisory[];
+  riskMatrix: RiskMatrix;
+  riskMethod: string;
+}
+
+const sTrunc = (n: string) => (n.length > 22 ? `${n.slice(0, 21)}…` : n);
+const isAtRisk = (c: CustomerMetricRow) => {
+  const r = (c.churn_risk ?? "").toLowerCase();
+  return r === "high" || r === "medium" || r === "at_risk" || r === "at risk";
+};
+
+export function computeSalesInsights(s: LiveSales): SalesInsightBundle {
+  const src = "get_sales_total + get_party_wise_sales + get_customer_sales_metrics · RDS live";
+  const insights: LiveInsight[] = [];
+
+  /* 1. Revenue trend — current window vs the prior-year window. */
+  const cur = num(s.fyTotal);
+  const prev = s.monthlyPrev.reduce((a, m) => a + num(m.total_sales), 0);
+  if (prev > 0) {
+    const pct = Math.round(((cur - prev) / prev) * 100);
+    const up = pct >= 0;
+    insights.push({
+      num: 1,
+      text: `Revenue is ${up ? "up" : "down"} ${Math.abs(pct)}% vs the prior year (${formatINR(prev)} → ${formatINR(cur)})`,
+      source: src,
+      detail: [
+        `Rule: current window total ÷ prior-year window total − 1.`,
+        `Current: ${formatINR(cur)} across ${s.fyInvoices} invoices. Prior year: ${formatINR(prev)}.`,
+        up ? `Momentum is positive — protect the channels driving it.` : `Decline — check which months and customers fell away.`,
+      ],
+      action: { label: "Generate MIS", ask: "Generate an MIS report" },
+    });
+  } else if (cur > 0) {
+    insights.push({
+      num: 1,
+      text: `Revenue this window: ${formatINR(cur)} across ${s.fyInvoices} invoices`,
+      source: src,
+      detail: [`No prior-year window on the books to compare against.`],
+      action: { label: "Generate MIS", ask: "Generate an MIS report" },
+    });
+  }
+
+  /* Party net totals (gross − credit notes) for the window. */
+  const parties = [...s.partyWise].sort((a, b) => num(b.net_amount) - num(a.net_amount));
+  const totalNet = parties.reduce((a, p) => a + num(p.net_amount), 0);
+
+  /* 2. Largest customer. */
+  const topP = parties[0];
+  if (topP && totalNet > 0) {
+    const share = Math.round((num(topP.net_amount) / totalNet) * 100);
+    insights.push({
+      num: insights.length + 1,
+      text: `${topP.party_name} is your largest customer — ${formatINR(num(topP.net_amount))} (${share}% of net sales)`,
+      source: src,
+      detail: [
+        `Rule: largest net sales (gross − credit notes) ÷ total net sales this window.`,
+        `${topP.party_name}: ${formatINR(num(topP.net_amount))} of ${formatINR(totalNet)} = ${share}%.`,
+        parties[1] ? `Next: ${parties[1].party_name} at ${formatINR(num(parties[1].net_amount))}.` : `Only one customer this window.`,
+      ],
+      action: { label: "Brief me on them", ask: `Tell me about ${topP.party_name} — sales, history and payment behaviour` },
+    });
+  }
+
+  /* 3. At-risk customer (churn) — else margin-leader product. */
+  const risk = [...s.customerMetrics]
+    .filter(isAtRisk)
+    .sort((a, b) => num(b.lifetime_value) - num(a.lifetime_value))[0];
+  if (risk) {
+    insights.push({
+      num: insights.length + 1,
+      text: `${risk.name} is at ${String(risk.churn_risk).toLowerCase()} churn risk — ${formatINR(num(risk.lifetime_value))} lifetime value${risk.last_order_date ? `, last order ${risk.last_order_date}` : ""}`,
+      source: src,
+      detail: [
+        `Rule: customers flagged churn_risk by get_customer_sales_metrics, ranked by lifetime value.`,
+        `${risk.name}: lifetime ${formatINR(num(risk.lifetime_value))}${risk.last_order_date ? ` · last order ${risk.last_order_date}` : ""}.`,
+        `High-value accounts going quiet cost more to lose than to win back.`,
+      ],
+      action: { label: "Draft win-back", ask: `Draft a win-back message for ${risk.name}` },
+    });
+  } else {
+    const mp = [...s.products]
+      .filter((p) => p.has_accurate_margin && p.margin != null)
+      .sort((a, b) => num(b.margin) - num(a.margin))[0];
+    if (mp) {
+      insights.push({
+        num: insights.length + 1,
+        text: `${mp.name} is your margin leader at ${Math.round(num(mp.margin))}%${mp.units_sold ? ` on ${mp.units_sold} units` : ""}`,
+        source: "get_product_sales_metrics · RDS live",
+        detail: [
+          `Rule: highest margin among products where the function reports has_accurate_margin = true.`,
+          `${mp.name}: ${Math.round(num(mp.margin))}% margin · ${formatINR(num(mp.revenue))} revenue.`,
+          `Lean into the mix that earns — push the high-margin lines.`,
+        ],
+        action: { label: "Generate MIS", ask: "Generate an MIS report" },
+      });
+    }
+  }
+  insights.forEach((it, i) => (it.num = i + 1)); // renumber after any skips
+
+  /* ---- Advisories ---- */
+  const advisories: Advisory[] = [];
+  if (topP && totalNet > 0) {
+    const share = Math.round((num(topP.net_amount) / totalNet) * 100);
+    if (share >= 30) {
+      advisories.push({
+        id: "sales-concentration",
+        severity: "info",
+        title: "Revenue concentration",
+        text: `${topP.party_name} is ${share}% of net sales (${formatINR(num(topP.net_amount))} of ${formatINR(totalNet)}) — revenue is concentrated in one account.`,
+        detail: [
+          `Rule: largest customer net sales ÷ total net sales this window.`,
+          `${topP.party_name}: ${formatINR(num(topP.net_amount))} = ${share}%.`,
+          parties[1] ? `Next: ${parties[1].party_name} at ${Math.round((num(parties[1].net_amount) / totalNet) * 100)}%.` : `Single customer this window.`,
+        ],
+        source: src,
+      });
+    }
+  }
+  if (cur > 0 && num(s.creditNoteTotal) > 0) {
+    const rate = Math.round((num(s.creditNoteTotal) / cur) * 100);
+    if (rate >= 5) {
+      advisories.push({
+        id: "returns-rate",
+        severity: "warning",
+        title: "High returns / credit-note rate",
+        text: `Credit notes are ${rate}% of sales (${formatINR(num(s.creditNoteTotal))} of ${formatINR(cur)}) — returns or post-sale adjustments are denting revenue.`,
+        detail: [
+          `Rule: credit-note total ÷ gross sales this window (${s.creditNoteSource}).`,
+          `${formatINR(num(s.creditNoteTotal))} credit notes vs ${formatINR(cur)} sales = ${rate}%.`,
+          `Investigate the products / customers driving the returns.`,
+        ],
+        source: "get_credit_note_total · RDS live",
+      });
+    }
+  }
+  const ms = s.monthly.map((m) => num(m.total_sales));
+  let decl = 0;
+  for (let i = ms.length - 1; i > 0; i--) {
+    if (ms[i] < ms[i - 1]) decl++;
+    else break;
+  }
+  if (decl >= 2) {
+    advisories.push({
+      id: "sales-decline",
+      severity: "warning",
+      title: "Falling monthly sales",
+      text: `Sales have fallen for ${decl} consecutive months — the latest month is ${formatINR(ms[ms.length - 1])}.`,
+      detail: [
+        `Rule: consecutive month-over-month declines at the tail of the current series.`,
+        `Recent: ${s.monthly.slice(-(decl + 1)).map((m) => `${m.month_year} ${formatINR(num(m.total_sales))}`).join(" → ")}.`,
+      ],
+      source: "get_monthly_sales_breakdown · RDS live",
+    });
+  }
+
+  /* ---- Customer Risk Matrix: revenue × churn risk ---- */
+  const byRev = [...s.customerMetrics].sort((a, b) => num(b.revenue) - num(a.revenue));
+  const medRev = byRev[Math.floor(byRev.length / 2)]?.revenue ?? 0;
+  const cq = (hiRev: boolean, atRisk: boolean) =>
+    s.customerMetrics
+      .filter((c) => (num(c.revenue) >= num(medRev)) === hiRev && isAtRisk(c) === atRisk)
+      .sort((a, b) => num(b.revenue) - num(a.revenue))
+      .slice(0, 2)
+      .map((c) => sTrunc(c.name));
+  const riskMatrix: RiskMatrix = {
+    topLeft: { label: "High Value + Active", color: "var(--green)", parties: cq(true, false) },
+    topRight: { label: "High Value + At Risk", color: "var(--red)", parties: cq(true, true) },
+    bottomLeft: { label: "Low Value + Active", color: "var(--yellow)", parties: cq(false, false) },
+    bottomRight: { label: "Low Value + At Risk", color: "var(--orange)", parties: cq(false, true) },
+  };
+  const riskMethod = `Split at the median customer revenue (${formatINR(num(medRev))}) × churn risk (get_customer_sales_metrics) · top 2 by revenue per quadrant · RDS live`;
+
+  return { insights, advisories, riskMatrix, riskMethod };
 }
 
 interface State {

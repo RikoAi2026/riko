@@ -180,6 +180,7 @@ function intakeAssumptions(
 
 function startLiveRunFetch(
   slug: string,
+  period?: string,
   answers?: Record<string, string | string[]>,
 ): Promise<LiveRun | null> | null {
   if (slug === "daily-founder-briefing") {
@@ -188,7 +189,7 @@ function startLiveRunFetch(
       .catch(() => null);
   }
   if (slug === "monthly-mis") {
-    return fetchLiveMis()
+    return fetchLiveMis(period)
       .then((d): LiveRun | null => (d ? { kind: "mis", data: d } : null))
       .catch(() => null);
   }
@@ -377,7 +378,7 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
     steps,
   };
   upsertChatJob(base);
-  const livePromise = startLiveRunFetch(procedure.slug);
+  const livePromise = startLiveRunFetch(procedure.slug, spec.period);
 
   // If a step_plan is missing (some procedures declare none), still
   // finalise so the job reaches output rather than hanging.
@@ -827,7 +828,7 @@ export function useChatProcedureJob(
     const job = { ...buildInitialJob(procedure), intake: answers };
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
-    liveRunRef.current = startLiveRunFetch(procedure.slug, answers);
+    liveRunRef.current = startLiveRunFetch(procedure.slug, spec.period, answers);
     setState("working");
     emitProcState({
       state: "working",

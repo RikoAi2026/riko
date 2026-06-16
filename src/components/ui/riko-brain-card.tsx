@@ -12,7 +12,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight } from "lucide-react";
-import { askRikoBrain, type BrainAnswer } from "@/lib/riko-brain";
+import { askRikoBrain, type BrainAnswer, type BrainAction } from "@/lib/riko-brain";
 import { getActiveId } from "@/lib/use-chat-history";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visuals";
@@ -200,12 +200,23 @@ const DEFAULT_FOLLOWUPS = [
   "What's my cash runway?",
 ];
 
-export default function RikoBrainCard({ question }: { question: string }) {
+export default function RikoBrainCard({
+  question,
+  onAction,
+}: {
+  question: string;
+  /** when the router recognises a report/workflow request, the card hands it
+   *  back so chat can launch the real procedure instead of showing a data answer */
+  onAction?: (a: BrainAction) => void;
+}) {
   const [result, setResult] = useState<BrainAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [showTrace, setShowTrace] = useState(false);
   const ran = useRef(false);
+  // keep the latest callback without re-running the one-shot effect
+  const onActionRef = useRef(onAction);
+  onActionRef.current = onAction;
 
   useEffect(() => {
     if (ran.current) return;
@@ -216,6 +227,12 @@ export default function RikoBrainCard({ question }: { question: string }) {
     askRikoBrain(question, { conversationId: getActiveId() ?? undefined })
       .then((r) => {
         setResult(r);
+        // Router action (e.g. "create an MIS report") → hand off to chat, which
+        // launches the real procedure. No data answer to publish.
+        if (r.action) {
+          onActionRef.current?.(r.action);
+          return;
+        }
         // Publish to the desktop canvas (BrainResultPanel) + canvas-gating
         // in chat.tsx. Caches the result so the panel — which mounts only
         // after this fires — can seed from it. hasVisuals opens the canvas.
@@ -248,6 +265,19 @@ export default function RikoBrainCard({ question }: { question: string }) {
         <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--green)", borderTopColor: "transparent" }} />
         <p className="text-[12px] font-medium" style={{ color: "var(--text-2)" }}>
           {PROGRESS_STEPS[step]}
+        </p>
+      </div>
+    );
+  }
+
+  // Router handed off to a procedure — chat appends the procedure card below;
+  // this is just the brief "starting…" acknowledgement.
+  if (result.action) {
+    return (
+      <div className="rounded-xl px-4 py-3 flex items-center gap-2.5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+        <Sparkles size={13} style={{ color: "var(--green)" }} />
+        <p className="text-[12px] font-medium" style={{ color: "var(--text-2)" }}>
+          Starting {result.action.slug.replace(/-/g, " ")}…
         </p>
       </div>
     );

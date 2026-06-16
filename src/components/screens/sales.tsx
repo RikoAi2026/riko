@@ -8,7 +8,7 @@
    explicit gap note, never an invented split). No mock fallback.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   TrendingUp,
@@ -24,12 +24,28 @@ import {
   useSalesData,
   retryLiveSales,
   searchPartiesLifetime,
+  computeSalesInsights,
   type LiveSales,
   type PartyLifetimeRow,
 } from "@/lib/sales-live";
 import { useLiveCompany, useRpc, type LiveCompanyRow } from "@/lib/live-data";
+import nextDynamic from "next/dynamic";
+import type { DataShape } from "@/components/ui/chart-switcher";
+
+/* Revenue-concentration chart (Customers tab) — lazy so ECharts/chart
+   code stays out of the initial Sales chunk. */
+const ChartRenderer = nextDynamic(
+  () => import("@/components/ui/chart-switcher").then((m) => m.ChartRenderer),
+  {
+    ssr: false,
+    loading: () => (
+      <div style={{ height: 280 }} className="rounded-md animate-pulse" />
+    ),
+  },
+);
 import { PartySalesDrawer } from "@/components/ui/party-sales-drawer";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
+import { InsightCard, AdvisoryCard, RiskMatrixGrid } from "@/components/ui/live-insights";
 
 const TABS = ["Overview", "Customers", "Products", "Insights"] as const;
 type Tab = (typeof TABS)[number];
@@ -220,8 +236,68 @@ function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           each row clickable into the party drill (rikoai Ledger parity). */}
       <LedgerTable d={d} cid={cid} onParty={onParty} />
 
+      {/* Sales insights — ranked observations, a customer risk matrix and
+          advisories, all derived from the live sales rows (computeSalesInsights). */}
+      <SalesInsightsBlock d={d} />
+
       <GapNote text={clientSafe("Channel/ledger mix, state-wise (place of supply) and HSN-wise splits are not shown — the curated function library has no function for them. Flagged as backend gaps (needs get_sales_by_ledger / get_state_wise_sales / get_hsn_wise_sales RPCs).", "Channel/ledger mix, state-wise (place of supply) and HSN-wise splits are not shown — those are flagged backend gaps, not estimated.")} />
     </div>
+  );
+}
+
+/* Sales insight block — same pattern as Outstanding (ranked insight cards +
+   customer risk matrix + advisories), powered by computeSalesInsights over
+   the live sales rows. Cards/grid are the shared components in live-insights. */
+function SalesInsightsBlock({ d }: { d: LiveSales }) {
+  const { insights, advisories, riskMatrix, riskMethod } = useMemo(
+    () => computeSalesInsights(d),
+    [d],
+  );
+  const hasMatrix = [riskMatrix.topLeft, riskMatrix.topRight, riskMatrix.bottomLeft, riskMatrix.bottomRight]
+    .some((q) => q.parties.length > 0);
+  if (!insights.length && !advisories.length && !hasMatrix) return null;
+  const card = { background: "var(--bg-surface)", border: "1px solid var(--border)" };
+  return (
+    <>
+      {insights.length > 0 && (
+        <div className="rounded-md p-4" style={card}>
+          <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+            Sales Insights
+          </p>
+          <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+            What your sales data is telling you
+          </p>
+          <div className="flex flex-col gap-2">
+            {insights.map((item) => (
+              <InsightCard key={item.num} item={item} />
+            ))}
+          </div>
+        </div>
+      )}
+      {hasMatrix && (
+        <div className="rounded-md p-4" style={card}>
+          <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+            Customer Risk Matrix
+          </p>
+          <RiskMatrixGrid matrix={riskMatrix} method={riskMethod} />
+        </div>
+      )}
+      {advisories.length > 0 && (
+        <div className="rounded-md p-4" style={card}>
+          <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+            Riko Advisories
+          </p>
+          <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+            Risk flags from your sales
+          </p>
+          <div className="flex flex-col gap-2">
+            {advisories.map((adv) => (
+              <AdvisoryCard key={adv.id} item={adv} />
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -528,6 +604,34 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
     d.fyTotal > 0
       ? Math.round((topSorted.slice(0, n).reduce((s, c) => s + c.total_sales, 0) / d.fyTotal) * 100)
       : 0;
+
+  /* Revenue concentration (composition) — share of window NET sales across
+     the top billed parties, with an explicit "All other customers" remainder
+     so the donut sums to the true net total (no implied "top 6 = everything").
+     Net basis = get_sales_total − credit notes; slices use partyWise.net_amount
+     (sales − CN per party). All real fn outputs — no fabricated series. */
+  const concentrationShape: DataShape = useMemo(() => {
+    const netTotal = Math.max(0, d.fyTotal - d.creditNoteTotal);
+    const top = d.partyWise.slice(0, 6);
+    const topSum = top.reduce((s, p) => s + p.net_amount, 0);
+    const rest = Math.max(0, netTotal - topSum);
+    const parts: { label: string; value: number; color?: string }[] = top.map(
+      (p) => ({ label: p.party_name, value: p.net_amount }),
+    );
+    if (rest > 0) parts.push({ label: "All other customers", value: rest, color: "var(--text-4)" });
+    const topName = d.partyWise[0]?.party_name ?? "—";
+    const topShare = netTotal > 0 ? Math.round(((d.partyWise[0]?.net_amount ?? 0) / netTotal) * 100) : 0;
+    return {
+      kind: "composition",
+      title: "Revenue concentration",
+      subtitle: "Top customers · share of window net sales",
+      parts,
+      total: netTotal,
+      currency: true,
+      insight: `Top customer ${topName} is ${topShare}% of window net sales${topShare >= 40 ? " — concentration risk" : ""}.`,
+    };
+  }, [d.partyWise, d.fyTotal, d.creditNoteTotal]);
+
   return (
     <div className="space-y-5">
       {/* KPIs: get_total_customers · get_average_customer_value (all-time, per fn). */}
@@ -546,6 +650,12 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
         />
         <Kpi label="Top-3 share of window sales" value={`${share(3)}%`} color="var(--orange)" sub={`topN${fnCite(" ÷ get_sales_total")}`} />
       </div>
+
+      {/* Revenue concentration — donut/bar/treemap of top customers' share of
+          net sales. Graphical twin of the worded "Top-3 share" KPI above. */}
+      {d.partyWise.length > 0 && (
+        <ChartRenderer shape={concentrationShape} defaultType="donut" />
+      )}
 
       {/* Top customers — get_top_customers_by_sales. */}
       <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>

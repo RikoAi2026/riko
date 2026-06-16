@@ -1,9 +1,28 @@
 /* AUTO-GENERATED — do not edit by hand.
  * Source: Riko Dev ai_tool_definitions WHERE is_manual_written = true AND is_active = true,
- * joined to each function's richest overload in pg_proc. Regenerate with
- * riko-aws-migration/aws-backend/gen-chat-tools.mjs (run through the dev-RDS SSH tunnel).
+ * joined to each function's richest overload in pg_proc, with each tool's input_schema.
+ * Regenerate with riko-aws-migration/aws-backend/gen-chat-tools.mjs (run through the dev-RDS SSH tunnel).
  * 58 tools.
  */
+export interface ToolParamProp {
+  type?: string;
+  format?: string;
+  enum?: string[];
+  description?: string;
+  default?: unknown;
+  /** tolerate any other JSON-Schema keyword (minimum, items, …) */
+  [k: string]: unknown;
+}
+
+export interface ToolParamSchema {
+  type?: string;
+  required?: string[];
+  additionalProperties?: boolean;
+  properties?: Record<string, ToolParamProp>;
+  /** tolerate any other JSON-Schema keyword */
+  [k: string]: unknown;
+}
+
 export interface ManualChatTool {
   /** chat tool name the planner selects */
   tool: string;
@@ -13,18 +32,38 @@ export interface ManualChatTool {
   description: string;
   /** real IN-arg names of the richest overload (generic arg builder maps onto these) */
   inArgs: string[];
+  /** the original agent's JSON Schema for this tool's params — drives the
+   *  schema-aware LLM planner so it can fill any param the function supports */
+  inputSchema: ToolParamSchema;
+  /** optional execution hints from ai_tool_definitions */
+  executionNotes?: string | null;
 }
 
 export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
   {
     "tool": "get_bank_balance_summary",
     "fn": "get_bank_balance_summary",
-    "description": "Returns every bank ledger (primary_group or ledger_group contains 'bank') with opening balance, total debit, total credit and computed closing balance (opening + debit − credit) plus a TOTAL row aggregating all bank ledgers. Use for any \"available bank balance\", \"cash in bank\", \"bank position\", or…",
+    "description": "Returns every bank ledger (primary_group or ledger_group contains 'bank') with opening balance, total debit, total credit and computed closing balance (opening + debit − credit) plus a TOTAL row aggregating all bank ledgers. Use for any \"available bank balance\", \"cash in bank\", \"bank position\", or …",
     "inArgs": [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional. For current FY pass Indian FY end (Mar 31)."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional. Defaults to all-time. For current FY pass Indian FY start (Apr 1)."
+        }
+      }
+    }
   },
   {
     "tool": "get_bank_book_by_ledger_date_range",
@@ -35,7 +74,31 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_bank_account_name",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "bank_account_name",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period end date in YYYY-MM-DD."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period start date in YYYY-MM-DD."
+        },
+        "bank_account_name": {
+          "type": "string",
+          "description": "Exact bank ledger name as it appears in Tally, e.g. HSBC BANK-OPERTAIONAL A/C 02. Matched case-insensitively via ILIKE."
+        }
+      }
+    }
   },
   {
     "tool": "query_bank_statement_ledger",
@@ -45,7 +108,31 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "End date for the statement window (YYYY-MM-DD)."
+        },
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Start date for the statement window (YYYY-MM-DD)."
+        }
+      }
+    }
   },
   {
     "tool": "query_payables_calculated",
@@ -55,7 +142,12 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_group",
       "p_balance_side"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
   },
   {
     "tool": "query_receivables_calculated",
@@ -65,7 +157,12 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_group",
       "p_balance_side"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
   },
   {
     "tool": "query_closing_stock_value",
@@ -74,7 +171,17 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "inArgs": [
       "p_company_id",
       "p_as_of_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "description": "As-of date YYYY-MM-DD."
+        }
+      }
+    }
   },
   {
     "tool": "query_cost_centre_summary",
@@ -86,7 +193,59 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_end_date",
       "p_cost_centre",
       "p_voucher_type"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional end date (YYYY-MM-DD)"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional start date (YYYY-MM-DD)"
+        },
+        "cost_centre": {
+          "type": "string",
+          "description": "Optional cost centre name (ILIKE match, use % for wildcards)"
+        },
+        "voucher_type": {
+          "type": "string",
+          "description": "Optional voucher type name (ILIKE match)"
+        }
+      }
+    }
+  },
+  {
+    "tool": "query_total_credit_notes",
+    "fn": "get_credit_note_total",
+    "description": "Returns a SINGLE number: total credit note amount in a date range. Credit notes represent sales returns or customer credits issued. Use for: \"sales returns\", \"credit notes issued\", \"customer credits\", \"returns from customers\". FIDELITY: Render the returned scalar EXACTLY as provided. Do NOT back-ca…",
+    "inArgs": [
+      "p_company_id",
+      "p_start_date",
+      "p_end_date"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "get_credit_notes_by_party_date_range",
@@ -97,17 +256,31 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_party_name",
       "p_start_date",
       "p_end_date"
-    ]
-  },
-  {
-    "tool": "query_total_credit_notes",
-    "fn": "get_credit_note_total",
-    "description": "Returns a SINGLE number: total credit note amount in a date range. Credit notes represent sales returns or customer credits issued. Use for: \"sales returns\", \"credit notes issued\", \"customer credits\", \"returns from customers\". FIDELITY: Render the returned scalar EXACTLY as provided. Do NOT back-ca…",
-    "inArgs": [
-      "p_company_id",
-      "p_start_date",
-      "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "party_name",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive end date (YYYY-MM-DD), e.g. '2025-03-31' for FY 2024-25"
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Party name (substring, case-insensitive), e.g. 'Amazon'"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive start date (YYYY-MM-DD), e.g. '2024-04-01' for FY 2024-25"
+        }
+      }
+    }
   },
   {
     "tool": "query_day_book",
@@ -120,7 +293,38 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_voucher_type",
       "p_party_name",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum rows to return, default 200"
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "End date inclusive, YYYY-MM-DD"
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Optional particulars/ledger name contains filter"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Start date inclusive, YYYY-MM-DD"
+        },
+        "voucher_type": {
+          "type": "string",
+          "description": "Optional voucher type filter, e.g. Sales, Purchase, Receipt, Payment, Journal"
+        }
+      }
+    }
   },
   {
     "tool": "query_total_debit_notes",
@@ -130,7 +334,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "query_total_delivery_notes",
@@ -140,7 +363,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "query_distinct_voucher_types",
@@ -148,7 +390,18 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "description": "Returns the list of distinct voucher_type_name values present in this company's Tally data. Use as a DISCOVERY/HELPER tool BEFORE asking the user which voucher type they mean, or before filtering another query by voucher type. Use for: \"what voucher types do we use\", \"list voucher types\". Do NOT us…",
     "inArgs": [
       "p_company_id"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "company_id": {
+          "type": "number"
+        }
+      }
+    }
   },
   {
     "tool": "query_employee_payments",
@@ -159,7 +412,36 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_search_term",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id",
+        "search_term",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "End date for the payment lookup window (YYYY-MM-DD)."
+        },
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Start date for the payment lookup window (YYYY-MM-DD)."
+        },
+        "search_term": {
+          "type": "string",
+          "description": "The name or keyword of the employee to search for (e.g., Sachin)."
+        }
+      }
+    }
   },
   {
     "tool": "query_expense_breakdown",
@@ -169,17 +451,59 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "start_date",
       "end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string"
+        },
+        "expense_type": {
+          "enum": [
+            "all",
+            "direct",
+            "indirect"
+          ],
+          "type": "string"
+        }
+      }
+    }
   },
   {
     "tool": "query_expenses",
     "fn": "get_expenses_by_date_range",
-    "description": "Returns a QUICK 2-row expense summary split into Direct Expenses and Indirect Expenses totals. Use for: \"total expenses\", \"expense summary\", \"direct vs indirect expenses\" when the user only wants the headline numbers and is OK with a fast approximate answer. WARNING: may undercount expenses booked…",
+    "description": "Returns a QUICK 2-row expense summary split into Direct Expenses and Indirect Expenses totals. Use for: \"total expenses\", \"expense summary\", \"direct vs indirect expenses\" when the user only wants the headline numbers and is OK with a fast approximate answer. WARNING: may undercount expenses booked …",
     "inArgs": [
       "start_date",
       "end_date",
       "p_company_id"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string"
+        }
+      }
+    }
   },
   {
     "tool": "query_godown_stock",
@@ -191,7 +515,29 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_godown_name",
       "p_item_name",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum rows to return. Default 100."
+        },
+        "item_name": {
+          "type": "string",
+          "description": "Optional stock item name contains filter."
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "description": "As-of date YYYY-MM-DD."
+        },
+        "godown_name": {
+          "type": "string",
+          "description": "Optional godown name contains filter."
+        }
+      }
+    }
   },
   {
     "tool": "query_gst_bifurcation",
@@ -203,7 +549,30 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_end_date",
       "p_party_name",
       "p_voucher_type"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period end YYYY-MM-DD. For Indian FY 2024-25 use 2025-03-31."
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Optional vendor or customer name (partial match)."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period start YYYY-MM-DD. For Indian FY 2024-25 use 2024-04-01."
+        },
+        "voucher_type": {
+          "type": "string",
+          "description": "Optional voucher type filter, e.g. Sales, Purchase, Credit Note."
+        }
+      }
+    }
   },
   {
     "tool": "get_invoice_details_by_party",
@@ -213,7 +582,24 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_invoice_number",
       "p_party_name"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "invoice_number",
+        "party_name"
+      ],
+      "properties": {
+        "party_name": {
+          "type": "string",
+          "description": "Exact party (customer/supplier) name as recorded in Tally, e.g. 'Aabha Singh'"
+        },
+        "invoice_number": {
+          "type": "string",
+          "description": "Exact invoice/voucher number, e.g. '2' or 'INV-1023'"
+        }
+      }
+    }
   },
   {
     "tool": "get_journal_vouchers_by_date_range",
@@ -223,7 +609,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive end date (YYYY-MM-DD), e.g. '2025-04-30'"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive start date (YYYY-MM-DD), e.g. '2025-04-01'"
+        }
+      }
+    }
   },
   {
     "tool": "query_ledger_details",
@@ -232,7 +637,23 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "inArgs": [
       "p_company_id",
       "p_search_term"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "company_id": {
+          "type": "integer",
+          "description": "The unique identifier for the company."
+        },
+        "search_term": {
+          "type": "string",
+          "description": "Optional partial or fuzzy name filter for the ledger (e.g., Dhanuka)."
+        }
+      }
+    }
   },
   {
     "tool": "query_ledger_payout_history",
@@ -243,7 +664,36 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_ledger_search",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id",
+        "ledger_search",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "End date for the lookup window (YYYY-MM-DD)."
+        },
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Start date for the lookup window (YYYY-MM-DD)."
+        },
+        "ledger_search": {
+          "type": "string",
+          "description": "The target ledger or account name to look up payouts for (e.g., Manu Seth Salary)."
+        }
+      }
+    }
   },
   {
     "tool": "query_ledger_report",
@@ -254,7 +704,29 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_ledger_name",
       "start_date",
       "end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "ledger_name"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional period end (YYYY-MM-DD)."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional period start (YYYY-MM-DD)."
+        },
+        "ledger_name": {
+          "type": "string",
+          "description": "Ledger/party name from the user prompt. Fuzzy match; similar ledgers are returned separately."
+        }
+      }
+    }
   },
   {
     "tool": "query_monthly_sales_trend",
@@ -264,7 +736,31 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "End date for the chronological growth analysis (YYYY-MM-DD)."
+        },
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Start date for the chronological growth analysis (YYYY-MM-DD)."
+        }
+      }
+    }
   },
   {
     "tool": "get_monthly_sales_trend_fy",
@@ -274,7 +770,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Financial year end date, e.g. 2025-03-31"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Financial year start date, e.g. 2024-04-01"
+        }
+      }
+    }
   },
   {
     "tool": "query_party_collections",
@@ -285,7 +800,36 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_search_term",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id",
+        "search_term",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "End date for the lookup window (YYYY-MM-DD)."
+        },
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Start date for the lookup window (YYYY-MM-DD)."
+        },
+        "search_term": {
+          "type": "string",
+          "description": "The customer or ledger name keyword to check collections for (e.g., Buy More)."
+        }
+      }
+    }
   },
   {
     "tool": "query_party_wise_sold_stock",
@@ -300,7 +844,42 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_limit",
       "p_exclude_returns",
       "p_items_per_party"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum total rows (party + item rows) to return. Default 500."
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period end YYYY-MM-DD. For FY 2024-25 use 2025-03-31."
+        },
+        "item_name": {
+          "type": "string",
+          "description": "Optional fuzzy stock item name filter."
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Optional fuzzy party/customer name filter. Omit to report all parties. If multiple ledgers match (e.g. Amazon and Amazon - Debtors) they are shown separately, never summed."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period start YYYY-MM-DD. For FY 2024-25 use 2024-04-01."
+        },
+        "exclude_returns": {
+          "type": "boolean",
+          "description": "If true, excludes Credit Notes (sales returns) so quantities reflect gross sales. Default false (net of returns)."
+        },
+        "items_per_party": {
+          "type": "integer",
+          "description": "Optional cap on number of stock items returned per party (top items by sales value). Omit to return all items per party."
+        }
+      }
+    }
   },
   {
     "tool": "query_party_wise_sold_stock_items",
@@ -316,7 +895,50 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_godown_name",
       "p_exclude_returns",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum rows to return. Default 500."
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period end YYYY-MM-DD. Required."
+        },
+        "item_name": {
+          "type": "string",
+          "description": "Optional fuzzy stock item filter, e.g. niacinamide 15ml."
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Optional fuzzy party/customer filter. Similar ledgers are returned separately, not grouped."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period start YYYY-MM-DD. Required."
+        },
+        "godown_name": {
+          "type": "string",
+          "description": "Optional godown filter."
+        },
+        "stock_group": {
+          "type": "string",
+          "description": "Optional stock group/category filter."
+        },
+        "exclude_returns": {
+          "type": "boolean",
+          "description": "If true, excludes Credit Notes so quantity_sold and sales_value show gross sales. Defaults to false for net sales."
+        }
+      }
+    }
   },
   {
     "tool": "query_total_payments",
@@ -326,7 +948,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "compare_periods_sales_purchases_receipts",
@@ -340,17 +981,75 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_comparison_end",
       "p_current_label",
       "p_comparison_label"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "current_start",
+        "current_end",
+        "comparison_start",
+        "comparison_end"
+      ],
+      "properties": {
+        "current_end": {
+          "type": "string",
+          "format": "date",
+          "description": "Current period end, e.g. 2026-04-30"
+        },
+        "current_label": {
+          "type": "string",
+          "description": "Optional display label, e.g. April 2026"
+        },
+        "current_start": {
+          "type": "string",
+          "format": "date",
+          "description": "Current period start, e.g. 2026-04-01"
+        },
+        "comparison_end": {
+          "type": "string",
+          "format": "date",
+          "description": "Comparison period end, e.g. 2025-04-30"
+        },
+        "comparison_label": {
+          "type": "string",
+          "description": "Optional display label, e.g. April 2025"
+        },
+        "comparison_start": {
+          "type": "string",
+          "format": "date",
+          "description": "Comparison period start, e.g. 2025-04-01"
+        }
+      }
+    }
   },
   {
     "tool": "get_pnl_group_totals",
     "fn": "get_pnl_group_totals",
-    "description": "Returns P&L rows: Sales, Purchase, Direct/Indirect Expenses & Incomes, plus SQL-computed Total Income, Total Expenses, and Net Profit/Loss. Net Profit excludes opening/closing stock adjustments (monthly stock snapshots not yet available in Supabase). Do NOT recompute any figure.",
+    "description": "Returns P&L rows: Sales, Purchase, Direct/Indirect Expenses & Incomes, plus SQL-computed Total Income, Total Expenses, and Net Profit/Loss. Net Profit excludes opening/closing stock adjustments (monthly stock snapshots not yet available in Supabase). Do NOT recompute any figure. COMPANION TOOLS: al…",
     "inArgs": [
       "p_company_id",
       "p_from_date",
       "p_to_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "description": "YYYY-MM-DD; optional"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "description": "YYYY-MM-DD; optional"
+        }
+      }
+    }
   },
   {
     "tool": "query_product_gross_margin",
@@ -364,7 +1063,37 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_end_date",
       "p_min_margin_percentage",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "limit": {
+          "type": "number",
+          "default": 50
+        },
+        "end_date": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "party_name": {
+          "type": "string"
+        },
+        "start_date": {
+          "type": "string"
+        },
+        "product_name": {
+          "type": "string"
+        },
+        "min_margin_percentage": {
+          "type": "number"
+        }
+      }
+    }
   },
   {
     "tool": "query_total_purchase_orders",
@@ -374,7 +1103,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "query_purchase_summary",
@@ -384,7 +1132,24 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string"
+        }
+      }
+    }
   },
   {
     "tool": "query_total_purchases",
@@ -394,7 +1159,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "query_total_receipt_notes",
@@ -404,7 +1188,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "query_total_receipts",
@@ -414,7 +1217,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "query_salary_ledger_history",
@@ -423,7 +1245,24 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "inArgs": [
       "p_company_id",
       "p_salary_ledger_keyword"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id",
+        "salary_ledger_keyword"
+      ],
+      "properties": {
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        },
+        "salary_ledger_keyword": {
+          "type": "string",
+          "description": "The name or structural keyword of the salary account to check (e.g., Bhaskara)."
+        }
+      }
+    }
   },
   {
     "tool": "query_sales_group_summary",
@@ -432,7 +1271,16 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "inArgs": [
       "p_company_id",
       "p_group_name"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "group_name": {
+          "type": "string",
+          "description": "Optional ILIKE filter for a specific sub-group / salesperson group name"
+        }
+      }
+    }
   },
   {
     "tool": "query_sales_invoices_list",
@@ -440,7 +1288,19 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "description": "Fetch a list of active, non-cancelled sales invoices for a specific company. Returns invoice number, date, customer name, and total amount, ordered chronologically from newest to oldest.",
     "inArgs": [
       "p_company_id"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        }
+      }
+    }
   },
   {
     "tool": "query_total_sales_orders",
@@ -450,7 +1310,26 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
   },
   {
     "tool": "get_sales_summary_with_breakdown",
@@ -460,7 +1339,22 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional end date (YYYY-MM-DD)"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional start date (YYYY-MM-DD)"
+        }
+      }
+    }
   },
   {
     "tool": "get_sales_total",
@@ -470,16 +1364,47 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id",
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "end_date": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string"
+        }
+      }
+    }
   },
   {
     "tool": "get_sales_voucher_by_name",
     "fn": "get_sales_voucher_by_name",
-    "description": "Use when the user asks to view/show/fetch a specific sales voucher by its name/number, e.g. 'show me sales voucher Riko1', 'get voucher INV-1023', 'details of voucher 5'. Returns voucher metadata (date, number, voucher type, party, GSTIN, place of supply, remarks), each line item (stock item, qty,…",
+    "description": "Use when the user asks to view/show/fetch a specific sales voucher by its name/number, e.g. 'show me sales voucher Riko1', 'get voucher INV-1023', 'details of voucher 5'. Returns voucher metadata (date, number, voucher type, party, GSTIN, place of supply, remarks), each line item (stock item, qty, …",
     "inArgs": [
       "p_company_id",
       "p_voucher_name"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "voucher_name"
+      ],
+      "properties": {
+        "voucher_name": {
+          "type": "string",
+          "description": "Exact voucher/invoice number as stored in Tally, e.g. 'Riko1' or 'INV-1023'"
+        }
+      }
+    }
   },
   {
     "tool": "query_slow_moving_stock",
@@ -500,7 +1425,77 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_min_closing_qty",
       "p_sort_by",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Max rows. Default 100."
+        },
+        "sort_by": {
+          "enum": [
+            "last_movement",
+            "closing_qty",
+            "item_name"
+          ],
+          "type": "string",
+          "description": "Sort order. last_movement = oldest inactive items first (default). closing_qty = most stock first. item_name = alphabetical."
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Date range mode end YYYY-MM-DD. Also used as as-of date for closing qty in date range mode."
+        },
+        "direction": {
+          "enum": [
+            "any",
+            "in",
+            "out"
+          ],
+          "type": "string",
+          "description": "Movement direction to check. any = no movement at all. out = no outward/sales movement. in = no inward/purchase movement. Default any."
+        },
+        "item_name": {
+          "type": "string",
+          "description": "Optional fuzzy item name filter."
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "description": "N-days mode: closing-qty as-of date. Defaults to today."
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Optional party/customer/supplier filter. Only items with no movement from/to this party in the window."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Date range mode start YYYY-MM-DD. Use with end_date to check no movement within a specific range, e.g. no movement in FY 2022-23."
+        },
+        "godown_name": {
+          "type": "string",
+          "description": "Optional godown/warehouse filter."
+        },
+        "stock_group": {
+          "type": "string",
+          "description": "Optional stock group/category filter."
+        },
+        "only_in_stock": {
+          "type": "boolean",
+          "description": "If true, only return items with positive closing quantity as of period end. Use for dead stock with actual inventory."
+        },
+        "inactivity_days": {
+          "type": "integer",
+          "description": "N-days mode: number of days without movement. Cutoff = as_of_date minus this value. Default 90. Ignored when start_date and end_date are both provided."
+        },
+        "min_closing_qty": {
+          "type": "number",
+          "description": "Only return items with closing qty >= this value. Use for minimum stock threshold."
+        }
+      }
+    }
   },
   {
     "tool": "query_stock_item_ranking",
@@ -521,7 +1516,82 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_state_name",
       "p_exclude_returns",
       "p_party_breakdown"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Any requested number of rows per ledger/result group. Default 10."
+        },
+        "metric": {
+          "enum": [
+            "sales_value",
+            "quantity_sold",
+            "movement_qty",
+            "net_qty",
+            "quantity_as_of"
+          ],
+          "type": "string",
+          "description": "Ranking metric. Default sales_value."
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period end YYYY-MM-DD. For FY 2024-25 use 2025-03-31."
+        },
+        "direction": {
+          "enum": [
+            "desc",
+            "asc"
+          ],
+          "type": "string",
+          "description": "desc for top/best/highest, asc for bottom/worst/lowest."
+        },
+        "item_name": {
+          "type": "string",
+          "description": "Optional fuzzy item name filter."
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "description": "As-of date for quantity_as_of metric. Defaults to end_date."
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Optional fuzzy party/customer name filter. Use when the user asks about sales to a specific customer, e.g. sold to Amazon, sold to Nykaa."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period start YYYY-MM-DD. For FY 2024-25 use 2024-04-01."
+        },
+        "state_name": {
+          "type": "string",
+          "description": "Optional state name filter. Use when the user asks about sales in a specific state or region, e.g. sold in Maharashtra."
+        },
+        "godown_name": {
+          "type": "string",
+          "description": "Optional godown name filter."
+        },
+        "stock_group": {
+          "type": "string",
+          "description": "Optional stock group/category filter."
+        },
+        "exclude_returns": {
+          "type": "boolean",
+          "description": "If true, excludes Credit Notes and Debit Notes so that sales_value and quantity_sold reflect gross sales before returns. Defaults to false (net sales)."
+        },
+        "party_breakdown": {
+          "enum": [
+            "auto",
+            "ledger"
+          ],
+          "type": "string",
+          "description": "Use ledger for customer-scoped stock ranking prompts such as products sold to Amazon, so Amazon and Amazon - Debtors are shown separately. Use auto only when the user explicitly names one exact ledger or does not ask for party/customer filtering."
+        }
+      }
+    }
   },
   {
     "tool": "query_inventory",
@@ -529,7 +1599,21 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "description": "Returns stock item details: item name, closing quantity, stock value, unit of measure. Use for: \"stock on hand\", \"inventory levels\", \"how many units of X do we have\", \"stock value\", \"closing stock\". Pass item_name to filter to one item; omit it to get all stock items. Tally-only.",
     "inArgs": [
       "p_company_id"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "item_name": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        }
+      }
+    }
   },
   {
     "tool": "query_stock_movement",
@@ -542,7 +1626,34 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_item_name",
       "p_godown_name",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum rows to return. Default 100."
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period end YYYY-MM-DD. For FY 2024-25 use 2025-03-31."
+        },
+        "item_name": {
+          "type": "string",
+          "description": "Optional stock item name contains filter."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period start YYYY-MM-DD. For FY 2024-25 use 2024-04-01."
+        },
+        "godown_name": {
+          "type": "string",
+          "description": "Optional godown name contains filter."
+        }
+      }
+    }
   },
   {
     "tool": "query_stock_summary",
@@ -554,7 +1665,29 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_item_name",
       "p_godown_name",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum rows to return. Default 50."
+        },
+        "item_name": {
+          "type": "string",
+          "description": "Optional stock item name contains filter."
+        },
+        "as_of_date": {
+          "type": "string",
+          "format": "date",
+          "description": "As-of date YYYY-MM-DD. Normalize exact dates, FY end dates, or today before calling."
+        },
+        "godown_name": {
+          "type": "string",
+          "description": "Optional godown name contains filter."
+        }
+      }
+    }
   },
   {
     "tool": "query_stock_valuation_summary",
@@ -562,7 +1695,19 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "description": "Fetch current stock items valuation summary for a company, including stock group categories, item names, closing quantities, unit of measurements (UOM), unit rates, and total closing values. Excludes items that have zero closing balance and zero closing value.",
     "inArgs": [
       "p_company_id"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "company_id": {
+          "type": "integer",
+          "description": "The unique system identifier for the company."
+        }
+      }
+    }
   },
   {
     "tool": "query_supplier_performance",
@@ -573,7 +1718,28 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "start_date",
       "end_date",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "limit": {
+          "type": "number",
+          "default": 20
+        },
+        "end_date": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string"
+        }
+      }
+    }
   },
   {
     "tool": "get_tds_summary",
@@ -583,7 +1749,22 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional period end. For current Indian FY pass YYYY-03-31."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional period start. For current Indian FY pass YYYY-04-01."
+        }
+      }
+    }
   },
   {
     "tool": "query_top_customers",
@@ -594,7 +1775,28 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_limit",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "company_id"
+      ],
+      "properties": {
+        "limit": {
+          "type": "number",
+          "default": 10
+        },
+        "end_date": {
+          "type": "string"
+        },
+        "company_id": {
+          "type": "number"
+        },
+        "start_date": {
+          "type": "string"
+        }
+      }
+    }
   },
   {
     "tool": "get_top_expense_heads",
@@ -605,7 +1807,31 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_start_date",
       "p_end_date",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "start_date",
+        "end_date"
+      ],
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "default": 5,
+          "description": "Number of top heads to return (default 5)"
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "FY end date, e.g. 2025-03-31"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "FY start date, e.g. 2024-04-01"
+        }
+      }
+    }
   },
   {
     "tool": "query_upcoming_receivable_bills",
@@ -616,7 +1842,24 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_days_ahead",
       "p_party_name",
       "p_limit"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of records to return. Default 100."
+        },
+        "days_ahead": {
+          "type": "integer",
+          "description": "Number of days from today to look forward. Default is 30."
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Optional fuzzy customer or party name to filter bills for a specific debtor."
+        }
+      }
+    }
   },
   {
     "tool": "get_vouchers_by_date",
@@ -625,7 +1868,20 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "inArgs": [
       "p_company_id",
       "p_voucher_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "voucher_date"
+      ],
+      "properties": {
+        "voucher_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Exact voucher/transaction date in YYYY-MM-DD format, e.g. '2025-04-01'"
+        }
+      }
+    }
   },
   {
     "tool": "get_yoy_revenue_growth",
@@ -635,7 +1891,20 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_company_id",
       "p_start_date",
       "p_end_date"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "end_date": {
+          "type": "string",
+          "description": "Optional upper bound (YYYY-MM-DD) to restrict years considered"
+        },
+        "start_date": {
+          "type": "string",
+          "description": "Optional lower bound (YYYY-MM-DD) to restrict years considered"
+        }
+      }
+    }
   },
   {
     "tool": "search_sales_vouchers",
@@ -654,7 +1923,58 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_limit",
       "p_min_amount",
       "p_max_amount"
-    ]
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Party / customer name (partial ILIKE match on party_name)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Max rows to return (default 50)."
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period end (YYYY-MM-DD). For Indian FY 2024-25 use 2025-03-31."
+        },
+        "gst_number": {
+          "type": "string",
+          "description": "GSTIN searched across party, buyer, and consignee GSTIN (partial match)."
+        },
+        "max_amount": {
+          "type": "number",
+          "description": "Maximum voucher total_amount, inclusive. Use for queries like sales below/under/less than an amount."
+        },
+        "min_amount": {
+          "type": "number",
+          "description": "Minimum voucher total_amount, inclusive. Use for queries like sales above/over/more than an amount."
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date",
+          "description": "Period start (YYYY-MM-DD). For Indian FY 2024-25 use 2024-04-01."
+        },
+        "buyer_email": {
+          "type": "string",
+          "description": "Buyer email (partial match)."
+        },
+        "buyer_phone": {
+          "type": "string",
+          "description": "Buyer phone / mobile (partial match on buyer_mobile)."
+        },
+        "invoice_number": {
+          "type": "string",
+          "description": "Invoice number (partial match)."
+        },
+        "reference_number": {
+          "type": "string",
+          "description": "Reference / order reference (partial match on reference)."
+        }
+      }
+    }
   }
 ];
 
@@ -666,8 +1986,8 @@ export const MANUAL_CHAT_RPC_NAMES: string[] = [
   "get_calculated_group_ledgers_signed",
   "get_closing_stock_value",
   "get_cost_centre_summary",
-  "get_credit_notes_by_party_date_range",
   "get_credit_note_total",
+  "get_credit_notes_by_party_date_range",
   "get_day_book",
   "get_debit_note_total",
   "get_delivery_note_total",
