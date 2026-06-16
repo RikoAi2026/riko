@@ -348,7 +348,7 @@ export function CFO() {
   const maxAbsTrend = cf ? Math.max(1, ...cf.trend.map((t) => Math.abs(t.net))) : 1;
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-8">
+    <div className="max-w-6xl space-y-6 pb-8">
       <SimulatedDataBanner />
 
       {/* Header */}
