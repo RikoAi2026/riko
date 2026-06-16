@@ -33,6 +33,8 @@ import { useSalesData } from "./sales-live";
 import { useInventoryData } from "./inventory-live";
 import { useCompany } from "./company-context";
 import { useAuth } from "./auth-context";
+import { useLiveCompany } from "./live-data";
+import { resolveLiveCompany } from "./founder-briefing-live";
 import { formatINR, type LiveStripProposal } from "./data";
 import { fnCite, IS_CLIENT_MODE } from "./feature-flags";
 
@@ -436,11 +438,43 @@ export function useDashboardWow(): DashboardWow {
   const inv = useInventoryData();
   const { current } = useCompany();
   const { user } = useAuth();
+  const liveCid = useLiveCompany();
 
   const [loginCount, setLoginCount] = useState(0);
   const [revealSeen, setRevealSeen] = useState(true); // default-suppressed until confirmed (no flash)
   const [onboarded, setOnboarded] = useState(true); // default-suppressed until confirmed (no welcome flash)
+  // The live-books switcher updates the live-data company (every *-live hook
+  // follows it via useLiveCompany) but NOT the React company context — so the
+  // hero name must come from the LIVE company, or it sticks on the context
+  // default ("Bandra Soap") while the figures already show another company.
+  const [liveCompanyName, setLiveCompanyName] = useState<string | null>(null);
   const identity = user?.id || user?.email || "anon";
+
+  useEffect(() => {
+    let alive = true;
+    resolveLiveCompany()
+      .then((c) => {
+        if (!alive) return;
+        // Clean the raw DB name for the headline: drop a trailing parenthetical
+        // ("(2020-2024)", "(Nehaa)"), an FY suffix ("- 24-25"), and the legal
+        // suffix ("Pvt Ltd") so "Bandra Soap Pvt Ltd(2020-2024)" reads
+        // "Bandra Soap" and "Purple Company M - 24-25" reads "Purple Company M".
+        const clean = c
+          ? c.name
+              .replace(/\s*\([^)]*\)\s*$/, "")
+              .replace(/\s*-\s*\d{2}-\d{2,4}\s*$/, "")
+              .replace(/\s+(pvt\.?\s*ltd\.?|private\s+limited|ltd\.?)\s*$/i, "")
+              .trim()
+          : "";
+        setLiveCompanyName(clean || null);
+      })
+      .catch(() => {
+        if (alive) setLiveCompanyName(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [liveCid]);
 
   useEffect(() => {
     setLoginCount(readLoginCountAndBump());
@@ -477,7 +511,7 @@ export function useDashboardWow(): DashboardWow {
   const d = dash.data;
   const s = sales.data;
   const skus = inv.data?.totalSkus ?? null;
-  const companyName = current.shortName;
+  const companyName = liveCompanyName ?? current.shortName;
   const loading = dash.loading || sales.loading || inv.loading;
   const isLive = dash.isLive;
   const anchorLabel = d ? fmtMonth(d.windowTo) : null;
