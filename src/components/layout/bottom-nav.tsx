@@ -16,6 +16,7 @@ import {
   Users,
   Workflow,
   Sun,
+  Gauge,
   type LucideIcon,
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
@@ -30,6 +31,7 @@ const MORE_TAB_ID = "__more__";
 const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
   today: { label: "Today", icon: Sun },
   dashboard: { label: "Dashboard", icon: LayoutDashboard },
+  cfo: { label: "CFO", icon: Gauge },
   chat: { label: "Chat", icon: MessageSquare },
   work: { label: "Work", icon: Workflow },
   outstanding: { label: "AR/AP", icon: ArrowDownToLine },
@@ -48,7 +50,7 @@ const TAB_META: Record<string, { label: string; icon: LucideIcon }> = {
  *  homeTab always comes first so it's always one tap away; remaining
  *  slots pull from the fallback list (most-used workflows by role). */
 const FALLBACK_ORDER: Record<string, string[]> = {
-  admin:            ["today", "chat", "work", "outstanding"],
+  admin:            ["today", "chat", "cfo", "outstanding"],
   "accounts-head":  ["today", "chat", "work", "outstanding"],
   accounts:         ["today", "chat", "work", "outstanding"],
   "junior-accounts":["today", "chat", "work", "outstanding"],

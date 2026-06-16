@@ -478,6 +478,7 @@ export const NAV_PERMISSIONS: Record<string, Permission> = {
   "upload-templates": "settings.view", // same — Addendum F
   entries: "entries.view",
   icici: "icici.view",
+  cfo: "cfo_insights.view",
 };
 
 export function hasPerm(role: Role, perm: Permission): boolean {

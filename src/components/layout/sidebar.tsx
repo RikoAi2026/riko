@@ -22,6 +22,7 @@ import {
   Send,
   Upload,
   Coins,
+  Gauge,
   MoreHorizontal,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
@@ -53,6 +54,7 @@ const navGroups: NavItem[][] = [
   ],
   // Analysis
   [
+    { id: "cfo", label: "CFO", icon: Gauge },
     { id: "sales", label: "Sales", icon: TrendingUp },
     { id: "reports", label: "Reports", icon: FileText },
   ],
@@ -88,7 +90,7 @@ export type TabId = (typeof navItems)[number]["id"];
    full developer rail. */
 const PRIMARY_IDS: readonly string[] = IS_CLIENT_MODE
   ? ["dashboard", "chat", "entries", "outstanding"]
-  : ["today", "chat", "work", "entries", "outstanding", "icici"];
+  : ["today", "chat", "work", "cfo", "entries", "outstanding", "icici"];
 
 interface SidebarProps {
   activeTab: string;
