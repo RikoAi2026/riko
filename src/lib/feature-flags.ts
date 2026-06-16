@@ -51,7 +51,6 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "bankrecon",        // mock-heavy reconciliation — not live-wired yet
   "clients",          // CA-firm portfolio — different persona (SMB clients don't need it)
   "templates",        // "Messages" — comms template catalog, still mock
-  "cfo",              // CFO Desk — flagship advisory surface, dev-first until verified
 ]);
 
 /** Is a nav tab / screen visible in the current mode? Dev mode shows all. */

@@ -99,32 +99,6 @@ const RPC_ALLOWLIST = new Set([
   "claim_bonus_reward",
 ]);
 
-// Self-scoped credit/payment fns: rpc-api binds _user_id to the verified
-// token's Cognito sub, so these need the JWT forwarded as Authorization.
-// Every other call scopes by company via x-dev-user-id = the user's legacy_id.
-const SELF_SCOPED = new Set<string>([
-  "get_user_credit_balance",
-  "use_credits",
-  "get_referral_stats",
-  "redeem_referral_code",
-  "claim_bonus_reward",
-]);
-
-/** Pull the Supabase uuid (custom:legacy_id) out of the Cognito ID token.
- *  user_companies.auth_user_id references that uuid, so it is the data
- *  identity for the live screens. No verification here — the gateway
- *  verifies any forwarded Bearer; this only picks which books to read. */
-function legacyIdFromJwt(token: string): string | null {
-  try {
-    const part = token.split(".")[1];
-    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<string, unknown>;
-    const v = claims["custom:legacy_id"];
-    return typeof v === "string" && v.length > 0 ? v : null;
-  } catch {
-    return null;
-  }
-}
-
 async function proxy(
   req: NextRequest,
   paramsPromise: Promise<{ path: string[] }>,
@@ -240,25 +214,18 @@ async function proxy(
   }
 
   const url = `${base.replace(/\/$/, "")}/${joined}${req.nextUrl.search}`;
-  // Data identity: when the browser sends the Cognito ID token (x-riko-token),
-  // scope the call to THAT user's books via their legacy_id (the Supabase uuid
-  // user_companies.auth_user_id references). Signed out / Vercel → the static
-  // RIKO_DEV_USER_ID env. This is what makes every screen + the company
-  // switcher show the logged-in user's own assigned companies.
-  const rikoToken = req.headers.get("x-riko-token");
-  const legacyId = rikoToken ? legacyIdFromJwt(rikoToken) : null;
   const headers: Record<string, string> = {
-    "x-dev-user-id": legacyId ?? devUser,
+    "x-dev-user-id": devUser,
     "content-type": "application/json",
   };
-  // Forward the JWT as Authorization ONLY for the self-scoped credit/payment
-  // calls (rpc-api binds _user_id to the verified token sub for those). The
-  // EC2 box sits behind nginx basic-auth which owns Authorization, so the
-  // browser ships the token in x-riko-token and we translate it here.
-  const fnName = joined.startsWith("rpc/") ? joined.slice("rpc/".length) : "";
-  if (rikoToken && (isPayment || SELF_SCOPED.has(fnName))) {
-    headers["authorization"] = `Bearer ${rikoToken}`;
-  }
+  // Real-auth path: the browser sends the Cognito JWT in a CUSTOM header
+  // (x-riko-token), NOT Authorization — because the EC2 box sits behind nginx
+  // basic-auth, which owns the Authorization header. We translate it back into
+  // Authorization: Bearer here (server-side, past nginx) so the API gateway
+  // verifies it and scopes per-user credit calls to the real account; the dev
+  // header stays as the fallback the live-data screens ride.
+  const rikoToken = req.headers.get("x-riko-token");
+  if (rikoToken) headers["authorization"] = `Bearer ${rikoToken}`;
   const init: RequestInit = { method, headers, cache: "no-store" };
   if (method === "POST") init.body = await req.text();
 
