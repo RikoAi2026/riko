@@ -16,6 +16,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { getValidIdToken } from "./auth-context";
 
 /* ---------- live-mode detection (module-cached, one probe per load) ---------- */
 
@@ -123,12 +124,15 @@ export function useRpc<T = Record<string, unknown>>(
     if (argsKey === null) return;
     let mounted = true;
     setState({ data: null, loading: true, error: null });
-    fetch(`/api/riko/rpc/${fn}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: argsKey,
-    })
-      .then(async (r) => {
+    (async () => {
+      // Attach the logged-in user's Cognito ID token so the proxy scopes the
+      // call to THEIR books (its custom:legacy_id → user_companies), not the
+      // static dev user. Absent (signed out / Vercel) → proxy uses the env id.
+      const token = await getValidIdToken();
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (token) headers["x-riko-token"] = token;
+      try {
+        const r = await fetch(`/api/riko/rpc/${fn}`, { method: "POST", headers, body: argsKey });
         const j = (await r.json()) as Envelope;
         if (!mounted) return;
         if (!r.ok || j.success === false) {
@@ -136,10 +140,10 @@ export function useRpc<T = Record<string, unknown>>(
         } else {
           setState({ data: (j.data as T[]) ?? [], loading: false, error: null });
         }
-      })
-      .catch((e) => {
+      } catch (e) {
         if (mounted) setState({ data: null, loading: false, error: e instanceof Error ? e.message : "fetch failed" });
-      });
+      }
+    })();
     return () => {
       mounted = false;
     };
@@ -159,8 +163,12 @@ export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
     if (path === null) return;
     let mounted = true;
     setState({ data: null, loading: true, error: null });
-    fetch(`/api/riko/finance/${path}`)
-      .then(async (r) => {
+    (async () => {
+      const token = await getValidIdToken();
+      const headers: Record<string, string> = {};
+      if (token) headers["x-riko-token"] = token;
+      try {
+        const r = await fetch(`/api/riko/finance/${path}`, { headers });
         const j = (await r.json()) as Envelope;
         if (!mounted) return;
         if (!r.ok || j.success === false) {
@@ -168,10 +176,10 @@ export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
         } else {
           setState({ data: j.data as T, loading: false, error: null });
         }
-      })
-      .catch((e) => {
+      } catch (e) {
         if (mounted) setState({ data: null, loading: false, error: e instanceof Error ? e.message : "fetch failed" });
-      });
+      }
+    })();
     return () => {
       mounted = false;
     };

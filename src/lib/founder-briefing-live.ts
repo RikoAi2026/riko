@@ -1,5 +1,7 @@
 "use client";
 
+import { getValidIdToken } from "./auth-context";
+
 /* ═══════════════════════════════════════════════════════════════
    founder-briefing-live — the Daily Founder Briefing's REAL data
    layer. When live mode is configured (the EC2 box), running the
@@ -171,9 +173,12 @@ export async function rpc<T>(
   const ctrl = new AbortController();
   const t = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
+    const token = await getValidIdToken();
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (token) headers["x-riko-token"] = token;
     const res = await fetch(`/api/riko/rpc/${fn}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: JSON.stringify(args),
       signal: ctrl.signal,
     });
