@@ -103,3 +103,66 @@ export function listAdminUsers(limit = 200, offset = 0) {
 export function getPlatformStats() {
   return adminRpc<PlatformStats>("admin_platform_stats", {});
 }
+
+/* ---------- per-user detail (click-through drawer) ---------- */
+
+export interface UserDetailCredits {
+  total_credits: number; used_credits: number; remaining_credits: number;
+  purchased_credits: number; referral_credits: number; plan_type: string | null;
+  trial_start_date: string | null; trial_end_date: string | null;
+  is_trial_active: boolean; last_credit_grant: string | null;
+}
+export interface UserDetail {
+  profile: {
+    id: string; email: string; full_name: string | null; phone: string | null;
+    created_at: string | null; email_confirmed: boolean; onboarding_completed: boolean;
+    tally_connected: boolean; subscription_status: string; last_activity_date: string | null;
+    migrated_to_cognito: boolean | null;
+  } | null;
+  credits: UserDetailCredits | null;
+  companies: AdminUserCompany[];
+  usage_summary: { total_events: number; credits_spent: number; first_event: string | null; last_event: string | null };
+  usage_by_feature: { feature: string; events: number; credits: number }[];
+  usage_by_day: { day: string; events: number }[];
+  recent_events: { feature: string; credits: number; session_id: string | null; created_at: string }[];
+  subscriptions: { plan: string | null; amount: number | null; status: string | null; current_period_end: string | null }[];
+  invoices: { number: string | null; amount: number | null; status: string | null; date: string | null }[];
+}
+
+/** Full usage detail for one user (profile, credits, companies, usage timeline, billing). */
+export function getUserDetail(userId: string) {
+  return adminRpc<UserDetail>("admin_user_detail", { p_user_id: userId });
+}
+
+/* ---------- write actions (separate deployed Lambdas via the proxy) ---------- */
+
+async function adminAction(
+  path: string,
+  body: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null; error: string | null }> {
+  const token = await getValidIdToken().catch(() => null);
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (token) headers["x-riko-token"] = token;
+    const res = await fetch(`/api/riko/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    const j = (await res.json().catch(() => ({}))) as { error?: { message?: string } | string } & Record<string, unknown>;
+    if (!res.ok) {
+      const msg = typeof j.error === "string" ? j.error : (j.error?.message ?? `HTTP ${res.status}`);
+      return { ok: false, status: res.status, data: null, error: msg };
+    }
+    return { ok: true, status: res.status, data: j, error: null };
+  } catch (e) {
+    return { ok: false, status: 0, data: null, error: e instanceof Error ? e.message : "Request failed" };
+  }
+}
+
+/** Send the onboarding/welcome email to a user (backend sends via Resend). */
+export function sendWelcomeEmail(email: string, userId?: string) {
+  return adminAction("email/welcome", { email, userId });
+}
+
+/** Set a new permanent password for a user. Backend requires the signed-in
+ *  caller to hold the RDS 'admin' role — otherwise it returns 403. */
+export function resetUserPassword(userEmail: string, newPassword: string) {
+  return adminAction("admin/reset-user-password", { userEmail, newPassword });
+}

@@ -121,13 +121,26 @@ const RPC_ALLOWLIST = new Set([
   // only means "a known route"; PLATFORM_ADMIN_RPCS enforces "staff only".
   "admin_list_users",
   "admin_platform_stats",
+  "admin_user_detail",
 ]);
 
 /* Subset of RPC_ALLOWLIST that requires PLATFORM-admin identity (Riko staff,
    above any single customer org). Enforced server-side via the same check as
    /whoami so a signed-in customer can't read the platform user list by calling
    the RPC directly. */
-const PLATFORM_ADMIN_RPCS = new Set(["admin_list_users", "admin_platform_stats"]);
+const PLATFORM_ADMIN_RPCS = new Set([
+  "admin_list_users",
+  "admin_platform_stats",
+  "admin_user_detail",
+]);
+
+/* Platform-admin ACTION routes — separate deployed Lambdas (not /rpc). Gated on
+   platform-admin here, and forwarded AS the signed-in admin (their Cognito sub
+   injected as x-dev-user-id) so the backend's own has_role('admin') gate
+   evaluates the real person, not the shared dev user. (email/welcome has no
+   backend gate at all, so this proxy gate is its ONLY protection.) Delete is
+   deliberately NOT here — too destructive on the shared dev RDS. */
+const ADMIN_ACTION_ROUTES = new Set(["email/welcome", "admin/reset-user-password"]);
 
 /* Resolve platform-admin identity from the request. Decodes the Cognito id
    token (x-riko-token) for its email and checks the RIKO_PLATFORM_ADMINS
@@ -279,6 +292,32 @@ async function proxy(
     } catch (err) {
       return NextResponse.json(
         { error: `RAG upstream unreachable: ${err instanceof Error ? err.message : "unknown"}` },
+        { status: 502 },
+      );
+    }
+  }
+
+  /* Platform-admin action passthrough (Send Welcome / Reset Password). */
+  if (method === "POST" && ADMIN_ACTION_ROUTES.has(joined)) {
+    const who = resolvePlatformAdmin(req);
+    if (!who.is) return NextResponse.json({ error: "Platform admin required" }, { status: 403 });
+    const actionUrl = `${base.replace(/\/$/, "")}/${joined}`;
+    const actionHeaders: Record<string, string> = {
+      // run AS the signed-in admin so the backend has_role('admin') gate sees them
+      "x-dev-user-id": who.sub ?? devUser,
+      "content-type": "application/json",
+    };
+    const tok = req.headers.get("x-riko-token");
+    if (tok) actionHeaders["authorization"] = `Bearer ${tok}`;
+    try {
+      const upstream = await fetch(actionUrl, { method: "POST", headers: actionHeaders, cache: "no-store", body: await req.text() });
+      return new NextResponse(await upstream.text(), {
+        status: upstream.status,
+        headers: { "content-type": "application/json" },
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: `Upstream unreachable: ${err instanceof Error ? err.message : "unknown"}` },
         { status: 502 },
       );
     }

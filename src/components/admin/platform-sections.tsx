@@ -20,13 +20,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Building2, Users, ArrowUpRight, Search, Loader2, AlertTriangle,
-  CheckCircle2, Smartphone, Database, ShieldCheck,
+  CheckCircle2, Smartphone, Database, ShieldCheck, Mail, KeyRound,
 } from "lucide-react";
 import { StatCard, type StatCardData } from "@/components/ui/stat-card";
 import {
-  listAdminUsers, getPlatformStats,
+  listAdminUsers, getPlatformStats, sendWelcomeEmail,
   type AdminUser, type PlatformStats,
 } from "@/lib/admin-live";
+import { UserDetailDrawer } from "./user-detail-drawer";
 
 function goToAccess() {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "access" }));
@@ -127,6 +128,17 @@ export function UsersOrgs() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
+  const [selected, setSelected] = useState<AdminUser | null>(null);
+  const [resetMode, setResetMode] = useState(false);
+
+  async function quickWelcome(u: AdminUser, e: React.MouseEvent) {
+    e.stopPropagation();
+    if (!window.confirm(`Send the welcome email to ${u.email}?`)) return;
+    const r = await sendWelcomeEmail(u.email, u.id);
+    window.dispatchEvent(new CustomEvent("riko:toast", {
+      detail: r.ok ? `Welcome email sent to ${u.email}` : `Welcome email failed: ${r.error}`,
+    }));
+  }
 
   useEffect(() => {
     let alive = true;
@@ -196,14 +208,20 @@ export function UsersOrgs() {
             <table className="w-full text-[12.5px]" style={{ borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ background: "var(--bg-secondary)", color: "var(--text-3)" }}>
-                  {["User", "Phone", "Companies connected", "Signed up", "Credits", "Plan"].map((h) => (
+                  {["User", "Phone", "Companies connected", "Queries", "Signed up", "Credits", "Plan", "Actions"].map((h) => (
                     <th key={h} className="text-left font-semibold px-3 py-2 text-[11px] uppercase tracking-wider whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((u) => (
-                  <tr key={u.id} style={{ borderTop: "1px solid var(--border)", background: "var(--bg-surface)" }}>
+                  <tr key={u.id}
+                    onClick={() => { setSelected(u); setResetMode(false); }}
+                    title="View usage detail"
+                    className="cursor-pointer transition-colors"
+                    style={{ borderTop: "1px solid var(--border)", background: "var(--bg-surface)" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "var(--bg-surface)")}>
                     <td className="px-3 py-2.5 align-top">
                       <div className="flex items-center gap-1.5">
                         <span className="font-medium truncate" style={{ color: "var(--text-1)", maxWidth: 220 }}>{u.email}</span>
@@ -232,13 +250,22 @@ export function UsersOrgs() {
                         </div>
                       )}
                     </td>
+                    <td className="px-3 py-2.5 align-top tabular-nums whitespace-nowrap" style={{ color: u.total_queries > 0 ? "var(--text-1)" : "var(--text-4)" }}>{fmtNum(u.total_queries)}</td>
                     <td className="px-3 py-2.5 align-top whitespace-nowrap tabular-nums" style={{ color: "var(--text-2)" }}>{fmtDate(u.created_at)}</td>
                     <td className="px-3 py-2.5 align-top tabular-nums whitespace-nowrap" style={{ color: u.credits_remaining < 0 ? "var(--red)" : "var(--text-2)" }}>{fmtNum(u.credits_remaining)}</td>
                     <td className="px-3 py-2.5 align-top"><Badge label={u.subscription_status} tone={u.subscription_status === "free" || u.subscription_status === "none" ? "neutral" : "gold"} /></td>
+                    <td className="px-3 py-2.5 align-top whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <button onClick={(e) => quickWelcome(u, e)} title="Send welcome email" aria-label="Send welcome email"
+                          className="p-1.5 rounded-md cursor-pointer" style={{ border: "1px solid var(--border)", color: "var(--blue)" }}><Mail size={13} /></button>
+                        <button onClick={(e) => { e.stopPropagation(); setSelected(u); setResetMode(true); }} title="Reset password" aria-label="Reset password"
+                          className="p-1.5 rounded-md cursor-pointer" style={{ border: "1px solid var(--border)", color: "var(--text-3)" }}><KeyRound size={13} /></button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
                 {filtered.length === 0 && (
-                  <tr><td colSpan={6} className="px-3 py-6 text-center text-[12.5px]" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>No users match “{q}”.</td></tr>
+                  <tr><td colSpan={8} className="px-3 py-6 text-center text-[12.5px]" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>No users match “{q}”.</td></tr>
                 )}
               </tbody>
             </table>
@@ -265,6 +292,16 @@ export function UsersOrgs() {
             </div>
           )}
         </>
+      )}
+
+      {selected && (
+        <UserDetailDrawer
+          userId={selected.id}
+          userEmail={selected.email}
+          userName={selected.full_name}
+          initialReset={resetMode}
+          onClose={() => { setSelected(null); setResetMode(false); }}
+        />
       )}
     </div>
   );
