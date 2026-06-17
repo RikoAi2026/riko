@@ -50,6 +50,18 @@ function RoleEditor({ roleId, onClose }: { roleId: string | "new"; onClose: (cha
 
   useEffect(() => {
     if (roleId === "new") return;
+    // Built-in template (offline fallback, backend not live yet): load its
+    // grants locally and render read-only — no network call to fail on.
+    if (A.isTemplateRoleId(roleId)) {
+      const t = A.SYSTEM_ROLE_TEMPLATES.find((x) => x.id === roleId);
+      setName(t?.name ?? "");
+      setDescription(t?.description ?? "");
+      setCustAccess(t?.default_customer_access_type ?? "all_customers");
+      setEnabled(new Set(A.SYSTEM_ROLE_TEMPLATE_MODULES[t?.name ?? ""] ?? []));
+      setLocked(true);
+      setLoading(false);
+      return;
+    }
     void A.roleDetail(roleId).then((r) => {
       const d = r.one;
       if (d) {
@@ -90,7 +102,7 @@ function RoleEditor({ roleId, onClose }: { roleId: string | "new"; onClose: (cha
   };
 
   return (
-    <Modal title={roleId === "new" ? "Create role" : locked ? "Owner role (read-only)" : "Edit role"} onClose={() => onClose(false)}>
+    <Modal title={roleId === "new" ? "Create role" : locked ? `${name || "Role"} · read-only` : "Edit role"} onClose={() => onClose(false)}>
       {loading ? (
         <p className="text-[13px] py-6 text-center" style={{ color: "var(--text-4)" }}>Loading…</p>
       ) : (
@@ -165,7 +177,7 @@ function RoleEditor({ roleId, onClose }: { roleId: string | "new"; onClose: (cha
 
 /* ---------- Invite modal ---------- */
 
-function InviteModal({ roles, onClose }: { roles: A.RoleRow[]; onClose: (changed: boolean) => void }) {
+function InviteModal({ roles, preview, onClose }: { roles: A.RoleRow[]; preview: boolean; onClose: (changed: boolean) => void }) {
   const [email, setEmail] = useState("");
   const [roleId, setRoleId] = useState(roles[0]?.id ?? "");
   const [custAccess, setCustAccess] = useState("all_customers");
@@ -174,6 +186,7 @@ function InviteModal({ roles, onClose }: { roles: A.RoleRow[]; onClose: (changed
   const send = async () => {
     if (!/^[^@]+@[^@]+\.[^@]+$/.test(email.trim())) return toast("Enter a valid email");
     if (!roleId) return toast("Pick a role");
+    if (preview) return toast("Invites activate once access management is live");
     setSending(true);
     const res = await A.inviteUser(email.trim(), roleId, "all_companies", custAccess, [], []);
     setSending(false);
@@ -368,6 +381,7 @@ export function AccessScreen() {
   const [members, setMembers] = useState<A.MemberRow[]>([]);
   const [audit, setAudit] = useState<A.AuditRow[]>([]);
   const [notLive, setNotLive] = useState(false);
+  const [usingTemplates, setUsingTemplates] = useState(false);
   const [loading, setLoading] = useState(true);
   const [editRole, setEditRole] = useState<string | "new" | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -380,7 +394,12 @@ export function AccessScreen() {
     setLoading(true);
     const [r, m, a] = await Promise.all([A.listRoles(), A.listMembers(), A.listAudit(80)]);
     if (!r.ok && !m.ok) setNotLive(true);
-    setRoles(r.data ?? []);
+    // Backend live with real org roles → use them. Otherwise fall back to the
+    // built-in system-role templates so the role pickers + Roles tab are
+    // populated and explorable (not an empty/broken control) until rollout.
+    const liveRoles = r.ok && (r.data?.length ?? 0) > 0 ? r.data! : null;
+    setRoles(liveRoles ?? A.SYSTEM_ROLE_TEMPLATES);
+    setUsingTemplates(!liveRoles);
     setMembers(m.data ?? []);
     setAudit(a.data ?? []);
     setLoading(false);
@@ -400,9 +419,9 @@ export function AccessScreen() {
         </div>
       </div>
 
-      {notLive && (
+      {usingTemplates && (
         <div className="rounded-lg p-3 text-[12.5px]" style={{ background: "color-mix(in srgb, var(--yellow) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--yellow) 30%, transparent)", color: "var(--text-2)" }}>
-          Access management goes live with the backend rollout. The screens below are wired to the real RPCs and will populate once it’s deployed.
+          Access management activates with the backend rollout. Showing the built-in role templates below — invites and edits commit once it’s deployed.
         </div>
       )}
 
@@ -451,7 +470,7 @@ export function AccessScreen() {
       ) : tab === "roles" ? (
         <div className="space-y-3">
           <div className="flex justify-end">
-            <button onClick={() => setEditRole("new")} className="riko-btn-primary"><Plus size={14} /> Create role</button>
+            <button onClick={() => (usingTemplates ? toast("Role management activates with the backend rollout") : setEditRole("new"))} className="riko-btn-primary"><Plus size={14} /> Create role</button>
           </div>
           {roles.length === 0 ? <Empty label="No roles yet." /> : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -464,7 +483,7 @@ export function AccessScreen() {
                     </div>
                     <div className="flex items-center gap-1">
                       <button onClick={() => setEditRole(r.id)} title="Edit" className="p-1 rounded cursor-pointer" style={{ color: "var(--text-4)" }}><Pencil size={13} /></button>
-                      <button onClick={async () => { const res = await A.duplicateRole(r.id, `${r.name} copy`); if (res.ok) { toast("Duplicated"); void reload(); } else toast(res.error ?? "Failed"); }} title="Duplicate" className="p-1 rounded cursor-pointer" style={{ color: "var(--text-4)" }}><Copy size={13} /></button>
+                      <button onClick={async () => { if (usingTemplates) return toast("Role management activates with the backend rollout"); const res = await A.duplicateRole(r.id, `${r.name} copy`); if (res.ok) { toast("Duplicated"); void reload(); } else toast(res.error ?? "Failed"); }} title="Duplicate" className="p-1 rounded cursor-pointer" style={{ color: "var(--text-4)" }}><Copy size={13} /></button>
                       {!r.is_system_role && (
                         <button onClick={async () => { const res = await A.deleteRole(r.id); if (res.ok) { toast("Deleted"); void reload(); } else toast(res.error ?? "Can’t delete"); }} title="Delete" className="p-1 rounded cursor-pointer" style={{ color: "var(--red)" }}><Trash2 size={13} /></button>
                       )}
@@ -492,7 +511,7 @@ export function AccessScreen() {
       )}
 
       {editRole !== null && <RoleEditor roleId={editRole} onClose={(c) => { setEditRole(null); if (c) void reload(); }} />}
-      {inviteOpen && <InviteModal roles={roles} onClose={(c) => { setInviteOpen(false); if (c) void reload(); }} />}
+      {inviteOpen && <InviteModal roles={roles} preview={usingTemplates} onClose={(c) => { setInviteOpen(false); if (c) void reload(); }} />}
       {detailUser && <MemberDetailPanel userId={detailUser} roles={roles} companies={companies} onClose={(c) => { setDetailUser(null); if (c) void reload(); }} />}
     </div>
   );

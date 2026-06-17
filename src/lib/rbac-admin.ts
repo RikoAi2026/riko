@@ -176,3 +176,43 @@ export const setOverride = (
 export const listCompanyParties = (p_company_id: number, p_search = "") =>
   adminRpc<CompanyParty>("rbac_list_company_parties", { p_company_id, p_search });
 export const listAudit = (p_limit = 100) => adminRpc<AuditRow>("rbac_list_audit", { p_limit });
+
+/* ---------- system-role templates (offline fallback) ----------
+   The six roles the backend seed provisions for every new org (migration
+   003_rbac_init.sql: provision_org_roles + the grant matrix). Mirrored here
+   1:1 so the Access screen is explorable BEFORE the RBAC backend is deployed:
+   the role pickers + Roles tab populate from these instead of rendering an
+   empty/broken control. They carry a `tmpl:` id so the UI shows them
+   read-only and routes mutations to a clear "activates on rollout" message —
+   once rbac_list_roles returns live org roles, those replace these entirely. */
+export const SYSTEM_ROLE_TEMPLATE_MODULES: Record<string, string[]> = {
+  Owner: ["today","dashboard","chat","work","cfo","outstanding","sales","purchases","customers","inventory","daybook","entries","reports","pnl","cashflow","payments","documents","gst","tds","bankrecon","clients","templates","upload-templates","settings","billing","user_management","role_management"],
+  Admin: ["today","dashboard","chat","work","cfo","outstanding","sales","purchases","customers","inventory","daybook","entries","reports","pnl","cashflow","payments","documents","gst","tds","bankrecon","clients","templates","upload-templates","settings","user_management","role_management","icici","billing"],
+  Accounts: ["today","dashboard","chat","work","outstanding","purchases","customers","inventory","daybook","entries","reports","cashflow","payments","documents","gst","tds","bankrecon"],
+  Sales: ["today","dashboard","chat","outstanding","sales","customers","documents"],
+  "Field Sales": ["today","outstanding","sales","customers"],
+  Viewer: ["today","dashboard","outstanding","sales","customers","inventory","reports"],
+};
+
+const tpl = (name: string, description: string, dca: string): RoleRow => ({
+  id: `tmpl:${name}`,
+  name,
+  description,
+  is_system_role: true,
+  default_customer_access_type: dca,
+  user_count: 0,
+  module_count: (SYSTEM_ROLE_TEMPLATE_MODULES[name] ?? []).length,
+});
+
+export const SYSTEM_ROLE_TEMPLATES: RoleRow[] = [
+  tpl("Owner", "Full access. Cannot be removed.", "all_customers"),
+  tpl("Admin", "Manages users, roles, and all modules.", "all_customers"),
+  tpl("Accounts", "Day-to-day accounting, entries, reports.", "all_customers"),
+  tpl("Sales", "Sales, outstanding, and customers.", "all_customers"),
+  tpl("Field Sales", "Sales + outstanding for assigned customers only.", "assigned_customers_only"),
+  tpl("Viewer", "Read-only access to enabled modules.", "all_customers"),
+];
+
+/** A `tmpl:`-prefixed id is a built-in template (offline fallback), not a real
+ *  org role row — used by the UI to render it read-only + gate mutations. */
+export const isTemplateRoleId = (id: string): boolean => id.startsWith("tmpl:");
