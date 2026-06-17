@@ -202,31 +202,58 @@ const DEFAULT_FOLLOWUPS = [
 
 export default function RikoBrainCard({
   question,
+  initialResult = null,
+  onResult,
   onAction,
 }: {
   question: string;
+  /** cached answer from a restored conversation — when present the card renders
+   *  it and does NOT re-run the brain (no repeat LLM/RPC calls or credit spend) */
+  initialResult?: BrainAnswer | null;
+  /** fired once when a fresh run finishes, so chat can cache the result on the message */
+  onResult?: (r: BrainAnswer) => void;
   /** when the router recognises a report/workflow request, the card hands it
    *  back so chat can launch the real procedure instead of showing a data answer */
   onAction?: (a: BrainAction) => void;
 }) {
-  const [result, setResult] = useState<BrainAnswer | null>(null);
+  const [result, setResult] = useState<BrainAnswer | null>(initialResult);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [showTrace, setShowTrace] = useState(false);
   const ran = useRef(false);
-  // keep the latest callback without re-running the one-shot effect
+  // keep the latest callbacks without re-running the one-shot effect
   const onActionRef = useRef(onAction);
-  onActionRef.current = onAction;
+  const onResultRef = useRef(onResult);
+  useEffect(() => {
+    onActionRef.current = onAction;
+    onResultRef.current = onResult;
+  });
 
   useEffect(() => {
     if (ran.current) return;
     ran.current = true;
+    // Restored from a cached conversation → render the saved answer; never re-run
+    // the brain (that would repeat LLM/RPC calls + credit spend). Re-publish to the
+    // canvas, but do NOT replay an action (it would relaunch a procedure on reopen).
+    if (initialResult) {
+      if (!initialResult.action) {
+        publishBrainResult({
+          question,
+          answer: initialResult.answer,
+          insights: initialResult.insights,
+          visuals: initialResult.visuals,
+          deterministic: initialResult.deterministic,
+        });
+      }
+      return;
+    }
     const tick = setInterval(() => setStep((s) => Math.min(s + 1, PROGRESS_STEPS.length - 1)), 1700);
     // conversationId lets the brain see this thread's prior turns, so
     // follow-ups ("and last month?") resolve against earlier questions.
     askRikoBrain(question, { conversationId: getActiveId() ?? undefined })
       .then((r) => {
         setResult(r);
+        onResultRef.current?.(r); // cache on the chat message so reopening doesn't re-run
         // Router action (e.g. "create an MIS report") → hand off to chat, which
         // launches the real procedure. No data answer to publish.
         if (r.action) {

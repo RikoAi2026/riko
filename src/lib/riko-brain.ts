@@ -505,7 +505,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     tool: "party_items",
     fn: "get_party_wise_sold_stock_items",
     title: (a) => `Items sold to ${a.party ?? "party"}`,
-    description: "Item/SKU/product breakdown sold to ONE named customer for a date range. Use for 'top items sold to [party]', 'what did [party] buy', 'which products did [customer] purchase', 'SKU-level or product-level sales to [party]'. Returns stock_item_name, quantity_sold, sales_value per item. NOT for ledger totals.",
+    description: "FULL unranked item/SKU breakdown of everything ONE named customer bought over a period — for 'what did [party] buy', 'all items sold to [customer]', 'SKU/product-level sales to [party]'. Returns every stock item with quantity_sold + sales_value. For a RANKED top/worst-N list (even when scoped to a customer) use stock_ranking; for ledger revenue totals (no items) use party_sales.",
     needsParty: true,
     // no `match`: party-scoped, routes via the schema-aware LLM planner (fills party
     // + any item/stock_group/godown filter). Args mapped generically from the schema.
@@ -547,7 +547,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const who = a.party ?? (a.input?.party_name as string | undefined);
       return who ? `${dir} ${n} products sold to ${who}${by}` : `${dir} ${n} products${by}`;
     },
-    description: "Ranked stock items / products — top or bottom N over a period. Use for 'top/best/highest' or 'worst/bottom/lowest' selling products/items/SKUs, by sales value OR quantity. Honours any limit (top 5, worst 7). Optional party narrows to one customer ('products sold to Amazon').",
+    description: "RANKED top/bottom N products by sales value OR quantity over a period — for 'top/best/highest' or 'worst/bottom/lowest' selling products/items/SKUs ('top 10 products', 'worst 5 by quantity'), honouring the requested count. Also handles customer-scoped rankings ('top products sold to Amazon') via the party filter. Pick this whenever the ask is a RANKING or a top/worst-N list; for the full unranked list of everything ONE customer bought, use party_items.",
     args: (cid, a) => {
       const out = genericArgsFor("get_stock_item_ranking", cid, a);
       // a customer-scoped ranking ("sold to X") splits similar ledgers
@@ -567,6 +567,17 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const fmtVal = (n: number) => (isQty ? n.toLocaleString("en-IN") : fmtINR(n));
       const series = rs.slice(0, 8).map((r) => ({ label: nameOf(r), value: valOf(r) }));
       const total = rs.reduce((s, r) => s + valOf(r), 0);
+      // Nothing sold in this scope (e.g. Amazon had no items in FY23-24): the RPC
+      // still returns the product catalog at zero. Say "no sales" — don't render a
+      // ranking of zeros or let the AI insight fabricate over it.
+      if (total === 0) {
+        return {
+          canonicals: [cur(`Sales${a.party ? ` to ${a.party}` : ""} (${a.period?.label ?? "period"})`, "get_stock_item_ranking.sum", 0)],
+          rows: [],
+          insights: [ins("info", "neutral",
+            `No sales${a.party ? ` to ${a.party}` : ""} in ${a.period?.label ?? "this period"} — every ranked product is zero for this window.`)],
+        };
+      }
       const insights: BrainInsight[] = rs.length
         ? [ins("info", "neutral",
             `${rs.length} product${rs.length === 1 ? "" : "s"} ranked by ${metricLabel}${rs[0] ? `. ${dir}: ${nameOf(rs[0])} at ${fmtVal(valOf(rs[0]))}` : ""}.`,
@@ -1048,8 +1059,11 @@ const END_ARGS = ["p_end_date", "end_date", "p_to_date", "p_current_end"];
  *  the pattern fast-path and companions) fill any gaps. */
 function planArgsToInput(a: PlanArgs): Record<string, unknown> {
   const inp: Record<string, unknown> = { ...(a.input ?? {}) };
-  if (a.period?.from != null && inp.start_date == null) inp.start_date = a.period.from;
-  if (a.period?.to != null && inp.end_date == null) inp.end_date = a.period.to;
+  // The resolved period (deterministic — see llmPlan) WINS over any dates the
+  // model put in input; the LLM mis-parses things like "fy 22-23" into an empty
+  // year, which silently returns zero rows.
+  if (a.period?.from != null) inp.start_date = a.period.from;
+  if (a.period?.to != null) inp.end_date = a.period.to;
   if (a.party != null && inp.party_name == null) inp.party_name = a.party;
   if (a.voucherType != null && inp.voucher_type == null) inp.voucher_type = a.voucherType;
   return inp;
@@ -1289,10 +1303,15 @@ Question: ${JSON.stringify(question)}`;
         const input = (t.input && typeof t.input === "object") ? (t.input as Record<string, unknown>) : {};
         const ds = typeof input.start_date === "string" ? input.start_date : null;
         const de = typeof input.end_date === "string" ? input.end_date : null;
-        // model dates win; else the named period (deterministic); else all-time.
-        const period: Period = ds && de
-          ? { from: ds, to: de, label: rangeLabel(ds, de) }
-          : named ? extractBrainPeriod(question) : wideWindow();
+        // Period parsing is DETERMINISTIC: if the user named a period, our parser
+        // owns it (the LLM mis-parses e.g. "fy 22-23" → an empty FY → zero rows /
+        // "no sales"). Fall back to the model's dates only for phrasings the parser
+        // doesn't recognise; otherwise all-time.
+        const period: Period = named
+          ? extractBrainPeriod(question)
+          : ds && de
+            ? { from: ds, to: de, label: rangeLabel(ds, de) }
+            : wideWindow();
         const party = typeof input.party_name === "string" ? input.party_name : undefined;
         const voucherType = typeof input.voucher_type === "string" ? input.voucher_type : undefined;
         return { def, args: { input, period, party, voucherType } };
@@ -1436,6 +1455,12 @@ async function synthesizeInsight(
   pools: ProvenancePools,
 ): Promise<string> {
   if (!canonicalLines.length && !insights.length) return "";
+  // No positive figures (all-zero / empty result, e.g. "no sales to X in FY23-24")
+  // → there is nothing real to interpret; don't fabricate. The deterministic code
+  // insight ("No sales …") stands on its own.
+  const anyPositive =
+    pools.cur.some((v) => v > 0) || pools.cnt.some((v) => v > 0) || pools.pct.some((v) => v > 0 && v !== 100);
+  if (!anyPositive) return "";
   const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}".
 The VERIFIED figures below were already pulled from their books. In 2–4 crisp sentences, say what these numbers MEAN — trend direction, concentration, what changed, or the one risk/opportunity a founder might miss — then ONE concrete next action.
 RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. No heading, no table, no restating the question — just the insight and the action.
@@ -1730,13 +1755,15 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     }),
   );
 
-  /* 3. RAG — when the question has a knowledge component, when no tool
-        fit, or whenever the LLM planner had to be involved (ambiguous
-        questions: the tenant's own notes may hold the real answer).
-        Pattern-planned data asks skip RAG → bypass stays fast. */
+  /* 3. RAG — ONLY for knowledge-seeking questions (rules / process /
+        compliance, flagged conceptual) or when NO tool matched. A data ask
+        whose tools succeeded must NOT pull KB notes: an irrelevant note (e.g.
+        "Financial Year Tags" semantically matching "fy22-23") would flip the
+        answer onto the synthesis path and make it hedge "not available" over
+        correct, already-scoped figures. */
   let kb: { static: KbHit[]; customer: KbHit[] } = { static: [], customer: [] };
   let kbMs = 0;
-  if (plan.conceptual || plan.tools.length === 0 || plan.planner !== "pattern") {
+  if (plan.conceptual || plan.tools.length === 0) {
     const k0 = Date.now();
     kb = await queryKb(question, String(company.id));
     kbMs = Date.now() - k0;
@@ -1905,7 +1932,7 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
 RULES (non-negotiable):
 1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES, KEY INSIGHTS, or the tables below. NEVER invent, estimate, add, subtract, or back-calculate a number.
 2. Copy any table you use VERBATIM — do not reformat, re-order, extend, or merge tables.
-3. If something the user asked is not in the material, say "not available from your data" — do not guess.
+3. If something the user asked is not in the material, say "not available from your data" — do not guess. BUT the figures below were ALREADY filtered by the tools to the user's requested period and party, so treat them as covering exactly that scope — never claim the period/party/scope is unverifiable, mismatched, or missing.
 4. When you use knowledge-base content, cite it inline like [KB: <title>]. Knowledge content explains rules and process; it NEVER supplies your client's financial figures.
 5. When restating a rule, preserve EXACTLY who it applies to as written in the source (supplier vs buyer, deductor vs deductee, micro/small vs medium). Never swap the parties a rule protects or binds.
 6. Be genuinely insightful, not a data dump. Structure the answer as: (a) ONE direct headline sentence answering the question; (b) 2–4 short sentences of analysis that say what the numbers MEAN — trend direction, concentration, risk, what changed, how it compares — drawing on KEY INSIGHTS; (c) ONE concrete recommended next action the founder can take. Charts render separately, so don't describe them — interpret them.
