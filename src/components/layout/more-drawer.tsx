@@ -22,10 +22,12 @@ import {
   Banknote,
   Gauge,
   ShieldCheck,
+  Shield,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { useRbac } from "@/lib/rbac-context";
+import { usePlatformAdmin } from "@/lib/platform-admin";
 import { isTabVisible } from "@/lib/feature-flags";
 import { ThemeToggle } from "../theme-toggle";
 // Language toggle hidden for now (see drawer footer). Restore with the render.
@@ -50,6 +52,7 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "reports", label: "Reports", icon: FileText, description: "MIS, P&L, exports" },
   { id: "templates", label: "Messages", icon: Send, description: "Approved send templates · WABA, SMS, Email" },
   { id: "upload-templates", label: "Imports", icon: Upload, description: "Saved column mappings + bank layouts" },
+  { id: "admin", label: "Admin", icon: Shield, description: "Platform ops · users · knowledge & RAG" },
   { id: "access", label: "Access", icon: ShieldCheck, description: "Roles, team & customer assignment" },
   { id: "settings", label: "Settings", icon: Settings, description: "Team, profile, billing" },
 ];
@@ -63,7 +66,9 @@ interface MoreDrawerProps {
 
 export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawerProps) {
   const { canSee, roleConfig, role } = useRbac();
-  const visible = allSections.filter((s) => canSee(s.id) && isTabVisible(s.id));
+  const { isPlatformAdmin } = usePlatformAdmin();
+  const canShow = (id: string) => (id === "admin" ? isPlatformAdmin : canSee(id));
+  const visible = allSections.filter((s) => canShow(s.id) && isTabVisible(s.id));
 
   const handleSelect = (id: string) => {
     onTabChange(id);
