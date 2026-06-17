@@ -525,8 +525,10 @@ function classifyIntent(text: string): Intent {
   // Banking/lending intent — checked EARLY so a financing query that also
   // mentions "receivable"/"invoice"/"cash" (e.g. "financing against my
   // Amazon receivable") routes here, not to the receivables/cash intents
-  // below. \b on loan/lend so "downLOAD" (load) and "caLENDar" don't match.
-  if (/financ|\bloan|\blend|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q))
+  // below. Match the LENDING sense (financing/finance/loan/lend/…) but NOT
+  // "financial" — "financial year 2025-26" is a period, not a loan request.
+  // \b on loan/lend so "downLOAD" (load) and "caLENDar" don't match.
+  if (/financing|\bfinance\b|\bloan|\blend|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q))
     return "financing";
 
   // GST API parity intents checked before the more generic ones
