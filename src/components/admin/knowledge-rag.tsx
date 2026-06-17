@@ -3,28 +3,27 @@
 /* ═══════════════════════════════════════════════════════════════
    Knowledge & RAG — the centerpiece of the admin console.
 
-   Productizes the dev-only /debug/brain + /debug/ocr surfaces into one
-   operations panel over the NEW AWS RAG (Bedrock Titan + pgvector +
-   riko-brain). Four sub-tabs:
-     • Documents  — list KB docs (static + a customer's scope), add text
-     • Query      — run the brain or scoped retrieval, see hits + the
-                    provenance trace (our edge over the old KB admin)
-     • OCR        — upload an invoice/receipt → Textract → review/confirm
-     • Coverage   — KB size by scope; query telemetry is honest-NA (P2)
+   This is the WHOLE RAG, not one customer: the static knowledge base
+   (Indian accounting / GST / Tally rules — shared by every customer and
+   every new signup) PLUS every customer's private KB. The admin sees it
+   in its entirety; a customer is chosen only for the few per-operation
+   actions that genuinely need a target (ingesting to one customer, an OCR
+   upload, a scoped retrieval test).
 
-   Everything runs against live endpoints; where a capability needs
+   Productizes the dev-only /debug/brain + /debug/ocr surfaces over the new
+   AWS RAG (Bedrock Titan + pgvector + riko-brain). Capabilities that need
    backend that doesn't exist yet (doc delete, file/URL ingest, query
-   telemetry) it's shown as a clearly-staged "P2" state, never faked.
+   telemetry) are shown as clearly-staged "P2" states, never faked.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Database, FileText, Search, Loader2, Check, X, AlertTriangle,
-  Trash2, Brain, ScanLine, BookOpen, Layers, Building2, Plus, Send,
+  Trash2, Brain, ScanLine, BookOpen, Layers, Plus, Send, Globe2,
 } from "lucide-react";
 import { StatCard, type StatCardData } from "@/components/ui/stat-card";
 import { useRpc, type LiveCompanyRow } from "@/lib/live-data";
-import { listKb, ingestText, parseScope, type KbDoc } from "@/lib/rag-admin";
+import { listAllKb, ingestText, parseScope, type KbDoc } from "@/lib/rag-admin";
 import { askRikoBrain, queryKb, type BrainAnswer, type KbHit } from "@/lib/riko-brain";
 import {
   presignAndUpload, pollOcrStatus, getOcrFileUrl, confirmOcr, type OcrStatus,
@@ -41,18 +40,24 @@ const SUBS: { id: Sub; label: string; icon: typeof Database }[] = [
 const toast = (msg: string) =>
   typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("riko:toast", { detail: msg }));
 
-function ScopeBadge({ scope }: { scope: string }) {
+function nameOf(companies: LiveCompanyRow[], tenantId: string | null): string {
+  if (!tenantId) return "?";
+  const c = companies.find((x) => String(x.id) === tenantId);
+  return c ? c.name : tenantId;
+}
+
+function ScopeBadge({ scope, companies }: { scope: string; companies: LiveCompanyRow[] }) {
   const p = parseScope(scope);
   const isStatic = p.kind === "static";
   return (
     <span
-      className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+      className="text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
       style={{
         background: isStatic ? "color-mix(in srgb, var(--blue) 12%, transparent)" : "color-mix(in srgb, var(--green) 12%, transparent)",
         color: isStatic ? "var(--blue)" : "var(--green)",
       }}
     >
-      {isStatic ? "Static KB" : `Customer · ${p.tenantId ?? "?"}`}
+      {isStatic ? "Static · all customers" : nameOf(companies, p.tenantId)}
     </span>
   );
 }
@@ -67,45 +72,51 @@ function Stage({ label }: { label: string }) {
 
 /* ───────────────────────── Documents ───────────────────────── */
 
-function DocumentsTab({ tenantId }: { tenantId: number | null }) {
-  const [docs, setDocs] = useState<KbDoc[]>([]);
+function DocumentsTab({ companies, companyIds }: { companies: LiveCompanyRow[]; companyIds: number[] }) {
+  const [staticDocs, setStaticDocs] = useState<KbDoc[]>([]);
+  const [customerDocs, setCustomerDocs] = useState<KbDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "static" | "customer">("all");
   const [addOpen, setAddOpen] = useState(false);
   const [scope, setScope] = useState<"static" | "customer">("static");
+  const [ingestTenant, setIngestTenant] = useState<number | null>(null);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
-    if (tenantId == null) return;
+    if (companyIds.length === 0) { setLoading(false); return; }
     setLoading(true);
-    void listKb(tenantId).then((r) => {
-      setDocs(r.documents);
+    void listAllKb(companyIds).then((r) => {
+      setStaticDocs(r.staticDocs);
+      setCustomerDocs(r.customerDocs);
       setErr(r.ok ? null : r.error);
       setLoading(false);
     });
-  }, [tenantId]);
+  }, [companyIds]);
   useEffect(load, [load]);
+  useEffect(() => { if (ingestTenant == null && companies.length) setIngestTenant(companies[0].id); }, [companies, ingestTenant]);
 
   const save = async () => {
     if (!title.trim() || text.trim().length < 40) return toast("Title + at least 40 characters of text.");
+    if (scope === "customer" && ingestTenant == null) return toast("Pick a customer for this note.");
     setSaving(true);
     const res = await ingestText({
       scope,
-      tenantId: scope === "customer" ? tenantId ?? undefined : undefined,
+      tenantId: scope === "customer" ? ingestTenant ?? undefined : undefined,
       title: title.trim(),
       text: text.trim(),
     });
     setSaving(false);
     if (res.ok) {
-      toast(`Added to ${scope === "static" ? "static" : "customer"} KB${res.chunks ? ` · ${res.chunks} chunks` : ""}`);
+      toast(`Added to ${scope === "static" ? "the static KB" : nameOf(companies, String(ingestTenant)) + "'s KB"}${res.chunks ? ` · ${res.chunks} chunks` : ""}`);
       setTitle(""); setText(""); setAddOpen(false); load();
     } else toast(res.error ?? "Ingest failed");
   };
 
-  const shown = docs.filter((d) => filter === "all" || parseScope(d.scope).kind === filter);
+  const all = [...staticDocs, ...customerDocs];
+  const shown = all.filter((d) => filter === "all" || parseScope(d.scope).kind === filter);
 
   return (
     <div className="space-y-3">
@@ -114,7 +125,7 @@ function DocumentsTab({ tenantId }: { tenantId: number | null }) {
           {(["all", "static", "customer"] as const).map((f) => (
             <button key={f} onClick={() => setFilter(f)} className="px-2.5 py-1 rounded-md text-[12px] font-medium capitalize"
               style={{ background: filter === f ? "var(--bg-surface)" : "transparent", color: filter === f ? "var(--text-1)" : "var(--text-3)" }}>
-              {f}
+              {f === "all" ? `All (${all.length})` : f === "static" ? `Static (${staticDocs.length})` : `Customers (${customerDocs.length})`}
             </button>
           ))}
         </div>
@@ -123,18 +134,20 @@ function DocumentsTab({ tenantId }: { tenantId: number | null }) {
 
       {addOpen && (
         <div className="rounded-lg p-3 space-y-2.5" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <select value={scope} onChange={(e) => setScope(e.target.value as "static" | "customer")} className="riko-input" style={{ width: "auto" }}>
-              <option value="static">Static KB (all customers)</option>
-              <option value="customer" disabled={tenantId == null}>This customer only</option>
+              <option value="static">Static KB — all customers + new signups</option>
+              <option value="customer">One customer only</option>
             </select>
-            <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
-              {scope === "static" ? "Accounting / GST / Tally rules — shared." : "Private to the selected customer; never mixes with static."}
-            </span>
+            {scope === "customer" && (
+              <select value={ingestTenant ?? ""} onChange={(e) => setIngestTenant(Number(e.target.value))} className="riko-input" style={{ width: "auto" }}>
+                {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
           </div>
           <input value={title} onChange={(e) => setTitle(e.target.value)} className="riko-input" placeholder="Title (e.g. 'TDS rate table FY25-26')" />
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className="riko-input" style={{ fontFamily: "inherit", resize: "vertical" }} placeholder="The knowledge text (min 40 chars). Chunked + embedded with Titan on save." />
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-2">
             <span className="text-[11px] flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
               <Stage label="P2" /> File / URL / GitHub ingest needs backend — text works now.
             </span>
@@ -144,7 +157,7 @@ function DocumentsTab({ tenantId }: { tenantId: number | null }) {
       )}
 
       {loading ? (
-        <p className="text-[13px] py-8 text-center" style={{ color: "var(--text-4)" }}><Loader2 size={14} className="inline animate-spin mr-1" /> Loading knowledge base…</p>
+        <p className="text-[13px] py-8 text-center" style={{ color: "var(--text-4)" }}><Loader2 size={14} className="inline animate-spin mr-1" /> Loading the knowledge base…</p>
       ) : err ? (
         <div className="rounded-lg p-3 text-[12.5px]" style={{ background: "color-mix(in srgb, var(--yellow) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--yellow) 30%, transparent)", color: "var(--text-2)" }}>
           Knowledge base not reachable on this box ({err}). The RAG endpoints are env-gated; this populates once they’re wired.
@@ -158,7 +171,7 @@ function DocumentsTab({ tenantId }: { tenantId: number | null }) {
               <div className="flex items-center gap-2.5 min-w-0">
                 <FileText size={15} style={{ color: "var(--text-4)" }} className="flex-shrink-0" />
                 <span className="text-[13px] truncate" style={{ color: "var(--text-1)" }}>{d.title}</span>
-                <ScopeBadge scope={d.scope} />
+                <ScopeBadge scope={d.scope} companies={companies} />
               </div>
               <div className="flex items-center gap-3 flex-shrink-0">
                 <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-3)" }}>{d.chunk_count} chunks</span>
@@ -198,9 +211,10 @@ function HitRow({ hit }: { hit: KbHit }) {
   );
 }
 
-function QueryTab({ tenantId }: { tenantId: number | null }) {
+function QueryTab({ companies }: { companies: LiveCompanyRow[] }) {
   const [mode, setMode] = useState<"brain" | "retrieval">("brain");
   const [q, setQ] = useState("");
+  const [retrievalTenant, setRetrievalTenant] = useState<string>(""); // "" = static only
   const [busy, setBusy] = useState(false);
   const [ans, setAns] = useState<BrainAnswer | null>(null);
   const [hits, setHits] = useState<{ static: KbHit[]; customer: KbHit[] } | null>(null);
@@ -211,7 +225,7 @@ function QueryTab({ tenantId }: { tenantId: number | null }) {
     setBusy(true); setAns(null); setHits(null);
     try {
       if (mode === "brain") setAns(await askRikoBrain(question.trim()));
-      else setHits(await queryKb(question.trim(), String(tenantId ?? ""), 5));
+      else setHits(await queryKb(question.trim(), retrievalTenant, 5));
     } catch (e) {
       toast(e instanceof Error ? e.message : "Query failed");
     } finally { setBusy(false); }
@@ -219,13 +233,24 @@ function QueryTab({ tenantId }: { tenantId: number | null }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-1 p-1 rounded-lg w-fit" style={{ background: "var(--bg-secondary)" }}>
-        {([["brain", "Ask Riko (full brain)"], ["retrieval", "Test KB retrieval"]] as const).map(([m, label]) => (
-          <button key={m} onClick={() => { setMode(m); setAns(null); setHits(null); }} className="px-3 py-1 rounded-md text-[12px] font-medium"
-            style={{ background: mode === m ? "var(--bg-surface)" : "transparent", color: mode === m ? "var(--text-1)" : "var(--text-3)" }}>
-            {label}
-          </button>
-        ))}
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex gap-1 p-1 rounded-lg" style={{ background: "var(--bg-secondary)" }}>
+          {([["brain", "Ask Riko (full brain)"], ["retrieval", "Test KB retrieval"]] as const).map(([m, label]) => (
+            <button key={m} onClick={() => { setMode(m); setAns(null); setHits(null); }} className="px-3 py-1 rounded-md text-[12px] font-medium"
+              style={{ background: mode === m ? "var(--bg-surface)" : "transparent", color: mode === m ? "var(--text-1)" : "var(--text-3)" }}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode === "retrieval" && (
+          <label className="flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-4)" }}>
+            against
+            <select value={retrievalTenant} onChange={(e) => setRetrievalTenant(e.target.value)} className="riko-input" style={{ width: "auto" }}>
+              <option value="">static only</option>
+              {companies.map((c) => <option key={c.id} value={String(c.id)}>static + {c.name}</option>)}
+            </select>
+          </label>
+        )}
       </div>
 
       <div className="flex gap-2">
@@ -242,7 +267,6 @@ function QueryTab({ tenantId }: { tenantId: number | null }) {
         ))}
       </div>
 
-      {/* Full-brain answer + provenance */}
       {ans && (
         <div className="space-y-2.5">
           <div className="flex items-center gap-2 flex-wrap">
@@ -283,7 +307,6 @@ function QueryTab({ tenantId }: { tenantId: number | null }) {
         </div>
       )}
 
-      {/* Retrieval-only */}
       {hits && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <div className="space-y-1.5">
@@ -292,7 +315,7 @@ function QueryTab({ tenantId }: { tenantId: number | null }) {
           </div>
           <div className="space-y-1.5">
             <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Customer KB ({hits.customer.length})</p>
-            {hits.customer.length ? hits.customer.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>No hits ≥ threshold.</p>}
+            {hits.customer.length ? hits.customer.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>{retrievalTenant ? "No hits ≥ threshold." : "Pick a customer above to include their KB."}</p>}
           </div>
         </div>
       )}
@@ -306,19 +329,21 @@ function fmtField(v: string | null): string {
   return v == null || v === "" ? "—" : v;
 }
 
-function OcrTab({ tenantId }: { tenantId: number | null }) {
+function OcrTab({ companies }: { companies: LiveCompanyRow[] }) {
+  const [tenant, setTenant] = useState<number | null>(null);
   const [phase, setPhase] = useState<string>("idle");
   const [status, setStatus] = useState<OcrStatus | null>(null);
   const [fileUrl, setFileUrl] = useState<{ url: string; mime: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { if (tenant == null && companies.length) setTenant(companies[0].id); }, [companies, tenant]);
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || tenantId == null) return;
+    if (!file || tenant == null) return;
     setErr(null); setStatus(null); setFileUrl(null);
     try {
       setPhase("presigning");
-      const docId = await presignAndUpload(tenantId, file, (p) => setPhase(p));
+      const docId = await presignAndUpload(tenant, file, (p) => setPhase(p));
       setPhase("processing");
       void getOcrFileUrl(docId).then((f) => setFileUrl({ url: f.url, mime: f.mime })).catch(() => {});
       const final = await pollOcrStatus(docId, (s) => setStatus(s));
@@ -345,13 +370,18 @@ function OcrTab({ tenantId }: { tenantId: number | null }) {
     <div className="space-y-3">
       <div className="rounded-lg p-3 flex items-center justify-between gap-3 flex-wrap" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
         <div className="text-[12.5px]" style={{ color: "var(--text-2)" }}>
-          Upload an invoice / receipt / bill (PDF, PNG, JPEG · 10MB). Textract extracts fields; Riko classifies + validates.
+          Upload an invoice / receipt / bill (PDF, PNG, JPEG · 10MB) for a customer; Textract extracts, Riko classifies + validates.
           <span className="ml-1.5"><Stage label="P2" /> a full review-queue list of all pending docs needs a backend list endpoint.</span>
         </div>
-        <label className="riko-btn-primary" style={{ cursor: tenantId == null ? "not-allowed" : "pointer" }}>
-          <ScanLine size={14} /> Upload document
-          <input type="file" accept="application/pdf,image/png,image/jpeg" onChange={onFile} disabled={tenantId == null} style={{ display: "none" }} />
-        </label>
+        <div className="flex items-center gap-2">
+          <select value={tenant ?? ""} onChange={(e) => setTenant(Number(e.target.value))} className="riko-input" style={{ width: "auto" }}>
+            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <label className="riko-btn-primary" style={{ cursor: tenant == null ? "not-allowed" : "pointer" }}>
+            <ScanLine size={14} /> Upload
+            <input type="file" accept="application/pdf,image/png,image/jpeg" onChange={onFile} disabled={tenant == null} style={{ display: "none" }} />
+          </label>
+        </div>
       </div>
 
       {phase !== "idle" && phase !== "done" && (
@@ -398,23 +428,23 @@ function OcrTab({ tenantId }: { tenantId: number | null }) {
 
 /* ───────────────────────── Coverage ───────────────────────── */
 
-function CoverageTab({ tenantId }: { tenantId: number | null }) {
-  const [docs, setDocs] = useState<KbDoc[]>([]);
+function CoverageTab({ companyIds }: { companyIds: number[] }) {
+  const [staticDocs, setStaticDocs] = useState<KbDoc[]>([]);
+  const [customerDocs, setCustomerDocs] = useState<KbDoc[]>([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    if (tenantId == null) return;
+    if (companyIds.length === 0) { setLoading(false); return; }
     setLoading(true);
-    void listKb(tenantId).then((r) => { setDocs(r.documents); setLoading(false); });
-  }, [tenantId]);
+    void listAllKb(companyIds).then((r) => { setStaticDocs(r.staticDocs); setCustomerDocs(r.customerDocs); setLoading(false); });
+  }, [companyIds]);
 
-  const staticDocs = docs.filter((d) => parseScope(d.scope).kind === "static");
-  const custDocs = docs.filter((d) => parseScope(d.scope).kind === "customer");
   const chunks = (arr: KbDoc[]) => arr.reduce((s, d) => s + (d.chunk_count || 0), 0);
+  const custTenants = new Set(customerDocs.map((d) => parseScope(d.scope).tenantId)).size;
 
   const cards: StatCardData[] = [
-    { label: "Static KB docs", value: loading ? "…" : String(staticDocs.length), sub: `${chunks(staticDocs)} chunks`, accent: "var(--blue)" },
-    { label: "Customer KB docs", value: loading ? "…" : String(custDocs.length), sub: `${chunks(custDocs)} chunks`, accent: "var(--green)" },
-    { label: "Total embedded chunks", value: loading ? "…" : String(chunks(docs)), sub: "Titan v2 · 1024-dim", accent: "var(--text-3)" },
+    { label: "Static KB docs", value: loading ? "…" : String(staticDocs.length), sub: `${chunks(staticDocs)} chunks · all customers`, accent: "var(--blue)" },
+    { label: "Customer KB docs", value: loading ? "…" : String(customerDocs.length), sub: `${chunks(customerDocs)} chunks · ${custTenants} customers`, accent: "var(--green)" },
+    { label: "Total embedded chunks", value: loading ? "…" : String(chunks(staticDocs) + chunks(customerDocs)), sub: "Titan v2 · 1024-dim", accent: "var(--text-3)" },
     { label: "Query telemetry", value: "NA", sub: "activates with backend (P2)", accent: "var(--text-4)" },
   ];
 
@@ -422,7 +452,7 @@ function CoverageTab({ tenantId }: { tenantId: number | null }) {
     <div className="space-y-3">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{cards.map((c) => <StatCard key={c.label} {...c} />)}</div>
       <div className="rounded-lg p-3 text-[12px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-3)" }}>
-        Volume, hit-rate and latency analytics need a query-telemetry table on the RAG stack — staged for P2. Coverage above is live from <code>rag/list</code>.
+        Volume, hit-rate and latency analytics need a query-telemetry table on the RAG stack — staged for P2. Coverage above is live, aggregated across the static KB + every customer KB.
       </div>
     </div>
   );
@@ -434,35 +464,28 @@ export function KnowledgeRag() {
   const [sub, setSub] = useState<Sub>("docs");
   const companiesRes = useRpc<LiveCompanyRow>("get_user_companies", {});
   const companies = useMemo(() => companiesRes.data ?? [], [companiesRes.data]);
-  const [tenantId, setTenantId] = useState<number | null>(null);
-  useEffect(() => {
-    if (tenantId == null && companies.length) setTenantId(companies[0].id);
-  }, [companies, tenantId]);
+  const companyIds = useMemo(() => companies.map((c) => c.id), [companies]);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex gap-1 p-1 rounded-lg" style={{ background: "var(--bg-secondary)" }}>
+        <div className="flex gap-1 p-1 rounded-lg overflow-x-auto" style={{ background: "var(--bg-secondary)" }}>
           {SUBS.map(({ id, label, icon: Icon }) => (
-            <button key={id} onClick={() => setSub(id)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium"
+            <button key={id} onClick={() => setSub(id)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium whitespace-nowrap"
               style={{ background: sub === id ? "var(--bg-surface)" : "transparent", color: sub === id ? "var(--text-1)" : "var(--text-3)" }}>
               <Icon size={14} /> {label}
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-1.5 text-[12px]" style={{ color: "var(--text-3)" }}>
-          <Building2 size={13} /> Customer scope:
-          <select value={tenantId ?? ""} onChange={(e) => setTenantId(Number(e.target.value))} className="riko-input" style={{ width: "auto" }}>
-            {companies.length === 0 && <option value="">—</option>}
-            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>
+        <span className="flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-4)" }}>
+          <Globe2 size={13} /> Whole knowledge base — static + every customer
+        </span>
       </div>
 
-      {sub === "docs" && <DocumentsTab tenantId={tenantId} />}
-      {sub === "query" && <QueryTab tenantId={tenantId} />}
-      {sub === "ocr" && <OcrTab tenantId={tenantId} />}
-      {sub === "coverage" && <CoverageTab tenantId={tenantId} />}
+      {sub === "docs" && <DocumentsTab companies={companies} companyIds={companyIds} />}
+      {sub === "query" && <QueryTab companies={companies} />}
+      {sub === "ocr" && <OcrTab companies={companies} />}
+      {sub === "coverage" && <CoverageTab companyIds={companyIds} />}
     </div>
   );
 }

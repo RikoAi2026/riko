@@ -45,12 +45,12 @@ export function AdminScreen() {
   const [tab, setTab] = useState<Tab>("overview");
 
   if (loading) {
-    return <div className="max-w-6xl py-16 text-center text-[13px]" style={{ color: "var(--text-4)" }}>Checking access…</div>;
+    return <div className="py-16 text-center text-[13px]" style={{ color: "var(--text-4)" }}>Checking access…</div>;
   }
 
   if (!isPlatformAdmin) {
     return (
-      <div className="max-w-6xl">
+      <div>
         <div className="rounded-xl p-8 text-center" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
           <Lock size={26} className="mx-auto mb-3" style={{ color: "var(--text-4)" }} />
           <h1 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>Admins only</h1>

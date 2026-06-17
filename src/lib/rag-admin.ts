@@ -62,6 +62,33 @@ export async function ingestText(p: {
   }
 }
 
+/** The whole RAG, not one customer: aggregate every scope the admin can
+ *  see. Static KB is global (it repeats in every per-tenant rag/list, so we
+ *  take it once); customer KBs are unioned across all tenants. P1 fans out
+ *  rag/list per company client-side; a single admin "list-all" endpoint is
+ *  P2. Returns static + customer doc sets separately. */
+export async function listAllKb(
+  tenantIds: (number | string)[],
+): Promise<{ ok: boolean; staticDocs: KbDoc[]; customerDocs: KbDoc[]; error: string | null }> {
+  if (tenantIds.length === 0) return { ok: true, staticDocs: [], customerDocs: [], error: null };
+  const results = await Promise.all(tenantIds.map((t) => listKb(t)));
+  const firstOk = results.find((r) => r.ok);
+  if (!firstOk) return { ok: false, staticDocs: [], customerDocs: [], error: results[0]?.error ?? "unreachable" };
+  const staticDocs = firstOk.documents.filter((d) => parseScope(d.scope).kind === "static");
+  const customerDocs: KbDoc[] = [];
+  const seen = new Set<string>();
+  for (const r of results) {
+    for (const d of r.documents) {
+      if (parseScope(d.scope).kind !== "customer") continue;
+      const key = `${d.scope}::${d.title}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      customerDocs.push(d);
+    }
+  }
+  return { ok: true, staticDocs, customerDocs, error: null };
+}
+
 /** Split "customer:77" → {kind:'customer', tenantId:'77'} for display. */
 export function parseScope(scope: string): { kind: "static" | "customer"; tenantId: string | null } {
   if (scope === "static") return { kind: "static", tenantId: null };

@@ -53,7 +53,6 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "templates",        // "Messages" — comms template catalog, still mock
   "cfo",              // CFO Desk — flagship advisory surface, dev-first until verified
   "access",           // RBAC admin (Roles / Team / Customer Assignment) — backend in shadow, dev-only until enforced
-  "admin",            // internal Riko-staff admin console (platform ops + RAG) — dev-box only
 ]);
 
 /** Is a nav tab / screen visible in the current mode? Dev mode shows all. */

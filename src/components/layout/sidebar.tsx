@@ -24,13 +24,11 @@ import {
   Coins,
   Gauge,
   ShieldCheck,
-  Shield,
   MoreHorizontal,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { RikoMark } from "@/components/ui/riko-mark";
 import { useRbac } from "@/lib/rbac-context";
-import { usePlatformAdmin } from "@/lib/platform-admin";
 import { ENTRIES } from "@/lib/data";
 import { canApproveAmount, canEntryAction } from "@/lib/rbac";
 import { isTabVisible, IS_CLIENT_MODE } from "@/lib/feature-flags";
@@ -74,7 +72,6 @@ const navGroups: NavItem[][] = [
   ],
   // Admin
   [
-    { id: "admin", label: "Admin", icon: Shield },
     { id: "templates", label: "Messages", icon: Send },
     { id: "upload-templates", label: "Imports", icon: Upload },
     { id: "access", label: "Access", icon: ShieldCheck },
@@ -104,10 +101,6 @@ interface SidebarProps {
 
 export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
   const { canSee, role, roleConfig } = useRbac();
-  const { isPlatformAdmin } = usePlatformAdmin();
-  /* The Admin console is platform-staff-gated (not RBAC-module gated):
-     show it only to platform admins; every other tab uses canSee. */
-  const canShow = (id: string) => (id === "admin" ? isPlatformAdmin : canSee(id));
 
   /* Count of entries pending my approval — drives the red Entries badge. */
   const pendingApprovalCount = ENTRIES.filter(
@@ -121,14 +114,14 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
   /* Every visible section, grouped + RBAC-filtered. Client mode
      (new.rikoai.in) renders these directly — no "More" collapse. */
   const visibleGroups = navGroups
-    .map((g) => g.filter((n) => canShow(n.id) && isTabVisible(n.id)))
+    .map((g) => g.filter((n) => canSee(n.id) && isTabVisible(n.id)))
     .filter((g) => g.length > 0);
 
   /* Primary rail — the short, calm, always-visible set (dev only). */
   const primaryItems = IS_CLIENT_MODE
     ? []
     : PRIMARY_IDS.map((id) => navItems.find((n) => n.id === id)).filter(
-        (n): n is NavItem => !!n && canShow(n.id) && isTabVisible(n.id),
+        (n): n is NavItem => !!n && canSee(n.id) && isTabVisible(n.id),
       );
 
   /* More — everything else, still grouped + RBAC-filtered. Empty in
@@ -139,7 +132,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
         .map((g) =>
           g.filter(
             (n) =>
-              !(PRIMARY_IDS as readonly string[]).includes(n.id) && canShow(n.id) && isTabVisible(n.id),
+              !(PRIMARY_IDS as readonly string[]).includes(n.id) && canSee(n.id) && isTabVisible(n.id),
           ),
         )
         .filter((g) => g.length > 0);
