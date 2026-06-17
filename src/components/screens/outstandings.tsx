@@ -48,7 +48,23 @@ import {
   type ReminderListFilter,
   getPartyReminderHistory,
 } from "@/lib/data";
-import { useOutstandingData, logLiveFollowup, type CollectionInsight } from "@/lib/outstanding-live";
+import { useOutstandingData, logLiveFollowup, type CollectionInsight, type Advisory } from "@/lib/outstanding-live";
+import { RiskMatrixGrid } from "@/components/ui/live-insights";
+import dynamic from "next/dynamic";
+import type { DataShape } from "@/components/ui/chart-switcher";
+import type { ScatterPoint } from "@/components/ui/chart-scatter";
+
+/* Risk Matrix "Plot" view — lazy so ECharts stays out of the initial
+   Outstanding chunk and the canvas only mounts when the user opens it. */
+const ChartRenderer = dynamic(
+  () => import("@/components/ui/chart-switcher").then((m) => m.ChartRenderer),
+  {
+    ssr: false,
+    loading: () => (
+      <div style={{ height: 300 }} className="rounded-md animate-pulse" />
+    ),
+  },
+);
 import { useLiveCompany } from "@/lib/live-data";
 import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
@@ -300,6 +316,74 @@ function InsightCard({ item }: { item: CollectionInsight }) {
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  AdvisoryCard — a data-quality / risk flag (split ledgers,          */
+/*  concentration, aged debt) with the same "How Riko got this"        */
+/*  disclosure as InsightCard. Severity drives the accent colour:      */
+/*  warning → red, info → blue. Every figure is derived from the live  */
+/*  rows (see computeOutstandingStats), so it's safe against real      */
+/*  books — no hand-authored sample numbers.                           */
+/* ------------------------------------------------------------------ */
+function AdvisoryCard({ item }: { item: Advisory }) {
+  const [open, setOpen] = useState(false);
+  const accent = item.severity === "warning" ? "var(--red)" : "var(--blue)";
+  const Icon = item.severity === "warning" ? AlertTriangle : Activity;
+  return (
+    <div
+      className="rounded-md px-4 py-3"
+      style={{
+        background: `color-mix(in srgb, ${accent} 8%, transparent)`,
+        border: `1px solid color-mix(in srgb, ${accent} 22%, transparent)`,
+      }}
+    >
+      <div className="flex items-start gap-2.5">
+        <Icon size={14} style={{ color: accent, marginTop: 2, flexShrink: 0 }} aria-hidden />
+        <div className="flex-1 min-w-0">
+          <p className="text-xs leading-relaxed" style={{ color: "var(--text-2)" }}>
+            <span className="font-bold" style={{ color: accent }}>{item.title}:</span>{" "}
+            {item.text}
+          </p>
+          <button
+            onClick={() => setOpen((o) => !o)}
+            className="mt-1.5 flex items-center gap-1.5 text-[10px] cursor-pointer"
+            style={{ color: "var(--text-4)" }}
+          >
+            <ChevronDown
+              size={11}
+              style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" }}
+            />
+            How Riko got this
+            <span
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded font-medium"
+              style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+            >
+              <Database size={9} />
+              {item.source}
+            </span>
+          </button>
+          {open && (
+            <ul className="mt-1.5 flex flex-col gap-1">
+              {item.detail.map((d, i) => (
+                <li
+                  key={i}
+                  className="flex items-start gap-2 text-[11px] leading-relaxed"
+                  style={{ color: "var(--text-3)" }}
+                >
+                  <span
+                    className="w-1 h-1 rounded-full mt-1.5 flex-shrink-0"
+                    style={{ background: "var(--text-4)" }}
+                  />
+                  {d}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -746,6 +830,7 @@ export default function OutstandingsScreen() {
       aging,
       agingDetailed,
       collectionInsights,
+      advisories,
       riskMatrix,
       riskMethod,
       liveProposals,
@@ -760,10 +845,15 @@ export default function OutstandingsScreen() {
       payableCashNext30,
       payableBuckets,
       payAgingAvailable,
+      payableInsights,
+      payableAdvisories,
+      payableRiskMatrix,
+      payableRiskMethod,
     },
   } = useOutstandingData();
   const liveCid = useLiveCompany();
   const [activeTab, setActiveTab] = useState<"receivables" | "payables">("receivables");
+
   // Deep-link from other surfaces (e.g. the Dashboard Receivables / Payables
   // tiles) into the right AR/AP tab via a riko:outstanding-tab event.
   useEffect(() => {
@@ -774,6 +864,46 @@ export default function OutstandingsScreen() {
     window.addEventListener("riko:outstanding-tab", onTab);
     return () => window.removeEventListener("riko:outstanding-tab", onTab);
   }, []);
+
+  // Party Risk Matrix: "Grid" (2x2 named quadrants, default) ↔ "Plot"
+  // (scatter of every party at its real days×amount position). The scatter
+  // uses the SAME median-balance × 180-day split as outstanding-live.ts so
+  // the two views agree and the riskMethod caption stays true. Built from
+  // the in-scope RECEIVABLES rows — no new data, every bubble is a real party.
+  const [riskView, setRiskView] = useState<"grid" | "plot">("grid");
+  const riskShape: DataShape = useMemo(() => {
+    const sorted = [...RECEIVABLES].sort((a, b) => b.amount - a.amount);
+    const medianAmount = sorted[Math.floor(sorted.length / 2)]?.amount ?? 0;
+    const quadColor = (r: Receivable) => {
+      const hi = r.amount >= medianAmount;
+      const old = r.days > 180;
+      return hi && old
+        ? "var(--red)"
+        : hi
+        ? "var(--yellow)"
+        : old
+        ? "var(--orange)"
+        : "var(--green)";
+    };
+    const points: ScatterPoint[] = RECEIVABLES.map((r) => ({
+      x: r.days,
+      y: r.amount,
+      label: r.name,
+      size: r.bills || 1,
+      color: quadColor(r),
+    }));
+    return {
+      kind: "scatter",
+      title: "Party Risk Matrix",
+      subtitle: riskMethod,
+      points,
+      xLabel: "Days overdue",
+      yLabel: "Outstanding",
+      xIsCurrency: false,
+      yIsCurrency: true,
+      insight: `${points.length} parties plotted by overdue age × balance — the red zone (high balance, 180d+) is the priority.`,
+    };
+  }, [RECEIVABLES, riskMethod]);
   // Density was a Compact/Regular/Relaxed toggle in the toolbar. Removed
   // after the View toggle (Detailed/Ageing) covered the meaningful axis;
   // density was redundant chrome. Regular is locked as the default.
@@ -2087,12 +2217,43 @@ export default function OutstandingsScreen() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.3 }}
               transition={{ duration: 0.4, delay: 0.15 }}
-              className="hidden md:block rounded-md p-4"
-              style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+              className={`hidden md:block ${riskView === "grid" ? "rounded-md p-4" : ""}`}
+              style={riskView === "grid" ? { background: "var(--bg-surface)", border: "1px solid var(--border)" } : undefined}
             >
-              <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
-                Party Risk Matrix
-              </p>
+              {/* Header: title (grid mode) + Grid|Plot toggle. In plot mode the
+                  ChartRenderer carries its own title/subtitle/insight inside its
+                  own card, so we drop the outer title + card chrome to avoid a
+                  border-in-border. */}
+              <div className="flex items-center justify-between gap-3 mb-1">
+                {riskView === "grid" ? (
+                  <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+                    Party Risk Matrix
+                  </p>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-1">
+                  {([
+                    { id: "grid" as const, label: "Grid" },
+                    { id: "plot" as const, label: "Plot" },
+                  ]).map((v) => (
+                    <button
+                      key={v.id}
+                      onClick={() => setRiskView(v.id)}
+                      className="text-[10px] px-2.5 py-0.5 rounded transition-colors cursor-pointer"
+                      style={{
+                        background: riskView === v.id ? "var(--bg-hover)" : "transparent",
+                        color: riskView === v.id ? "var(--text-1)" : "var(--text-4)",
+                        border: `1px solid ${riskView === v.id ? "var(--text-3)" : "var(--border)"}`,
+                      }}
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {riskView === "grid" ? (
+              <>
               <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
                 {riskMethod}
               </p>
@@ -2154,32 +2315,38 @@ export default function OutstandingsScreen() {
                   ))}
                 </div>
               </div>
+              </>
+              ) : (
+                <ChartRenderer shape={riskShape} defaultType="bubble" />
+              )}
             </motion.div>
 
-            {/* Warning Note \u2014 mock-only walkthrough artifact (the figure is
-                the two sample Nykaa ledgers). Hidden in live mode: the live
-                ledger has no duplicate-party split, so the claim would be
-                fabricated against real books. */}
-            {!arApLive && (
+            {/* Desktop: Riko Advisories \u2014 data-quality + risk flags derived
+                from the live rows (split/duplicate ledgers, concentration,
+                long-overdue exposure). Replaces the old hardcoded, mock-only
+                "Contra-Settlement Warning": every flag here is computed from
+                the active row set in computeOutstandingStats, so it's safe to
+                show against real books. Renders only when \u22651 flag fires. */}
+            {advisories.length > 0 && (
               <motion.div
                 initial={{ opacity: 0, y: 16 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.3 }}
-                transition={{ duration: 0.4 }}
-                className="rounded-md px-4 py-3 text-xs leading-relaxed"
-                style={{
-                  background:
-                    "color-mix(in srgb, var(--red) 10%, transparent)",
-                  border:
-                    "1px solid color-mix(in srgb, var(--red) 20%, transparent)",
-                  color: "var(--red)",
-                }}
+                transition={{ duration: 0.4, delay: 0.2 }}
+                className="hidden md:block rounded-md p-4"
+                style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
               >
-                <span className="font-bold">Contra-Settlement Warning:</span>{" "}
-                Multiple entries for Nykaa E-Retail appear across different ledgers.
-                Verify if contra-settlement has been applied. Outstanding may be
-                overstated by {"\u20B9"}{fL(306667 + 292810)}L if inter-ledger netting
-                is missing.
+                <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+                  Riko Advisories
+                </p>
+                <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+                  Data-quality and risk flags from your ledger
+                </p>
+                <div className="flex flex-col gap-2">
+                  {advisories.map((a) => (
+                    <AdvisoryCard key={a.id} item={a} />
+                  ))}
+                </div>
               </motion.div>
             )}
           </>
@@ -3058,6 +3225,72 @@ export default function OutstandingsScreen() {
                 </>
               )}
             </motion.div>
+
+            {/* Desktop: Payables insights — vendor actions, vendor risk
+                matrix and advisories. Same pattern as Receivables, reframed
+                for money we owe; every figure derives from the live payable
+                rows (computeOutstandingStats). */}
+            {PAYABLES.length > 0 && (
+              <>
+                <motion.div
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.3 }}
+                  transition={{ duration: 0.4, delay: 0.1 }}
+                  className="hidden md:block rounded-md p-4"
+                  style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                >
+                  <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+                    Payables Insights
+                  </p>
+                  <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+                    Top 3 actions to manage what you owe
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    {payableInsights.map((item) => (
+                      <InsightCard key={item.num} item={item} />
+                    ))}
+                  </div>
+                </motion.div>
+
+                <motion.div
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.3 }}
+                  transition={{ duration: 0.4, delay: 0.15 }}
+                  className="hidden md:block rounded-md p-4"
+                  style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                >
+                  <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+                    Vendor Risk Matrix
+                  </p>
+                  <RiskMatrixGrid matrix={payableRiskMatrix} method={payableRiskMethod} />
+                </motion.div>
+
+                {payableAdvisories.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.3 }}
+                    transition={{ duration: 0.4, delay: 0.2 }}
+                    className="hidden md:block rounded-md p-4"
+                    style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                  >
+                    <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+                      Riko Advisories
+                    </p>
+                    <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+                      Data-quality and risk flags from your payables
+                    </p>
+                    <div className="flex flex-col gap-2">
+                      {payableAdvisories.map((adv) => (
+                        <AdvisoryCard key={adv.id} item={adv} />
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </>
+            )}
           </>
         )}
       </div>

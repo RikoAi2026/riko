@@ -91,24 +91,30 @@ const CONTEXTUAL_QUESTIONS: Record<string, WizardQ[]> = {
   ],
 };
 
-function buildQuestions(p: Procedure): WizardQ[] {
+function buildQuestions(
+  p: Procedure,
+  resolvedOverrides: Record<string, string> = {},
+): WizardQ[] {
   // GSTR-1 and GSTR-2B both pick their month via the live, company-aware
   // dropdown in the confirm card, so skip the static "period" confirm here
   // to avoid two competing period controls.
   const qs: WizardQ[] = p.input_schema
     .filter((s) => !(LIVE_GST_SLUGS.has(p.slug) && s.slot_key === "period"))
-    .map((s) => ({
-      kind: "confirm" as const,
-      key: s.slot_key,
-      label: s.label,
-      value:
-        s.accepts === "tally"
-          ? s.tally_resolved ?? "Pulled from Tally"
-          : s.accepts === "file"
-          ? "You'll attach this at run"
-          : s.tally_resolved ?? "—",
-      hint: s.hint,
-    }));
+    .map((s) => {
+      const resolved = resolvedOverrides[s.slot_key] ?? s.tally_resolved;
+      return {
+        kind: "confirm" as const,
+        key: s.slot_key,
+        label: s.label,
+        value:
+          s.accepts === "tally"
+            ? resolved ?? "Pulled from Tally"
+            : s.accepts === "file"
+            ? "You'll attach this at run"
+            : resolved ?? "—",
+        hint: s.hint,
+      };
+    });
   // Contextual decision questions for THIS procedure (if any).
   for (const q of CONTEXTUAL_QUESTIONS[p.slug] ?? []) qs.push(q);
   return qs;
@@ -131,6 +137,7 @@ interface Props {
   /** Content shown on the summary step (deliverables, template pick,
    *  column mapping…) — supplied by the chat launch card. */
   summaryExtras?: ReactNode;
+  resolvedOverrides?: Record<string, string>;
 }
 
 /** Free-text "Other" row — type your own answer for a choice/multi. */
@@ -199,8 +206,9 @@ export function ProcedureIntakeWizard({
   partyOverride,
   inline = false,
   summaryExtras,
+  resolvedOverrides,
 }: Props) {
-  const baseQuestions = procedure ? buildQuestions(procedure) : [];
+  const baseQuestions = procedure ? buildQuestions(procedure, resolvedOverrides) : [];
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [starting, setStarting] = useState(false);

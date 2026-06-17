@@ -150,7 +150,7 @@ import {
   classifyUpload,
   type UploadKind,
 } from "@/lib/data";
-
+import type { BrainAnswer } from "@/lib/riko-brain";
 /* ═══════════════════════════════════════════════════════════════
    Intents — what a message can be about
    ═══════════════════════════════════════════════════════════════ */
@@ -253,6 +253,7 @@ export type ChatMessage =
       /** "make a spreadsheet/document of this" → a real .xls/.doc was
        *  generated from the prior live answer; render a confirmation. */
       exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string; previewHtml: string };
+      brainResult?: BrainAnswer;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -355,29 +356,64 @@ const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
 ];
 
 function extractPeriod(text: string): string {
-  // "May 2026" / "May" / "for May"
+  const q=text.trim();
+  const lc=q.toLowerCase();
+  const fyLabel = (startYear: number) =>
+  `FY ${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+  const explicitRange =
+    q.match(/\b(?:from|between)\s+(\d{4}-\d{2}-\d{2})\s+(?:to|and)\s+(\d{4}-\d{2}-\d{2})\b/i) ||
+    q.match(/\b(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\s+(?:to|and|-)\s+(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i);
+  if (explicitRange) return `${explicitRange[1]} to ${explicitRange[2]}`;
+  const fyPair = lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\s*[-/]\s*'?(\d{4}|\d{2})\b/) ||
+    lc.match(/\b(20\d{2})\s*[-/]\s*(\d{4}|\d{2})\b/) ||
+    lc.match(/\b(\d{2})\s*-\s*(\d{2})\b/);
+  if(fyPair){
+      const norm=(v:number)=> (v<100?v+2000:v);
+      const startYear=norm(parseInt(fyPair[1]));
+      const endYear=norm(parseInt(fyPair[2]));
+      if(endYear=== startYear+1 && startYear>=2000) return fyLabel(startYear);
+    }
+  const fySingle = lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\b/);
+  if (fySingle) {
+    let startYear = Number(fySingle[1]);
+    if (startYear < 100) startYear += 2000;
+    return fyLabel(startYear);
+  }
+
+  const demoToday = new Date(2026, 4, 26);
+  const currentFyStart =
+    demoToday.getMonth() >= 3 ? demoToday.getFullYear() : demoToday.getFullYear() - 1;
+
+  if (/\b(last|previous)\s+(fy|financial\s+year)\b/.test(lc)) {
+    return fyLabel(currentFyStart - 1);
+  }
+
+  if (/\b(this|current)\s+(fy|financial\s+year)\b/.test(lc)) {
+    return fyLabel(currentFyStart);
+  }
+
   const monthRx =
     /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?:\s+(\d{4}))?/i;
+
   const m = text.match(monthRx);
   if (m) {
     const monthShort = m[1].slice(0, 3).toLowerCase();
     const fullMonth =
       ({ jan: "January", feb: "February", mar: "March", apr: "April", may: "May", jun: "June",
          jul: "July", aug: "August", sep: "September", oct: "October", nov: "November", dec: "December" } as Record<string, string>)[monthShort];
-    const year = m[2] ?? "2026"; // Demo's "today" = 2026-05-26
+    const year = m[2] ?? "2026";
     return `${fullMonth} ${year}`;
   }
+
   if (/last\s+month/i.test(text)) return "April 2026";
   if (/this\s+month/i.test(text)) return "May 2026";
-  // Quarter
+
   const qm = text.match(/\bQ([1-4])(?:\s+(\d{4}))?/i);
-  if (qm) {
-    const y = qm[2] ?? "2026";
-    return `Q${qm[1]} ${y}`;
-  }
-  // Default: this month
+  if (qm) return `Q${qm[1]} ${qm[2] ?? "2026"}`;
+
   return "May 2026";
 }
+
 
 function classifyProcedureIntent(
   text: string,
@@ -386,7 +422,7 @@ function classifyProcedureIntent(
   if (!q) return null;
   // Require either an imperative verb at the start OR a trailing "for <period>"
   const hasImperative = IMPERATIVE_RX.test(q);
-  const hasForPeriod = /\bfor\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next)/i.test(q);
+ const hasForPeriod = /\bfor\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next|fy|f\.?y\.?|financial\s+year|\d{2,4}\s*[-/]\s*\d{2,4})/i.test(q);
   if (!hasImperative && !hasForPeriod) return null;
   for (const p of PROCEDURE_PATTERNS) {
     if (p.rx.test(q)) {
@@ -512,8 +548,10 @@ function classifyIntent(text: string): Intent {
   // Banking/lending intent — checked EARLY so a financing query that also
   // mentions "receivable"/"invoice"/"cash" (e.g. "financing against my
   // Amazon receivable") routes here, not to the receivables/cash intents
-  // below. \b on loan/lend so "downLOAD" (load) and "caLENDar" don't match.
-  if (/financ|\bloan|\blend|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q))
+  // below. Match the LENDING sense (financing/finance/loan/lend/…) but NOT
+  // "financial" — "financial year 2025-26" is a period, not a loan request.
+  // \b on loan/lend so "downLOAD" (load) and "caLENDar" don't match.
+  if (/financing|\bfinance\b|\bloan|\blend|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q))
     return "financing";
 
   // GST API parity intents checked before the more generic ones
@@ -5360,6 +5398,20 @@ export function ChatScreen({
     }
   };
 
+  /* Append the assistant message that launches a procedure (the
+     ChatProcedureLaunch widget). Used by the LLM router's action hand-off from
+     RikoBrainCard so a typo'd/rephrased report request still reaches the real
+     pipeline (e.g. monthly-mis → fetchLiveMis). */
+  const launchProcedure = (slug: string, period: string) => {
+    const procedureSpec: ChatProcedureSpec = { slug, period, company: COMPANY.shortName };
+    // Append the procedure card immediately — the brain card already showed its
+    // "thinking" + "Starting …" hand-off, so no extra delay/timer is needed here.
+    setMessages((prev) => [
+      ...prev,
+      { id: nextId("a"), role: "assistant", intent: "run-procedure", procedureSpec },
+    ]);
+  };
+
   const handleSend = (raw?: string, opts?: { forceLive?: boolean }) => {
     const text = (raw ?? input).trim();
     if (!text) return;
@@ -6127,11 +6179,29 @@ export function ChatScreen({
                   </RikoMsg>
                 );
               }
-              // Live brain answer — real Tally data + KB, runs itself.
+              // Live brain answer — real Tally data + KB. Runs once; the finished
+              // result is cached on the message (brainResult) so reopening/refresh
+              // re-renders it instead of re-running the brain.
               if (m.intent === "riko-brain" && m.brainQuestion) {
+                const q = m.brainQuestion;
                 return (
                   <RikoMsg key={m.id}>
-                    <RikoBrainCard question={m.brainQuestion} />
+                    <RikoBrainCard
+                      question={q}
+                      initialResult={m.brainResult ?? null}
+                      onResult={(result) => {
+                        setMessages((prev) =>
+                          prev.map((msg) =>
+                            msg.id === m.id ? { ...msg, brainResult: result } : msg,
+                          ),
+                        );
+                      }}
+                      onAction={(a) => {
+                        // LLM router recognised a report/workflow → launch the real
+                        // procedure (typo/phrasing-proof routing). Fresh runs only.
+                        if (a.type === "procedure") launchProcedure(a.slug, a.period || extractPeriod(q));
+                      }}
+                    />
                   </RikoMsg>
                 );
               }

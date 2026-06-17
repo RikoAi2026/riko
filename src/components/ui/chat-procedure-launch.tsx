@@ -149,6 +149,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
               key="confirm"
               inline
               procedure={procedure}
+              resolvedOverrides={{ period: spec.period }}
               partyOverride={spec.party}
               onConfirm={start}
               summaryExtras={

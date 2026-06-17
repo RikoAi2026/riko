@@ -35,6 +35,7 @@ import {
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany, getLiveCompany } from "./live-data";
 import { clientSafe } from "./feature-flags";
+import type { LiveInsight, InsightAction, Advisory, RiskMatrix } from "./insights-types";
 import {
   RECEIVABLES as MOCK_RECEIVABLES,
   PAYABLES as MOCK_PAYABLES,
@@ -80,25 +81,11 @@ export interface BillEvidence {
   open: number;
 }
 
-export interface InsightAction {
-  /** Button label, e.g. "Draft call script". */
-  label: string;
-  /** Question dispatched via riko:ask-riko — phrased to match the chat
-   *  regex of the target skill (draft-call-script, send-single-reminder,
-   *  send-bulk-reminders, monthly-receivables-dunning). */
-  ask: string;
-}
-
-export interface CollectionInsight {
-  num: number;
-  text: string;
-  /** Derivation lines — rule, records, arithmetic. The audit trail
-   *  behind the headline, shown under "How Riko got this". */
-  detail: string[];
-  /** Source citation, e.g. "get_receivables_from_ledger … · RDS live". */
-  source: string;
-  action: InsightAction | null;
-}
+/* Insight / advisory / risk-matrix shapes are shared with the Sales screen
+ * (src/lib/insights-types.ts). CollectionInsight is the receivables-flavoured
+ * alias, kept so this screen's existing imports keep working. */
+export type CollectionInsight = LiveInsight;
+export type { LiveInsight, InsightAction, Advisory, RiskMatrix };
 interface AvgRow {
   party_name: string;
   avg_payment_days: number;
@@ -125,12 +112,9 @@ export interface OutstandingStats {
   aging: { label: string; pct: number; color: string }[];
   agingDetailed: { label: string; amount: string; pct: number; color: string; border: string }[];
   collectionInsights: CollectionInsight[];
-  riskMatrix: {
-    topRight: { label: string; color: string; parties: string[] };
-    topLeft: { label: string; color: string; parties: string[] };
-    bottomRight: { label: string; color: string; parties: string[] };
-    bottomLeft: { label: string; color: string; parties: string[] };
-  };
+  /** Data-quality / risk flags derived from the live rows. */
+  advisories: Advisory[];
+  riskMatrix: RiskMatrix;
   /** One-line methodology caption for the risk matrix. */
   riskMethod: string;
   /** Agent-strip proposals DERIVED from the live rows (empty in mock —
@@ -152,6 +136,11 @@ export interface OutstandingStats {
    *  computed; the screen shows "ledger balances only", not fabricated
    *  0-30d buckets. */
   payAgingAvailable: boolean;
+  /** Payables equivalents of the receivables insight block. */
+  payableInsights: CollectionInsight[];
+  payableAdvisories: Advisory[];
+  payableRiskMatrix: RiskMatrix;
+  payableRiskMethod: string;
 }
 
 const fmtRow = (v: number) =>
@@ -318,6 +307,112 @@ export function computeOutstandingStats(
   };
   const riskMethod = `Split at the median ledger balance (${fmtRow(medianAmount)}) × 180-day bill ageing · top 2 by amount per quadrant · ${isLive ? "ledger + bill-wise trail, RDS live" : "simulated rows"}`;
 
+  /* ---- Advisories: data-quality + risk flags from the real rows ----
+     These replace the old hand-authored "Contra-Settlement Warning"
+     (which was mock-only and hidden live, because its Nykaa figures
+     were sample data). Each flag below is computed from the active row
+     set, so it's safe to render against live books. */
+  const advisories: Advisory[] = [];
+
+  /* 1. Split / duplicate ledgers — the live-safe contra-settlement check.
+     Group receivable ledgers by their leading name token after stripping
+     company-form words, parentheticals and trailing digits. Two+ distinct
+     names sharing a root is a likely split that needs inter-ledger netting
+     before the total is trusted. We DON'T claim a precise overstatement
+     amount — only that it should be verified. */
+  const GENERIC_ROOTS = new Set(["the", "m", "s", "ms", "shri", "sri", "messrs", "and"]);
+  const FORM_WORDS = /\b(pvt|private|ltd|limited|llp|llc|co|company|inc|corp|corporation)\b/g;
+  const rootToken = (name: string): string => {
+    const toks = name
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, " ")        // drop "(2)", "(Paytm)", …
+      .replace(FORM_WORDS, " ")
+      .replace(/[^a-z0-9\s]/g, " ")       // punctuation → space (e-retail → e retail)
+      .replace(/\b\d+\b/g, " ")           // trailing/standalone numbers
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t && !GENERIC_ROOTS.has(t));
+    return toks[0] ?? "";
+  };
+  const rootGroups = new Map<string, Receivable[]>();
+  for (const r of recv) {
+    const key = rootToken(r.name);
+    if (key.length < 4) continue;         // too short to be a confident root
+    const g = rootGroups.get(key) ?? [];
+    g.push(r);
+    rootGroups.set(key, g);
+  }
+  const splitGroup = [...rootGroups.values()]
+    .filter((g) => new Set(g.map((r) => r.name)).size >= 2)
+    .sort(
+      (a, b) =>
+        b.reduce((s, r) => s + r.amount, 0) - a.reduce((s, r) => s + r.amount, 0),
+    )[0];
+  if (splitGroup) {
+    const names = splitGroup.map((r) => r.name);
+    const combined = splitGroup.reduce((s, r) => s + r.amount, 0);
+    advisories.push({
+      id: "contra-settlement",
+      severity: "warning",
+      title: "Contra-Settlement Warning",
+      text: `${names.length} ledgers share the same party root — ${names
+        .map((n) => `“${n}”`)
+        .join(", ")} — totalling ${fmtRow(combined)}. Verify inter-ledger netting / contra-settlement before chasing; outstanding may be overstated if these are one party split across ledgers.`,
+      detail: [
+        `Rule: receivable ledgers whose leading name token matches after dropping company-form words, parentheticals and standalone numbers.`,
+        ...splitGroup.map(
+          (r) => `${r.name} — ${fmtRow(r.amount)} · ${r.bills || "no"} open bills · oldest ${r.days}d.`,
+        ),
+        `If these are the same real party, net them before reporting total receivables. Riko does not auto-net — this is a flag, not a correction.`,
+      ],
+      source: src,
+    });
+  }
+
+  /* 2. Customer concentration — single-account collection/credit risk. */
+  if (top && totalOutstanding > 0) {
+    const share = Math.round((top.amount / totalOutstanding) * 100);
+    if (share >= 25) {
+      advisories.push({
+        id: "concentration",
+        severity: "info",
+        title: "Customer concentration",
+        text: `${top.name} is ${share}% of total receivables (${fmtRow(top.amount)} of ${fmtRow(totalOutstanding)}) — collection and credit risk is concentrated in one account.`,
+        detail: [
+          `Rule: largest single debtor balance ÷ total receivables.`,
+          `${top.name}: ${fmtRow(top.amount)} of ${fmtRow(totalOutstanding)} = ${share}%.`,
+          byAmount[1]
+            ? `Next largest: ${byAmount[1].name} at ${fmtRow(byAmount[1].amount)}.`
+            : `Only one debtor on the books.`,
+        ],
+        source: src,
+      });
+    }
+  }
+
+  /* 3. Long-overdue exposure — 365d+ is provisioning/write-off territory,
+     not a routine reminder. */
+  const aged = recv.filter((r) => r.days >= 365);
+  if (aged.length) {
+    const agedTotal = aged.reduce((s, r) => s + r.amount, 0);
+    const agedPct = totalOutstanding > 0 ? Math.round((agedTotal / totalOutstanding) * 100) : 0;
+    advisories.push({
+      id: "aged-365",
+      severity: "warning",
+      title: "Long-overdue exposure",
+      text: `${fmtRow(agedTotal)} across ${aged.length} part${aged.length === 1 ? "y" : "ies"} is 365+ days overdue (${agedPct}% of receivables) — review for bad-debt provisioning or write-off, not routine reminders.`,
+      detail: [
+        `Rule: parties whose oldest open bill is 365 days or older (P1).`,
+        `${aged.length} parties · ${fmtRow(agedTotal)} · ${agedPct}% of total receivables.`,
+        `Largest: ${aged
+          .slice(0, 3)
+          .map((r) => `${r.name} (${fmtRow(r.amount)}, ${r.days}d)`)
+          .join("; ")}.`,
+      ],
+      source: src,
+    });
+  }
+
   /* Payables. Cash slices need payment terms; live rows have none, so
      the due-date math degrades honestly: everything with an overdue
      open bill is "already due", nothing is fabricated into windows. */
@@ -409,12 +504,157 @@ export function computeOutstandingStats(
     }
   }
 
+  /* ---- Payables: insights / advisories / vendor risk matrix ----
+     Mirrors the receivables block, reframed for money WE owe. Every
+     figure is derived from the live payable rows (or simulated rows in
+     mock); ageing-based items degrade honestly when no bill-wise trail
+     exists (payAgingAvailable=false → days=0 for all). */
+  const paySrc = isLive
+    ? clientSafe("get_payables_from_ledger + get_billwise_payables · RDS live", "read live from your Tally · read-only")
+    : "simulated sample rows";
+  const payByAmount = [...pay].sort((a, b) => b.amount - a.amount);
+  const topPayable = payByAmount[0];
+  const oldestPayable = [...pay].sort((a, b) => b.days - a.days)[0];
+  const payBatchables = pay.filter((p) => p.days > 30 && p.priority !== "P1");
+  const payTrunc = (p: Payable) => (p.name.length > 22 ? `${p.name.slice(0, 21)}…` : p.name);
+
+  const payableInsights: CollectionInsight[] = [];
+  if (topPayable) {
+    payableInsights.push({
+      num: 1,
+      text: `Plan ${topPayable.name} — ${fmtRow(topPayable.amount)} due across ${topPayable.bills || "NA"} open bills, the single largest payable`,
+      source: paySrc,
+      detail: [
+        `Rule: largest net creditor balance among ${pay.length} payable ledgers (closing Cr balance).`,
+        topPayable.bills
+          ? `${topPayable.bills} open bills${topPayable.days ? ` · oldest ${topPayable.days}d past due` : ""}.`
+          : `Balance carries on-account — no open-bill trail under this ledger.`,
+        ...(payByAmount[1]
+          ? [`Next largest: ${payByAmount[1].name} at ${fmtRow(payByAmount[1].amount)} — ${fmtRow(topPayable.amount - payByAmount[1].amount)} behind.`]
+          : []),
+      ],
+      action: { label: "Draft a payment plan", ask: `Draft a payment plan for ${topPayable.name} — ${fmtRow(topPayable.amount)} due across ${topPayable.bills || "several"} bills` },
+    });
+  }
+  if (oldestPayable && oldestPayable.days > 0 && oldestPayable.name !== topPayable?.name) {
+    payableInsights.push({
+      num: 2,
+      text: `Clear ${oldestPayable.name} — oldest bill is ${oldestPayable.days} days past due (${fmtRow(oldestPayable.amount)})`,
+      source: paySrc,
+      detail: [
+        `Rule: highest MAX(days_overdue) on the open-bill trail, excluding the largest balance above.`,
+        `${fmtRow(oldestPayable.amount)} owed${oldestPayable.bills ? ` across ${oldestPayable.bills} bills` : ""}; the oldest is ${oldestPayable.days}d past its due date.`,
+        `Long-unpaid creditors strain supplier goodwill and can trip MSME 45-day rules.`,
+      ],
+      action: { label: "Prioritise this", ask: "Run monthly payables prioritisation" },
+    });
+  } else if (payByAmount[1]) {
+    payableInsights.push({
+      num: 2,
+      text: `Schedule ${payByAmount[1].name} — ${fmtRow(payByAmount[1].amount)} due`,
+      source: paySrc,
+      detail: [`Rule: second-largest net creditor balance.`],
+      action: { label: "Prioritise this", ask: "Run monthly payables prioritisation" },
+    });
+  }
+  payableInsights.push(
+    payBatchables.length
+      ? {
+          num: 3,
+          text: `Batch a payment run for ${payBatchables.length} vendors past 30 days — ${fmtRow(payBatchables.reduce((s, p) => s + p.amount, 0))} payable`,
+          source: paySrc,
+          detail: [
+            `Window rule: open bill past 30 days AND not P1 — 365d+ needs reconciliation, not a routine run.`,
+            `${payBatchables.length} vendors qualify; ${payableP1Count} P1 (365d+) excluded for review.`,
+          ],
+          action: { label: "Run payables batch", ask: "Run monthly payables prioritisation" },
+        }
+      : {
+          num: 3,
+          text: "No vendors in the 30d+ payment-run window right now",
+          source: paySrc,
+          detail: [
+            `Window rule: open bill past 30 days AND not P1.`,
+            payAgingAvailable
+              ? `Nothing currently sits in the 31–364d band.`
+              : `No bill-wise payable trail in this extract — ageing can't be computed, so the run window is unavailable.`,
+          ],
+          action: { label: "Run payables review", ask: "Run monthly payables prioritisation" },
+        },
+  );
+
+  const payMedian = payByAmount[Math.floor(payByAmount.length / 2)]?.amount ?? 0;
+  const pq = (hiAmt: boolean, old: boolean) =>
+    pay
+      .filter((p) => (p.amount >= payMedian) === hiAmt && (p.days > 180) === old)
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 2)
+      .map(payTrunc);
+  const payableRiskMatrix: RiskMatrix = {
+    topRight: { label: "High Amount + Long Overdue", color: "var(--red)", parties: pq(true, true) },
+    topLeft: { label: "High Amount + Recent", color: "var(--yellow)", parties: pq(true, false) },
+    bottomRight: { label: "Low Amount + Long Overdue", color: "var(--orange)", parties: pq(false, true) },
+    bottomLeft: { label: "Low Amount + Recent", color: "var(--green)", parties: pq(false, false) },
+  };
+  const payableRiskMethod = `Split at the median creditor balance (${fmtRow(payMedian)}) × 180-day bill ageing · top 2 by amount per quadrant · ${isLive ? "ledger + bill-wise trail, RDS live" : "simulated rows"}`;
+
+  const payableAdvisories: Advisory[] = [];
+  if (topPayable && totalPayable > 0) {
+    const share = Math.round((topPayable.amount / totalPayable) * 100);
+    if (share >= 25) {
+      payableAdvisories.push({
+        id: "pay-concentration",
+        severity: "info",
+        title: "Vendor concentration",
+        text: `${topPayable.name} is ${share}% of total payables (${fmtRow(topPayable.amount)} of ${fmtRow(totalPayable)}) — supplier-dependency risk if terms tighten.`,
+        detail: [
+          `Rule: largest single creditor balance ÷ total payables.`,
+          `${topPayable.name}: ${fmtRow(topPayable.amount)} of ${fmtRow(totalPayable)} = ${share}%.`,
+          payByAmount[1] ? `Next largest: ${payByAmount[1].name} at ${fmtRow(payByAmount[1].amount)}.` : `Only one creditor on the books.`,
+        ],
+        source: paySrc,
+      });
+    }
+  }
+  const payAged = payAgingAvailable ? pay.filter((p) => p.days >= 365) : [];
+  if (payAged.length) {
+    const agedT = payAged.reduce((s, p) => s + p.amount, 0);
+    const agedPct = totalPayable > 0 ? Math.round((agedT / totalPayable) * 100) : 0;
+    payableAdvisories.push({
+      id: "pay-aged-365",
+      severity: "warning",
+      title: "Long-overdue payables",
+      text: `${fmtRow(agedT)} across ${payAged.length} vendor${payAged.length === 1 ? "" : "s"} is 365+ days unpaid (${agedPct}% of payables) — reconcile or settle; stale creditor balances distort working capital.`,
+      detail: [
+        `Rule: creditors whose oldest open bill is 365 days or older.`,
+        `${payAged.length} vendors · ${fmtRow(agedT)} · ${agedPct}% of total payables.`,
+        `Largest: ${payAged.slice(0, 3).map((p) => `${p.name} (${fmtRow(p.amount)}, ${p.days}d)`).join("; ")}.`,
+      ],
+      source: paySrc,
+    });
+  }
+  if (!isLive && payableMsmeCount && payableMsmeTotal) {
+    payableAdvisories.push({
+      id: "pay-msme",
+      severity: "warning",
+      title: "MSME exposure",
+      text: `${fmtRow(payableMsmeTotal)} across ${payableMsmeCount} MSME vendor${payableMsmeCount === 1 ? "" : "s"} — the 45-day MSME clock applies; paying late disallows the expense under Sec 43B(h).`,
+      detail: [
+        `Rule: vendors flagged MSME (Udyam) with open bills.`,
+        `${payableMsmeCount} MSME vendors · ${fmtRow(payableMsmeTotal)} outstanding.`,
+        `Settle within 45 days of acceptance to stay 43B(h)-compliant.`,
+      ],
+      source: paySrc,
+    });
+  }
+
   return {
     totalOutstanding,
     dso: liveDso,
     aging,
     agingDetailed,
     collectionInsights,
+    advisories,
     riskMatrix,
     riskMethod,
     liveProposals,
@@ -429,6 +669,10 @@ export function computeOutstandingStats(
     payableCashNext30,
     payableBuckets,
     payAgingAvailable,
+    payableInsights,
+    payableAdvisories,
+    payableRiskMatrix,
+    payableRiskMethod,
   };
 }
 

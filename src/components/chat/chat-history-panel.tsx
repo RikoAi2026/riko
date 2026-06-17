@@ -8,7 +8,7 @@
    shared in-memory conversation store (use-chat-history.ts).
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Plus,
   Search,
@@ -103,6 +103,13 @@ export function ChatHistoryPanel({
   onCloseMobile,
 }: Props) {
   const convos = useConversations();
+  // Re-render every 60s so relative timestamps ("3h ago") and the recency
+  // buckets stay fresh even when the store itself hasn't changed.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const filtered = q ? convos.filter((c) => c.title.toLowerCase().includes(q)) : convos;
