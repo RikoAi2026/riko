@@ -22,6 +22,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState } from "react";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import {
   ArrowRight,
   ChevronDown,
@@ -78,7 +79,7 @@ import { RikoMark } from "@/components/ui/riko-mark";
  *  authored in AGENT_PROPOSALS act as semantic keys; we render the Lucide
  *  equivalent. FE0F variation selectors are stripped before lookup, and
  *  anything unmapped falls back to Sparkles — so no emoji ever renders. */
-const PROPOSAL_EMOJI_ICON: Record<string, LucideIcon> = {
+export const PROPOSAL_EMOJI_ICON: Record<string, LucideIcon> = {
   "📞": Phone,
   "🏛": Landmark,
   "📲": Smartphone,
@@ -139,6 +140,11 @@ interface AgentInResidenceProps {
 }
 
 export function AgentInResidence({ config }: AgentInResidenceProps) {
+  // Hidden on the client build (new.rikoai.in): the agent strips
+  // (proposals + procedure quick-launch) are still WIP. Kept on the dev
+  // box, where we iterate, then release. IS_CLIENT_MODE is a build-time
+  // constant, so this early return is stable across renders.
+  if (IS_CLIENT_MODE) return null;
   const {
     header,
     bodySlot,

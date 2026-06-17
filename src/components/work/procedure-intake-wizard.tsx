@@ -39,6 +39,13 @@ import {
   Pencil,
 } from "lucide-react";
 import { type Procedure } from "@/lib/procedures";
+import { resolveLiveCompany } from "@/lib/founder-briefing-live";
+
+/* GST procedures resolve their company + month from the LIVE books (the
+   company-aware month dropdown in the confirm card). For these, the
+   static company/GSTIN mock strings would contradict the live picker —
+   so the wizard overrides them with the real resolved company. */
+const LIVE_GST_SLUGS = new Set(["gstr-1-outward-prep", "gstr-2b-recon"]);
 
 type WizardQ =
   | { kind: "confirm"; key: string; label: string; value: string; hint?: string }
@@ -88,22 +95,27 @@ function buildQuestions(
   p: Procedure,
   resolvedOverrides: Record<string, string> = {},
 ): WizardQ[] {
-  const qs: WizardQ[] = p.input_schema.map((s) => {
-    const resolved = resolvedOverrides[s.slot_key] ?? s.tally_resolved;
-    return {
-      kind: "confirm" as const,
-      key: s.slot_key,
-      label: s.label,
-      value:
-        s.accepts === "tally"
-          ? resolved ?? "Pulled from Tally"
-          : s.accepts === "file"
-          ? "You'll attach this at run"
-          : resolved ?? "-",
-      hint: s.hint,
-    };
-  });
-
+  // GSTR-1 and GSTR-2B both pick their month via the live, company-aware
+  // dropdown in the confirm card, so skip the static "period" confirm here
+  // to avoid two competing period controls.
+  const qs: WizardQ[] = p.input_schema
+    .filter((s) => !(LIVE_GST_SLUGS.has(p.slug) && s.slot_key === "period"))
+    .map((s) => {
+      const resolved = resolvedOverrides[s.slot_key] ?? s.tally_resolved;
+      return {
+        kind: "confirm" as const,
+        key: s.slot_key,
+        label: s.label,
+        value:
+          s.accepts === "tally"
+            ? resolved ?? "Pulled from Tally"
+            : s.accepts === "file"
+            ? "You'll attach this at run"
+            : resolved ?? "—",
+        hint: s.hint,
+      };
+    });
+  // Contextual decision questions for THIS procedure (if any).
   for (const q of CONTEXTUAL_QUESTIONS[p.slug] ?? []) qs.push(q);
   return qs;
 }
@@ -116,6 +128,10 @@ interface Props {
    *  turns them into "here's what I assumed" lines). */
   onConfirm: (answers: Record<string, string | string[]>) => void;
   onCancel?: () => void;
+  /** Counterparty named in the launching command — overrides the
+   *  procedure's static "party" slot so the clicked/typed party shows
+   *  instead of the hardcoded default. */
+  partyOverride?: string;
   /** Render inline (inside the chat launch card) instead of as a modal. */
   inline?: boolean;
   /** Content shown on the summary step (deliverables, template pick,
@@ -187,18 +203,67 @@ export function ProcedureIntakeWizard({
   open = false,
   onConfirm,
   onCancel,
+  partyOverride,
   inline = false,
   summaryExtras,
   resolvedOverrides,
 }: Props) {
-  const questions = procedure ? buildQuestions(procedure, resolvedOverrides) : [];
-  const total = questions.length;
+  const baseQuestions = procedure ? buildQuestions(procedure, resolvedOverrides) : [];
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [starting, setStarting] = useState(false);
   const [otherText, setOtherText] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const autoAdvanceRef = useRef<number | null>(null);
+
+  // For GST procedures, resolve the REAL company from the live books so the
+  // Company / GSTIN rows reflect the actual taxpayer (e.g. Purple Company M)
+  // instead of the static mock. The month picker already does this; this
+  // keeps the whole card consistent. Falls back to the mock value only when
+  // live mode is off (the pure-Vercel demo), never a fabricated live value.
+  const isLiveGst = procedure ? LIVE_GST_SLUGS.has(procedure.slug) : false;
+  const [liveCompany, setLiveCompany] = useState<{ id: number; name: string } | null>(null);
+  const [liveResolved, setLiveResolved] = useState(false);
+  useEffect(() => {
+    if (!isLiveGst) return;
+    let alive = true;
+    resolveLiveCompany()
+      .then((c) => {
+        if (!alive) return;
+        setLiveCompany(c);
+        setLiveResolved(true);
+      })
+      .catch(() => {
+        if (alive) setLiveResolved(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [isLiveGst, procedure?.slug]);
+
+  const questions: WizardQ[] = baseQuestions.map((q) => {
+    if (q.kind !== "confirm") return q;
+    // Party named in the launching command beats the slot's static default
+    // (so "draft a call script for Buy More" shows Buy More, not the mock).
+    if (q.key === "party" && partyOverride) return { ...q, value: partyOverride };
+    if (isLiveGst && q.key === "company") {
+      return {
+        ...q,
+        value: liveCompany
+          ? liveCompany.name
+          : liveResolved
+          ? q.value // live mode off → keep the mock company
+          : "Resolving from your live books…",
+      };
+    }
+    if (isLiveGst && q.key === "gstin") {
+      // The live RDS extract doesn't carry the company GSTIN — show an
+      // honest NA rather than a fabricated one once live mode is confirmed.
+      return liveCompany ? { ...q, value: "— not in the live extract" } : q;
+    }
+    return q;
+  });
+  const total = questions.length;
 
   const isSummary = step >= total;
 

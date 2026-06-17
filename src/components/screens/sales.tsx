@@ -17,6 +17,8 @@ import {
   RefreshCw,
   ArrowRight,
   Search,
+  CalendarClock,
+  ChevronRight,
 } from "lucide-react";
 import { fL, formatINR } from "@/lib/data";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -25,8 +27,12 @@ import {
   retryLiveSales,
   searchPartiesLifetime,
   computeSalesInsights,
+  fetchSalesPeriods,
+  setSalesPeriod,
+  getSalesPeriod,
   type LiveSales,
   type PartyLifetimeRow,
+  type SalesPeriod,
 } from "@/lib/sales-live";
 import { useLiveCompany, useRpc, type LiveCompanyRow } from "@/lib/live-data";
 import nextDynamic from "next/dynamic";
@@ -44,6 +50,7 @@ const ChartRenderer = nextDynamic(
   },
 );
 import { PartySalesDrawer } from "@/components/ui/party-sales-drawer";
+import { ProductDetailSheet } from "@/components/ui/product-detail-sheet";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
 import { InsightCard, AdvisoryCard, RiskMatrixGrid } from "@/components/ui/live-insights";
 
@@ -56,6 +63,53 @@ const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 const lakh = (v: number) =>
   v >= 10000000 ? `₹${(v / 10000000).toFixed(2)}Cr` : v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : inr(v);
 
+/* Reporting-window picker — re-scopes every windowed Sales fn to the
+   chosen FY (or the default trailing 12 months). Mirrors the Dashboard
+   period picker; renders nothing until the company's windows load. */
+function SalesPeriodPicker() {
+  const [periods, setPeriods] = useState<SalesPeriod[] | null>(null);
+  const [selected, setSelected] = useState<string>(getSalesPeriod()?.label ?? "Latest 12 months");
+  useEffect(() => {
+    let alive = true;
+    fetchSalesPeriods()
+      .then((r) => {
+        if (alive) setPeriods(r?.periods ?? []);
+      })
+      .catch(() => {
+        if (alive) setPeriods([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!periods || periods.length === 0) return null;
+  return (
+    <div className="flex items-center gap-1.5 flex-shrink-0">
+      <CalendarClock size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+      <select
+        value={selected}
+        onChange={(e) => {
+          const label = e.target.value;
+          setSelected(label);
+          const p = periods.find((x) => x.label === label);
+          // "Latest 12 months" is the default window → clear the override.
+          setSalesPeriod(p && p.label !== "Latest 12 months" ? p : null);
+        }}
+        className="text-[11px] px-2 py-1 rounded-md cursor-pointer outline-none"
+        style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+        aria-label="Sales reporting window"
+        title="Re-scope sales, customers, products and the charts to this window"
+      >
+        {periods.map((p) => (
+          <option key={p.label} value={p.label}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export function SalesScreen() {
   const [activeTab, setActiveTab] = useState<Tab>("Overview");
   const { data, loading, error, isLive } = useSalesData();
@@ -65,6 +119,9 @@ export function SalesScreen() {
   const companies = useRpc<LiveCompanyRow>("get_user_companies", isLive ? {} : null);
   const companyName = companies.data?.find((c) => c.id === liveCid)?.name ?? "Live company";
   const [drawerParty, setDrawerParty] = useState<string | null>(null);
+  // Products drill: a product row opens a stats sheet (rank carried so the
+  // sheet can show "#N by revenue" and the share-of-sales denominator).
+  const [drawerProduct, setDrawerProduct] = useState<{ product: LiveSales["products"][number]; rank: number } | null>(null);
 
   return (
     <motion.div
@@ -74,10 +131,13 @@ export function SalesScreen() {
       transition={{ duration: 0.4 }}
       className="px-4 py-4 max-w-6xl w-full"
     >
-      <h2 className="text-lg font-bold mb-1" style={{ color: "var(--text-1)" }}>
-        Sales
-      </h2>
-      {/* Window: anchored to the latest month with sales (frozen books). */}
+      <div className="flex items-start justify-between gap-3 mb-1">
+        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>
+          Sales
+        </h2>
+        <SalesPeriodPicker />
+      </div>
+      {/* Window: the picked period, or anchored to the latest month with sales. */}
       <p className="text-[11px] mb-4" style={{ color: "var(--text-4)" }}>
         {data
           ? `Window ${data.windowFrom} → ${data.windowTo} · prior-year ghost ${data.prevFrom.slice(0, 7)} → ${data.prevTo.slice(0, 7)}`
@@ -159,7 +219,7 @@ export function SalesScreen() {
 
           {activeTab === "Overview" && <OverviewTab d={data} cid={liveCid} onParty={setDrawerParty} />}
           {activeTab === "Customers" && <CustomersTab d={data} onParty={setDrawerParty} />}
-          {activeTab === "Products" && <ProductsTab d={data} />}
+          {activeTab === "Products" && <ProductsTab d={data} onProduct={(product, rank) => setDrawerProduct({ product, rank })} />}
           {activeTab === "Insights" && <InsightsTab d={data} />}
         </>
       )}
@@ -170,6 +230,20 @@ export function SalesScreen() {
           companyName={companyName}
           party={drawerParty}
           onClose={() => setDrawerParty(null)}
+        />
+      )}
+
+      {drawerProduct && data && (
+        <ProductDetailSheet
+          product={drawerProduct.product}
+          rank={drawerProduct.rank}
+          totalSales={data.fyTotal}
+          topRevenue={data.products[0]?.revenue ?? 0}
+          onClose={() => setDrawerProduct(null)}
+          onOpenInventory={() => {
+            setDrawerProduct(null);
+            window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "inventory" }));
+          }}
         />
       )}
     </motion.div>
@@ -478,6 +552,10 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
   const [q, setQ] = useState("");
   const [serverRows, setServerRows] = useState<PartyLifetimeRow[] | null>(null);
   const [searching, setSearching] = useState(false);
+  // Default to top 12 by net; reveal more in batches of 100 (dumping a
+  // large party list at once slows the render — search reaches everything).
+  const PARTY_PAGE = 100;
+  const [visible, setVisible] = useState(12);
   useEffect(() => {
     const query = q.trim();
     if (query.length < 2) {
@@ -498,7 +576,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
   const isSearch = serverRows !== null;
   const rows = isSearch
     ? serverRows
-    : d.partyWise.slice(0, 12).map((p) => ({
+    : d.partyWise.slice(0, visible).map((p) => ({
         party_id: null,
         party_name: p.party_name,
         sales_amount: p.sales_amount,
@@ -517,7 +595,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {isSearch
               ? `Full-books search${fnCite(" via get_party_wise_sales_paginated")} · ${rows.length} match${rows.length === 1 ? "" : "es"} (lifetime amounts)`
-              : `${fnCite("get_party_wise_sales · ")}anchored window · top 12 by net — search to reach ANY party on the books`}
+              : `${fnCite("get_party_wise_sales · ")}anchored window · showing ${Math.min(visible, d.partyWise.length)} of ${d.partyWise.length} by net — search to reach ANY party on the books`}
             {" · "}click a party to open its ledger → invoices → voucher
           </p>
         </div>
@@ -589,6 +667,31 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           ))}
         </tbody>
       </table>
+      {!isSearch && d.partyWise.length > 12 && (
+        <div
+          className="flex items-center justify-center gap-4 py-2.5"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          {visible < d.partyWise.length && (
+            <button
+              onClick={() => setVisible((v) => Math.min(v + PARTY_PAGE, d.partyWise.length))}
+              className="text-[11px] font-semibold cursor-pointer hover:underline"
+              style={{ color: "var(--green)" }}
+            >
+              Show {Math.min(PARTY_PAGE, d.partyWise.length - visible)} more · {d.partyWise.length - visible} hidden
+            </button>
+          )}
+          {visible > 12 && (
+            <button
+              onClick={() => setVisible(12)}
+              className="text-[11px] font-medium cursor-pointer hover:underline"
+              style={{ color: "var(--text-4)" }}
+            >
+              Show top 12
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -774,7 +877,9 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
 
 /* ════════════════ Products ════════════════ */
 
-function ProductsTab({ d }: { d: LiveSales }) {
+function ProductsTab({ d, onProduct }: { d: LiveSales; onProduct: (p: LiveSales["products"][number], rank: number) => void }) {
+  const PRODUCT_PAGE = 100;
+  const [visible, setVisible] = useState(15);
   return (
     <div className="space-y-5">
       {d.products.length === 0 ? (
@@ -786,7 +891,8 @@ function ProductsTab({ d }: { d: LiveSales }) {
       ) : (
         <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
           <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
-            Top products by revenue
+            Top products by revenue{" "}
+            <span className="font-normal text-[10px]" style={{ color: "var(--text-4)" }}>· tap a row for the full breakdown</span>
           </p>
           <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
             {clientSafe(
@@ -808,10 +914,13 @@ function ProductsTab({ d }: { d: LiveSales }) {
               </tr>
             </thead>
             <tbody>
-              {d.products.slice(0, 15).map((p, idx) => (
-                <tr key={p.name} style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
+              {d.products.slice(0, visible).map((p, idx) => (
+                <tr key={`${p.name}-${idx}`} onClick={() => onProduct(p, idx + 1)} className="cursor-pointer" style={{ borderTop: "1px solid var(--border)", background: idx % 2 ? "color-mix(in srgb, var(--bg-secondary) 50%, transparent)" : "transparent" }}>
                   <td className="px-2.5 sm:px-4 py-2 w-full max-w-0" style={{ color: "var(--text-1)" }}>
-                    <span className="block truncate" title={p.name}>{p.name}</span>
+                    <span className="flex items-center gap-1 min-w-0">
+                      <span className="block truncate" title={p.name}>{p.name}</span>
+                      <ChevronRight size={11} className="flex-shrink-0" style={{ color: "var(--text-4)" }} aria-hidden />
+                    </span>
                   </td>
                   <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums font-semibold whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(p.revenue)}</td>
                   <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>{p.units_sold.toLocaleString("en-IN")}</td>
@@ -822,6 +931,20 @@ function ProductsTab({ d }: { d: LiveSales }) {
               ))}
             </tbody>
           </table>
+          {d.products.length > 15 && (
+            <div className="flex items-center justify-center gap-4 py-2.5" style={{ borderTop: "1px solid var(--border)" }}>
+              {visible < d.products.length && (
+                <button onClick={() => setVisible((v) => Math.min(v + PRODUCT_PAGE, d.products.length))} className="text-[11px] font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
+                  Show {Math.min(PRODUCT_PAGE, d.products.length - visible)} more · {d.products.length - visible} hidden
+                </button>
+              )}
+              {visible > 15 && (
+                <button onClick={() => setVisible(15)} className="text-[11px] font-semibold cursor-pointer" style={{ color: "var(--text-4)" }}>
+                  Show top 15
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       <GapNote text={clientSafe("HSN-wise sales table removed — no HSN-rollup function exists (needs a get_hsn_wise_sales RPC). Item HSN codes are visible on the Inventory screen.", "HSN-wise sales rollup is not shown — a flagged gap. Item HSN codes are visible on the Inventory screen.")} />
@@ -830,6 +953,42 @@ function ProductsTab({ d }: { d: LiveSales }) {
 }
 
 /* ════════════════ Insights ════════════════ */
+
+/** A Pareto/concentration card — cumulative top-N share of a total.
+    Bars turn amber past 60% (a real concentration-risk signal, not a
+    judgement). Denominator + values are fn outputs; the share is
+    presentation arithmetic. */
+function ConcentrationCard({
+  title,
+  subtitle,
+  rows,
+}: {
+  title: string;
+  subtitle: string;
+  rows: { n: number; label: string; value: number; share: number }[];
+}) {
+  return (
+    <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <p className="text-xs font-semibold mb-0.5" style={{ color: "var(--text-2)" }}>{title}</p>
+      <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>{fnCite("get_sales_total denominator · ")}{subtitle}</p>
+      <div className="space-y-2.5">
+        {rows.map((r) => (
+          <div key={r.n}>
+            <div className="flex items-baseline justify-between mb-1">
+              <span className="text-[11px]" style={{ color: "var(--text-2)" }}>{r.label}</span>
+              <span className="text-[11px] tabular-nums" style={{ color: "var(--text-3)" }}>
+                {inr(r.value)} · <span className="font-bold" style={{ color: r.share >= 60 ? "var(--orange)" : "var(--text-1)" }}>{r.share.toFixed(0)}%</span>
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
+              <div className="h-full rounded-full" style={{ width: `${Math.max(2, r.share)}%`, background: r.share >= 60 ? "var(--orange)" : "var(--green)" }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function InsightsTab({ d }: { d: LiveSales }) {
   // YoY per month: (cur − prev) — subtraction of two fn outputs for
@@ -840,8 +999,47 @@ function InsightsTab({ d }: { d: LiveSales }) {
     prev: d.monthlyPrev[i]?.total_sales ?? 0,
   }));
   const maxAbs = Math.max(1, ...pairs.map((p) => Math.abs(p.cur - p.prev)));
+  // Concentration (Pareto): cumulative top-N share of WINDOW sales
+  // (get_sales_total). This is the RISK view — the Products/Customers tabs
+  // list the names; only here do we show how much rests on the few. Not
+  // repeated anywhere else.
+  const totalSales = d.fyTotal;
+  const cust = [...d.partyWise].sort((a, b) => b.net_amount - a.net_amount);
+  const cumProd = (n: number) => d.products.slice(0, n).reduce((s, p) => s + p.revenue, 0);
+  const cumCust = (n: number) => cust.slice(0, n).reduce((s, c) => s + c.net_amount, 0);
+  const pct = (v: number) => (totalSales > 0 ? Math.min(100, (v / totalSales) * 100) : 0);
   return (
     <div className="space-y-5">
+      {/* Gate EACH card on its own data: a company can have window sales
+          but no product-level metrics (get_product_sales_metrics empty) —
+          summing an empty list would read "Top 5 products ₹0 · 0%", which
+          is misleading. Show a card only when its source has rows. */}
+      {totalSales > 0 && (d.products.length > 0 || cust.length > 0) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {d.products.length > 0 && (
+            <ConcentrationCard
+              title="Revenue concentration"
+              subtitle="cumulative top-N products ÷ window sales"
+              rows={[
+                { n: 5, label: "Top 5 products", value: cumProd(5), share: pct(cumProd(5)) },
+                { n: 10, label: "Top 10 products", value: cumProd(10), share: pct(cumProd(10)) },
+                { n: 25, label: "Top 25 products", value: cumProd(25), share: pct(cumProd(25)) },
+              ]}
+            />
+          )}
+          {cust.length > 0 && (
+            <ConcentrationCard
+              title="Customer concentration"
+              subtitle="cumulative top-N customers ÷ window sales"
+              rows={[
+                { n: 5, label: "Top 5 customers", value: cumCust(5), share: pct(cumCust(5)) },
+                { n: 10, label: "Top 10 customers", value: cumCust(10), share: pct(cumCust(10)) },
+                { n: 25, label: "Top 25 customers", value: cumCust(25), share: pct(cumCust(25)) },
+              ]}
+            />
+          )}
+        </div>
+      )}
       <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
         <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
           YoY divergence by month

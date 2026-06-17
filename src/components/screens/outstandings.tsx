@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MessageCircle,
@@ -70,6 +70,7 @@ import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { approvedTemplateCount } from "@/lib/templates";
 
 /* Stable "today" for the demo — keeps filters purity-safe (React 19's
@@ -143,6 +144,8 @@ const rowVariants = {
 /*  use the same dropdown shape with their own option sets.            */
 /* ------------------------------------------------------------------ */
 function RunDropdown({ partyName }: { partyName: string }) {
+  // Per-row Run dropdown is WIP for clients — dev only (hidden on new.rikoai.in).
+  if (IS_CLIENT_MODE) return null;
   return (
     <SharedRunDropdown
       entityName={partyName}
@@ -850,6 +853,17 @@ export default function OutstandingsScreen() {
   } = useOutstandingData();
   const liveCid = useLiveCompany();
   const [activeTab, setActiveTab] = useState<"receivables" | "payables">("receivables");
+
+  // Deep-link from other surfaces (e.g. the Dashboard Receivables / Payables
+  // tiles) into the right AR/AP tab via a riko:outstanding-tab event.
+  useEffect(() => {
+    const onTab = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      if (d === "receivables" || d === "payables") setActiveTab(d);
+    };
+    window.addEventListener("riko:outstanding-tab", onTab);
+    return () => window.removeEventListener("riko:outstanding-tab", onTab);
+  }, []);
 
   // Party Risk Matrix: "Grid" (2x2 named quadrants, default) ↔ "Plot"
   // (scatter of every party at its real days×amount position). The scatter

@@ -36,10 +36,15 @@ export const IS_CLIENT_MODE = RIKO_MODE === "client";
    this is the single knob for what clients can and can't see.
 
    Shown to clients by default (polished / live-wired / core story):
-     today · dashboard · chat · work · entries · outstanding · inventory
-     · daybook · sales · reports · gst · templates(Messages) · settings
+     dashboard · chat · outstanding · inventory · daybook · sales · settings
+     (today/work/gst/reports/entries hidden — not ready yet)
    ───────────────────────────────────────────────────────────────── */
 export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
+  "today",            // morning-brief surface — not complete yet (client lands on Dashboard)
+  "work",             // Procedures / Jobs / Skills hub — not complete yet
+  "gst",              // GST agent — not complete yet
+  "reports",          // MIS / report templates — not complete yet
+  "entries",          // voucher entry + maker-checker queue — WIP, kept on dev only
   "upload-templates", // "Imports" — OCR/batch-import pipeline still WIP (live OCR is debug-only)
   "icici",            // "ICICI Desk" — bank-partner-specific demo scenario, not general-client
   "tds",              // mock-heavy compliance — not live-wired yet
@@ -52,6 +57,11 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
 export function isTabVisible(id: string): boolean {
   return RIKO_MODE === "dev" || !CLIENT_HIDDEN_TABS.has(id);
 }
+
+/** Where the app lands after sign-in, and the safe bounce target when a
+ *  navigation hits a hidden tab. Client mode lands on Dashboard (Today is
+ *  hidden there); dev keeps Today. */
+export const DEFAULT_LANDING_TAB = IS_CLIENT_MODE ? "dashboard" : "today";
 
 /** Internal /debug/* routes (brain, ocr, validate) are dev-only — never client. */
 export function debugRoutesVisible(): boolean {

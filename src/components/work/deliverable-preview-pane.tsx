@@ -76,6 +76,16 @@ import {
   type LiveMis,
 } from "@/lib/mis-live";
 import {
+  getLiveGstr1,
+  liveGstr1Assumptions,
+  type LiveGstr1,
+} from "@/lib/gstr1-live";
+import {
+  getLiveGstr2b,
+  liveGstr2bAssumptions,
+  type LiveGstr2b,
+} from "@/lib/gstr2b-live";
+import {
   getLiveRunway,
   downloadRunwayWorkbook,
   downloadRunwayMemo,
@@ -1388,7 +1398,15 @@ function XlsxWorkbookPreview({
 }) {
   const procedure = getProcedure(job.procedure_slug) ?? null;
   const liveMis = job.procedure_slug === "monthly-mis" ? getLiveMis(job.id) : undefined;
-  const tabs = liveMis ? MIS_LIVE_TABS : tabsForDeliverable(procedure, deliverable);
+  const liveGstr1 = job.procedure_slug === "gstr-1-outward-prep" ? getLiveGstr1(job.id) : undefined;
+  const liveGstr2b = job.procedure_slug === "gstr-2b-recon" ? getLiveGstr2b(job.id) : undefined;
+  const tabs = liveMis
+    ? MIS_LIVE_TABS
+    : liveGstr1
+    ? GSTR1_LIVE_TABS
+    : liveGstr2b
+    ? GSTR2B_LIVE_TABS
+    : tabsForDeliverable(procedure, deliverable);
   const editing = useContext(EditModeContext);
 
   // Default to SUMMARY if present, otherwise first non-INDEX tab,
@@ -1408,7 +1426,7 @@ function XlsxWorkbookPreview({
   return (
     <div className="flex flex-col h-full">
       {/* Workbook header strip (mimics Excel cell-meta band) */}
-      <WorkbookHeaderStrip job={job} live={liveMis} />
+      <WorkbookHeaderStrip job={job} live={liveMis} liveG={liveGstr1} liveB2b={liveGstr2b} />
 
       {/* Sheet body — becomes a single editable region in edit mode so
           any cell, label, or number can be corrected in place. Works
@@ -1425,6 +1443,18 @@ function XlsxWorkbookPreview({
           <MisLiveSheet
             tabName={activeTab}
             live={liveMis}
+            onJumpTab={(name) => setActiveTab(name)}
+          />
+        ) : liveGstr1 ? (
+          <Gstr1LiveSheet
+            tabName={activeTab}
+            live={liveGstr1}
+            onJumpTab={(name) => setActiveTab(name)}
+          />
+        ) : liveGstr2b ? (
+          <Gstr2bLiveSheet
+            tabName={activeTab}
+            live={liveGstr2b}
             onJumpTab={(name) => setActiveTab(name)}
           />
         ) : (
@@ -1474,9 +1504,43 @@ function XlsxWorkbookPreview({
   );
 }
 
-function WorkbookHeaderStrip({ job, live }: { job: Job; live?: LiveMis }) {
+function WorkbookHeaderStrip({
+  job,
+  live,
+  liveG,
+  liveB2b,
+}: {
+  job: Job;
+  live?: LiveMis;
+  liveG?: LiveGstr1;
+  liveB2b?: LiveGstr2b;
+}) {
   // Live jobs carry REAL meta; no fabricated GSTIN / sync-age strings.
-  const cells = live
+  const cells = liveB2b
+    ? [
+        { h: "Taxpayer", v: liveB2b.companyName },
+        { h: "GSTIN", v: "— (not in extract)" },
+        { h: "Period", v: liveB2b.periodLabel },
+        { h: "Preparer", v: "Riko · agent" },
+        { h: "Reviewer", v: "Required" },
+        { h: "Type", v: job.procedure_name },
+        { h: "Status", v: job.status.replace(/_/g, " ") },
+        { h: "Read at", v: liveB2b.generatedAt },
+        { h: "Source", v: "RDS · live (books)" },
+      ]
+    : liveG
+    ? [
+        { h: "Taxpayer", v: liveG.companyName },
+        { h: "GSTIN", v: "— (not in extract)" },
+        { h: "Period", v: liveG.periodLabel },
+        { h: "Preparer", v: "Riko · agent" },
+        { h: "Reviewer", v: "Required" },
+        { h: "Type", v: job.procedure_name },
+        { h: "Status", v: job.status.replace(/_/g, " ") },
+        { h: "Read at", v: liveG.generatedAt },
+        { h: "Source", v: "RDS · live" },
+      ]
+    : live
     ? [
         { h: "Company", v: live.companyName },
         { h: "GSTIN", v: "— (not in extract)" },
@@ -4769,6 +4833,372 @@ function Gstr1ExportsSheet() {
       <TotalRow label="Total exports" value="₹64,00,000 · 0% tax" />
     </div>
   );
+}
+
+/* ── LIVE GSTR-1 Outward workbook ────────────────────────────────
+   When the job carries live data (get_gstr1_outward_detail, registered
+   per job id), these tabs render the REAL B2B / B2C / CDNR / HSN /
+   Exports schedules for the picked month instead of the mock above. */
+const GSTR1_LIVE_TABS: ProcedureXlsxTab[] = [
+  { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+  { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+  { name: "B2B", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+  { name: "B2C", color_group: "green", order: 4, sheet_purpose: "supporting" },
+  { name: "CDNR", color_group: "amber", order: 5, sheet_purpose: "supporting" },
+  { name: "HSN", color_group: "green", order: 6, sheet_purpose: "supporting" },
+  { name: "EXPORTS", color_group: "purple", order: 7, sheet_purpose: "supporting" },
+  { name: "ASSUMPTIONS", color_group: "amber", order: 8, sheet_purpose: "review_only" },
+];
+
+function Gstr1LiveSheet({
+  tabName,
+  live,
+  onJumpTab,
+}: {
+  tabName: string;
+  live: LiveGstr1;
+  onJumpTab: (name: string) => void;
+}) {
+  const key = tabKey(tabName);
+  const F = (v: number) => formatINR(v);
+  const s = live.summary;
+
+  if (!live.hasData && key !== "ASSUMPTIONS") {
+    return (
+      <div className="max-w-3xl">
+        <SheetHeader
+          title={`No outward supplies · ${live.periodLabel}`}
+          subtitle={`${live.companyName} has no sales, credit notes or exports on the books for this month.`}
+        />
+        <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
+          Nothing is shown that isn&apos;t on the books — no sample data fills an empty month.
+          Re-run the skill and pick a month with sales from the dropdown.
+        </p>
+      </div>
+    );
+  }
+
+  switch (key) {
+    case "INDEX":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader
+            title={`GSTR-1 · ${live.periodLabel}`}
+            subtitle={`${live.companyName} · outward supplies · read live at ${live.generatedAt}`}
+          />
+          <DataTable
+            headers={["Sheet", "What's on it"]}
+            rows={[
+              [{ value: "SUMMARY", tone: "good" }, "Outward tax position for the month"],
+              [{ value: "B2B", tone: "good" }, `${s.b2b_invoices} invoices to registered customers`],
+              [{ value: "B2C", tone: "good" }, `${s.b2c_invoices} invoices to consumers, by state`],
+              [{ value: "CDNR", tone: "good" }, `${s.cdnr_count} credit note${s.cdnr_count === 1 ? "" : "s"}`],
+              [{ value: "HSN", tone: "good" }, `${live.hsn.length} HSN code${live.hsn.length === 1 ? "" : "s"} (goods lines)`],
+              [{ value: "EXPORTS", tone: "good" }, s.export_invoices ? `${s.export_invoices} export invoices` : "None this month"],
+              [{ value: "ASSUMPTIONS", tone: "good" }, "What Riko assumed"],
+            ]}
+          />
+        </div>
+      );
+    case "SUMMARY":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader
+            title={`Outward summary · ${live.periodLabel}`}
+            subtitle="Everything you file in GSTR-1, tied to your sales register"
+          />
+          <DataTable
+            headers={["Schedule", "Invoices", "Taxable value", "Tax"]}
+            rightAlign={[1, 2, 3]}
+            rows={[
+              ["B2B (registered)", String(s.b2b_invoices), F(s.b2b_taxable), F(s.b2b_tax)],
+              ["B2C (consumers)", String(s.b2c_invoices), F(s.b2c_taxable), F(s.b2c_tax)],
+              ...(s.export_invoices
+                ? [["Exports (zero-rated)", String(s.export_invoices), F(s.export_taxable), "₹0"]]
+                : []),
+              [{ value: "Credit notes (CDNR)", tone: "warn" as const }, String(s.cdnr_count), "—", `(${F(s.cdnr_value)})`],
+            ]}
+          />
+          <TotalRow label={`Total outward · ${live.periodLabel}`} value={`${F(s.sales_taxable)} taxable · ${F(s.sales_tax)} GST`} />
+          {s.dn_count > 0 && (
+            <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+              <strong>Excluded:</strong> {s.dn_count} Debit-Note voucher{s.dn_count === 1 ? "" : "s"} ({F(s.dn_value)}) are
+              Tally purchase returns (inward) — not part of GSTR-1 outward.{" "}
+              <button onClick={() => onJumpTab("ASSUMPTIONS")} className="underline cursor-pointer" style={{ color: "var(--text-2)" }}>
+                Why
+              </button>
+            </p>
+          )}
+        </div>
+      );
+    case "B2B":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title={`B2B · ${s.b2b_invoices} invoices`} subtitle="Sales to registered businesses · recipient GSTIN on file" />
+          <DataTable
+            headers={["Customer", "GSTIN", "Invoices", "Taxable value", "Total tax"]}
+            rightAlign={[2, 3, 4]}
+            rows={live.b2b.map((r) => [r.party_name, r.gstin, String(r.invoices), F(r.taxable), F(r.tax)])}
+          />
+          <TotalRow label="Total B2B" value={`${F(s.b2b_taxable)} · ${F(s.b2b_tax)} tax`} />
+        </div>
+      );
+    case "B2C":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title={`B2C · ${s.b2c_invoices} invoices`} subtitle="Sales to consumers (no GSTIN) · by place of supply" />
+          <DataTable
+            headers={["State (place of supply)", "Invoices", "Taxable value", "Total tax"]}
+            rightAlign={[1, 2, 3]}
+            rows={live.b2c.map((r) => [r.state, String(r.invoices), F(r.taxable), F(r.tax)])}
+          />
+          <TotalRow label="Total B2C" value={`${F(s.b2c_taxable)} · ${F(s.b2c_tax)} tax`} />
+        </div>
+      );
+    case "CDNR":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader
+            title={`CDNR · ${s.cdnr_count} credit note${s.cdnr_count === 1 ? "" : "s"}`}
+            subtitle="Sales-side credit notes (adjustments to outward supplies)"
+          />
+          {live.cdnr.length ? (
+            <DataTable
+              headers={["Party", "GSTIN", "Notes", "Value", "Tax"]}
+              rightAlign={[2, 3, 4]}
+              rows={live.cdnr.map((r) => [r.party_name, r.gstin ?? "—", String(r.notes), F(r.value), F(r.tax)])}
+            />
+          ) : (
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
+              No credit notes posted against sales this period.
+            </p>
+          )}
+        </div>
+      );
+    case "HSN":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title="HSN summary · by code" subtitle="From invoice goods lines · service / non-inventory sales carry no HSN" />
+          <DataTable
+            headers={["HSN", "Quantity", "Taxable value", "Tax"]}
+            rightAlign={[1, 2, 3]}
+            rows={live.hsn.map((r) => [r.hsn, r.qty.toLocaleString("en-IN"), F(r.taxable), F(r.tax)])}
+          />
+          <TotalRow label="HSN taxable (goods lines)" value={`${F(s.hsn_taxable)} · ${F(s.hsn_tax)} tax`} />
+        </div>
+      );
+    case "EXPORTS":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader
+            title={`Exports · ${s.export_invoices} invoice${s.export_invoices === 1 ? "" : "s"}`}
+            subtitle="Zero-rated outward supplies to a non-India buyer"
+          />
+          {live.exports.length ? (
+            <DataTable
+              headers={["Party", "Country", "Invoices", "Taxable value", "Tax"]}
+              rightAlign={[2, 3, 4]}
+              rows={live.exports.map((r) => [r.party_name, r.country, String(r.invoices), F(r.taxable), F(r.tax)])}
+            />
+          ) : (
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
+              No export invoices this period — all outward supplies are domestic.
+            </p>
+          )}
+        </div>
+      );
+    case "ASSUMPTIONS":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title="Here's what I assumed" subtitle="Stated before the numbers — review before you file" />
+          <ul className="flex flex-col gap-2">
+            {liveGstr1Assumptions(live).map((a, i) => (
+              <li key={i} className="text-[12px] leading-relaxed flex items-start gap-2" style={{ color: "var(--text-2)" }}>
+                <span style={{ color: "var(--orange)" }}>•</span>
+                <span>{a}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    default:
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title={tabName} subtitle={`GSTR-1 · ${live.periodLabel}`} />
+        </div>
+      );
+  }
+}
+
+/* ── LIVE GSTR-2B (books / ITC side) ─────────────────────────────
+   The purchase-register ITC position from get_gstr2b_books_detail.
+   The portal-2B match is NOT computed (Riko has no GSTN feed) — the
+   "2B RECON" tab says so honestly instead of fabricating a match. */
+const GSTR2B_LIVE_TABS: ProcedureXlsxTab[] = [
+  { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+  { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+  { name: "ITC BY VENDOR", color_group: "teal", order: 3, sheet_purpose: "primary_statement" },
+  { name: "HSN", color_group: "green", order: 4, sheet_purpose: "supporting" },
+  { name: "NO GSTIN", color_group: "amber", order: 5, sheet_purpose: "review_only" },
+  { name: "2B RECON", color_group: "purple", order: 6, sheet_purpose: "review_only" },
+  { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
+];
+
+function Gstr2bLiveSheet({
+  tabName,
+  live,
+  onJumpTab,
+}: {
+  tabName: string;
+  live: LiveGstr2b;
+  onJumpTab: (name: string) => void;
+}) {
+  const key = tabKey(tabName);
+  const F = (v: number) => formatINR(v);
+  const s = live.summary;
+
+  if (!live.hasData && key !== "ASSUMPTIONS" && key !== "2B RECON") {
+    return (
+      <div className="max-w-3xl">
+        <SheetHeader
+          title={`No purchases · ${live.periodLabel}`}
+          subtitle={`${live.companyName} has no purchase vouchers on the books for this month.`}
+        />
+        <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
+          Nothing is shown that isn&apos;t on the books — no sample data fills an empty month.
+          Re-run and pick a month with activity from the dropdown.
+        </p>
+      </div>
+    );
+  }
+
+  switch (key) {
+    case "INDEX":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader
+            title={`GSTR-2B (books) · ${live.periodLabel}`}
+            subtitle={`${live.companyName} · inward / ITC · read live at ${live.generatedAt}`}
+          />
+          <DataTable
+            headers={["Sheet", "What's on it"]}
+            rows={[
+              [{ value: "SUMMARY", tone: "good" }, "Your ITC position per the purchase register"],
+              [{ value: "ITC BY VENDOR", tone: "good" }, `${s.gstin_vouchers} invoices from ${live.b2b.length} registered vendors`],
+              [{ value: "HSN", tone: "good" }, `${live.hsn.length} HSN code${live.hsn.length === 1 ? "" : "s"} (inward goods)`],
+              [{ value: "NO GSTIN", tone: "good" }, `${s.no_gstin_vouchers} purchase${s.no_gstin_vouchers === 1 ? "" : "s"} without a GSTIN (no ITC)`],
+              [{ value: "2B RECON", tone: "good" }, "Match vs the GST portal's 2B — needs your GSTN feed"],
+              [{ value: "ASSUMPTIONS", tone: "good" }, "What Riko assumed"],
+            ]}
+          />
+        </div>
+      );
+    case "SUMMARY":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title={`ITC summary · ${live.periodLabel}`} subtitle="Input tax credit per your purchase register (the books side of 2B)" />
+          <DataTable
+            headers={["Source", "Invoices", "Taxable", "ITC"]}
+            rightAlign={[1, 2, 3]}
+            rows={[
+              ["Registered (GSTIN)", String(s.gstin_vouchers), F(s.registered_taxable), F(s.registered_itc)],
+              [{ value: "No GSTIN (no ITC)", tone: "warn" as const }, String(s.no_gstin_vouchers), F(s.unregistered_value), "—"],
+            ]}
+          />
+          <TotalRow
+            label={`ITC claimable · ${live.periodLabel}`}
+            value={`${F(s.registered_itc)} (CGST ${F(s.cgst_itc)} · SGST ${F(s.sgst_itc)} · IGST ${F(s.igst_itc)})`}
+          />
+          <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+            Total input tax recorded is {F(s.total_itc)}; {F(s.total_itc - s.registered_itc)} of it sits on purchases without a vendor GSTIN, so it isn&apos;t claimable. The match against the portal&apos;s 2B isn&apos;t run —{" "}
+            <button onClick={() => onJumpTab("2B RECON")} className="underline cursor-pointer" style={{ color: "var(--text-2)" }}>why</button>.
+          </p>
+        </div>
+      );
+    case "ITC BY VENDOR":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title={`ITC by vendor · ${s.gstin_vouchers} invoices`} subtitle="Registered suppliers (GSTIN on file) — what you'd match against the portal 2B" />
+          <DataTable
+            headers={["Vendor", "GSTIN", "Invoices", "Taxable", "ITC"]}
+            rightAlign={[2, 3, 4]}
+            rows={live.b2b.map((r) => [r.vendor_name, r.gstin, String(r.invoices), F(r.taxable), F(r.itc)])}
+          />
+          <TotalRow label="Total claimable ITC" value={F(s.registered_itc)} />
+        </div>
+      );
+    case "HSN":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title="HSN summary · inward goods" subtitle="From purchase goods lines · service / non-inventory purchases carry no HSN" />
+          <DataTable
+            headers={["HSN", "Quantity", "Taxable", "Tax"]}
+            rightAlign={[1, 2, 3]}
+            rows={live.hsn.map((r) => [r.hsn, r.qty.toLocaleString("en-IN"), F(r.taxable), F(r.tax)])}
+          />
+          <TotalRow label="HSN taxable (goods lines)" value={`${F(s.hsn_taxable)} · ${F(s.hsn_tax)} tax`} />
+        </div>
+      );
+    case "NO GSTIN":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title={`No GSTIN · ${s.no_gstin_vouchers} purchases`} subtitle="Vendors without a GSTIN on record — no ITC claimable on these" />
+          {live.nogstin.length ? (
+            <DataTable
+              headers={["Vendor", "Invoices", "Value"]}
+              rightAlign={[1, 2]}
+              rows={live.nogstin.map((r) => [r.vendor_name, String(r.invoices), F(r.value)])}
+            />
+          ) : (
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Every purchase this period carries a vendor GSTIN.</p>
+          )}
+        </div>
+      );
+    case "2B RECON":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title="Portal 2B reconciliation" subtitle="Your books vs the GST portal's GSTR-2B — needs your portal feed" />
+          <div
+            className="rounded-md p-4 flex flex-col gap-2 text-[12px] leading-relaxed"
+            style={{
+              background: "color-mix(in srgb, var(--orange) 7%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--orange) 28%, transparent)",
+              color: "var(--text-2)",
+            }}
+          >
+            <p>
+              Riko has your <strong>books side</strong> in full — ITC {F(s.registered_itc)} across {s.gstin_vouchers} invoices from {live.b2b.length} registered vendors.
+            </p>
+            <p>
+              A real GSTR-2B reconciliation matches that against the GST portal&apos;s auto-drafted 2B — your suppliers&apos; filed GSTR-1s — which isn&apos;t part of your Tally data. Riko won&apos;t fabricate that match.
+            </p>
+            <p style={{ color: "var(--text-3)" }}>
+              Next step to make this a full recon: upload your GSTR-2B JSON (the portal download). Riko then reports matched · missing-in-2B (supplier hasn&apos;t filed) · missing-in-books · tax mismatch.
+            </p>
+          </div>
+        </div>
+      );
+    case "ASSUMPTIONS":
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title="Here's what I assumed" subtitle="Stated before the numbers — review before claiming ITC" />
+          <ul className="flex flex-col gap-2">
+            {liveGstr2bAssumptions(live).map((a, i) => (
+              <li key={i} className="text-[12px] leading-relaxed flex items-start gap-2" style={{ color: "var(--text-2)" }}>
+                <span style={{ color: "var(--orange)" }}>•</span>
+                <span>{a}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    default:
+      return (
+        <div className="max-w-3xl">
+          <SheetHeader title={tabName} subtitle={`GSTR-2B · ${live.periodLabel}`} />
+        </div>
+      );
+  }
 }
 
 /* ─── Vendor GSTIN Validation ─── */

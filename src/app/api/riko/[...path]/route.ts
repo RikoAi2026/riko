@@ -38,6 +38,12 @@ const RPC_ALLOWLIST = new Set([
   "get_monthly_sales_data",
   "get_stock_items_data",
   "get_current_fy_sales_total",
+  // GSTR-1 Outward Supplies Prep (live run) — deterministic outward
+  // schedules (B2B / B2C / CDNR / HSN / Exports) from the voucher register.
+  "get_gstr1_outward_detail",
+  // GSTR-2B Reconciliation (live run) — the BOOKS/ITC side (purchase-register
+  // ITC by vendor + HSN). The portal-match side stays NA until a 2B feed lands.
+  "get_gstr2b_books_detail",
   // Daily Founder Briefing (live run)
   "get_revenue_by_date_range",
   "get_expenses_by_date_range",

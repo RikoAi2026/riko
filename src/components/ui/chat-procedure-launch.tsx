@@ -16,7 +16,7 @@
    so synthesised jobs slot directly into the kanban.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Sparkles,
@@ -55,11 +55,17 @@ import {
 } from "@/lib/templates";
 import { ColumnMappingPanel } from "@/components/upload/column-mapping-panel";
 import { BankLayoutPicker } from "@/components/upload/bank-layout-picker";
+import { fetchGstr1Months, setGstr1PickedPeriod } from "@/lib/gstr1-live";
+import { fetchGstr2bMonths, setGstr2bPickedPeriod } from "@/lib/gstr2b-live";
 
 export interface ChatProcedureSpec {
   slug: string;
   period: string;
   company: string;
+  /** Counterparty named in the launching command ("...for Buy More") —
+   *  overrides the procedure's static party slot in the intake wizard so
+   *  the clicked/typed party flows through instead of a hardcoded default. */
+  party?: string;
 }
 
 interface ChatProcedureLaunchProps {
@@ -144,6 +150,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
               inline
               procedure={procedure}
               resolvedOverrides={{ period: spec.period }}
+              partyOverride={spec.party}
               onConfirm={start}
               summaryExtras={
                 <ConfirmSummaryExtras
@@ -203,11 +210,15 @@ function ConfirmSummaryExtras({
   const isSingleSend = slug === "send-single-reminder";
   const isSpreadsheetImport = slug === "spreadsheet-import";
   const isBankStatementImport = slug === "bank-statement-import";
+  const isGstr1 = slug === "gstr-1-outward-prep";
+  const isGstr2b = slug === "gstr-2b-recon";
   return (
     <div className="flex flex-col gap-3">
       {isSingleSend && <TemplatePickPanel />}
       {isSpreadsheetImport && <ColumnMappingPanel />}
       {isBankStatementImport && <BankLayoutPicker />}
+      {isGstr1 && <Gstr1MonthPicker />}
+      {isGstr2b && <Gstr2bMonthPicker />}
 
       {/* Deliverables preview */}
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -667,6 +678,206 @@ function ActionChip({
       <Icon size={11} />
       {label}
     </button>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Gstr1MonthPicker — the GSTR-1 return-month dropdown.
+
+   GSTR-1 is computed from the company's own sales register, which on
+   the dev box is a frozen migration snapshot. Each company sits in its
+   own date band (Bandra Soap and Purple end in different months), so
+   the picker is company-aware: it lists the months that actually have
+   sales (newest first) and defaults to the latest one. The choice is
+   stashed in the module-level store the run reads — no prop threading.
+   ═══════════════════════════════════════════════════════════════ */
+
+function Gstr1MonthPicker() {
+  const [months, setMonths] = useState<{ label: string; hasSales: boolean }[] | null>(null);
+  const [companyName, setCompanyName] = useState("");
+  const [selected, setSelected] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    fetchGstr1Months()
+      .then((r) => {
+        if (!alive || !r) {
+          if (alive) setMonths([]);
+          return;
+        }
+        const withSales = r.months.filter((m) => m.hasSales);
+        const list = withSales.length ? withSales : r.months;
+        setMonths(list);
+        setCompanyName(r.company.name);
+        const def = r.defaultLabel ?? list[0]?.label ?? "";
+        setSelected(def);
+        setGstr1PickedPeriod(def || null);
+      })
+      .catch(() => {
+        if (alive) setMonths([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (months === null) {
+    return (
+      <div
+        className="rounded-md px-3 py-2 text-[11px]"
+        style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
+      >
+        Loading your months…
+      </div>
+    );
+  }
+  // Live mode off / no sales history → no picker; the run defaults to the
+  // company's latest month with sales and reports honestly if empty.
+  if (!months.length) return null;
+
+  return (
+    <div
+      className="rounded-md overflow-hidden"
+      style={{
+        background: "color-mix(in srgb, var(--green) 4%, transparent)",
+        border: "1px solid color-mix(in srgb, var(--green) 24%, transparent)",
+      }}
+    >
+      <div
+        className="flex items-center gap-1.5 px-2.5 py-1.5"
+        style={{ borderBottom: "1px solid color-mix(in srgb, var(--green) 18%, transparent)" }}
+      >
+        <CalendarClock size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
+        <span className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
+          Return month
+        </span>
+        {companyName && (
+          <span className="text-[10px] truncate" style={{ color: "var(--text-4)" }}>
+            · {companyName}
+          </span>
+        )}
+      </div>
+      <div className="px-2.5 py-2">
+        <select
+          value={selected}
+          onChange={(e) => {
+            setSelected(e.target.value);
+            setGstr1PickedPeriod(e.target.value);
+          }}
+          className="w-full text-[12px] px-2 py-1.5 rounded-md cursor-pointer outline-none"
+          style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+        >
+          {months.map((m) => (
+            <option key={m.label} value={m.label}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        <p className="text-[10px] mt-1.5" style={{ color: "var(--text-4)" }}>
+          Defaults to your latest month with sales. Pick an earlier month to file or review it.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Gstr2bMonthPicker — the GSTR-2B recon-month dropdown.
+
+   GSTR-2B's books side comes from the company's purchase register,
+   which on the dev box is a frozen migration snapshot. Same company-
+   aware month index as GSTR-1 (the activity series), so the picker
+   lists months with activity (newest first) and defaults to the
+   latest. The choice is stashed in gstr2b-live's module store the run
+   reads — no prop threading.
+   ═══════════════════════════════════════════════════════════════ */
+
+function Gstr2bMonthPicker() {
+  const [months, setMonths] = useState<{ label: string; hasSales: boolean }[] | null>(null);
+  const [companyName, setCompanyName] = useState("");
+  const [selected, setSelected] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    fetchGstr2bMonths()
+      .then((r) => {
+        if (!alive || !r) {
+          if (alive) setMonths([]);
+          return;
+        }
+        const withSales = r.months.filter((m) => m.hasSales);
+        const list = withSales.length ? withSales : r.months;
+        setMonths(list);
+        setCompanyName(r.company.name);
+        const def = r.defaultLabel ?? list[0]?.label ?? "";
+        setSelected(def);
+        setGstr2bPickedPeriod(def || null);
+      })
+      .catch(() => {
+        if (alive) setMonths([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (months === null) {
+    return (
+      <div
+        className="rounded-md px-3 py-2 text-[11px]"
+        style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
+      >
+        Loading your months…
+      </div>
+    );
+  }
+  // Live mode off / no purchase history → no picker; the run defaults to the
+  // company's latest active month and reports honestly if empty.
+  if (!months.length) return null;
+
+  return (
+    <div
+      className="rounded-md overflow-hidden"
+      style={{
+        background: "color-mix(in srgb, var(--green) 4%, transparent)",
+        border: "1px solid color-mix(in srgb, var(--green) 24%, transparent)",
+      }}
+    >
+      <div
+        className="flex items-center gap-1.5 px-2.5 py-1.5"
+        style={{ borderBottom: "1px solid color-mix(in srgb, var(--green) 18%, transparent)" }}
+      >
+        <CalendarClock size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
+        <span className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
+          Recon month
+        </span>
+        {companyName && (
+          <span className="text-[10px] truncate" style={{ color: "var(--text-4)" }}>
+            · {companyName}
+          </span>
+        )}
+      </div>
+      <div className="px-2.5 py-2">
+        <select
+          value={selected}
+          onChange={(e) => {
+            setSelected(e.target.value);
+            setGstr2bPickedPeriod(e.target.value);
+          }}
+          className="w-full text-[12px] px-2 py-1.5 rounded-md cursor-pointer outline-none"
+          style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+        >
+          {months.map((m) => (
+            <option key={m.label} value={m.label}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        <p className="text-[10px] mt-1.5" style={{ color: "var(--text-4)" }}>
+          Books side of 2B, from your purchase register. Defaults to your latest active month.
+        </p>
+      </div>
+    </div>
   );
 }
 

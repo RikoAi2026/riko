@@ -51,6 +51,7 @@ import {
   type TeamMember,
   type MemberStatus,
 } from "@/lib/rbac";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import {
   PENDING_INVITE_EXPIRY_DAYS,
   REMINDER_AUTOMATION_DEFAULTS,
@@ -123,6 +124,21 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ElementType }
   { id: "notifications", label: "Notifications", icon: Bell },
 ];
 
+/* Settings sub-tabs hidden from the client build (WIP / internal) —
+   Team, Approvals, Integrations, API Keys, Notifications. Dev shows all. */
+const CLIENT_HIDDEN_SETTINGS_TABS = new Set<SettingsTab>([
+  "team",
+  "approvals",
+  "integrations",
+  "api",
+  "notifications",
+]);
+const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter(
+  (t) => !IS_CLIENT_MODE || !CLIENT_HIDDEN_SETTINGS_TABS.has(t.id),
+);
+/* Client lands on Profile (Team is hidden there); dev keeps Team. */
+const DEFAULT_SETTINGS_TAB: SettingsTab = IS_CLIENT_MODE ? "profile" : "team";
+
 /* ------------------------------------------------------------------ */
 /*  Status pill color map                                             */
 /* ------------------------------------------------------------------ */
@@ -136,7 +152,7 @@ const statusStyle: Record<MemberStatus, { color: string; label: string }> = {
 /*  SettingsScreen (exported)                                         */
 /* ================================================================== */
 export function SettingsScreen() {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("team");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(DEFAULT_SETTINGS_TAB);
 
   // Listen for cross-screen deep-links to a specific Settings sub-tab.
   // Outstanding's "Auto reminder" button dispatches this so we land on
@@ -192,7 +208,7 @@ export function SettingsScreen() {
           className="flex gap-1 overflow-x-auto -mx-4 px-4 pb-1"
           style={{ borderBottom: "1px solid var(--border)" }}
         >
-          {SETTINGS_TABS.map(({ id, label, icon: Icon }) => {
+          {VISIBLE_SETTINGS_TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
               <button

@@ -451,6 +451,29 @@ function extractVoucherParty(text: string): string | undefined {
   return p.replace(/\b([a-z])(\w*)/g, (_, a, b) => a.toUpperCase() + b);
 }
 
+/* Like extractVoucherParty, but tuned for the proposal/command strings
+   that launch a procedure ("Draft a call script for Buy More
+   (Counfreedise Retail Services LTD) — ₹5.7L outstanding"). Strips a
+   trailing "— …" / "· …" separator clause and any ₹-amount tail before
+   taking the party, so the named counterparty (not the procedure's
+   hardcoded default) carries into the intake wizard. Already-cased
+   source, so no re-title-casing (keeps "LTD"). Returns undefined for
+   period-only commands ("…for May"). */
+function extractProcedureParty(text: string): string | undefined {
+  const m = text.match(/\b(?:for|to|from)\s+(.+)$/i);
+  if (!m) return undefined;
+  const p = m[1]
+    .replace(/\s+[—–·]\s.*$/u, "") // " — ₹5.7L outstanding", " · 91+ days"
+    .replace(/\s+-\s.*$/u, "") //     " - <clause>" (hyphen as separator)
+    .replace(/[,:]?\s*₹.*$/u, "") //  trailing ₹ amount
+    .replace(/[.?!]+\s*$/, "")
+    .trim();
+  if (!p || p.length > 60) return undefined;
+  if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next|today|tomorrow|the\s)/i.test(p))
+    return undefined;
+  return p;
+}
+
 /* Voucher-creation classifier — runs AFTER the procedure gate and
    BEFORE classifyIntent. Detects which of the core 6 Tally voucher
    types the user wants to create (and the party), so chat can ask the
@@ -5474,6 +5497,7 @@ export function ChatScreen({
         slug: procedureMatch.slug,
         period: procedureMatch.period,
         company: COMPANY.shortName,
+        party: extractProcedureParty(text),
       };
       const uId = nextId("u");
       const aId = nextId("a");

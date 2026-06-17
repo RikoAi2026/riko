@@ -15,21 +15,33 @@
    forward view where the fn returns rows).
    ═══════════════════════════════════════════════════════════════ */
 
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
-  BarChart3,
   Info,
   RefreshCw,
   ArrowRight,
+  ArrowUpRight,
+  CalendarClock,
 } from "lucide-react";
 import { fL } from "@/lib/data";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
-import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { fnCite, clientSafe } from "@/lib/feature-flags";
+import { fnCite, clientSafe, IS_CLIENT_MODE } from "@/lib/feature-flags";
+import { useDashboardWow } from "@/lib/dashboard-wow";
+import { HeroBand } from "@/components/dashboard/hero-band";
+import { InsightTicker } from "@/components/dashboard/insight-ticker";
+import { InsightStrip } from "@/components/dashboard/insight-strip";
+import { FirstRunReveal } from "@/components/dashboard/first-run-reveal";
+import { OnboardingWelcome } from "@/components/dashboard/onboarding-welcome";
+import { useCompany } from "@/lib/company-context";
 import {
   useDashboardData,
   retryLiveDashboard,
+  fetchDashboardPeriods,
+  setDashboardPeriod,
+  getDashboardPeriod,
+  type DashboardPeriod,
   type LiveDashboard,
   type ExpenseLedger,
 } from "@/lib/dashboard-live";
@@ -43,47 +55,121 @@ const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 /** Signed variant — credit balances stay negative, never abs()'d. */
 const inrSigned = (v: number) => (v < 0 ? `−${inr(Math.abs(v))}` : inr(v));
 
+/* Reporting-window control. "Latest 12 months" (default) + one entry per
+   financial year present in the books, company-aware. Selecting a window
+   sets the module store; useDashboardData re-reads onto that window's key
+   (cached if seen before). Hidden when live mode is off / no months. */
+function DashboardPeriodPicker() {
+  const { current } = useCompany();
+  const [periods, setPeriods] = useState<DashboardPeriod[] | null>(null);
+  const [selected, setSelected] = useState<string>(getDashboardPeriod()?.label ?? "Latest 12 months");
+  // Re-resolve the available financial years whenever the company changes —
+  // each company's books span different years, so the window options (and the
+  // active window) must follow the selection. A prior company's FY choice
+  // wouldn't apply to the new books, so reset to the default trailing-12
+  // window to keep the picker and the data coherent.
+  useEffect(() => {
+    let alive = true;
+    setSelected("Latest 12 months");
+    setDashboardPeriod(null);
+    setPeriods(null);
+    fetchDashboardPeriods()
+      .then((r) => {
+        if (alive) setPeriods(r?.periods ?? []);
+      })
+      .catch(() => {
+        if (alive) setPeriods([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [current.id]);
+  if (!periods || periods.length === 0) return null;
+  return (
+    <div className="flex items-center gap-1.5 flex-shrink-0">
+      <CalendarClock size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+      <select
+        value={selected}
+        onChange={(e) => {
+          const label = e.target.value;
+          setSelected(label);
+          const p = periods.find((x) => x.label === label);
+          // "Latest 12 months" is the default window → clear the override.
+          setDashboardPeriod(p && p.label !== "Latest 12 months" ? p : null);
+        }}
+        className="text-[11px] px-2 py-1 rounded-md cursor-pointer outline-none"
+        style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
+        aria-label="Dashboard reporting window"
+        title="Re-scope revenue, P&L and the charts to this window"
+      >
+        {periods.map((p) => (
+          <option key={p.label} value={p.label}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}) {
   void onAskRiko;
   const { data, loading, error, isLive } = useDashboardData();
+  // First-impression layer: hero vitals, rotating insight ticker, the
+  // one-time reveal — all composed from the live figures below.
+  const wow = useDashboardWow();
+
+  // KPI drill-down: receivables/payables/revenue jump to their deep screen;
+  // the P&L / cash metrics scroll to the breakdown chart already on this page.
+  const goTab = (tab: string) =>
+    window.dispatchEvent(new CustomEvent("riko:navigate", { detail: tab }));
+  const goOutstanding = (sub: "receivables" | "payables") => {
+    goTab("outstanding");
+    // Let Outstanding mount before asking it to select the AR/AP sub-tab.
+    window.setTimeout(() => window.dispatchEvent(new CustomEvent("riko:outstanding-tab", { detail: sub })), 90);
+  };
+  const scrollToChart = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
-    <motion.div
+    <>
+      <motion.div
       initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.05 }}
       transition={{ duration: 0.4 }}
       className="px-4 py-4 max-w-6xl w-full"
     >
-      <h2 className="text-lg font-bold mb-1" style={{ color: "var(--text-1)" }}>
-        Dashboard
-      </h2>
+      <div className="flex items-start justify-between gap-3 mb-1">
+        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>
+          Dashboard
+        </h2>
+        <DashboardPeriodPicker />
+      </div>
       <p className="text-[11px] mb-4" style={{ color: "var(--text-4)" }}>
         {data
-          ? `Anchored window ${data.windowFrom} → ${data.windowTo} · every figure names its function`
+          ? `${data.windowFrom} → ${data.windowTo} · revenue, P&L and the charts re-scope to this window; cash, receivables & payables are current balances`
           : "Live financials from the migrated books"}
       </p>
 
-      {/* Agent strip on TOP — same placement as every other screen.
-          Live mode derives proposals from the figures below
-          (buildLiveProposals in dashboard-live, every number cited);
-          mock mode keeps the sample AGENT_PROPOSALS feed. */}
-      {data && data.liveProposals.length > 0 ? (
-        <AgentInResidence
-          config={{
-            header: {
-              title: "Riko proposed — from the books",
-              subtitle: `${data.liveProposals.length} suggestions derived from the live figures on this page · every number names its function`,
-              icon: BarChart3,
-            },
-            proposalIds: [],
-            liveProposals: data.liveProposals,
-            procedureSlugs: ["cash-runway-scenarios", "monthly-mis"],
-            maxProposals: 4,
-          }}
-        />
-      ) : (
-        isLive === false && <AgentProposalsSection />
+      {/* Wow layer — at-a-glance hero vitals, a per-login rotating
+          insight ticker, and the client-safe "Riko noticed" strip
+          (replaces the client-hidden AgentInResidence proposals; same
+          live figures, every number derived from this page). Mock mode
+          (Vercel) keeps the sample AGENT_PROPOSALS feed. */}
+      {/* Held behind the first-login welcome on the client box (so a brand-new
+          prospect gets the warm intro before the numbers); mounts fresh — and
+          the reveal fires — once they tap "Get started". Always shown in dev. */}
+      {!wow.shouldShowWelcome && (
+        <>
+          <HeroBand hero={wow.hero} loading={wow.loading} />
+          <InsightTicker items={wow.ticker} loading={wow.loading} />
+          {data && data.liveProposals.length > 0 ? (
+            <InsightStrip proposals={data.liveProposals} max={3} />
+          ) : (
+            isLive === false && <AgentProposalsSection />
+          )}
+        </>
       )}
 
       {isLive === false && (
@@ -130,36 +216,46 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
                           (the one-call get_total_*_summary fns return
                           NULL at source on this dataset — flagged) */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Revenue (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} />
+            <Kpi label="Revenue (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} onClick={() => goTab("sales")} drillLabel="Open Sales" />
             <Kpi
               label="Gross margin"
               value={data.pnl ? `${data.pnl.gross_margin_percent.toFixed(1)}%` : "NA"}
               color="var(--blue)"
               sub="P&L stmt · voucher-gross revenue"
+              onClick={() => scrollToChart("dash-pnl")}
+              drillLabel="See the P&L breakdown"
             />
             <Kpi
               label="Net P&L (window)"
               value={data.pnl ? inrSigned(data.pnl.net_profit) : "NA"}
               color={data.pnl && data.pnl.net_profit < 0 ? "var(--red)" : "var(--green)"}
               sub={data.pnl ? `${data.pnl.net_margin_percent.toFixed(1)}% net` : clientSafe("get_profit_and_loss_statement", "")}
+              onClick={() => scrollToChart("dash-monthly")}
+              drillLabel="See month-by-month revenue & net"
             />
             <Kpi
               label="Cash + bank"
               value={data.cash ? inr(data.cash.total) : "NA"}
               color="var(--purple)"
               sub="fn uses ABS — overdrafts read positive"
+              onClick={() => scrollToChart("dash-cashflow")}
+              drillLabel="See cash flow by month"
             />
             <Kpi
               label="Receivables"
               value={data.receivablesTotal !== null ? inr(data.receivablesTotal) : "NA"}
               color="var(--orange)"
               sub={data.receivableParties ? `Σ ledger rows · ${data.receivableParties} parties` : "summary fn NULL at source"}
+              onClick={() => goOutstanding("receivables")}
+              drillLabel="Open Outstanding · who owes you"
             />
             <Kpi
               label="Payables"
               value={data.payablesTotal !== null ? inr(data.payablesTotal) : "NA"}
               color="var(--red)"
               sub={data.payableParties ? `Σ ledger rows · ${data.payableParties} parties` : "summary fn NULL at source"}
+              onClick={() => goOutstanding("payables")}
+              drillLabel="Open Outstanding · who you owe"
             />
           </div>
 
@@ -167,7 +263,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               (per calendar year, window-filtered), bar = revenue,
               dot = net_profit sign. */}
           {data.profitMonths.length > 0 && (
-            <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+            <div id="dash-monthly" className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", scrollMarginTop: 16 }}>
               <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
                 Monthly revenue & net result
               </p>
@@ -205,13 +301,21 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               Mirrored bars: inflow up (green), outflow down (red), net line
               across month centers — same chart grammar as the old 6-week
               forecast, but every bar is a REAL month from the books. */}
-          {data.cashFlow.length > 0 && <CashFlowChart rows={data.cashFlow} />}
+          {data.cashFlow.length > 0 && (
+            <div id="dash-cashflow" style={{ scrollMarginTop: 16 }}>
+              <CashFlowChart rows={data.cashFlow} />
+            </div>
+          )}
 
           {/* P&L waterfall — every stage is a COLUMN of
               get_profit_and_loss_statement (revenue → COGS → gross profit →
               indirect → net). No client-side P&L math: subtotals are the
               fn's own gross_profit / net_profit fields. */}
-          {data.pnl && <PnlWaterfall pnl={data.pnl} />}
+          {data.pnl && (
+            <div id="dash-pnl" style={{ scrollMarginTop: 16 }}>
+              <PnlWaterfall pnl={data.pnl} />
+            </div>
+          )}
 
           {/* Expense composition — get_expense_breakdown_by_ledger's
               breakdown jsonb: real ledger names + amounts. Share % is
@@ -229,7 +333,8 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               (f) => num2(f.expected_inflows) !== 0 || num2(f.expected_outflows) !== 0 || num2(f.cumulative_balance) !== 0,
             );
             if (!hasSignal) {
-              return (
+              // Dev-only honest empty-state; hidden from clients (WIP / names a fn).
+              return IS_CLIENT_MODE ? null : (
                 <div
                   className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
                   style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
@@ -265,21 +370,31 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             );
           })()}
 
-          {/* What still has no data source — owner phrasing, not jargon. */}
-          <div
-            className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
-            style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
-          >
-            <Info size={11} style={{ flexShrink: 0, marginTop: 1 }} />
-            Not shown because no function in the migrated library computes them yet: health score,
-            alert thresholds, channel-wise revenue, liquidity ratios (needs a balance-sheet
-            function) and the cash conversion cycle. Riko shows real figures or nothing —
-            these return as the backend adds the functions (calculate_financial_kpis is
-            broken at source and flagged).
-          </div>
+          {/* What still has no data source — owner phrasing, not jargon.
+              Dev-only: internal gap note (and names a fn), hidden from clients. */}
+          {!IS_CLIENT_MODE && (
+            <div
+              className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
+              style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
+            >
+              <Info size={11} style={{ flexShrink: 0, marginTop: 1 }} />
+              Not shown because no function in the migrated library computes them yet: health score,
+              alert thresholds, channel-wise revenue, liquidity ratios (needs a balance-sheet
+              function) and the cash conversion cycle. Riko shows real figures or nothing —
+              these return as the backend adds the functions (calculate_financial_kpis is
+              broken at source and flagged).
+            </div>
+          )}
         </>
       )}
-    </motion.div>
+      </motion.div>
+      <FirstRunReveal reveal={wow.reveal} open={wow.shouldShowReveal} onClose={wow.markRevealSeen} />
+      <OnboardingWelcome
+        open={wow.shouldShowWelcome}
+        companyName={wow.hero?.companyName ?? wow.reveal?.companyName}
+        onGetStarted={wow.markOnboarded}
+      />
+    </>
   );
 }
 
@@ -474,9 +589,50 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
   );
 }
 
-function Kpi({ label, value, color, sub }: { label: string; value: string; color: string; sub?: string }) {
+function Kpi({
+  label,
+  value,
+  color,
+  sub,
+  onClick,
+  drillLabel,
+}: {
+  label: string;
+  value: string;
+  color: string;
+  sub?: string;
+  /** When set, the tile becomes a keyboard-accessible drill-in button. */
+  onClick?: () => void;
+  /** Hover hint for where the drill goes (e.g. "Open Sales"). */
+  drillLabel?: string;
+}) {
+  const clickable = !!onClick;
   return (
-    <div className="rounded-md p-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+    <div
+      onClick={onClick}
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={
+        clickable
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick!();
+              }
+            }
+          : undefined
+      }
+      className={`group relative rounded-md p-3 ${clickable ? "cursor-pointer riko-kpi-clickable" : ""}`}
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      title={clickable ? drillLabel ?? "Drill in" : undefined}
+    >
+      {clickable && (
+        <ArrowUpRight
+          size={12}
+          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity"
+          style={{ color: "var(--text-4)" }}
+        />
+      )}
       <div className="flex items-center gap-1.5 mb-1">
         <span aria-hidden className="inline-block flex-shrink-0" style={{ width: 5, height: 5, borderRadius: 999, background: color }} />
         <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>{label}</p>

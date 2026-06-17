@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { Info, X } from "lucide-react";
 import { useLiveMode } from "@/lib/live-data";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 const DISMISS_KEY = "riko_sim_banner_dismissed";
 
@@ -30,7 +31,12 @@ export function SimulatedDataBanner() {
     }
   }, []);
 
-  if (dismissed) return null;
+  // Client box (new.rikoai.in): hide this dev-flavoured strip ("AWS RDS dev
+  // migration copy", "Panels badged LIVE", "Write-back is a preview"). The
+  // honest sample-data framing for prospects is carried by the first-run
+  // welcome ("real Tally data, shown as a sample"), the persistent
+  // "Tally · read-only" pill, the named company, and per-panel LIVE badges.
+  if (dismissed || IS_CLIENT_MODE) return null;
 
   return (
     <div
