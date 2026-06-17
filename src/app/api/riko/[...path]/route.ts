@@ -116,7 +116,49 @@ const RPC_ALLOWLIST = new Set([
   "rbac_set_override",
   "rbac_list_audit",
   "rbac_list_company_parties",
+  // Platform-admin console (read-only, SECURITY DEFINER on dev RDS). These are
+  // gated a SECOND time below on platform-admin identity — being allowlisted
+  // only means "a known route"; PLATFORM_ADMIN_RPCS enforces "staff only".
+  "admin_list_users",
+  "admin_platform_stats",
 ]);
+
+/* Subset of RPC_ALLOWLIST that requires PLATFORM-admin identity (Riko staff,
+   above any single customer org). Enforced server-side via the same check as
+   /whoami so a signed-in customer can't read the platform user list by calling
+   the RPC directly. */
+const PLATFORM_ADMIN_RPCS = new Set(["admin_list_users", "admin_platform_stats"]);
+
+/* Resolve platform-admin identity from the request. Decodes the Cognito id
+   token (x-riko-token) for its email and checks the RIKO_PLATFORM_ADMINS
+   allowlist (comma-separated emails). Dev-box convenience: with NO allowlist
+   set and not in client mode, any signed-in user qualifies (already behind
+   nginx basic-auth). The client box (new.rikoai.in) never qualifies. */
+function resolvePlatformAdmin(req: NextRequest): { is: boolean; email: string | null; sub: string | null } {
+  const token = req.headers.get("x-riko-token");
+  let email: string | null = null;
+  let sub: string | null = null;
+  if (token) {
+    try {
+      const payload = JSON.parse(
+        Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+      ) as { email?: string; sub?: string };
+      email = payload.email ?? null;
+      sub = payload.sub ?? null;
+    } catch {
+      /* malformed token → not an admin */
+    }
+  }
+  const allow = (process.env.RIKO_PLATFORM_ADMINS ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  let is = !!email && allow.includes(email.toLowerCase());
+  if (allow.length === 0 && process.env.NEXT_PUBLIC_RIKO_MODE !== "client") {
+    is = true; // dev box / local — open until an allowlist is set
+  }
+  return { is, email, sub };
+}
 
 async function proxy(
   req: NextRequest,
@@ -149,29 +191,8 @@ async function proxy(
      basic-auth) is treated as a platform admin so the team can use it; set
      RIKO_PLATFORM_ADMINS to lock it down. The client box never qualifies. */
   if (method === "GET" && joined === "whoami") {
-    const token = req.headers.get("x-riko-token");
-    let email: string | null = null;
-    let sub: string | null = null;
-    if (token) {
-      try {
-        const payload = JSON.parse(
-          Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
-        ) as { email?: string; sub?: string };
-        email = payload.email ?? null;
-        sub = payload.sub ?? null;
-      } catch {
-        /* malformed token → not an admin */
-      }
-    }
-    const allow = (process.env.RIKO_PLATFORM_ADMINS ?? "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    let isPlatformAdmin = !!email && allow.includes(email.toLowerCase());
-    if (allow.length === 0 && process.env.NEXT_PUBLIC_RIKO_MODE !== "client") {
-      isPlatformAdmin = true; // dev box / local — open until an allowlist is set
-    }
-    return NextResponse.json({ is_platform_admin: isPlatformAdmin, email, sub });
+    const { is, email, sub } = resolvePlatformAdmin(req);
+    return NextResponse.json({ is_platform_admin: is, email, sub });
   }
 
   const isFinanceGet = method === "GET" && joined.startsWith("finance/");
@@ -265,6 +286,12 @@ async function proxy(
 
   if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
+  }
+
+  // Platform-admin RPCs: allowlisted AND staff-only. A signed-in customer must
+  // not be able to read the platform user list by hitting the RPC directly.
+  if (isAllowedRpc && PLATFORM_ADMIN_RPCS.has(joined.slice("rpc/".length)) && !resolvePlatformAdmin(req).is) {
+    return NextResponse.json({ error: "Platform admin required" }, { status: 403 });
   }
 
   const url = `${base.replace(/\/$/, "")}/${joined}${req.nextUrl.search}`;
