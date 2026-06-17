@@ -479,6 +479,79 @@ export const NAV_PERMISSIONS: Record<string, Permission> = {
   entries: "entries.view",
   icici: "icici.view",
   cfo: "cfo_insights.view",
+  access: "settings.team", // RBAC admin — team/role management (admin/owner only)
+};
+
+/* ── Module registry (RBAC) ────────────────────────────────────────────
+   The canonical, extensible list of governable modules — the single source
+   of truth for the Roles & Permissions UI checklist and the nav→module
+   mapping. Kept in sync with the backend seed (003_rbac_init system-role
+   grants) + the gateway RPC_MODULE_MAP. Adding a Riko feature = add a module
+   here (+ map its RPCs server-side) and it becomes governable everywhere. */
+export interface ModuleDef {
+  key: string;
+  label: string;
+  group: string;
+  /** Action-level toggles (View/Create/Edit/Delete/Export/Approve) make sense
+   *  for this module — surfaced progressively; MVP is can_access ON/OFF. */
+  actions?: boolean;
+}
+
+export const MODULES: ModuleDef[] = [
+  { key: "today", label: "Today", group: "Home" },
+  { key: "dashboard", label: "Dashboard", group: "Home" },
+  { key: "chat", label: "Chat", group: "Home" },
+  { key: "work", label: "Work / Skills", group: "Home" },
+  { key: "cfo", label: "CFO Desk", group: "Home" },
+  { key: "outstanding", label: "Outstanding (AR / AP)", group: "Operations", actions: true },
+  { key: "customers", label: "Customers", group: "Operations" },
+  { key: "sales", label: "Sales", group: "Operations" },
+  { key: "purchases", label: "Purchases", group: "Operations" },
+  { key: "inventory", label: "Inventory", group: "Operations" },
+  { key: "daybook", label: "Day Book", group: "Operations" },
+  { key: "entries", label: "Entries", group: "Operations", actions: true },
+  { key: "payments", label: "Payments", group: "Operations" },
+  { key: "documents", label: "Documents", group: "Operations" },
+  { key: "reports", label: "Reports", group: "Analysis" },
+  { key: "pnl", label: "P&L", group: "Analysis" },
+  { key: "cashflow", label: "Cash Flow", group: "Analysis" },
+  { key: "gst", label: "GST", group: "Compliance", actions: true },
+  { key: "tds", label: "TDS", group: "Compliance" },
+  { key: "bankrecon", label: "Bank Recon", group: "Compliance" },
+  { key: "clients", label: "Clients (CA portfolio)", group: "Practice" },
+  { key: "icici", label: "ICICI Desk", group: "Practice" },
+  { key: "templates", label: "Messages", group: "Admin" },
+  { key: "upload-templates", label: "Imports", group: "Admin" },
+  { key: "billing", label: "Billing", group: "Admin" },
+  { key: "settings", label: "Settings", group: "Admin" },
+  { key: "user_management", label: "User Management", group: "Admin" },
+  { key: "role_management", label: "Role Management", group: "Admin" },
+];
+
+/** Nav tab id → governing module key (identity for most tabs). */
+export const TAB_MODULE: Record<string, string> = {
+  today: "today",
+  dashboard: "dashboard",
+  chat: "chat",
+  work: "work",
+  cfo: "cfo",
+  outstanding: "outstanding",
+  sales: "sales",
+  inventory: "inventory",
+  daybook: "daybook",
+  entries: "entries",
+  reports: "reports",
+  gst: "gst",
+  tds: "tds",
+  bankrecon: "bankrecon",
+  clients: "clients",
+  icici: "icici",
+  templates: "templates",
+  "upload-templates": "upload-templates",
+  settings: "settings",
+  // The Access admin screen surfaces both user + role management; gate the tab
+  // on user_management (the screen itself further gates Roles vs Team inside).
+  access: "user_management",
 };
 
 export function hasPerm(role: Role, perm: Permission): boolean {

@@ -23,6 +23,7 @@ import {
   Upload,
   Coins,
   Gauge,
+  ShieldCheck,
   MoreHorizontal,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
@@ -73,6 +74,7 @@ const navGroups: NavItem[][] = [
   [
     { id: "templates", label: "Messages", icon: Send },
     { id: "upload-templates", label: "Imports", icon: Upload },
+    { id: "access", label: "Access", icon: ShieldCheck },
     { id: "settings", label: "Settings", icon: Settings },
   ],
 ];

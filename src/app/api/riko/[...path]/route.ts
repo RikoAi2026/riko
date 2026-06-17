@@ -97,6 +97,25 @@ const RPC_ALLOWLIST = new Set([
   "get_referral_stats",
   "redeem_referral_code",
   "claim_bonus_reward",
+  // RBAC & customer assignment (migration 003/004). get_my_access drives the
+  // frontend's useMyAccess; the rbac_* admin RPCs are self-guarded server-side
+  // (only user/role-management holders; Owner immutable; no self-escalation).
+  "get_my_access",
+  "rbac_list_roles",
+  "rbac_role_detail",
+  "rbac_create_role",
+  "rbac_update_role",
+  "rbac_duplicate_role",
+  "rbac_delete_role",
+  "rbac_list_members",
+  "rbac_member_detail",
+  "rbac_invite_user",
+  "rbac_update_member",
+  "rbac_deactivate_member",
+  "rbac_assign_customers",
+  "rbac_set_override",
+  "rbac_list_audit",
+  "rbac_list_company_parties",
 ]);
 
 async function proxy(

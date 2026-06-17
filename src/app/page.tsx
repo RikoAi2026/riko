@@ -26,6 +26,7 @@ import { WorkScreen as Work } from "@/components/screens/work";
 import { TodayScreen as Today } from "@/components/screens/today";
 import { ICICIDeskScreen as ICICIDesk } from "@/components/screens/icici-rm";
 import { CFO } from "@/components/screens/cfo";
+import { AccessScreen as Access } from "@/components/screens/access";
 import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
 import { FinancingLeadModal } from "@/components/banking/financing-lead-modal";
@@ -303,6 +304,7 @@ export default function Home() {
               {tab === "inventory" && <Inventory />}
               {tab === "reports" && <Reports />}
               {tab === "settings" && <Settings />}
+              {tab === "access" && <Access />}
               {tab === "templates" && <Templates />}
               {tab === "upload-templates" && <UploadTemplates />}
               {tab === "credits" && <Credits />}

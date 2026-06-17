@@ -126,6 +126,56 @@ body {
   font-feature-settings: "tnum", "cv11";
 }
 
+/* ── RBAC admin form primitives ──────────────────────────────────────
+   Shared input + primary-button shells used by the Access screen (and
+   reusable elsewhere). Token-driven so they track the light/dark theme.
+   Kept here rather than inline so every field/button in the admin UI
+   reads identically and picks up focus-ring + disabled states for free. */
+.riko-input {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text-1);
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.riko-input::placeholder {
+  color: var(--text-3);
+}
+.riko-input:focus {
+  border-color: var(--green, #16A34A);
+  box-shadow: 0 0 0 3px var(--green-bg, rgba(22, 163, 74, 0.12));
+}
+.riko-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.riko-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--green, #16A34A);
+  border: 1px solid var(--green, #16A34A);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: filter 0.15s, opacity 0.15s;
+}
+.riko-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+.riko-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* ── Dynamic viewport height (mobile Safari fix) ─────────────────────
    On iOS Safari, 100vh is the toolbar-EXCLUDED height, so the bottom of
    a 100vh shell sits *under* the browser chrome — the bottom nav, the

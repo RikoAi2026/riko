@@ -52,6 +52,7 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "clients",          // CA-firm portfolio — different persona (SMB clients don't need it)
   "templates",        // "Messages" — comms template catalog, still mock
   "cfo",              // CFO Desk — flagship advisory surface, dev-first until verified
+  "access",           // RBAC admin (Roles / Team / Customer Assignment) — backend in shadow, dev-only until enforced
 ]);
 
 /** Is a nav tab / screen visible in the current mode? Dev mode shows all. */
