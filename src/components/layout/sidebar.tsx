@@ -22,6 +22,8 @@ import {
   Send,
   Upload,
   Coins,
+  Gauge,
+  ShieldCheck,
   MoreHorizontal,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
@@ -29,7 +31,7 @@ import { RikoMark } from "@/components/ui/riko-mark";
 import { useRbac } from "@/lib/rbac-context";
 import { ENTRIES } from "@/lib/data";
 import { canApproveAmount, canEntryAction } from "@/lib/rbac";
-import { isTabVisible, IS_CLIENT_MODE } from "@/lib/feature-flags";
+import { isTabVisible, IS_CLIENT_MODE, WIP_TABS_HIDDEN } from "@/lib/feature-flags";
 
 type NavItem = { id: string; label: string; icon: LucideIcon };
 
@@ -71,6 +73,7 @@ const navGroups: NavItem[][] = [
   [
     { id: "templates", label: "Messages", icon: Send },
     { id: "upload-templates", label: "Imports", icon: Upload },
+    { id: "access", label: "Access", icon: ShieldCheck },
     { id: "settings", label: "Settings", icon: Settings },
   ],
 ];
@@ -114,7 +117,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
     .filter((g) => g.length > 0);
 
   /* Primary rail — the short, calm, always-visible set (dev only). */
-  const primaryItems = IS_CLIENT_MODE
+  const primaryItems = WIP_TABS_HIDDEN
     ? []
     : PRIMARY_IDS.map((id) => navItems.find((n) => n.id === id)).filter(
         (n): n is NavItem => !!n && canSee(n.id) && isTabVisible(n.id),
@@ -122,7 +125,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
 
   /* More — everything else, still grouped + RBAC-filtered. Empty in
      client mode, where every section already shows above. */
-  const moreGroups = IS_CLIENT_MODE
+  const moreGroups = WIP_TABS_HIDDEN
     ? []
     : navGroups
         .map((g) =>
@@ -230,7 +233,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
         <style>{`nav::-webkit-scrollbar { display: none; }`}</style>
         {/* Client mode (new.rikoai.in) — every section visible,
             grouped with separators, no "More" collapse. */}
-        {IS_CLIENT_MODE &&
+        {WIP_TABS_HIDDEN &&
           visibleGroups.map((group, gi) => (
             <div
               key={gi}
@@ -247,8 +250,8 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
             </div>
           ))}
 
-        {/* Primary rail — short + calm (dev) */}
-        {!IS_CLIENT_MODE && (
+        {/* Primary rail — short + calm (full dev, freeze off) */}
+        {!WIP_TABS_HIDDEN && (
           <div className="w-full flex flex-col items-center gap-0.5">
             {primaryItems.map(renderItem)}
           </div>
