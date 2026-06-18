@@ -24,6 +24,7 @@ export function AuthScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,7 +57,7 @@ export function AuthScreen() {
       return;
     }
 
-    const res = isSignup ? await signUp(email, password, fullName) : await signIn(email, password);
+    const res = isSignup ? await signUp(email, password, fullName, phone) : await signIn(email, password);
     setBusy(false);
     if (res.needsConfirm) {
       setMode("confirm");
@@ -155,6 +156,18 @@ export function AuthScreen() {
                 autoComplete="email"
                 required
               />
+              {isSignup && (
+                <input
+                  className={field}
+                  style={fieldStyle}
+                  type="tel"
+                  placeholder="Mobile number (+91)"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  autoComplete="tel"
+                  required
+                />
+              )}
               <div className="relative">
                 <input
                   className={field}
