@@ -91,6 +91,12 @@ import {
   downloadRunwayMemo,
   type CashRunwayLive,
 } from "@/lib/cash-runway-live";
+import {
+  getLiveProcedure,
+  downloadLiveProcedureWorkbook,
+  downloadLiveProcedureMemo,
+  type LiveProcedureResult,
+} from "@/lib/live-procedure";
 import { formatINR } from "@/lib/data";
 import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
 import { clientSafe } from "@/lib/feature-flags";
@@ -869,9 +875,18 @@ function PreviewActionBar({
   const isPdf = deliverable.type === "pdf";
   // Live MIS runs produce a REAL downloadable report (.doc built from the
   // fetched figures + Bedrock commentary). Everything else stays a mock.
+  const liveProcedure = job ? getLiveProcedure(job.id) : undefined;
   const liveMis = job ? getLiveMis(job.id) : undefined;
   const liveRunway = job ? getLiveRunway(job.id) : undefined;
   const handleDownload = () => {
+    if (liveProcedure) {
+      const filename =
+        deliverable.type === "xlsx"
+          ? downloadLiveProcedureWorkbook(liveProcedure)
+          : downloadLiveProcedureMemo(liveProcedure);
+      paneToast(`Downloaded ${filename} - real figures from your live books`);
+      return;
+    }
     if (liveMis) {
       const filename =
         deliverable.type === "xlsx" ? downloadMisWorkbook(liveMis) : downloadMisReport(liveMis);
@@ -1389,6 +1404,128 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
   );
 }
 
+function tabsForLiveProcedure(live: LiveProcedureResult): ProcedureXlsxTab[] {
+  const colors: ProcedureXlsxTab["color_group"][] = ["teal", "green", "purple", "amber"];
+  return [
+    { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+    { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+    ...live.tables.map((t, i) => ({
+      name: t.name,
+      color_group: colors[i % colors.length],
+      order: i + 3,
+      sheet_purpose: "supporting" as const,
+    })),
+    {
+      name: "ASSUMPTIONS",
+      color_group: "amber",
+      order: live.tables.length + 3,
+      sheet_purpose: "review_only",
+    },
+  ];
+}
+
+function GenericLiveSheet({
+  tabName,
+  tabs,
+  live,
+  onJumpTab,
+}: {
+  tabName: string;
+  tabs: ProcedureXlsxTab[];
+  live: LiveProcedureResult;
+  onJumpTab: (name: string) => void;
+}) {
+  const key = tabKey(tabName);
+  const sub = `${live.companyName} · ${live.anchorLabel ?? "live run"} · read live at ${live.generatedAt}`;
+
+  if (key === "INDEX") {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title="Workbook index" subtitle={sub} />
+        <DataTable
+          headers={["Sheet", "What it carries"]}
+          rows={[
+            ["SUMMARY", live.summary],
+            ...live.tables.map((t) => [t.name, t.note ?? `${t.rows.length} rows`]),
+            ["ASSUMPTIONS", "Data source and limitations"],
+          ]}
+        />
+      </div>
+    );
+  }
+
+  if (key === "SUMMARY") {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title={`Summary - ${live.companyName}`} subtitle={`${live.procedureName} · ${live.anchorLabel ?? "live run"}`} />
+        <SummaryKpiGrid items={live.keyResults} />
+        <p className="text-[11.5px] leading-relaxed mb-4" style={{ color: "var(--text-2)" }}>
+          {live.summary}
+        </p>
+        <div className="flex flex-col gap-1">
+          {tabs
+            .filter((t) => !["INDEX", "SUMMARY", "ASSUMPTIONS"].includes(tabKey(t.name)))
+            .map((t) => (
+              <button
+                key={t.name}
+                onClick={() => onJumpTab(t.name)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded text-[11.5px] cursor-pointer hover:opacity-80"
+                style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+              >
+                <span style={{ color: "var(--text-2)" }}>{t.name}</span>
+                <span className="text-[9px] uppercase tracking-wider font-semibold" style={{ color: COLOR_BY_GROUP[t.color_group] }}>
+                  Open
+                </span>
+              </button>
+            ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (key === "ASSUMPTIONS") {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title="Assumptions" subtitle={sub} />
+        <ul className="flex flex-col gap-2 text-[11.5px] leading-relaxed">
+          {live.assumptions.map((a, i) => (
+            <li
+              key={i}
+              className="flex items-start gap-2 px-3 py-2 rounded"
+              style={{
+                background: "color-mix(in srgb, var(--blue) 5%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+              }}
+            >
+              <span style={{ color: "var(--blue)" }}>•</span>
+              <span style={{ color: "var(--text-2)" }}>{a}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const table = live.tables.find((t) => tabKey(t.name) === key);
+  if (!table) {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title={tabName} subtitle="No live table was registered for this sheet." />
+      </div>
+    );
+  }
+  const rightAlign = table.columns
+    .map((_, i) => i)
+    .filter((i) => i > 0 && table.rows.some((r) => typeof r[i] === "number" || /^[₹\d,().\-\s]+$/.test(String(r[i] ?? ""))));
+
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader title={table.name} subtitle={table.note ?? sub} />
+      <DataTable headers={table.columns} rows={table.rows} rightAlign={rightAlign} />
+    </div>
+  );
+}
+
 function XlsxWorkbookPreview({
   job,
   deliverable,
@@ -1397,10 +1534,13 @@ function XlsxWorkbookPreview({
   deliverable: JobDeliverable;
 }) {
   const procedure = getProcedure(job.procedure_slug) ?? null;
+  const liveProcedure = getLiveProcedure(job.id);
   const liveMis = job.procedure_slug === "monthly-mis" ? getLiveMis(job.id) : undefined;
   const liveGstr1 = job.procedure_slug === "gstr-1-outward-prep" ? getLiveGstr1(job.id) : undefined;
   const liveGstr2b = job.procedure_slug === "gstr-2b-recon" ? getLiveGstr2b(job.id) : undefined;
-  const tabs = liveMis
+  const tabs = liveProcedure
+    ? tabsForLiveProcedure(liveProcedure)
+    : liveMis
     ? MIS_LIVE_TABS
     : liveGstr1
     ? GSTR1_LIVE_TABS
@@ -1439,7 +1579,14 @@ function XlsxWorkbookPreview({
           : {})}
         style={editing ? EDITABLE_RING : undefined}
       >
-        {liveMis ? (
+        {liveProcedure ? (
+          <GenericLiveSheet
+            tabName={activeTab}
+            tabs={tabs}
+            live={liveProcedure}
+            onJumpTab={(name) => setActiveTab(name)}
+          />
+        ) : liveMis ? (
           <MisLiveSheet
             tabName={activeTab}
             live={liveMis}

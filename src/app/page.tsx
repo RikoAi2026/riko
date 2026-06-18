@@ -50,8 +50,12 @@ export default function Home() {
   // Example: clicking a Causal Chain node on Dashboard opens Chat with
   // "Why am I losing money?" already sent.
   const [pendingChatQuestion, setPendingChatQuestion] = useState<string | null>(null);
-  const askRiko = (q: string) => {
+  // When an insight card (or any caller) asks in "brain" mode, force the live
+  // brain path so the question can never be hijacked into a canned procedure.
+  const [pendingChatForceLive, setPendingChatForceLive] = useState(false);
+  const askRiko = (q: string, opts?: { forceLive?: boolean }) => {
     setPendingChatQuestion(q);
+    setPendingChatForceLive(opts?.forceLive ?? false);
     setTab("chat");
   };
 
@@ -123,9 +127,13 @@ export default function Home() {
      callback wired through props (e.g. JobDetail's Re-run button). */
   useEffect(() => {
     const handler = (e: Event) => {
-      const q = (e as CustomEvent<string>).detail;
-      if (typeof q === "string") {
-        askRiko(q);
+      // Back-compat: most callers fire a bare question string. Insight cards
+      // fire { ask, mode } so a data card forces the brain (mode === "brain").
+      const d = (e as CustomEvent<string | { ask: string; mode?: "brain" | "procedure" }>).detail;
+      if (typeof d === "string") {
+        askRiko(d);
+      } else if (d && typeof d.ask === "string") {
+        askRiko(d.ask, { forceLive: d.mode === "brain" });
       }
     };
     window.addEventListener("riko:ask-riko", handler as EventListener);
@@ -279,7 +287,11 @@ export default function Home() {
           <div className="flex flex-1 min-h-0">
             <Chat
               initialQuestion={pendingChatQuestion}
-              onQuestionConsumed={() => setPendingChatQuestion(null)}
+              initialForceLive={pendingChatForceLive}
+              onQuestionConsumed={() => {
+                setPendingChatQuestion(null);
+                setPendingChatForceLive(false);
+              }}
               onOpenTab={(id) => setTab(id as TabId)}
             />
           </div>

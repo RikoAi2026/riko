@@ -232,7 +232,8 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
       headline: `Collect from ${d.topReceivable.name}`,
       subtitle: `${fmtAmt(d.topReceivable.amount)} — your single largest receivable (net ledger balance${fnCite(", get_receivables_from_ledger")})`,
       expectedValue: d.topReceivable.amount,
-      ask: `Draft a call script for ${d.topReceivable.name} — ${fmtAmt(d.topReceivable.amount)} outstanding`,
+      ask: `Show ${d.topReceivable.name}'s outstanding balance and bills.`,
+      askMode: "brain",
     });
   }
   const negMonths = d.cashFlow.filter((c) => num(c.net_cash_flow) < 0);
@@ -244,7 +245,8 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
       icon: "📉",
       headline: `${negMonths.length} of ${d.cashFlow.length} months burned cash`,
       subtitle: `Worst: ${worst.period} at ${fmtAmt(num(worst.net_cash_flow))} net${fnCite(" (get_comprehensive_cash_flow)")}`,
-      ask: "Run cash runway scenarios — which lever stops the cash-negative months?",
+      ask: "Break down my monthly cash flow and show which months were cash-negative.",
+      askMode: "brain",
     });
   }
   if (d.expenseLedgers[0] && d.expenses && d.expenses.total > 0) {
@@ -256,7 +258,8 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
       headline: `Biggest spend line: ${top.ledger_name}`,
       subtitle: `${fmtAmt(top.total_amount)} over the window across ${top.transaction_count} transactions (expense breakdown by ledger)`,
       expectedValue: -top.total_amount,
-      ask: `Run cash runway scenarios — what changes if ${top.ledger_name} is cut 30%?`,
+      ask: `Show my spend on ${top.ledger_name}, month by month.`,
+      askMode: "brain",
     });
   }
   if (d.topCreditor && d.payablesTotal && d.payablesTotal > 0) {
@@ -267,7 +270,8 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
       headline: `${d.topCreditor.name} holds ${Math.round((d.topCreditor.amount / d.payablesTotal) * 100)}% of payables`,
       subtitle: `${fmtAmt(d.topCreditor.amount)} of ${fmtAmt(d.payablesTotal)} total — concentration worth a conversation${fnCite(" (get_payables_from_ledger)")}`,
       expectedValue: -d.topCreditor.amount,
-      ask: `Draft a call script for ${d.topCreditor.name} — discuss payment terms on ${fmtAmt(d.topCreditor.amount)} payable`,
+      ask: `Show ${d.topCreditor.name}'s outstanding balance and bills.`,
+      askMode: "brain",
     });
   }
   return out;

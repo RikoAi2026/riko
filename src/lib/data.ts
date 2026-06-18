@@ -957,6 +957,11 @@ export interface LiveStripProposal {
   icon?: string;
   /** Question dispatched via riko:ask-riko; phrased for the launch gate. */
   ask: string;
+  /** How the ask should route. "brain" forces a live data answer and
+   *  bypasses procedure matching (insight cards default to this so they
+   *  can never be hijacked into a canned procedure wizard); "procedure"
+   *  lets the normal classifier pick a workflow. */
+  askMode?: "brain" | "procedure";
 }
 
 export const AGENT_PROPOSALS: AgentProposal[] = [
