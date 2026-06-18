@@ -20,6 +20,8 @@ import {
   Send,
   Upload,
   Banknote,
+  Gauge,
+  ShieldCheck,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -47,6 +49,7 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "reports", label: "Reports", icon: FileText, description: "MIS, P&L, exports" },
   { id: "templates", label: "Messages", icon: Send, description: "Approved send templates · WABA, SMS, Email" },
   { id: "upload-templates", label: "Imports", icon: Upload, description: "Saved column mappings + bank layouts" },
+  { id: "access", label: "Access", icon: ShieldCheck, description: "Roles, team & customer assignment" },
   { id: "settings", label: "Settings", icon: Settings, description: "Team, profile, billing" },
 ];
 
