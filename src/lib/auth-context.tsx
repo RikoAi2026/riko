@@ -240,7 +240,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (password.length < 8) return { ok: false, error: "Password must be at least 8 characters." };
       if (!fullName.trim()) return { ok: false, error: "Enter your name." };
       try {
-        await cognito("SignUp", {
+        const res = await cognito("SignUp", {
           ClientId: CLIENT_ID,
           Username: email,
           Password: password,
@@ -249,8 +249,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             { Name: "name", Value: fullName.trim() },
           ],
         });
-        // Email verification required → the screen shows the code step.
-        return { ok: true, needsConfirm: true };
+        // A PreSignUp trigger may auto-confirm the user (UserConfirmed=true) —
+        // then skip the email-code step. Otherwise show the code step.
+        return { ok: true, needsConfirm: res.UserConfirmed !== true };
       } catch (err) {
         return { ok: false, error: friendly(err) };
       }
