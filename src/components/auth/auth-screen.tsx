@@ -10,7 +10,7 @@
    no demo bypass; everyone is a real Cognito user.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Eye, EyeOff, Loader2, ArrowRight, MailCheck, Sparkles } from "lucide-react";
 import { RikoMark } from "@/components/ui/riko-mark";
 import { useAuth } from "@/lib/auth-context";
@@ -31,6 +31,15 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Marketing "Create account" handoff: ?signup opens signup mode, ?email prefills.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.has("signup") || p.get("mode") === "signup") setMode("signup");
+    const em = p.get("email");
+    if (em) setEmail(em);
+  }, []);
 
   const isSignup = mode === "signup";
 
