@@ -34,7 +34,6 @@ import { ThemeToggle } from "../theme-toggle";
 const allSections: { id: string; label: string; icon: LucideIcon; description: string }[] = [
   { id: "today", label: "Today", icon: Sun, description: "Morning brief · what to run today" },
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, description: "KPIs, health score, this week" },
-  { id: "cfo", label: "CFO", icon: Gauge, description: "Your CFO's read · cash, profit, who's paying" },
   { id: "chat", label: "Chat", icon: MessageSquare, description: "Ask Riko anything" },
   { id: "work", label: "Work", icon: Workflow, description: "Board · Skills · Files" },
   { id: "clients", label: "Clients", icon: Users, description: "Multi-client portfolio" },

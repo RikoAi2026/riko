@@ -291,7 +291,6 @@ export default function Home() {
             <div className="p-4 md:p-6">
               {tab === "today" && <Today onAskRiko={askRiko} />}
               {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}
-              {tab === "cfo" && <CFO />}
               {tab === "work" && <Work />}
               {tab === "clients" && <Clients />}
               {tab === "icici" && <ICICIDesk />}
