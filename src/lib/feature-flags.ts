@@ -51,17 +51,43 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "bankrecon",        // mock-heavy reconciliation — not live-wired yet
   "clients",          // CA-firm portfolio — different persona (SMB clients don't need it)
   "templates",        // "Messages" — comms template catalog, still mock
+  "cfo",              // CFO Desk — flagship advisory surface, dev-first until verified
+  "access",           // RBAC admin (Roles / Team / Customer Assignment) — backend in shadow, dev-only until enforced
 ]);
 
-/** Is a nav tab / screen visible in the current mode? Dev mode shows all. */
+/* ─────────────────────────────────────────────────────────────────
+   TEMPORARY merge freeze (2026-06-18, user directive). While we merge
+   dev features INTO new.rikoai.in, the DEV box shows the SAME product
+   surface as new.rikoai.in — i.e. it ALSO hides the CLIENT_HIDDEN_TABS
+   WIP set. This is PRODUCT-TAB visibility only: every dev-only DIAGNOSTIC
+   stays on dev — the "Why this answer" chat trace, the get_* function
+   names, the /debug/* routes, and the /admin console — because those gate
+   on IS_CLIENT_MODE / debugRoutesVisible(), NOT on this flag (RIKO_MODE is
+   still "dev"). To restore dev's full feature surface later, flip this one
+   line back to false (then rebuild + redeploy the dev box).
+   ───────────────────────────────────────────────────────────────── */
+export const HIDE_WIP_TABS_ON_DEV = true;
+
+/** Are the CLIENT_HIDDEN_TABS hidden in THIS build right now? Always in
+ *  client mode; on the dev box only while the merge freeze above is on.
+ *  Drives BOTH tab visibility AND the lean (grouped, no "More") nav layout,
+ *  so a frozen dev box mirrors new.rikoai.in's product surface. */
+export const WIP_TABS_HIDDEN: boolean =
+  IS_CLIENT_MODE || (RIKO_MODE === "dev" && HIDE_WIP_TABS_ON_DEV);
+
+/** Is a nav tab / screen visible right now? Tabs outside the WIP set are
+ *  always visible; the CLIENT_HIDDEN_TABS WIP set is hidden whenever
+ *  WIP_TABS_HIDDEN is true (client, or dev under the merge freeze). */
 export function isTabVisible(id: string): boolean {
-  return RIKO_MODE === "dev" || !CLIENT_HIDDEN_TABS.has(id);
+  if (!CLIENT_HIDDEN_TABS.has(id)) return true;
+  return !WIP_TABS_HIDDEN;
 }
 
 /** Where the app lands after sign-in, and the safe bounce target when a
- *  navigation hits a hidden tab. Client mode lands on Dashboard (Today is
- *  hidden there); dev keeps Today. */
-export const DEFAULT_LANDING_TAB = IS_CLIENT_MODE ? "dashboard" : "today";
+ *  navigation hits a hidden tab. "today" is itself a WIP tab, so whenever
+ *  the WIP set is hidden (client, or dev under the merge freeze) land on
+ *  Dashboard; otherwise (full dev) keep Today. */
+export const DEFAULT_LANDING_TAB = WIP_TABS_HIDDEN ? "dashboard" : "today";
 
 /** Internal /debug/* routes (brain, ocr, validate) are dev-only — never client. */
 export function debugRoutesVisible(): boolean {

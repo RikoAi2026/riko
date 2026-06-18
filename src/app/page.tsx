@@ -25,6 +25,7 @@ import { EntriesScreen as Entries } from "@/components/screens/entries";
 import { WorkScreen as Work } from "@/components/screens/work";
 import { TodayScreen as Today } from "@/components/screens/today";
 import { ICICIDeskScreen as ICICIDesk } from "@/components/screens/icici-rm";
+import { AccessScreen as Access } from "@/components/screens/access";
 import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pane";
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
 import { FinancingLeadModal } from "@/components/banking/financing-lead-modal";
@@ -34,7 +35,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 // import { LanguageToggle } from "@/components/language-toggle";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { useRbac } from "@/lib/rbac-context";
-import { isTabVisible, SHOW_ROLE_SWITCHER, DEFAULT_LANDING_TAB, IS_CLIENT_MODE } from "@/lib/feature-flags";
+import { isTabVisible, SHOW_ROLE_SWITCHER, DEFAULT_LANDING_TAB, WIP_TABS_HIDDEN } from "@/lib/feature-flags";
 import { useCompany } from "@/lib/company-context";
 import { useAuth } from "@/lib/auth-context";
 import { AuthScreen } from "@/components/auth/auth-screen";
@@ -79,20 +80,21 @@ export default function Home() {
      but lands on full CFO dashboard instead of their Sales home).
      Always-redirect makes "viewing as X" a clean point-in-time switch. */
   useEffect(() => {
-    // Dev: "viewing as X" jumps to X's homeTab. Client (new.rikoai.in):
-    // the role is locked and some homeTabs (e.g. admin → Today) are hidden,
-    // so always land on the mode's default — Dashboard — at sign-in.
-    const home = IS_CLIENT_MODE ? DEFAULT_LANDING_TAB : roleConfig.homeTab;
+    // Full dev: "viewing as X" jumps to X's homeTab. When the WIP set is
+    // hidden (new.rikoai.in, or the dev box under the merge freeze) some
+    // homeTabs (e.g. admin → Today) are hidden, so always land on the safe
+    // default — Dashboard — at sign-in.
+    const home = WIP_TABS_HIDDEN ? DEFAULT_LANDING_TAB : roleConfig.homeTab;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTab(home as TabId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
 
-  /* Client mode (RIKO_MODE=client) hides not-ready features. If any
-     navigation path (riko:navigate, a role's homeTab, a deep link) lands
-     on a hidden tab, bounce to the default landing (Dashboard in client)
-     so a client never reaches a gated screen. No-op in dev mode —
-     isTabVisible is always true there. */
+  /* The WIP set is hidden in client mode AND on the dev box under the merge
+     freeze (HIDE_WIP_TABS_ON_DEV). If any navigation path (riko:navigate, a
+     role's homeTab, a deep link) lands on a hidden tab, bounce to the default
+     landing (Dashboard) so nobody reaches a hidden screen. No-op only when the
+     freeze is off in dev — isTabVisible is always true then. */
   useEffect(() => {
     if (!isTabVisible(tab)) setTab(DEFAULT_LANDING_TAB as TabId);
   }, [tab]);
@@ -313,6 +315,7 @@ export default function Home() {
               {tab === "inventory" && <Inventory />}
               {tab === "reports" && <Reports />}
               {tab === "settings" && <Settings />}
+              {tab === "access" && <Access />}
               {tab === "templates" && <Templates />}
               {tab === "upload-templates" && <UploadTemplates />}
               {tab === "credits" && <Credits />}

@@ -2690,7 +2690,6 @@ export default function OutstandingsScreen() {
                       <th className="py-2.5 px-3 text-center font-medium">MSME</th>
                       <th className="py-2.5 px-3 text-center font-medium">Pay via</th>
                       <th className="py-2.5 px-3 text-center font-medium">Priority</th>
-                      <th className="py-2.5 px-3 text-center font-medium">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2884,20 +2883,6 @@ export default function OutstandingsScreen() {
                             <Pill color={priorityColor[p.priority]}>
                               {p.priority}
                             </Pill>
-                          </td>
-
-                          <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                            <button
-                              className="text-[11px] font-semibold px-2.5 py-1 rounded-md transition-all cursor-pointer"
-                              style={{
-                                color: "var(--green)",
-                                background: "color-mix(in srgb, var(--green) 12%, transparent)",
-                                opacity: isHovered || isSelected ? 1 : 0.4,
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              💳 Pay Now
-                            </button>
                           </td>
                         </motion.tr>
                       );
@@ -3182,16 +3167,6 @@ export default function OutstandingsScreen() {
                             {p.suggestedPayMethod ?? "—"}
                           </span>
                         </span>
-                        <button
-                          className="text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
-                          style={{
-                            color: "var(--green)",
-                            background:
-                              "color-mix(in srgb, var(--green) 12%, transparent)",
-                          }}
-                        >
-                          💳 Pay Now
-                        </button>
                       </div>
                     </motion.div>
                   );
