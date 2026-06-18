@@ -39,12 +39,15 @@ import { isTabVisible, SHOW_ROLE_SWITCHER, DEFAULT_LANDING_TAB, WIP_TABS_HIDDEN 
 import { useCompany } from "@/lib/company-context";
 import { useAuth } from "@/lib/auth-context";
 import { AuthScreen } from "@/components/auth/auth-screen";
+import { ConnectTally } from "@/components/auth/connect-tally";
+import { useOnboardingGate } from "@/lib/onboarding";
 import { CreditsScreen as Credits } from "@/components/screens/credits";
 import { CreditBadge } from "@/components/credits/credit-badge";
 import { ArrowLeft, LogOut } from "lucide-react";
 
 export default function Home() {
   const { user, loading: authLoading, signOut } = useAuth();
+  const onboarding = useOnboardingGate(!!user);
   const [tab, setTab] = useState<TabId>(DEFAULT_LANDING_TAB as TabId);
   const [moreOpen, setMoreOpen] = useState(false);
   // Cross-tab chat handoff: any screen can dispatch a question into Chat.
@@ -171,6 +174,11 @@ export default function Home() {
   // gate + demo bypass). All hooks above run unconditionally first.
   if (authLoading) return <div className="min-h-[100dvh]" style={{ background: "var(--bg-primary)" }} />;
   if (!user) return <AuthScreen />;
+  // Self-serve onboarding gate (client mode): a signed-in user with no
+  // connected company sees "Connect your Tally", not the shared demo books.
+  if (onboarding.loading) return <div className="min-h-[100dvh]" style={{ background: "var(--bg-primary)" }} />;
+  if (onboarding.showOnboarding)
+    return <ConnectTally fullName={user.fullName} email={user.email} onSignOut={signOut} />;
 
   return (
     <div className="flex app-h-screen overflow-hidden">
