@@ -46,9 +46,7 @@ import {
   ChevronRight,
   ChevronDown,
   Wallet,
-  Landmark,
   TrendingUp,
-  Package,
   Sparkles,  Download,
   Share2,
   CheckCircle2,
@@ -3211,7 +3209,7 @@ const INTENT_REASONING: Record<Intent, string> = {
   "ocr-live":
     "Uploaded the document to secure storage and ran the live extraction pipeline (Textract). Every field shown comes from the document itself — nothing is inferred.",
   unknown:
-    "Couldn't confidently map your query to a known topic. Showing starter questions across cash, compliance, growth, and operations.",
+    "Couldn't confidently map your query to a known topic. Showing starter questions across cash and growth.",
 };
 
 const INTENT_LABELS: Record<Intent, string> = {
@@ -4466,6 +4464,13 @@ const LIVE_PROMPTS = new Set<string>([
   "Customer LTV vs recency",
 ]);
 
+/* Only prompts that return a real, gateway-backed answer are shown (every
+   one is in LIVE_PROMPTS above). The earlier Compliance + Operations prompts
+   (2B recon, filing calendar, cyclic, related-party, recurring %, state-wise
+   sales, dead stock, create-invoice) are PARKED until their RPCs exist — we'd
+   rather show fewer working chips than dead-end the user. Re-add a category
+   here once its prompts are LIVE-backed. "Money flow diagram" (a cash-flow
+   viz) sits under Cash & runway. */
 const PROMPT_CATEGORIES = [
   {
     title: "Cash & runway",
@@ -4473,20 +4478,9 @@ const PROMPT_CATEGORIES = [
     color: "var(--green)",
     prompts: [
       "What's my cash runway?",
-      "Show 6-week cash forecast",
       "Who owes me money?",
       "Who do I owe?",
-    ],
-  },
-  {
-    title: "Compliance",
-    Icon: Landmark,
-    color: "var(--blue)",
-    prompts: [
-      "Reconcile March 2B",
-      "Filing delay calendar",
-      "Cyclic transactions",
-      "Related-party transactions",
+      "Money flow diagram",
     ],
   },
   {
@@ -4495,20 +4489,8 @@ const PROMPT_CATEGORIES = [
     color: "var(--purple)",
     prompts: [
       "Revenue trend this year",
-      "Recurring revenue %",
       "Top customers by revenue",
       "Customer LTV vs recency",
-    ],
-  },
-  {
-    title: "Operations",
-    Icon: Package,
-    color: "var(--orange)",
-    prompts: [
-      "Create sales invoice to Nykaa for ₹12.6L",
-      "State-wise sales",
-      "Dead stock SKUs",
-      "Money flow diagram",
     ],
   },
 ];
