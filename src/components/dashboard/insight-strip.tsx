@@ -10,6 +10,7 @@ import { Sparkles } from "lucide-react";
 import { RikoMark } from "@/components/ui/riko-mark";
 import { PROPOSAL_EMOJI_ICON } from "@/components/screens-shared/agent-in-residence";
 import { formatINR, type LiveStripProposal } from "@/lib/data";
+import { WIP_TABS_HIDDEN } from "@/lib/feature-flags";
 
 const urgencyColor: Record<string, string> = {
   urgent: "var(--red)",
@@ -21,12 +22,12 @@ const urgencyColor: Record<string, string> = {
 function NoticedCard({ p }: { p: LiveStripProposal }) {
   const color = urgencyColor[p.urgency] ?? "var(--text-3)";
   const Icon = p.icon ? (PROPOSAL_EMOJI_ICON[p.icon.replace(/️/g, "")] ?? Sparkles) : Sparkles;
-  return (
-    <button
-      onClick={() => window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: p.ask }))}
-      className="flex flex-col gap-1.5 rounded-md p-3 text-left cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
-      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-    >
+  /* The "Ask Riko" action is gated off while the WIP set is frozen (it isn't
+     wired up properly yet). The insight itself still shows — the card just
+     stops being a button and drops the CTA. Returns automatically when the dev
+     box is unfrozen (HIDE_WIP_TABS_ON_DEV=false in feature-flags.ts). */
+  const body = (
+    <>
       <div className="flex items-center gap-1.5">
         <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />
         <Icon size={12} aria-hidden style={{ color }} />
@@ -45,9 +46,32 @@ function NoticedCard({ p }: { p: LiveStripProposal }) {
       <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-4)" }}>
         {p.subtitle}
       </p>
-      <span className="text-[10.5px] font-semibold mt-0.5" style={{ color: "var(--green)" }}>
-        Ask Riko →
-      </span>
+      {!WIP_TABS_HIDDEN && (
+        <span className="text-[10.5px] font-semibold mt-0.5" style={{ color: "var(--green)" }}>
+          Ask Riko →
+        </span>
+      )}
+    </>
+  );
+
+  if (WIP_TABS_HIDDEN) {
+    return (
+      <div
+        className="flex flex-col gap-1.5 rounded-md p-3 text-left"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      onClick={() => window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: p.ask }))}
+      className="flex flex-col gap-1.5 rounded-md p-3 text-left cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      {body}
     </button>
   );
 }
