@@ -34,6 +34,7 @@ import { InsightTicker } from "@/components/dashboard/insight-ticker";
 import { InsightStrip } from "@/components/dashboard/insight-strip";
 import { FirstRunReveal } from "@/components/dashboard/first-run-reveal";
 import { OnboardingWelcome } from "@/components/dashboard/onboarding-welcome";
+import { MetricDrillSheet } from "@/components/dashboard/metric-drill-sheet";
 import { useCompany } from "@/lib/company-context";
 import {
   useDashboardData,
@@ -128,6 +129,12 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
     // Let Outstanding mount before asking it to select the AR/AP sub-tab.
     window.setTimeout(() => window.dispatchEvent(new CustomEvent("riko:outstanding-tab", { detail: sub })), 90);
   };
+  // BizAnalyst-style drill — open MetricDrillSheet for this tile, scoped to the
+  // dashboard's active reporting window so the breakdown matches the headline.
+  const drill = (metric: string, label: string) =>
+    window.dispatchEvent(
+      new CustomEvent("riko:drill", { detail: { metric, label, windowFrom: data?.windowFrom, windowTo: data?.windowTo } }),
+    );
   const scrollToChart = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -215,31 +222,37 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               Payable   → Σ get_payables_from_ledger.outstanding_amount
                           (the one-call get_total_*_summary fns return
                           NULL at source on this dataset — flagged) */}
+          {/* Every tile is tappable → MetricDrillSheet drills to the verifiable
+              voucher (BizAnalyst-style). Receivables/Payables keep their deep
+              Outstanding screen. */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Revenue (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} onClick={() => goTab("sales")} drillLabel="Open Sales" />
+            <Kpi label="Revenue (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} onClick={() => drill("revenue", "Revenue")} drillLabel="Drill: months · customers · invoices" />
+            <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fL(data.purchasesTotal)}L` : "NA"} color="var(--orange)" sub="Purchase − Debit Note" onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
             <Kpi
               label="Gross margin"
               value={data.pnl ? `${data.pnl.gross_margin_percent.toFixed(1)}%` : "NA"}
               color="var(--blue)"
               sub="P&L stmt · voucher-gross revenue"
-              onClick={() => scrollToChart("dash-pnl")}
-              drillLabel="See the P&L breakdown"
+              onClick={() => drill("gross_margin", "Gross margin")}
+              drillLabel="Drill: P&L bridge · sales vouchers"
             />
             <Kpi
               label="Net P&L (window)"
               value={data.pnl ? inrSigned(data.pnl.net_profit) : "NA"}
               color={data.pnl && data.pnl.net_profit < 0 ? "var(--red)" : "var(--green)"}
               sub={data.pnl ? `${data.pnl.net_margin_percent.toFixed(1)}% net` : clientSafe("get_profit_and_loss_statement", "")}
-              onClick={() => scrollToChart("dash-monthly")}
-              drillLabel="See month-by-month revenue & net"
+              onClick={() => drill("net_pl", "Net P&L")}
+              drillLabel="Drill: P&L bridge · expense ledgers"
             />
+            <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fL(data.receiptsTotal)}L` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
+            <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fL(data.paymentsTotal)}L` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
             <Kpi
               label="Cash + bank"
               value={data.cash ? inr(data.cash.total) : "NA"}
               color="var(--purple)"
               sub="fn uses ABS — overdrafts read positive"
-              onClick={() => scrollToChart("dash-cashflow")}
-              drillLabel="See cash flow by month"
+              onClick={() => drill("cash_bank", "Cash + bank")}
+              drillLabel="Drill: accounts · ledger entries"
             />
             <Kpi
               label="Receivables"
@@ -394,6 +407,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
         companyName={wow.hero?.companyName ?? wow.reveal?.companyName}
         onGetStarted={wow.markOnboarded}
       />
+      <MetricDrillSheet />
     </>
   );
 }

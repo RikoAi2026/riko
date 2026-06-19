@@ -134,6 +134,11 @@ export interface LiveDashboard {
   /** Σ get_payables_from_ledger.outstanding_amount + party count. */
   payablesTotal: number | null;
   payableParties: number | null;
+  /** Drill tiles: Purchase − Debit Note (get_drill_purchase_total), and money
+   *  in/out over the window (get_voucher_total_amount Receipt/Payment). */
+  purchasesTotal: number | null;
+  receiptsTotal: number | null;
+  paymentsTotal: number | null;
   /** get_monthly_profit_breakdown rows inside the window, in order. */
   profitMonths: ProfitMonthRow[];
   /** get_comprehensive_cash_flow monthly rows. */
@@ -310,7 +315,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       }
     };
 
-    const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast] =
+    const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast, purchTot, rcptTot, payTot] =
       await Promise.all([
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: windowFrom, end_date: windowTo, p_company_id: cid })),
         safe(rpc<{ total_sales: number; record_count: number }>("get_sales_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
@@ -322,6 +327,9 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         safe(rpc<CashFlowRow>("get_comprehensive_cash_flow", { p_company_id: cid, start_date: windowFrom, end_date: windowTo, p_period: "month" })),
         safe(rpc<ExpenseRow>("get_expense_breakdown_by_ledger", { p_company_id: cid, start_date: windowFrom, end_date: windowTo })),
         safe(rpc<ForecastRow>("forecast_cash_flow", { p_company_id: cid, p_months_ahead: 3 })),
+        safe(rpc<number>("get_drill_purchase_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Receipt", p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Payment", p_start_date: windowFrom, p_end_date: windowTo })),
       ]);
 
     // Window filter on the per-year profit rows (fn is calendar-year).
@@ -372,6 +380,9 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       receivableParties: recvSum.length || null,
       payablesTotal: paySum.length ? paySum.reduce((s, r) => s + num(r.outstanding_amount ?? 0), 0) : null,
       payableParties: paySum.length || null,
+      purchasesTotal: purchTot.length ? num(purchTot[0]) : null,
+      receiptsTotal: rcptTot.length ? num(rcptTot[0]) : null,
+      paymentsTotal: payTot.length ? num(payTot[0]) : null,
       profitMonths,
       cashFlow,
       expenses: expenses[0]

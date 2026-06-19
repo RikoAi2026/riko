@@ -1,0 +1,228 @@
+"use client";
+
+/* ═══════════════════════════════════════════════════════════════
+   drilldown-live — data layer for the BizAnalyst-style dashboard
+   drill-down (every KPI tile → breakdown → voucher list → the
+   verifiable Dr/Cr voucher). Thin typed wrappers over the gateway
+   RPCs; all money math stays in the DB, the frontend only formats.
+
+   New RPCs (005_dashboard_drilldown.sql, get_drill_*) + existing
+   finance RPCs reused for the breakdown/transaction levels. Every
+   call is company-scoped + window-scoped (same window as the tile).
+   ═══════════════════════════════════════════════════════════════ */
+
+import { rpc, num } from "./founder-briefing-live";
+
+/* ---------- row shapes ---------- */
+export interface VoucherRow {
+  tally_id: number;
+  voucher_type_name: string;
+  party_name: string | null;
+  invoice_date: string | null;
+  invoice_number: string | null;
+  total_amount: number;
+  total_count: number;
+}
+export interface LedgerTxnRow {
+  tally_id: number;
+  invoice_date: string | null;
+  voucher_type_name: string;
+  party_name: string | null;
+  invoice_number: string | null;
+  debit: number;
+  credit: number;
+  total_count: number;
+}
+export interface VoucherLine {
+  ledger_name: string;
+  group_name: string | null;
+  is_party_ledger: string | null;
+  debit: number;
+  credit: number;
+  tax_amount: number;
+}
+export interface VoucherDetail {
+  header: {
+    voucher_type_name: string;
+    invoice_date: string | null;
+    invoice_number: string | null;
+    party_name: string | null;
+    remarks: string | null;
+  } | null;
+  lines: VoucherLine[];
+  sumDebit: number;
+  sumCredit: number;
+  balanced: boolean;
+}
+export interface CashBankAccount {
+  ledger_name: string;
+  ledger_group: string | null;
+  balance: number;
+  entry_count: number;
+  bank_name: string | null;
+  account_number: string | null;
+}
+export interface MonthAmountRow {
+  month_year: string;
+  amount: number;
+  count: number;
+}
+export interface PartyAmountRow {
+  party_name: string;
+  amount: number;
+}
+
+const dateArgs = (from?: string | null, to?: string | null) => ({
+  p_start_date: from ?? null,
+  p_end_date: to ?? null,
+});
+
+/* ---------- L3: voucher lists (Receipt / Payment / Purchase / …) ---------- */
+export async function fetchVouchersByType(
+  cid: number, voucherType: string, from?: string | null, to?: string | null,
+  search?: string | null, limit = 50, offset = 0,
+): Promise<{ rows: VoucherRow[]; total: number }> {
+  const rows = await rpc<VoucherRow>("get_drill_vouchers_by_type", {
+    p_company_id: cid, p_voucher_type: voucherType, ...dateArgs(from, to),
+    p_search: search ?? null, p_limit: limit, p_offset: offset,
+  });
+  return { rows: rows.map(normalizeVoucher), total: num(rows[0]?.total_count ?? 0) };
+}
+
+/* ---------- L3: transactions hitting one ledger (cash/bank OR expense) ------ */
+export async function fetchLedgerTransactions(
+  cid: number, ledgerName: string, from?: string | null, to?: string | null,
+  limit = 50, offset = 0,
+): Promise<{ rows: LedgerTxnRow[]; total: number }> {
+  const rows = await rpc<LedgerTxnRow>("get_drill_ledger_transactions", {
+    p_company_id: cid, p_ledger_name: ledgerName, ...dateArgs(from, to),
+    p_limit: limit, p_offset: offset,
+  });
+  return {
+    rows: rows.map((r) => ({
+      tally_id: num(r.tally_id), invoice_date: r.invoice_date,
+      voucher_type_name: r.voucher_type_name, party_name: r.party_name,
+      invoice_number: r.invoice_number, debit: num(r.debit), credit: num(r.credit),
+      total_count: num(r.total_count),
+    })),
+    total: num(rows[0]?.total_count ?? 0),
+  };
+}
+
+/* ---------- L4: the verifiable Dr/Cr voucher ---------- */
+export async function fetchVoucherDetail(cid: number, tallyId: number): Promise<VoucherDetail> {
+  const rows = await rpc<Record<string, unknown>>("get_drill_voucher_ledger_lines", {
+    p_company_id: cid, p_tally_id: tallyId,
+  });
+  const lines: VoucherLine[] = rows.map((r) => ({
+    ledger_name: String(r.ledger_name ?? ""),
+    group_name: r.group_name != null ? String(r.group_name) : null,
+    is_party_ledger: r.is_party_ledger != null ? String(r.is_party_ledger) : null,
+    debit: num(r.debit), credit: num(r.credit), tax_amount: num(r.tax_amount),
+  }));
+  const sumDebit = lines.reduce((s, l) => s + l.debit, 0);
+  const sumCredit = lines.reduce((s, l) => s + l.credit, 0);
+  const h = rows[0];
+  return {
+    header: h
+      ? {
+          voucher_type_name: String(h.voucher_type_name ?? ""),
+          invoice_date: h.invoice_date != null ? String(h.invoice_date) : null,
+          invoice_number: h.invoice_number != null ? String(h.invoice_number) : null,
+          party_name: h.party_name != null ? String(h.party_name) : null,
+          remarks: h.remarks != null ? String(h.remarks) : null,
+        }
+      : null,
+    lines, sumDebit, sumCredit, balanced: Math.abs(sumDebit - sumCredit) < 1,
+  };
+}
+
+/* ---------- Cash/Bank L2: account-wise ---------- */
+export async function fetchCashBankAccounts(cid: number): Promise<CashBankAccount[]> {
+  const rows = await rpc<Record<string, unknown>>("get_drill_cash_bank_accounts", { p_company_id: cid });
+  return rows.map((r) => ({
+    ledger_name: String(r.ledger_name ?? ""),
+    ledger_group: r.ledger_group != null ? String(r.ledger_group) : null,
+    balance: num(r.balance), entry_count: num(r.entry_count),
+    bank_name: r.bank_name != null ? String(r.bank_name) : null,
+    account_number: r.account_number != null ? String(r.account_number) : null,
+  }));
+}
+
+/* ---------- Purchases headline + monthly ---------- */
+export async function fetchPurchaseTotal(cid: number, from?: string | null, to?: string | null): Promise<number> {
+  const rows = await rpc<number>("get_drill_purchase_total", { p_company_id: cid, ...dateArgs(from, to) });
+  return num(rows[0]);
+}
+export async function fetchMonthlyPurchase(cid: number, from?: string | null, to?: string | null): Promise<MonthAmountRow[]> {
+  const rows = await rpc<Record<string, unknown>>("get_drill_monthly_purchase", { p_company_id: cid, ...dateArgs(from, to) });
+  return rows.map((r) => ({ month_year: String(r.month_year ?? ""), amount: num(r.total_purchase), count: num(r.bill_count) }));
+}
+
+/* ---------- Receipts / Payments headline (existing scalar RPC) ---------- */
+export async function fetchVoucherTypeTotal(cid: number, voucherType: string, from?: string | null, to?: string | null): Promise<number> {
+  const rows = await rpc<number>("get_voucher_total_amount", {
+    p_company_id: cid, p_voucher_type: voucherType, ...dateArgs(from, to),
+  });
+  return num(rows[0]);
+}
+
+/* ---------- Revenue L2: monthly sales + party-wise (existing RPCs) ---------- */
+export async function fetchMonthlySales(cid: number, from?: string | null, to?: string | null): Promise<MonthAmountRow[]> {
+  const rows = await rpc<Record<string, unknown>>("get_monthly_sales_breakdown", {
+    p_company_id: cid, p_start_date: from ?? null, p_end_date: to ?? null,
+  });
+  return rows
+    .map((r) => ({ month_year: String(r.month_year ?? r.month_label ?? ""), amount: num(r.total_sales), count: num(r.invoice_count) }))
+    .filter((r) => r.month_year);
+}
+export async function fetchPartyWiseSales(cid: number, limit = 20): Promise<PartyAmountRow[]> {
+  const rows = await rpc<Record<string, unknown>>("get_party_wise_sales", { p_company_id: cid });
+  return rows
+    .map((r) => ({ party_name: String(r.party_name ?? ""), amount: num(r.net_amount ?? r.sales_amount) }))
+    .filter((r) => r.party_name && r.amount !== 0)
+    .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+    .slice(0, limit);
+}
+
+/* ---------- Revenue L3: sales bills (existing paginated RPC) ---------- */
+export async function fetchSalesBills(
+  cid: number, from?: string | null, to?: string | null, search?: string | null, limit = 50, offset = 0,
+): Promise<{ rows: VoucherRow[]; total: number }> {
+  const rows = await rpc<Record<string, unknown>>("get_sales_bills_data_paginated", {
+    p_company_id: cid, p_start_date: from ?? null, p_end_date: to ?? null,
+    p_search: search ?? null, p_limit: limit, p_offset: offset,
+  });
+  return {
+    rows: rows.map((r) => ({
+      tally_id: num(r.tally_id), voucher_type_name: "Sales",
+      party_name: r.party_name != null ? String(r.party_name) : null,
+      invoice_date: r.invoice_date != null ? String(r.invoice_date) : null,
+      invoice_number: r.invoice_number != null ? String(r.invoice_number) : null,
+      total_amount: num(r.total_amount), total_count: num(r.total_count),
+    })),
+    total: num(rows[0]?.total_count ?? 0),
+  };
+}
+
+/* ---------- P&L L2: expense ledgers (existing RPC's breakdown jsonb) ------- */
+export async function fetchExpenseLedgers(cid: number, from?: string | null, to?: string | null): Promise<PartyAmountRow[]> {
+  const rows = await rpc<{ breakdown: unknown }>("get_expense_breakdown_by_ledger", {
+    p_company_id: cid, start_date: from ?? null, end_date: to ?? null,
+  });
+  const raw = rows[0]?.breakdown;
+  if (!Array.isArray(raw)) return [];
+  return (raw as Record<string, unknown>[])
+    .map((b) => ({ party_name: String(b.ledger_name ?? ""), amount: num(b.total_amount) }))
+    .filter((b) => b.party_name && b.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+}
+
+function normalizeVoucher(r: VoucherRow): VoucherRow {
+  return {
+    tally_id: num(r.tally_id), voucher_type_name: r.voucher_type_name,
+    party_name: r.party_name, invoice_date: r.invoice_date,
+    invoice_number: r.invoice_number, total_amount: num(r.total_amount),
+    total_count: num(r.total_count),
+  };
+}
