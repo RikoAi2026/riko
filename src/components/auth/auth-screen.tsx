@@ -10,11 +10,12 @@
    no demo bypass; everyone is a real Cognito user.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Eye, EyeOff, Loader2, ArrowRight, MailCheck, Sparkles } from "lucide-react";
 import { RikoMark } from "@/components/ui/riko-mark";
 import { useAuth } from "@/lib/auth-context";
 import { TIER_LIMITS } from "@/lib/credits";
+import { WIP_TABS_HIDDEN } from "@/lib/feature-flags";
 
 type Mode = "signin" | "signup" | "confirm";
 
@@ -24,11 +25,21 @@ export function AuthScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Marketing "Create account" handoff: ?signup opens signup mode, ?email prefills.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.has("signup") || p.get("mode") === "signup") setMode("signup");
+    const em = p.get("email");
+    if (em) setEmail(em);
+  }, []);
 
   const isSignup = mode === "signup";
 
@@ -56,7 +67,7 @@ export function AuthScreen() {
       return;
     }
 
-    const res = isSignup ? await signUp(email, password, fullName) : await signIn(email, password);
+    const res = isSignup ? await signUp(email, password, fullName, phone) : await signIn(email, password);
     setBusy(false);
     if (res.needsConfirm) {
       setMode("confirm");
@@ -155,6 +166,18 @@ export function AuthScreen() {
                 autoComplete="email"
                 required
               />
+              {isSignup && (
+                <input
+                  className={field}
+                  style={fieldStyle}
+                  type="tel"
+                  placeholder="Mobile number (+91)"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  autoComplete="tel"
+                  required
+                />
+              )}
               <div className="relative">
                 <input
                   className={field}
@@ -229,7 +252,7 @@ export function AuthScreen() {
             </p>
           )}
 
-          {mode !== "confirm" && (
+          {mode !== "confirm" && !WIP_TABS_HIDDEN && (
             <>
               <div className="flex items-center gap-2 py-0.5">
                 <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
@@ -249,9 +272,11 @@ export function AuthScreen() {
             </>
           )}
 
-          <p className="text-[10px] leading-relaxed" style={{ color: "var(--text-4)" }}>
-            The demo opens a shared sample account so you can explore everything instantly. Real sign-ups get their own private books and credits.
-          </p>
+          {!WIP_TABS_HIDDEN && (
+            <p className="text-[10px] leading-relaxed" style={{ color: "var(--text-4)" }}>
+              The demo opens a shared sample account so you can explore everything instantly. Real sign-ups get their own private books and credits.
+            </p>
+          )}
           {/* Build/deploy stamp — confirms which branch + build is live on this
               box (the dev box tracks dev-ip-migration). Handy for verifying a
               deploy landed at a glance. */}
