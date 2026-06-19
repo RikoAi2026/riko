@@ -31,6 +31,11 @@ import {
 } from "./founder-briefing-live";
 import { formatINR } from "./data";
 import { clientSafe } from "./feature-flags";
+import {
+  dateRangeLabel,
+  parseReportPeriod,
+  type ReportPeriodRange,
+} from "./period-utils";
 
 /* ---------- row shapes ---------- */
 
@@ -156,17 +161,71 @@ function topParties(rows: PartyRow[], n = 3): PartyRow[] {
     .slice(0, n);
 }
 
+type MisPeriodRange = ReportPeriodRange;
+
+function previousMisRange(period: MisPeriodRange): MisPeriodRange {
+  if (period.kind === "month") {
+    const start = new Date(period.start.getFullYear(), period.start.getMonth() - 1, 1);
+    const end = new Date(period.start.getFullYear(), period.start.getMonth(), 0);
+    const parsed = parseMonthLabel(`${start.toLocaleString("en-IN", { month: "long" })} ${start.getFullYear()}`);
+    return { label: parsed?.pretty ?? dateRangeLabel(start, end), start, end, kind: "month" };
+  }
+
+  if (period.kind === "fy") {
+    const startYear = period.start.getFullYear() - 1;
+    return {
+      label: `FY ${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`,
+      start: new Date(startYear, 3, 1),
+      end: new Date(startYear + 1, 2, 31),
+      kind: "fy",
+    };
+  }
+
+  if (period.kind === "quarter") {
+    const start = new Date(period.start.getFullYear(), period.start.getMonth() - 3, 1);
+    const end = new Date(period.start.getFullYear(), period.start.getMonth(), 0);
+    return { label: dateRangeLabel(start, end), start, end, kind: "quarter" };
+  }
+
+  const inclusiveDays = Math.round((period.end.getTime() - period.start.getTime()) / 86400_000) + 1;
+  const end = addDays(period.start, -1);
+  const start = addDays(end, 1 - inclusiveDays);
+  return { label: dateRangeLabel(start, end), start, end, kind: "custom" };
+}
+
 const COMMENTARY_ASK = `Write the management commentary for this Monthly MIS Pack.
 Sections, in order:
 1. Executive summary — 3 sentences maximum.
-2. What moved and why — revenue, gross margin and expenses versus the prior month, with the figures.
+2. What moved and why — revenue, gross margin and expenses versus the prior period, with the figures.
 3. Working capital & liquidity — the one thing to watch.
 4. Three recommendations, ranked by impact, each one line.
-Rules: under 320 words; plain prose and dash bullets only (no markdown headers or tables); use ONLY the figures provided; amounts in lakhs/crores.`;
+Rules: under 320 words; plain prose and dash bullets only (no markdown headers, tables, ** bold or * italic markers); do NOT add a title line or a word count; use ONLY the figures provided; amounts in lakhs/crores.`;
 
 async function fetchCommentary(
   context: Record<string, unknown>,
 ): Promise<LiveMis["commentary"]> {
+  /* The prompt asks for plain prose, but the models still slip in markdown
+     (**bold**, *italic*), a redundant "Management Commentary" header, and a
+     trailing "Word count: N" line. Our renderers print the text verbatim, so
+     those markers leak as literal characters. Strip them once here — every
+     surface (memo preview, docx body, downloaded .doc) then reads clean. */
+  const sanitizeCommentary = (raw: string): string =>
+    raw
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .filter(
+        (line) =>
+          !/^\s*[*_]*\s*management\s+commentary\s*[*_:]*\s*$/i.test(line) &&
+          !/^\s*[*_]*\s*word\s*count\s*[:=]?\s*\d+\s*[*_]*\s*$/i.test(line),
+      )
+      .join("\n")
+      .replace(/\*\*([^*]+)\*\*/g, "$1") // **bold**  -> bold
+      .replace(/(?<!\*)\*(?!\*)([^*\n]+)\*(?!\*)/g, "$1") // *italic* -> italic
+      .replace(/__([^_]+)__/g, "$1") // __bold__  -> bold
+      .replace(/(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g, "$1") // _italic_ -> italic
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
   for (const model of ["deepseek-r1", "nova-2-lite"]) {
     const ctrl = new AbortController();
     const t = window.setTimeout(() => ctrl.abort(), 29000);
@@ -185,7 +244,7 @@ async function fetchCommentary(
       };
       if (res.ok && j.response) {
         return {
-          text: j.response.trim(),
+          text: sanitizeCommentary(j.response),
           model: j.model ?? model,
           reasoning: j.reasoning ?? "",
           ms: Date.now() - started,
@@ -202,7 +261,7 @@ async function fetchCommentary(
 
 /* ---------- the fetch ---------- */
 
-export async function fetchLiveMis(): Promise<LiveMis | null> {
+export async function fetchLiveMis(period?: string): Promise<LiveMis | null> {
   try {
     const company = await resolveLiveCompany();
     if (!company) return null;
@@ -223,9 +282,9 @@ export async function fetchLiveMis(): Promise<LiveMis | null> {
       rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: cid }),
     );
 
-    /* Anchor month + previous month from the series. */
-    let anchor: ReturnType<typeof parseMonthLabel> = null;
-    let prev: ReturnType<typeof parseMonthLabel> = null;
+    /* Requested period from chat; if absent/invalid, keep the old
+       prototype behavior and anchor to the latest month with sales. */
+    let reportPeriod: MisPeriodRange | null = parseReportPeriod(period);
     let series: { label: string; total: number }[] = [];
     if (monthly?.length) {
       const parsed = monthly
@@ -235,46 +294,57 @@ export async function fetchLiveMis(): Promise<LiveMis | null> {
             x.p !== null,
         )
         .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
-      const withSales = parsed.filter((x) => x.total > 0);
-      const latest = withSales[withSales.length - 1] ?? parsed[parsed.length - 1];
-      if (latest) {
-        anchor = latest.p;
-        const before = parsed.filter((x) => x.p.end.getTime() < latest.p.end.getTime());
-        prev = before[before.length - 1]?.p ?? null;
+
+      if (!reportPeriod) {
+        const withSales = parsed.filter((x) => x.total > 0);
+        const latest = withSales[withSales.length - 1] ?? parsed[parsed.length - 1];
+        if (latest) {
+          reportPeriod = {
+            label: latest.p.pretty,
+            start: latest.p.start,
+            end: latest.p.end,
+            kind: "month",
+          };
+        }
+      }
+
+      if (reportPeriod) {
+        const resolvedPeriod = reportPeriod;
         series = parsed
-          .filter((x) => x.p.end.getTime() <= latest.p.end.getTime())
+          .filter((x) => x.p.end.getTime() <= resolvedPeriod.end.getTime())
           .slice(-6)
           .map((x) => ({ label: x.p.pretty, total: x.total }));
       }
     }
-    if (!anchor) return null;
+    if (!reportPeriod) return null;
 
-    const prevStart = prev?.start ?? new Date(anchor.start.getFullYear(), anchor.start.getMonth() - 1, 1);
-    const prevEnd = prev?.end ?? new Date(anchor.start.getFullYear(), anchor.start.getMonth(), 0);
+    const priorPeriod = previousMisRange(reportPeriod);
+    const periodDays = Math.round((reportPeriod.end.getTime() - reportPeriod.start.getTime()) / 86400_000) + 1;
+    const trailingStart = periodDays >= 360 ? reportPeriod.start : addDays(reportPeriod.end, -364);
 
     const [pnlM, pnlP, pnlT, expM, cashRows, flowRows, recvRows, payRows, topCust] =
       await Promise.all([
-        safe("P&L (month)", rpc<PnlRow>("get_profit_and_loss_statement", {
-          p_company_id: cid, start_date: iso(anchor.start), end_date: iso(anchor.end),
+        safe("P&L (period)", rpc<PnlRow>("get_profit_and_loss_statement", {
+          p_company_id: cid, start_date: iso(reportPeriod.start), end_date: iso(reportPeriod.end),
         })),
-        safe("P&L (prev month)", rpc<PnlRow>("get_profit_and_loss_statement", {
-          p_company_id: cid, start_date: iso(prevStart), end_date: iso(prevEnd),
+        safe("P&L (prior period)", rpc<PnlRow>("get_profit_and_loss_statement", {
+          p_company_id: cid, start_date: iso(priorPeriod.start), end_date: iso(priorPeriod.end),
         })),
         safe("P&L (trailing 12m)", rpc<PnlRow>("get_profit_and_loss_statement", {
-          p_company_id: cid, start_date: iso(addDays(anchor.end, -364)), end_date: iso(anchor.end),
+          p_company_id: cid, start_date: iso(trailingStart), end_date: iso(reportPeriod.end),
         })),
-        safe("expenses (month)", rpc<ExpRow>("get_expenses_by_date_range", {
-          p_company_id: cid, start_date: iso(anchor.start), end_date: iso(anchor.end),
+        safe("expenses (period)", rpc<ExpRow>("get_expenses_by_date_range", {
+          p_company_id: cid, start_date: iso(reportPeriod.start), end_date: iso(reportPeriod.end),
         })),
         safe("cash & bank", rpc<CashRow>("get_cash_bank_breakdown", { p_company_id: cid })),
         safe("cash flow (90d)", rpc<FlowRow>("get_cash_flow_summary", {
-          p_company_id: cid, p_start_date: iso(addDays(anchor.end, -89)), p_end_date: iso(anchor.end),
+          p_company_id: cid, p_start_date: iso(addDays(reportPeriod.end, -89)), p_end_date: iso(reportPeriod.end),
         })),
         safe("receivables", rpc<PartyRow>("get_receivables_from_ledger", { p_company_id: cid })),
         safe("payables", rpc<PartyRow>("get_payables_from_ledger", { p_company_id: cid })),
         safe("top customers", rpc<TopCustomerRow>("get_top_customers_by_sales", {
           p_company_id: cid, p_limit: 5,
-          p_start_date: iso(addDays(anchor.end, -364)), p_end_date: iso(anchor.end),
+          p_start_date: iso(reportPeriod.start), p_end_date: iso(reportPeriod.end),
         })),
       ]);
 
@@ -299,9 +369,9 @@ export async function fetchLiveMis(): Promise<LiveMis | null> {
       companyId: cid,
       companyName: company.name,
       generatedAt: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
-      anchorLabel: anchor.pretty,
-      prevLabel: prev?.pretty ?? null,
-      dataIsHistorical: Date.now() - anchor.end.getTime() > 45 * 86400_000,
+      anchorLabel: reportPeriod.label,
+      prevLabel: priorPeriod.label,
+      dataIsHistorical: Date.now() - reportPeriod.end.getTime() > 45 * 86400_000,
       pnlMonth: toPnl(pnlM?.[0]),
       pnlPrev: toPnl(pnlP?.[0]),
       pnlTrailing12: toPnl(pnlT?.[0]),
@@ -341,10 +411,14 @@ export async function fetchLiveMis(): Promise<LiveMis | null> {
       };
     mis.commentary = await fetchCommentary({
       company: company.name,
-      reporting_month: anchor.pretty,
-      prior_month: prev?.pretty ?? null,
-      pnl_reporting_month: fmtPnl(mis.pnlMonth),
-      pnl_prior_month: fmtPnl(mis.pnlPrev),
+      reporting_period: reportPeriod.label,
+      reporting_period_start: iso(reportPeriod.start),
+      reporting_period_end: iso(reportPeriod.end),
+      prior_period: priorPeriod.label,
+      prior_period_start: iso(priorPeriod.start),
+      prior_period_end: iso(priorPeriod.end),
+      pnl_reporting_period: fmtPnl(mis.pnlMonth),
+      pnl_prior_period: fmtPnl(mis.pnlPrev),
       pnl_trailing_12_months: fmtPnl(mis.pnlTrailing12),
       cash_and_bank: mis.cash && F(mis.cash.total),
       cash_flow_90_days: mis.flow90 && {
@@ -364,10 +438,10 @@ export async function fetchLiveMis(): Promise<LiveMis | null> {
       },
       working_capital: mis.workingCapital !== null ? FS(mis.workingCapital) : null,
       monthly_revenue_series: mis.monthlySeries.map((s) => `${s.label}: ${F(s.total)}`),
-      top_customers_trailing_12m: mis.topCustomers.map(
+      top_customers_reporting_period: mis.topCustomers.map(
         (c) => `${c.party_name}: ${F(c.total_sales)} (${c.invoice_count} invoices)`,
       ),
-      note: "Books synced through the reporting month; no GST liability, inventory valuation or fixed-asset register in this extract. Amounts are already formatted in lakhs (L) / crores (Cr) — quote them as given, do not convert.",
+      note: "Books synced for the requested reporting period; no GST liability, inventory valuation or fixed-asset register in this extract. Amounts are already formatted in lakhs (L) / crores (Cr) — quote them as given, do not convert.",
     });
 
     return mis;
@@ -390,7 +464,7 @@ export function liveMisKeyResults(m: LiveMis): { label: string; value: string }[
 export function liveMisAssumptions(m: LiveMis): string[] {
   const out = [
     clientSafe(`Live numbers: every figure was read at ${m.generatedAt} from the AWS migration copy (RDS, read-only) of ${m.companyName}'s Tally books — computed in SQL, never by a model.`, `Live numbers: every figure was read at ${m.generatedAt} from ${m.companyName}'s Tally books (read-only) — computed in SQL, never by a model.`),
-    `The synced books run through ${m.anchorLabel}, so this MIS reports that month${m.dataIsHistorical ? " — reconnect the Tally sync to bring it current" : ""}.`,
+    `This MIS reports ${m.anchorLabel}${m.dataIsHistorical ? " — reconnect the Tally sync if you expected fresher books" : ""}.`,
     clientSafe("P&L lines come from get_profit_and_loss_statement — COGS = ledgers under Direct Expenses, opex = Indirect Expenses, per the ledger grouping.", "P&L lines: COGS = ledgers under Direct Expenses, opex = Indirect Expenses, per the ledger grouping."),
   ];
   if (m.commentary) {
@@ -457,15 +531,15 @@ export function buildMisReportHtml(m: LiveMis): string {
   .assume { background: #f2f6fc; border: 1px solid #c9d8ef; padding: 10px 12px; font-size: 9.5pt; }
 </style></head><body>
 <h1>Monthly MIS Pack — ${esc(m.companyName)}</h1>
-<div class="sub">Reporting month: <b>${esc(m.anchorLabel ?? "—")}</b> · prepared by Riko at ${esc(m.generatedAt)} from the live read-only AWS copy of the Tally books · reviewer required</div>
+<div class="sub">Reporting period: <b>${esc(m.anchorLabel ?? "—")}</b> · prepared by Riko at ${esc(m.generatedAt)} from the live read-only AWS copy of the Tally books · reviewer required</div>
 
 <table class="kpis"><tr>
   <th>Revenue · ${esc(m.anchorLabel ?? "")}</th><th>Gross margin</th><th>Net profit</th><th>Cash &amp; bank</th><th>Working capital</th></tr><tr>
   <td>${p ? L(p.revenue) : "—"}</td><td>${p ? `${p.grossMarginPct}%` : "—"}</td><td>${p ? SL(p.netProfit) : "—"}</td><td>${m.cash ? L(m.cash.total) : "—"}</td><td>${m.workingCapital !== null ? SL(m.workingCapital) : "—"}</td>
 </tr></table>
 
-<h2>P&amp;L — ${esc(m.anchorLabel ?? "")} vs ${esc(m.prevLabel ?? "prior month")}</h2>
-<table><tr><th>Line</th><th class="n">${esc(m.anchorLabel ?? "This month")}</th><th class="n">${esc(m.prevLabel ?? "Prior month")}</th></tr>
+<h2>P&amp;L — ${esc(m.anchorLabel ?? "")} vs ${esc(m.prevLabel ?? "prior period")}</h2>
+<table><tr><th>Line</th><th class="n">${esc(m.anchorLabel ?? "This period")}</th><th class="n">${esc(m.prevLabel ?? "Prior period")}</th></tr>
 ${pnlRow("Revenue", p?.revenue, q?.revenue)}
 ${pnlRow("COGS (direct expenses)", p?.cogs, q?.cogs)}
 ${pnlRow("Gross profit", p?.grossProfit, q?.grossProfit, true)}
@@ -489,7 +563,7 @@ ${m.flow90 ? `<p class="muted">Cash flow, 90 days to ${esc(m.anchorLabel ?? "")}
 ${m.receivables?.top.length ? `<p class="muted">Largest debtors: ${m.receivables.top.map((r) => `${esc(r.party_name)} ${L(num(r.outstanding_amount))}`).join(" · ")}.</p>` : ""}
 ${m.payables?.top.length ? `<p class="muted">Largest creditors: ${m.payables.top.map((r) => `${esc(r.party_name)} ${L(num(r.outstanding_amount))}`).join(" · ")}.</p>` : ""}
 
-${m.topCustomers.length ? `<h2>Top customers — trailing 12 months</h2>
+${m.topCustomers.length ? `<h2>Top customers — reporting period</h2>
 <table><tr><th>Customer</th><th class="n">Sales</th><th class="n">Invoices</th></tr>
 ${m.topCustomers.map((c) => `<tr><td>${esc(c.party_name)}</td><td class="n">${L(c.total_sales)}</td><td class="n">${c.invoice_count}</td></tr>`).join("\n")}</table>` : ""}
 
@@ -545,7 +619,7 @@ ${section("Working capital & liquidity",
   row([`Payables (${m.payables?.parties ?? 0} creditors)`, m.payables ? `(${F(m.payables.total)})` : "—"]) +
   row(["Net working capital", m.workingCapital !== null ? FS(m.workingCapital) : "—"]) +
   (m.flow90 ? row([`Cash flow 90d to ${m.anchorLabel} (${m.flow90.txns} vouchers)`, `${F(m.flow90.receipts)} in / ${F(m.flow90.payments)} out / net ${FS(m.flow90.net)}`]) : ""))}
-${m.topCustomers.length ? section("Top customers — trailing 12 months",
+${m.topCustomers.length ? section("Top customers — reporting period",
   head(["Customer", "Sales", "Invoices"]) + m.topCustomers.map((c) => row([c.party_name, F(c.total_sales), c.invoice_count])).join("")) : ""}
 ${section("Here's what I assumed", liveMisAssumptions(m).map((a) => row([a])).join(""))}
 </body></html>`;

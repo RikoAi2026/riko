@@ -67,7 +67,11 @@ function NoticedCard({ p }: { p: LiveStripProposal }) {
 
   return (
     <button
-      onClick={() => window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: p.ask }))}
+      onClick={() =>
+        window.dispatchEvent(
+          new CustomEvent("riko:ask-riko", { detail: { ask: p.ask, mode: p.askMode ?? "brain" } }),
+        )
+      }
       className="flex flex-col gap-1.5 rounded-md p-3 text-left cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >

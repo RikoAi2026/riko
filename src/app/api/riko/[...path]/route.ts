@@ -17,10 +17,15 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { NextRequest, NextResponse } from "next/server";
+import { MANUAL_CHAT_RPC_NAMES } from "@/lib/chat-tools.generated";
 
 export const dynamic = "force-dynamic";
 
 const RPC_ALLOWLIST = new Set([
+  // Every hand-authored chat tool (ai_tool_definitions, is_manual_written &
+  // is_active) — so the riko-brain planner can reach all of them. Read-only
+  // reporting RPCs; the gateway still company-scopes each by its p_company_id.
+  ...MANUAL_CHAT_RPC_NAMES,
   "get_user_companies",
   "get_total_receivables_summary",
   "get_total_payables_summary",

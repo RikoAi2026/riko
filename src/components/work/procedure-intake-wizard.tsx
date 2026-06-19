@@ -91,24 +91,30 @@ const CONTEXTUAL_QUESTIONS: Record<string, WizardQ[]> = {
   ],
 };
 
-function buildQuestions(p: Procedure): WizardQ[] {
+function buildQuestions(
+  p: Procedure,
+  resolvedOverrides: Record<string, string> = {},
+): WizardQ[] {
   // GSTR-1 and GSTR-2B both pick their month via the live, company-aware
   // dropdown in the confirm card, so skip the static "period" confirm here
   // to avoid two competing period controls.
   const qs: WizardQ[] = p.input_schema
     .filter((s) => !(LIVE_GST_SLUGS.has(p.slug) && s.slot_key === "period"))
-    .map((s) => ({
-      kind: "confirm" as const,
-      key: s.slot_key,
-      label: s.label,
-      value:
-        s.accepts === "tally"
-          ? s.tally_resolved ?? "Pulled from Tally"
-          : s.accepts === "file"
-          ? "You'll attach this at run"
-          : s.tally_resolved ?? "—",
-      hint: s.hint,
-    }));
+    .map((s) => {
+      const resolved = resolvedOverrides[s.slot_key] ?? s.tally_resolved;
+      return {
+        kind: "confirm" as const,
+        key: s.slot_key,
+        label: s.label,
+        value:
+          s.accepts === "tally"
+            ? resolved ?? "Pulled from Tally"
+            : s.accepts === "file"
+            ? "You'll attach this at run"
+            : resolved ?? "—",
+        hint: s.hint,
+      };
+    });
   // Contextual decision questions for THIS procedure (if any).
   for (const q of CONTEXTUAL_QUESTIONS[p.slug] ?? []) qs.push(q);
   return qs;
@@ -131,6 +137,7 @@ interface Props {
   /** Content shown on the summary step (deliverables, template pick,
    *  column mapping…) — supplied by the chat launch card. */
   summaryExtras?: ReactNode;
+  resolvedOverrides?: Record<string, string>;
 }
 
 /** Free-text "Other" row — type your own answer for a choice/multi. */
@@ -199,8 +206,9 @@ export function ProcedureIntakeWizard({
   partyOverride,
   inline = false,
   summaryExtras,
+  resolvedOverrides,
 }: Props) {
-  const baseQuestions = procedure ? buildQuestions(procedure) : [];
+  const baseQuestions = procedure ? buildQuestions(procedure, resolvedOverrides) : [];
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [starting, setStarting] = useState(false);
@@ -216,8 +224,13 @@ export function ProcedureIntakeWizard({
   const isLiveGst = procedure ? LIVE_GST_SLUGS.has(procedure.slug) : false;
   const [liveCompany, setLiveCompany] = useState<{ id: number; name: string } | null>(null);
   const [liveResolved, setLiveResolved] = useState(false);
+  // Resolve the REAL selected company from the live books for EVERY
+  // procedure (not just GST) so the Company slot names the company the
+  // user is actually on — never the procedure's static mock default
+  // (e.g. "Bandra Soap" on a Meeting Prep Brief while viewing Purple).
+  // The frozen spec.company can be stale if live mode was still probing
+  // when the launch message was built; this is the authoritative read.
   useEffect(() => {
-    if (!isLiveGst) return;
     let alive = true;
     resolveLiveCompany()
       .then((c) => {
@@ -231,20 +244,22 @@ export function ProcedureIntakeWizard({
     return () => {
       alive = false;
     };
-  }, [isLiveGst, procedure?.slug]);
+  }, [procedure?.slug]);
 
   const questions: WizardQ[] = baseQuestions.map((q) => {
     if (q.kind !== "confirm") return q;
     // Party named in the launching command beats the slot's static default
     // (so "draft a call script for Buy More" shows Buy More, not the mock).
     if (q.key === "party" && partyOverride) return { ...q, value: partyOverride };
-    if (isLiveGst && q.key === "company") {
+    if (q.key === "company") {
+      // Authoritative live-company read for ANY procedure. Falls back to
+      // the (overridden or mock) static value only when live mode is off.
       return {
         ...q,
         value: liveCompany
           ? liveCompany.name
           : liveResolved
-          ? q.value // live mode off → keep the mock company
+          ? q.value // live mode off → keep the static company
           : "Resolving from your live books…",
       };
     }

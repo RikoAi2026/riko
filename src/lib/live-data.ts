@@ -187,6 +187,20 @@ export interface LiveCompanyRow {
   name: string;
 }
 
+/** The selected live company's real name, or undefined when live mode is
+ *  off / still resolving. Mirrors the chat header's resolution so the
+ *  header, chat, procedures and spawned jobs all name the SAME company —
+ *  never the hardcoded mock default. Callers fall back to the mock
+ *  context (COMPANY.shortName) only when this is undefined (mock build). */
+export function useLiveCompanyName(): string | undefined {
+  const live = useLiveMode() === true;
+  const cid = useLiveCompany();
+  const companies = useRpc<LiveCompanyRow>("get_user_companies", live ? {} : null);
+  return live && companies.data
+    ? companies.data.find((c) => c.id === cid)?.name
+    : undefined;
+}
+
 export interface LedgerReceivableRow {
   party_name: string;
   ledger_group: string | null;

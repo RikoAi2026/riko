@@ -31,6 +31,7 @@ import {
   PRACTICE_LABELS,
   PRACTICE_COLORS,
 } from "@/lib/procedures";
+import { useLiveCompanyName } from "@/lib/live-data";
 
 interface ProcedureIntakeModalProps {
   procedure: Procedure | null;
@@ -379,6 +380,11 @@ function IntakeSlotRow({
 }
 
 function IntakeSlotValue({ slot }: { slot: ProcedureInputSlot }) {
+  // The company slot must name the live/selected company, never the
+  // hardcoded mock default in the procedure definition.
+  const liveCompanyName = useLiveCompanyName();
+  const resolved =
+    slot.slot_key === "company" ? liveCompanyName ?? slot.tally_resolved : slot.tally_resolved;
   if (slot.accepts === "tally") {
     return (
       <div
@@ -390,7 +396,7 @@ function IntakeSlotValue({ slot }: { slot: ProcedureInputSlot }) {
         }}
       >
         <Database size={11} />
-        Pulled from Tally · {slot.tally_resolved}
+        Pulled from Tally · {resolved}
         <button
           className="ml-1 cursor-pointer hover:underline"
           style={{ color: "var(--green)" }}
@@ -413,7 +419,7 @@ function IntakeSlotValue({ slot }: { slot: ProcedureInputSlot }) {
             border: "1px solid var(--border)",
           }}
         >
-          {slot.tally_resolved}
+          {resolved}
         </span>
         <button
           className="text-[10.5px] flex items-center gap-1 cursor-pointer hover:underline"

@@ -21,6 +21,7 @@ import type { Job } from "@/lib/procedures";
 import { getProcedure } from "@/lib/procedures";
 import { getLiveBriefing, type LiveBriefing } from "@/lib/founder-briefing-live";
 import { getLiveMis, type LiveMis } from "@/lib/mis-live";
+import { getLiveProcedure, type LiveProcedureResult } from "@/lib/live-procedure";
 import { formatINR } from "@/lib/data";
 import { clientSafe } from "@/lib/feature-flags";
 
@@ -354,6 +355,39 @@ function liveOnlyNotice(skillName: string): Section[] {
   ];
 }
 
+function liveProcedureDocSections(live: LiveProcedureResult): Section[] {
+  const firstTable = live.tables.find((t) => t.rows.length > 0);
+  const sections: Section[] = [
+    { kind: "para", text: live.summary },
+    {
+      kind: "kpis",
+      items: live.keyResults.slice(0, 4).map((k) => ({ label: k.label, value: k.value })),
+    },
+  ];
+
+  if (firstTable) {
+    sections.push({
+      kind: "table",
+      title: firstTable.name,
+      columns: firstTable.columns,
+      rows: firstTable.rows.slice(0, 20).map((r) => r.map((c) => String(c))),
+      numericFrom: 1,
+    });
+  }
+
+  sections.push(
+    { kind: "bullets", title: "Here's what I assumed", items: live.assumptions },
+    {
+      kind: "signoff",
+      text: clientSafe(
+        `Prepared by Riko at ${live.generatedAt} from the live read-only AWS copy of ${live.companyName}'s Tally data.`,
+        `Prepared by Riko at ${live.generatedAt} live from ${live.companyName}'s Tally data (read-only).`,
+      ),
+    },
+  );
+  return sections;
+}
+
 /* ── Bespoke documents for the high-traffic docx outputs ───────── */
 const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
   "daily-founder-briefing": (job) => {
@@ -366,6 +400,24 @@ const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
     const live = getLiveMis(job.id);
     if (live) return liveMisDoc(live);
     return liveOnlyNotice("Monthly MIS Pack");
+  },
+
+  "monthly-receivables-dunning": (job) => {
+    const live = getLiveProcedure(job.id);
+    if (live) return liveProcedureDocSections(live);
+    return DOCX_DOCS_STATIC["monthly-receivables-dunning"](job);
+  },
+
+  "top-customer-health-scan": (job) => {
+    const live = getLiveProcedure(job.id);
+    if (live) return liveProcedureDocSections(live);
+    return DOCX_DOCS_STATIC["top-customer-health-scan"](job);
+  },
+
+  "gstr-3b-summary-prep": (job) => {
+    const live = getLiveProcedure(job.id);
+    if (live) return liveProcedureDocSections(live);
+    return DOCX_DOCS_STATIC["gstr-3b-summary-prep"]?.(job) ?? genericSections(job);
   },
 };
 
