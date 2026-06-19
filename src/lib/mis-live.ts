@@ -199,11 +199,33 @@ Sections, in order:
 2. What moved and why — revenue, gross margin and expenses versus the prior period, with the figures.
 3. Working capital & liquidity — the one thing to watch.
 4. Three recommendations, ranked by impact, each one line.
-Rules: under 320 words; plain prose and dash bullets only (no markdown headers or tables); use ONLY the figures provided; amounts in lakhs/crores.`;
+Rules: under 320 words; plain prose and dash bullets only (no markdown headers, tables, ** bold or * italic markers); do NOT add a title line or a word count; use ONLY the figures provided; amounts in lakhs/crores.`;
 
 async function fetchCommentary(
   context: Record<string, unknown>,
 ): Promise<LiveMis["commentary"]> {
+  /* The prompt asks for plain prose, but the models still slip in markdown
+     (**bold**, *italic*), a redundant "Management Commentary" header, and a
+     trailing "Word count: N" line. Our renderers print the text verbatim, so
+     those markers leak as literal characters. Strip them once here — every
+     surface (memo preview, docx body, downloaded .doc) then reads clean. */
+  const sanitizeCommentary = (raw: string): string =>
+    raw
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .filter(
+        (line) =>
+          !/^\s*[*_]*\s*management\s+commentary\s*[*_:]*\s*$/i.test(line) &&
+          !/^\s*[*_]*\s*word\s*count\s*[:=]?\s*\d+\s*[*_]*\s*$/i.test(line),
+      )
+      .join("\n")
+      .replace(/\*\*([^*]+)\*\*/g, "$1") // **bold**  -> bold
+      .replace(/(?<!\*)\*(?!\*)([^*\n]+)\*(?!\*)/g, "$1") // *italic* -> italic
+      .replace(/__([^_]+)__/g, "$1") // __bold__  -> bold
+      .replace(/(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g, "$1") // _italic_ -> italic
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
   for (const model of ["deepseek-r1", "nova-2-lite"]) {
     const ctrl = new AbortController();
     const t = window.setTimeout(() => ctrl.abort(), 29000);
@@ -222,7 +244,7 @@ async function fetchCommentary(
       };
       if (res.ok && j.response) {
         return {
-          text: j.response.trim(),
+          text: sanitizeCommentary(j.response),
           model: j.model ?? model,
           reasoning: j.reasoning ?? "",
           ms: Date.now() - started,
