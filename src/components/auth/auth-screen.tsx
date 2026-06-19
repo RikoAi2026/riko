@@ -203,12 +203,12 @@ export function AuthScreen() {
           )}
 
           {notice && (
-            <p className="text-[11.5px] px-2.5 py-1.5 rounded-md" style={{ background: "color-mix(in srgb, var(--green) 10%, transparent)", color: "var(--green)" }}>
+            <p className="text-[12px] px-2.5 py-1.5 rounded-md" style={{ background: "color-mix(in srgb, var(--green) 10%, transparent)", color: "var(--green)" }}>
               {notice}
             </p>
           )}
           {error && (
-            <p className="text-[11.5px] px-2.5 py-1.5 rounded-md" style={{ background: "color-mix(in srgb, var(--red) 10%, transparent)", color: "var(--red)" }}>
+            <p className="text-[12px] px-2.5 py-1.5 rounded-md" style={{ background: "color-mix(in srgb, var(--red) 10%, transparent)", color: "var(--red)" }}>
               {error}
             </p>
           )}
@@ -256,7 +256,7 @@ export function AuthScreen() {
             <>
               <div className="flex items-center gap-2 py-0.5">
                 <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
-                <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>or</span>
+                <span className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>or</span>
                 <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
               </div>
               <button
@@ -273,14 +273,14 @@ export function AuthScreen() {
           )}
 
           {!WIP_TABS_HIDDEN && (
-            <p className="text-[10px] leading-relaxed" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-4)" }}>
               The demo opens a shared sample account so you can explore everything instantly. Real sign-ups get their own private books and credits.
             </p>
           )}
           {/* Build/deploy stamp — confirms which branch + build is live on this
               box (the dev box tracks dev-ip-migration). Handy for verifying a
               deploy landed at a glance. */}
-          <p className="text-[10px] mt-1 tabular-nums" style={{ color: "var(--text-4)", fontFamily: "var(--font-mono), 'JetBrains Mono', monospace" }}>
+          <p className="text-[12px] mt-1 tabular-nums" style={{ color: "var(--text-4)", fontFamily: "var(--font-mono), 'JetBrains Mono', monospace" }}>
             dev-ip-migration · deployed 17 Jun 2026
           </p>
         </div>

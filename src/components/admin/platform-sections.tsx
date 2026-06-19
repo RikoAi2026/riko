@@ -93,7 +93,7 @@ export function PlatformOverview() {
 
       {/* 30-day signups histogram */}
       <div className="rounded-lg p-3.5" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
-        <p className="text-[11px] uppercase tracking-wider font-semibold mb-2.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] uppercase tracking-wider font-semibold mb-2.5" style={{ color: "var(--text-3)" }}>
           Signups · last 30 days
         </p>
         {stats.signups_by_day.length === 0 ? (
@@ -102,11 +102,11 @@ export function PlatformOverview() {
           <div className="space-y-1.5">
             {stats.signups_by_day.map((d) => (
               <div key={d.day} className="flex items-center gap-2.5">
-                <span className="text-[11px] tabular-nums w-20 flex-shrink-0" style={{ color: "var(--text-4)" }}>{fmtDate(d.day)}</span>
+                <span className="text-[12px] tabular-nums w-20 flex-shrink-0" style={{ color: "var(--text-4)" }}>{fmtDate(d.day)}</span>
                 <div className="flex-1 h-3.5 rounded-sm overflow-hidden" style={{ background: "color-mix(in srgb, var(--text-1) 6%, transparent)" }}>
                   <div className="h-full rounded-sm" style={{ width: `${(d.count / maxDay) * 100}%`, background: "var(--green)", minWidth: 6 }} />
                 </div>
-                <span className="text-[11px] tabular-nums w-6 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>{d.count}</span>
+                <span className="text-[12px] tabular-nums w-6 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>{d.count}</span>
               </div>
             ))}
           </div>
@@ -115,7 +115,7 @@ export function PlatformOverview() {
 
       <div className="rounded-lg p-3 text-[12px] flex items-start gap-2" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-3)" }}>
         <Database size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--text-4)" }} />
-        <span>Live from the dev RDS via <code className="text-[11px]">admin_platform_stats</code>. Onboarding / Tally-connected read the migrated <code className="text-[11px]">user_activity_summary</code>; query telemetry fills in as events accrue.</span>
+        <span>Live from the dev RDS via <code className="text-[12px]">admin_platform_stats</code>. Onboarding / Tally-connected read the migrated <code className="text-[12px]">user_activity_summary</code>; query telemetry fills in as events accrue.</span>
       </div>
     </div>
   );
@@ -209,7 +209,7 @@ export function UsersOrgs() {
               <thead>
                 <tr style={{ background: "var(--bg-secondary)", color: "var(--text-3)" }}>
                   {["User", "Phone", "Companies connected", "Queries", "Signed up", "Credits", "Plan", "Actions"].map((h) => (
-                    <th key={h} className="text-left font-semibold px-3 py-2 text-[11px] uppercase tracking-wider whitespace-nowrap">{h}</th>
+                    <th key={h} className="text-left font-semibold px-3 py-2 text-[12px] uppercase tracking-wider whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -228,7 +228,7 @@ export function UsersOrgs() {
                         {u.email_confirmed && <CheckCircle2 size={12} className="flex-shrink-0" style={{ color: "var(--green)" }} aria-label="confirmed" />}
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="text-[11px]" style={{ color: "var(--text-3)" }}>{u.full_name || "—"}</span>
+                        <span className="text-[12px]" style={{ color: "var(--text-3)" }}>{u.full_name || "—"}</span>
                         {u.onboarding_completed && <Badge label="Onboarded" tone="green" />}
                         {u.tally_connected && <Badge label="Tally" tone="blue" />}
                       </div>
@@ -242,11 +242,11 @@ export function UsersOrgs() {
                       ) : (
                         <div className="flex flex-wrap gap-1" style={{ maxWidth: 260 }}>
                           {u.companies.slice(0, 3).map((c) => (
-                            <span key={c.id} className="text-[10.5px] px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--text-1) 7%, transparent)", color: "var(--text-2)" }}>
+                            <span key={c.id} className="text-[12px] px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--text-1) 7%, transparent)", color: "var(--text-2)" }}>
                               {c.name}
                             </span>
                           ))}
-                          {u.companies.length > 3 && <span className="text-[10.5px] px-1 py-0.5" style={{ color: "var(--text-4)" }}>+{u.companies.length - 3}</span>}
+                          {u.companies.length > 3 && <span className="text-[12px] px-1 py-0.5" style={{ color: "var(--text-4)" }}>+{u.companies.length - 3}</span>}
                         </div>
                       )}
                     </td>
@@ -274,7 +274,7 @@ export function UsersOrgs() {
           {/* Connected-companies roster */}
           {companies.length > 0 && (
             <div>
-              <p className="text-[11px] uppercase tracking-wider font-semibold mb-1.5 mt-1" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5 mt-1" style={{ color: "var(--text-3)" }}>
                 Connected companies ({companies.length})
               </p>
               <div className="rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
@@ -285,7 +285,7 @@ export function UsersOrgs() {
                       <span className="text-[12.5px] truncate" style={{ color: "var(--text-1)" }}>{c.name}</span>
                       {c.erp && <Badge label={c.erp} tone={c.erp.toLowerCase().includes("connect") && !c.erp.toLowerCase().includes("not") ? "green" : "neutral"} />}
                     </div>
-                    <span className="text-[11px] tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>{c.users} {c.users === 1 ? "user" : "users"}</span>
+                    <span className="text-[12px] tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>{c.users} {c.users === 1 ? "user" : "users"}</span>
                   </div>
                 ))}
               </div>
@@ -315,5 +315,5 @@ function Badge({ label, tone }: { label: string; tone: "green" | "blue" | "gold"
     neutral: { bg: "color-mix(in srgb, var(--text-1) 8%, transparent)", fg: "var(--text-3)" },
   };
   const c = map[tone];
-  return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded capitalize" style={{ background: c.bg, color: c.fg }}>{label}</span>;
+  return <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded capitalize" style={{ background: c.bg, color: c.fg }}>{label}</span>;
 }

@@ -124,7 +124,7 @@ export function TemplatesScreen() {
       <header className="flex items-start justify-between gap-3">
         <div>
           <p
-            className="text-[10px] uppercase tracking-wider font-bold mb-1"
+            className="text-[12px] uppercase tracking-wider font-bold mb-1"
             style={{ color: "var(--text-4)" }}
           >
             Send pipeline
@@ -308,7 +308,7 @@ export function TemplatesScreen() {
               setStatus("all");
               setQuery("");
             }}
-            className="text-[11px] font-semibold mt-1 cursor-pointer hover:underline"
+            className="text-[12px] font-semibold mt-1 cursor-pointer hover:underline"
             style={{ color: "var(--green)" }}
           >
             Clear filters
@@ -329,7 +329,7 @@ export function TemplatesScreen() {
 
       {/* ── Operational footer note ── */}
       <p
-        className="text-[10.5px] italic text-center pt-2 leading-relaxed"
+        className="text-[12px] italic text-center pt-2 leading-relaxed"
         style={{ color: "var(--text-4)" }}
       >
         Provider approvals are managed outside Riko: Meta WABA (24–72h), TRAI
@@ -366,7 +366,7 @@ function StatTile({
       <div className="flex items-center gap-1.5 mb-1">
         <Icon size={12} style={{ color }} />
         <p
-          className="text-[10px] uppercase tracking-wider font-bold"
+          className="text-[12px] uppercase tracking-wider font-bold"
           style={{ color: "var(--text-4)" }}
         >
           {label}
@@ -383,7 +383,7 @@ function StatTile({
       </p>
       {subtitle && (
         <p
-          className="text-[10px] mt-1"
+          className="text-[12px] mt-1"
           style={{ color: "var(--text-4)" }}
         >
           {subtitle}
@@ -403,7 +403,7 @@ function FilterRow({
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <span
-        className="text-[10px] uppercase tracking-wider font-bold"
+        className="text-[12px] uppercase tracking-wider font-bold"
         style={{ color: "var(--text-4)", minWidth: 56 }}
       >
         {label}
@@ -428,7 +428,7 @@ function Chip({
   return (
     <button
       onClick={onClick}
-      className="text-[10.5px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+      className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
       style={{
         background: active
           ? `color-mix(in srgb, ${color} 14%, transparent)`

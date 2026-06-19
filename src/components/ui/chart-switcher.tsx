@@ -250,7 +250,7 @@ export function ChartSwitcher({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="text-[11px] font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-md cursor-pointer transition-colors"
+        className="text-[12px] font-semibold flex items-center gap-1.5 px-2.5 py-1.5 rounded-md cursor-pointer transition-colors"
         style={{
           background: "var(--bg-hover)",
           border: "1px solid var(--border)",
@@ -376,7 +376,7 @@ export function ChartRenderer({
             {shape.title}
           </p>
           {shape.subtitle && (
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {shape.subtitle}
             </p>
           )}

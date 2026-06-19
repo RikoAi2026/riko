@@ -148,7 +148,7 @@ export function MessageTemplateModal({
                   <h3 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                     Preview reminder message
                   </h3>
-                  <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     {partyName} · {daysOverdue}d overdue · Riko recommends{" "}
                     <span style={{ color: TONES.find((t) => t.id === recommended)?.color }}>
                       {TONES.find((t) => t.id === recommended)?.label}
@@ -173,7 +173,7 @@ export function MessageTemplateModal({
                     <button
                       key={id}
                       onClick={() => setChannel(id)}
-                      className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
+                      className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
                       style={{
                         background: active
                           ? `color-mix(in srgb, ${color} 15%, transparent)`
@@ -207,19 +207,19 @@ export function MessageTemplateModal({
                     >
                       {isRecommended && (
                         <span
-                          className="absolute -top-1.5 right-1.5 text-[8px] font-bold px-1 py-0.5 rounded"
+                          className="absolute -top-1.5 right-1.5 text-[12px] font-bold px-1 py-0.5 rounded"
                           style={{ background: t.color, color: "#fff" }}
                         >
                           AUTO
                         </span>
                       )}
                       <p
-                        className="text-[11px] font-bold mb-0.5"
+                        className="text-[12px] font-bold mb-0.5"
                         style={{ color: active ? t.color : "var(--text-1)" }}
                       >
                         {t.label}
                       </p>
-                      <p className="text-[9px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         {t.bucket}
                       </p>
                     </button>
@@ -230,7 +230,7 @@ export function MessageTemplateModal({
               {/* Rendered preview */}
               <div className="px-5 py-4 flex-1 overflow-y-auto">
                 <p
-                  className="text-[10px] uppercase tracking-wider font-semibold mb-2"
+                  className="text-[12px] uppercase tracking-wider font-semibold mb-2"
                   style={{ color: "var(--text-4)" }}
                 >
                   Preview
@@ -247,7 +247,7 @@ export function MessageTemplateModal({
                 >
                   {rendered || "—"}
                 </div>
-                <p className="text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] mt-2" style={{ color: "var(--text-4)" }}>
                   Variables filled from this party&apos;s ledger. FY suffix stripped from company
                   name. Actual send routes through your WABA-approved template on WAMe.
                 </p>
@@ -260,7 +260,7 @@ export function MessageTemplateModal({
               >
                 <button
                   onClick={handleCopy}
-                  className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+                  className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
                   style={{ color: "var(--text-2)", background: "var(--bg-hover)" }}
                 >
                   {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -269,14 +269,14 @@ export function MessageTemplateModal({
                 <div className="flex items-center gap-2">
                   <button
                     onClick={onClose}
-                    className="text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+                    className="text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
                     style={{ color: "var(--text-3)", background: "var(--bg-hover)" }}
                   >
                     Close
                   </button>
                   <button
                     onClick={onClose}
-                    className="text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+                    className="text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
                     style={{ background: "var(--green)", color: "#fff" }}
                   >
                     Use this template

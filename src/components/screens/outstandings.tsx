@@ -233,7 +233,7 @@ function InsightCard({ item }: { item: CollectionInsight }) {
     >
       <div className="flex items-start gap-3">
         <span
-          className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold mt-0.5"
+          className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[12px] font-bold mt-0.5"
           style={{
             background: "color-mix(in srgb, var(--green) 20%, transparent)",
             color: "var(--green)",
@@ -251,7 +251,7 @@ function InsightCard({ item }: { item: CollectionInsight }) {
                 new CustomEvent("riko:ask-riko", { detail: item.action!.ask }),
               )
             }
-            className="flex-shrink-0 flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer whitespace-nowrap"
+            className="flex-shrink-0 flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer whitespace-nowrap"
             style={{
               color: "var(--green)",
               background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -267,7 +267,7 @@ function InsightCard({ item }: { item: CollectionInsight }) {
       <div className="mt-1.5 pl-8">
         <button
           onClick={() => setOpen((o) => !o)}
-          className="flex items-center gap-1.5 text-[10px] cursor-pointer"
+          className="flex items-center gap-1.5 text-[12px] cursor-pointer"
           style={{ color: "var(--text-4)" }}
         >
           <ChevronDown
@@ -288,7 +288,7 @@ function InsightCard({ item }: { item: CollectionInsight }) {
             {item.detail.map((d, i) => (
               <li
                 key={i}
-                className="flex items-start gap-2 text-[11px] leading-relaxed"
+                className="flex items-start gap-2 text-[12px] leading-relaxed"
                 style={{ color: "var(--text-3)" }}
               >
                 <span
@@ -363,7 +363,7 @@ function AutoReminderBody({
                 Auto reminders
               </p>
               <span
-                className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                 style={{
                   background: `color-mix(in srgb, ${accent} 18%, transparent)`,
                   color: accent,
@@ -373,7 +373,7 @@ function AutoReminderBody({
               </span>
             </div>
             {remindersOn && attribution ? (
-              <p className="text-[11px]" style={{ color: "var(--text-2)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
                 <strong className="tabular-nums">{attribution.remindersSent}</strong>{" "}
                 <span style={{ color: "var(--text-4)" }}>sent</span>
                 <span style={{ color: "var(--text-4)" }}> · </span>
@@ -391,7 +391,7 @@ function AutoReminderBody({
                 <span style={{ color: "var(--text-4)" }}>recovered</span>
               </p>
             ) : (
-              <p className="text-[11px]" style={{ color: "var(--text-2)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
                 <strong className="tabular-nums" style={{ color: "var(--green)" }}>
                   {buckets.totals.autoEnroll}
                 </strong>{" "}
@@ -408,7 +408,7 @@ function AutoReminderBody({
                 <span style={{ color: "var(--text-4)" }}>locked</span>
               </p>
             )}
-            <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
               {remindersOn
                 ? (
                   <>
@@ -458,7 +458,7 @@ function AutoReminderBody({
             <button
               type="button"
               onClick={onPickParties}
-              className="hidden sm:flex items-center gap-1 text-[11px] font-semibold px-2.5 py-2 rounded-md cursor-pointer"
+              className="hidden sm:flex items-center gap-1 text-[12px] font-semibold px-2.5 py-2 rounded-md cursor-pointer"
               style={{
                 background: "transparent",
                 color: "var(--text-2)",
@@ -473,7 +473,7 @@ function AutoReminderBody({
           <button
             type="button"
             onClick={onManage}
-            className="flex items-center justify-center gap-1.5 text-[11.5px] font-semibold px-3 py-2 rounded-md w-full sm:w-auto cursor-pointer"
+            className="flex items-center justify-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-md w-full sm:w-auto cursor-pointer"
             style={{ background: accent, color: "#fff" }}
           >
             {remindersOn ? "Manage rules" : "Review & turn on"}
@@ -566,7 +566,7 @@ function AutoReminderHero({
                 Auto reminders
               </p>
               <span
-                className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                 style={{
                   background: `color-mix(in srgb, ${accent} 18%, transparent)`,
                   color: accent,
@@ -582,7 +582,7 @@ function AutoReminderHero({
                 "we'll handle these, you confirm those, leave those alone"
                 math up front, not buried in a configuration screen. */}
             {remindersOn && attribution ? (
-              <p className="text-[11px]" style={{ color: "var(--text-2)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
                 <strong className="tabular-nums">{attribution.remindersSent}</strong>{" "}
                 <span style={{ color: "var(--text-4)" }}>sent</span>
                 <span style={{ color: "var(--text-4)" }}> · </span>
@@ -600,7 +600,7 @@ function AutoReminderHero({
                 <span style={{ color: "var(--text-4)" }}>recovered</span>
               </p>
             ) : (
-              <p className="text-[11px]" style={{ color: "var(--text-2)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
                 <strong className="tabular-nums" style={{ color: "var(--green)" }}>
                   {buckets.totals.autoEnroll}
                 </strong>{" "}
@@ -618,7 +618,7 @@ function AutoReminderHero({
               </p>
             )}
 
-            <p className="text-[10px] mt-1" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
               {remindersOn
                 ? <>Email + SMS · sends {cadenceLabel}</>
                 : (
@@ -642,7 +642,7 @@ function AutoReminderHero({
                 e.stopPropagation();
                 onPickParties();
               }}
-              className="hidden sm:flex items-center gap-1 text-[11.5px] font-semibold px-3 py-2.5 rounded-md cursor-pointer"
+              className="hidden sm:flex items-center gap-1 text-[12px] font-semibold px-3 py-2.5 rounded-md cursor-pointer"
               style={{
                 background: "transparent",
                 color: "var(--text-2)",
@@ -687,13 +687,13 @@ function MobileMetric({
   return (
     <div className="flex flex-col items-start min-w-0">
       <span
-        className="text-[9px] uppercase tracking-wider truncate w-full"
+        className="text-[12px] uppercase tracking-wider truncate w-full"
         style={{ color: "var(--text-4)" }}
       >
         {label}
       </span>
       <span
-        className="text-[11px] font-semibold tabular-nums truncate w-full"
+        className="text-[12px] font-semibold tabular-nums truncate w-full"
         style={{
           color: muted ? "var(--text-4)" : valueColor ?? "var(--text-2)",
         }}
@@ -1008,7 +1008,7 @@ export default function OutstandingsScreen() {
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <p
-                    className="text-[10px] uppercase tracking-wider font-medium mb-1"
+                    className="text-[12px] uppercase tracking-wider font-medium mb-1"
                     style={{ color: "var(--text-4)" }}
                   >
                     Total Outstanding
@@ -1055,7 +1055,7 @@ export default function OutstandingsScreen() {
                 {aging.map((a) => (
                   <span
                     key={a.label}
-                    className="flex items-center gap-1 text-[10px]"
+                    className="flex items-center gap-1 text-[12px]"
                     style={{ color: "var(--text-4)" }}
                   >
                     <span
@@ -1096,7 +1096,7 @@ export default function OutstandingsScreen() {
                         className="inline-block flex-shrink-0"
                         style={{ width: 5, height: 5, borderRadius: 999, background: a.color }}
                       />
-                      <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
                         {a.label}
                       </p>
                     </div>
@@ -1110,7 +1110,7 @@ export default function OutstandingsScreen() {
                     >
                       {"\u20B9"}{a.amount}
                     </p>
-                    <p className="text-[10px] font-medium mt-0.5 tabular-nums" style={{ color: "var(--text-3)" }}>
+                    <p className="text-[12px] font-medium mt-0.5 tabular-nums" style={{ color: "var(--text-3)" }}>
                       {a.pct}% of total
                     </p>
                   </div>
@@ -1172,7 +1172,7 @@ export default function OutstandingsScreen() {
                   <button
                     key={f.id}
                     onClick={() => setReminderFilter(f.id)}
-                    className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-full cursor-pointer transition-colors"
+                    className="flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-full cursor-pointer transition-colors"
                     style={{
                       background: active
                         ? "var(--bg-hover)"
@@ -1183,7 +1183,7 @@ export default function OutstandingsScreen() {
                   >
                     {f.label}
                     <span
-                      className="text-[10px] tabular-nums"
+                      className="text-[12px] tabular-nums"
                       style={{
                         color: active ? "var(--text-3)" : "var(--text-4)",
                         minWidth: 18,
@@ -1204,7 +1204,7 @@ export default function OutstandingsScreen() {
                   pattern but kept inline here so it sits next to
                   the existing Density control. */}
               <div className="flex items-center gap-1">
-                <span className="text-[10px] mr-1.5" style={{ color: "var(--text-4)" }}>View:</span>
+                <span className="text-[12px] mr-1.5" style={{ color: "var(--text-4)" }}>View:</span>
                 {([
                   { id: "detailed" as const, label: "Detailed Summary" },
                   { id: "ageing"   as const, label: "Ageing Summary" },
@@ -1212,7 +1212,7 @@ export default function OutstandingsScreen() {
                   <button
                     key={v.id}
                     onClick={() => setViewMode(v.id)}
-                    className="text-[10px] px-2.5 py-0.5 rounded transition-colors"
+                    className="text-[12px] px-2.5 py-0.5 rounded transition-colors"
                     style={{
                       background: viewMode === v.id ? "var(--bg-hover)" : "transparent",
                       color: viewMode === v.id ? "var(--text-1)" : "var(--text-4)",
@@ -1254,7 +1254,7 @@ export default function OutstandingsScreen() {
                             background: selected.size === RECEIVABLES.length ? "var(--green)" : "transparent",
                           }}
                         >
-                          {selected.size === RECEIVABLES.length && <span className="text-[8px] text-white">✓</span>}
+                          {selected.size === RECEIVABLES.length && <span className="text-[12px] text-white">✓</span>}
                         </div>
                       </th>
                       <th className="py-2.5 px-3 text-left font-medium sticky left-0" style={{ background: "var(--bg-secondary)" }}>Party</th>
@@ -1327,7 +1327,7 @@ export default function OutstandingsScreen() {
                               opacity: isHovered || isSelected ? 1 : 0,
                             }}
                           >
-                            {isSelected && <span className="text-[8px] text-white">✓</span>}
+                            {isSelected && <span className="text-[12px] text-white">✓</span>}
                           </div>
                         </td>
 
@@ -1365,7 +1365,7 @@ export default function OutstandingsScreen() {
                             if (!s) return null;
                             return (
                               <p
-                                className="text-[9.5px] mt-0.5 leading-tight flex items-center gap-1"
+                                className="text-[12px] mt-0.5 leading-tight flex items-center gap-1"
                                 style={{ color: s.color }}
                               >
                                 <span aria-hidden>{s.icon}</span>
@@ -1390,7 +1390,7 @@ export default function OutstandingsScreen() {
 
                             {/* Last Payment — null when no payment history. */}
                             <td
-                              className={`${DENSITY_PY[density]} px-3 text-right text-[11px] tabular-nums`}
+                              className={`${DENSITY_PY[density]} px-3 text-right text-[12px] tabular-nums`}
                               style={{
                                 color: r.lastPaymentDate
                                   ? "var(--text-2)"
@@ -1402,7 +1402,7 @@ export default function OutstandingsScreen() {
 
                             {/* Avg Collection (days). Null = no payment history. */}
                             <td
-                              className={`${DENSITY_PY[density]} px-3 text-right text-[11px] tabular-nums`}
+                              className={`${DENSITY_PY[density]} px-3 text-right text-[12px] tabular-nums`}
                               style={{
                                 color: r.avgPayDays != null
                                   ? "var(--text-2)"
@@ -1418,7 +1418,7 @@ export default function OutstandingsScreen() {
                                 const ag = agingColor5(r.days);
                                 return (
                                   <span
-                                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold tabular-nums"
+                                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold tabular-nums"
                                     style={{ color: ag.fg }}
                                     title={ag.label}
                                   >
@@ -1439,7 +1439,7 @@ export default function OutstandingsScreen() {
                                 together so the operator can capture context
                                 in one flow. */}
                             <td
-                              className={`${DENSITY_PY[density]} px-3 text-left text-[11px] tabular-nums`}
+                              className={`${DENSITY_PY[density]} px-3 text-left text-[12px] tabular-nums`}
                             >
                               <button
                                 type="button"
@@ -1459,7 +1459,7 @@ export default function OutstandingsScreen() {
 
                             {/* Promises to Pay — amount + date when set. */}
                             <td
-                              className={`${DENSITY_PY[density]} px-3 text-right text-[11px] tabular-nums`}
+                              className={`${DENSITY_PY[density]} px-3 text-right text-[12px] tabular-nums`}
                             >
                               {r.promiseAmount && r.promiseDate ? (
                                 <div className="flex flex-col items-end leading-tight">
@@ -1470,7 +1470,7 @@ export default function OutstandingsScreen() {
                                     {fmt(r.promiseAmount)}
                                   </span>
                                   <span
-                                    className="text-[10px]"
+                                    className="text-[12px]"
                                     style={{ color: "var(--text-4)" }}
                                   >
                                     by {formatDate(r.promiseDate, { includeYear: false })}
@@ -1485,7 +1485,7 @@ export default function OutstandingsScreen() {
                                 edit (opens the same FollowUpModal — single
                                 editor for both fields keeps the surface small). */}
                             <td
-                              className={`${DENSITY_PY[density]} px-3 text-left text-[11px]`}
+                              className={`${DENSITY_PY[density]} px-3 text-left text-[12px]`}
                               style={{ color: "var(--text-3)", maxWidth: 160 }}
                             >
                               <button
@@ -1559,7 +1559,7 @@ export default function OutstandingsScreen() {
                                 even if no contact (modal explains why
                                 it's locked). */}
                             <button
-                              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md transition-all cursor-pointer"
+                              className="inline-flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md transition-all cursor-pointer"
                               style={{
                                 color: "var(--text-3)",
                                 background: "transparent",
@@ -1577,7 +1577,7 @@ export default function OutstandingsScreen() {
                             </button>
                             {/* Manual one-off Remind — opens WAMe modal. */}
                             <button
-                              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md transition-all cursor-pointer"
+                              className="inline-flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md transition-all cursor-pointer"
                               style={{
                                 color: "var(--text-2)",
                                 background: "transparent",
@@ -1636,7 +1636,7 @@ export default function OutstandingsScreen() {
                       </span>
                       {selectedContactStats.noContact > 0 && (
                         <span
-                          className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                          className="flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-md"
                           style={{
                             background: "color-mix(in srgb, var(--yellow) 15%, transparent)",
                             color: "var(--yellow)",
@@ -1649,7 +1649,7 @@ export default function OutstandingsScreen() {
                         </span>
                       )}
                       <span
-                        className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                        className="flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-md"
                         style={{
                           background: "color-mix(in srgb, var(--green) 12%, transparent)",
                           color: "var(--green)",
@@ -1659,7 +1659,7 @@ export default function OutstandingsScreen() {
                         {selectedContactStats.withPhone} with phone
                       </span>
                       <span
-                        className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                        className="flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-md"
                         style={{
                           background: "color-mix(in srgb, var(--blue) 12%, transparent)",
                           color: "var(--blue)",
@@ -1678,7 +1678,7 @@ export default function OutstandingsScreen() {
                           )
                         }
                         disabled={selectedContactStats.withPhone === 0}
-                        className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer disabled:opacity-40"
+                        className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer disabled:opacity-40"
                         style={{
                           background: "var(--green)",
                           color: "#fff",
@@ -1693,7 +1693,7 @@ export default function OutstandingsScreen() {
                           )
                         }
                         disabled={selectedContactStats.withEmail === 0}
-                        className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer disabled:opacity-40"
+                        className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer disabled:opacity-40"
                         style={{
                           background: "var(--blue)",
                           color: "#fff",
@@ -1708,7 +1708,7 @@ export default function OutstandingsScreen() {
                           )
                         }
                         disabled={selectedContactStats.withPhone === 0}
-                        className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer disabled:opacity-40"
+                        className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer disabled:opacity-40"
                         style={{
                           background: "var(--text-2)",
                           color: "var(--bg-primary)",
@@ -1718,7 +1718,7 @@ export default function OutstandingsScreen() {
                       </button>
                       <button
                         onClick={() => setSelected(new Set())}
-                        className="text-[11px] px-2 py-1.5 rounded-md cursor-pointer"
+                        className="text-[12px] px-2 py-1.5 rounded-md cursor-pointer"
                         style={{ color: "var(--text-4)" }}
                         aria-label="Clear selection"
                       >
@@ -1793,7 +1793,7 @@ export default function OutstandingsScreen() {
                       <div className="flex items-baseline justify-between mb-2.5">
                         <div className="flex items-baseline gap-1.5">
                           <span
-                            className="text-[10px] uppercase tracking-wider"
+                            className="text-[12px] uppercase tracking-wider"
                             style={{ color: "var(--text-4)" }}
                           >
                             Due
@@ -1810,7 +1810,7 @@ export default function OutstandingsScreen() {
                         </div>
                         {contact.source === "none" && (
                           <span
-                            className="text-[9px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
+                            className="text-[12px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
                             style={{
                               background: "color-mix(in srgb, var(--yellow) 18%, transparent)",
                               color: "var(--yellow)",
@@ -1855,7 +1855,7 @@ export default function OutstandingsScreen() {
                           <button
                             type="button"
                             onClick={() => setFollowUpTarget(r.name)}
-                            className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
+                            className="text-[12px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
                             style={{
                               background: "color-mix(in srgb, var(--blue) 12%, transparent)",
                               color: "var(--blue)",
@@ -1866,7 +1866,7 @@ export default function OutstandingsScreen() {
                         ) : null}
                         {r.promiseAmount && r.promiseDate && (
                           <span
-                            className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
+                            className="text-[12px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
                             style={{
                               background: "color-mix(in srgb, var(--purple) 12%, transparent)",
                               color: "var(--purple)",
@@ -1879,7 +1879,7 @@ export default function OutstandingsScreen() {
                           <button
                             type="button"
                             onClick={() => setFollowUpTarget(r.name)}
-                            className="text-[9.5px] truncate text-left cursor-pointer"
+                            className="text-[12px] truncate text-left cursor-pointer"
                             style={{ color: "var(--text-3)", maxWidth: 220 }}
                             title={fu.remark}
                           >
@@ -1890,7 +1890,7 @@ export default function OutstandingsScreen() {
                           <button
                             type="button"
                             onClick={() => setFollowUpTarget(r.name)}
-                            className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
+                            className="text-[12px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
                             style={{
                               background: "transparent",
                               color: "var(--text-4)",
@@ -1905,7 +1905,7 @@ export default function OutstandingsScreen() {
                       {/* Row 5: Actions — Auto + Remind + Run */}
                       <div className="flex items-center justify-end gap-1.5 flex-wrap">
                         <button
-                          className="text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1.5"
+                          className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1.5"
                           style={{
                             color: "var(--text-2)",
                             background: "transparent",
@@ -1917,7 +1917,7 @@ export default function OutstandingsScreen() {
                           Auto
                         </button>
                         <button
-                          className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+                          className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
                           disabled={!contact.phone}
                           style={{
                             color: "#fff",
@@ -2071,7 +2071,7 @@ export default function OutstandingsScreen() {
               <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
                 Collection Insights
               </p>
-              <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                 Top 3 actions to reduce DSO
               </p>
               <div className="flex flex-col gap-2">
@@ -2093,7 +2093,7 @@ export default function OutstandingsScreen() {
               <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
                 Party Risk Matrix
               </p>
-              <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                 {riskMethod}
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -2104,7 +2104,7 @@ export default function OutstandingsScreen() {
                     border: "1px solid color-mix(in srgb, var(--yellow) 20%, transparent)",
                   }}
                 >
-                  <p className="text-[10px] font-semibold mb-1.5" style={{ color: "var(--yellow)" }}>
+                  <p className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--yellow)" }}>
                     {riskMatrix.topLeft.label}
                   </p>
                   {riskMatrix.topLeft.parties.map((p) => (
@@ -2118,7 +2118,7 @@ export default function OutstandingsScreen() {
                     border: "1px solid color-mix(in srgb, var(--red) 20%, transparent)",
                   }}
                 >
-                  <p className="text-[10px] font-semibold mb-1.5" style={{ color: "var(--red)" }}>
+                  <p className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--red)" }}>
                     {riskMatrix.topRight.label}
                   </p>
                   {riskMatrix.topRight.parties.map((p) => (
@@ -2132,7 +2132,7 @@ export default function OutstandingsScreen() {
                     border: "1px solid color-mix(in srgb, var(--green) 20%, transparent)",
                   }}
                 >
-                  <p className="text-[10px] font-semibold mb-1.5" style={{ color: "var(--green)" }}>
+                  <p className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--green)" }}>
                     {riskMatrix.bottomLeft.label}
                   </p>
                   {riskMatrix.bottomLeft.parties.map((p) => (
@@ -2146,7 +2146,7 @@ export default function OutstandingsScreen() {
                     border: "1px solid color-mix(in srgb, var(--orange) 20%, transparent)",
                   }}
                 >
-                  <p className="text-[10px] font-semibold mb-1.5" style={{ color: "var(--orange)" }}>
+                  <p className="text-[12px] font-semibold mb-1.5" style={{ color: "var(--orange)" }}>
                     {riskMatrix.bottomRight.label}
                   </p>
                   {riskMatrix.bottomRight.parties.map((p) => (
@@ -2207,7 +2207,7 @@ export default function OutstandingsScreen() {
             >
               <div className="flex items-center gap-2 mb-3 flex-wrap">
                 <span
-                  className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
+                  className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
                   style={{
                     background: "color-mix(in srgb, var(--blue) 14%, transparent)",
                     color: "var(--blue)",
@@ -2215,7 +2215,7 @@ export default function OutstandingsScreen() {
                 >
                   Cash Impact
                 </span>
-                <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
                   Net payable post-TDS · 3 time horizons
                 </p>
               </div>
@@ -2257,7 +2257,7 @@ export default function OutstandingsScreen() {
                     }}
                   >
                     <p
-                      className="text-[10px] uppercase tracking-wider font-semibold mb-1"
+                      className="text-[12px] uppercase tracking-wider font-semibold mb-1"
                       style={{ color: "var(--text-4)" }}
                     >
                       {slice.label}
@@ -2272,13 +2272,13 @@ export default function OutstandingsScreen() {
                       {fmt(slice.net)}
                     </p>
                     <p
-                      className="text-[10px] tabular-nums mt-0.5"
+                      className="text-[12px] tabular-nums mt-0.5"
                       style={{ color: "var(--text-4)" }}
                     >
                       {fmt(slice.gross)} gross · {fmt(slice.tds)} TDS withheld
                     </p>
                     <p
-                      className="text-[10px] mt-1"
+                      className="text-[12px] mt-1"
                       style={{ color: "var(--text-3)" }}
                     >
                       {slice.sub}
@@ -2302,7 +2302,7 @@ export default function OutstandingsScreen() {
                     style={{ color: "var(--orange)", flexShrink: 0, marginTop: 2 }}
                   />
                   <p
-                    className="text-[11px] leading-snug"
+                    className="text-[12px] leading-snug"
                     style={{ color: "var(--text-2)" }}
                   >
                     <strong style={{ color: "var(--orange)" }}>
@@ -2334,7 +2334,7 @@ export default function OutstandingsScreen() {
             >
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
                     Total Payable
                   </p>
                   <p
@@ -2345,7 +2345,7 @@ export default function OutstandingsScreen() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
                     P1 (Urgent)
                   </p>
                   <p
@@ -2356,7 +2356,7 @@ export default function OutstandingsScreen() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
                     MSME Flagged
                   </p>
                   <p
@@ -2367,7 +2367,7 @@ export default function OutstandingsScreen() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
                     Avg DPO
                   </p>
                   <p
@@ -2399,7 +2399,7 @@ export default function OutstandingsScreen() {
                 {payableBuckets.map((b) => (
                   <span
                     key={b.label}
-                    className="flex items-center gap-1 text-[10px]"
+                    className="flex items-center gap-1 text-[12px]"
                     style={{ color: "var(--text-4)" }}
                   >
                     <span
@@ -2413,7 +2413,7 @@ export default function OutstandingsScreen() {
               </>
               ) : (
                 <div
-                  className="rounded-md px-3 py-2 text-[11px] leading-relaxed"
+                  className="rounded-md px-3 py-2 text-[12px] leading-relaxed"
                   style={{
                     background: "color-mix(in srgb, var(--blue) 6%, transparent)",
                     border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
@@ -2449,7 +2449,7 @@ export default function OutstandingsScreen() {
                       borderLeft: `3px solid ${b.color}`,
                     }}
                   >
-                    <p className="text-[10px] font-medium mb-1" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px] font-medium mb-1" style={{ color: "var(--text-4)" }}>
                       {b.label}
                     </p>
                     <p
@@ -2458,7 +2458,7 @@ export default function OutstandingsScreen() {
                     >
                       {"\u20B9"}{fL(b.amount)}L
                     </p>
-                    <p className="text-[10px] font-semibold mt-0.5" style={{ color: b.color }}>
+                    <p className="text-[12px] font-semibold mt-0.5" style={{ color: b.color }}>
                       {b.pct}% of total
                     </p>
                   </div>
@@ -2466,7 +2466,7 @@ export default function OutstandingsScreen() {
               </div>
               ) : (
                 <div
-                  className="rounded-lg p-3 text-[11px] leading-relaxed"
+                  className="rounded-lg p-3 text-[12px] leading-relaxed"
                   style={{
                     background: "color-mix(in srgb, var(--blue) 6%, var(--bg-secondary))",
                     border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
@@ -2511,7 +2511,7 @@ export default function OutstandingsScreen() {
                             background: payableSelected.size === PAYABLES.length ? "var(--green)" : "transparent",
                           }}
                         >
-                          {payableSelected.size === PAYABLES.length && <span className="text-[8px] text-white">✓</span>}
+                          {payableSelected.size === PAYABLES.length && <span className="text-[12px] text-white">✓</span>}
                         </div>
                       </th>
                       <th className="py-2.5 px-3 text-left font-medium sticky left-0" style={{ background: "var(--bg-secondary)" }}>Vendor</th>
@@ -2563,7 +2563,7 @@ export default function OutstandingsScreen() {
                                 opacity: isHovered || isSelected ? 1 : 0,
                               }}
                             >
-                              {isSelected && <span className="text-[8px] text-white">✓</span>}
+                              {isSelected && <span className="text-[12px] text-white">✓</span>}
                             </div>
                           </td>
 
@@ -2575,7 +2575,7 @@ export default function OutstandingsScreen() {
                           </td>
 
                           <td
-                            className={`${DENSITY_PY[density]} px-3 font-mono text-[10px]`}
+                            className={`${DENSITY_PY[density]} px-3 font-mono text-[12px]`}
                             style={{ color: "var(--text-4)" }}
                           >
                             {p.gstin}
@@ -2607,13 +2607,13 @@ export default function OutstandingsScreen() {
                             {tdsRow.rate > 0 ? (
                               <div className="flex flex-col items-end leading-tight">
                                 <span
-                                  className="text-[11px] font-semibold"
+                                  className="text-[12px] font-semibold"
                                   style={{ color: "var(--text-2)" }}
                                 >
                                   {fmt(tdsRow.net)}
                                 </span>
                                 <span
-                                  className="text-[9.5px]"
+                                  className="text-[12px]"
                                   style={{ color: "var(--text-4)" }}
                                 >
                                   {fmt(tdsRow.tds)} · {(tdsRow.rate * 100).toFixed(0)}%
@@ -2621,7 +2621,7 @@ export default function OutstandingsScreen() {
                               </div>
                             ) : (
                               <span
-                                className="text-[10.5px]"
+                                className="text-[12px]"
                                 style={{ color: "var(--text-4)" }}
                                 title="No TDS on goods purchase"
                               >
@@ -2646,7 +2646,7 @@ export default function OutstandingsScreen() {
                             {p.msme ? (
                               <div className="flex flex-col items-center gap-0.5">
                                 <span
-                                  className="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                  className="text-[12px] font-bold px-1.5 py-0.5 rounded"
                                   style={{
                                     color: "var(--red)",
                                     background: "color-mix(in srgb, var(--red) 15%, transparent)",
@@ -2658,7 +2658,7 @@ export default function OutstandingsScreen() {
                                 </span>
                                 {msmeDaysLeft !== null && (
                                   <span
-                                    className="text-[9px] font-semibold tabular-nums"
+                                    className="text-[12px] font-semibold tabular-nums"
                                     style={{
                                       color:
                                         msmeDaysLeft < 0
@@ -2677,7 +2677,7 @@ export default function OutstandingsScreen() {
                                 )}
                               </div>
                             ) : (
-                              <span className="text-[10px]" style={{ color: "var(--text-4)" }}>—</span>
+                              <span className="text-[12px]" style={{ color: "var(--text-4)" }}>—</span>
                             )}
                           </td>
 
@@ -2687,7 +2687,7 @@ export default function OutstandingsScreen() {
                               is ₹5L per NPCI rules; larger goes NEFT/RTGS. */}
                           <td className={`${DENSITY_PY[density]} px-3 text-center`}>
                             <span
-                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
+                              className="text-[12px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
                               style={{
                                 color:
                                   p.suggestedPayMethod === "UPI"
@@ -2758,7 +2758,7 @@ export default function OutstandingsScreen() {
                     >
                       <div className="flex items-center gap-3 flex-wrap">
                         <span
-                          className="text-[11px] font-bold uppercase tracking-wider px-2 py-1 rounded"
+                          className="text-[12px] font-bold uppercase tracking-wider px-2 py-1 rounded"
                           style={{
                             background: "color-mix(in srgb, var(--green) 14%, transparent)",
                             color: "var(--green)",
@@ -2768,7 +2768,7 @@ export default function OutstandingsScreen() {
                         </span>
                         <div className="flex flex-col">
                           <span
-                            className="text-[10.5px] uppercase tracking-wider"
+                            className="text-[12px] uppercase tracking-wider"
                             style={{ color: "var(--text-4)" }}
                           >
                             Net leaving bank
@@ -2785,7 +2785,7 @@ export default function OutstandingsScreen() {
                         </div>
                         <div className="flex flex-col">
                           <span
-                            className="text-[10.5px] uppercase tracking-wider"
+                            className="text-[12px] uppercase tracking-wider"
                             style={{ color: "var(--text-4)" }}
                           >
                             TDS withheld
@@ -2799,7 +2799,7 @@ export default function OutstandingsScreen() {
                         </div>
                         {runImpact.msmeCount > 0 && (
                           <span
-                            className="text-[10px] font-semibold px-2 py-0.5 rounded flex items-center gap-1"
+                            className="text-[12px] font-semibold px-2 py-0.5 rounded flex items-center gap-1"
                             style={{
                               background:
                                 "color-mix(in srgb, var(--orange) 14%, transparent)",
@@ -2816,7 +2816,7 @@ export default function OutstandingsScreen() {
                             methodCounts[m] ? (
                               <span
                                 key={m}
-                                className="text-[10px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
+                                className="text-[12px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
                                 style={{
                                   color:
                                     m === "UPI"
@@ -2846,7 +2846,7 @@ export default function OutstandingsScreen() {
                               `Scheduling payment run · ${fmt(runImpact.net)} net…`,
                             )
                           }
-                          className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+                          className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
                           style={{
                             background: "var(--green)",
                             color: "#fff",
@@ -2860,7 +2860,7 @@ export default function OutstandingsScreen() {
                               `Exporting ${payableSelected.size} bills as MIS CSV…`,
                             )
                           }
-                          className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+                          className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
                           style={{
                             background: "var(--blue)",
                             color: "#fff",
@@ -2870,7 +2870,7 @@ export default function OutstandingsScreen() {
                         </button>
                         <button
                           onClick={() => setPayableSelected(new Set())}
-                          className="text-[11px] px-2 py-1.5 rounded-md cursor-pointer"
+                          className="text-[12px] px-2 py-1.5 rounded-md cursor-pointer"
                           style={{ color: "var(--text-4)" }}
                           aria-label="Clear selection"
                         >
@@ -2916,7 +2916,7 @@ export default function OutstandingsScreen() {
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           {p.msme && (
                             <span
-                              className="text-[9px] font-bold px-1.5 py-0.5 rounded"
+                              className="text-[12px] font-bold px-1.5 py-0.5 rounded"
                               style={{
                                 color: "var(--red)",
                                 background: "color-mix(in srgb, var(--red) 15%, transparent)",
@@ -2929,7 +2929,7 @@ export default function OutstandingsScreen() {
                         </div>
                       </div>
 
-                      <p className="text-[10px] mb-1.5" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px] mb-1.5" style={{ color: "var(--text-4)" }}>
                         {p.category} · {p.gstin}
                       </p>
 
@@ -2946,7 +2946,7 @@ export default function OutstandingsScreen() {
                           </span>
                           {tdsRow.rate > 0 && (
                             <span
-                              className="text-[10px] tabular-nums"
+                              className="text-[12px] tabular-nums"
                               style={{ color: "var(--text-4)" }}
                             >
                               Net {fmt(tdsRow.net)} · {fmt(tdsRow.tds)} TDS
@@ -2964,7 +2964,7 @@ export default function OutstandingsScreen() {
                       {/* MSME statutory countdown — only when relevant */}
                       {msmeDaysLeft !== null && (
                         <p
-                          className="text-[10px] font-semibold mb-2"
+                          className="text-[12px] font-semibold mb-2"
                           style={{
                             color:
                               msmeDaysLeft < 0
@@ -2984,7 +2984,7 @@ export default function OutstandingsScreen() {
 
                       <div className="flex items-center justify-between">
                         <span
-                          className="text-[10px] tabular-nums"
+                          className="text-[12px] tabular-nums"
                           style={{ color: "var(--text-4)" }}
                         >
                           {p.bills} bills · pay via{" "}

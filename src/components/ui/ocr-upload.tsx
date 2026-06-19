@@ -247,7 +247,7 @@ export function OcrUpload({
                   e.stopPropagation();
                   cameraRef.current?.click();
                 }}
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-80"
+                className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-80"
                 style={{ background: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-2)" }}
               >
                 <Camera size={12} /> Take a photo
@@ -257,7 +257,7 @@ export function OcrUpload({
                   e.stopPropagation();
                   fallbackSample("Showing a sample extraction.");
                 }}
-                className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-80"
+                className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-80"
                 style={{ background: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-2)" }}
               >
                 Try with a sample
@@ -277,7 +277,7 @@ export function OcrUpload({
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rounded-lg p-8 text-center" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
           <motion.div animate={{ rotate: [0, 360] }} transition={{ duration: 1.4, repeat: Infinity, ease: "linear" }} className="w-14 h-14 rounded-full mx-auto mb-4" style={{ border: "3px solid color-mix(in srgb, var(--green) 20%, transparent)", borderTopColor: "var(--green)" }} />
           <p className="text-sm font-bold mb-1" style={{ color: "var(--text-1)" }}>{scanLabel}</p>
-          <p className="text-[11px]" style={{ color: "var(--text-3)" }}>Live OCR pipeline · file goes straight to secure storage, never through the app server</p>
+          <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Live OCR pipeline · file goes straight to secure storage, never through the app server</p>
         </motion.div>
       )}
 
@@ -285,8 +285,8 @@ export function OcrUpload({
         <div className="rounded-lg p-8 text-center" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
           <AlertTriangle size={22} style={{ color: "var(--red)", margin: "0 auto 8px" }} />
           <p className="text-sm font-bold mb-1" style={{ color: "var(--text-1)" }}>Couldn&apos;t read that document</p>
-          <p className="text-[11px] mb-4" style={{ color: "var(--text-3)" }}>{errMsg}. Try a clearer copy.</p>
-          <button onClick={() => setStage("idle")} className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer" style={{ background: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-2)" }}>Try another file</button>
+          <p className="text-[12px] mb-4" style={{ color: "var(--text-3)" }}>{errMsg}. Try a clearer copy.</p>
+          <button onClick={() => setStage("idle")} className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer" style={{ background: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-2)" }}>Try another file</button>
         </div>
       )}
 
@@ -297,10 +297,10 @@ export function OcrUpload({
             <div className="flex-1">
               <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
                 Extracted from <span className="font-mono">{status.document.file_name ?? "document"}</span>
-                {isSample && <span className="ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--yellow) 16%, transparent)", color: "#b45309" }}>SAMPLE</span>}
-                {!isSample && <span className="ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}>LIVE</span>}
+                {isSample && <span className="ml-2 text-[12px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--yellow) 16%, transparent)", color: "#b45309" }}>SAMPLE</span>}
+                {!isSample && <span className="ml-2 text-[12px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}>LIVE</span>}
               </p>
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
                 {conf !== null ? `${(conf * 100).toFixed(0)}% extraction confidence. ` : ""}Review the fields, then stage the voucher for approval.
               </p>
             </div>
@@ -349,20 +349,20 @@ export function OcrUpload({
 
             {(warnings.length > 0 || duplicate) && (
               <div className="mt-3 space-y-1">
-                {duplicate && <p className="text-[10px] font-semibold" style={{ color: "#b45309" }}>⚠ Possible duplicate — a similar document already exists.</p>}
-                {warnings.slice(0, 3).map((w, i) => <p key={i} className="text-[10px]" style={{ color: "#b45309" }}>⚠ {w}</p>)}
+                {duplicate && <p className="text-[12px] font-semibold" style={{ color: "#b45309" }}>⚠ Possible duplicate — a similar document already exists.</p>}
+                {warnings.slice(0, 3).map((w, i) => <p key={i} className="text-[12px]" style={{ color: "#b45309" }}>⚠ {w}</p>)}
               </div>
             )}
 
             {/* Draft preview */}
             <div className="mt-5 pt-5" style={{ borderTop: "1px solid var(--border)" }}>
-              <p className="text-[10px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>Riko will draft</p>
+              <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>Riko will draft</p>
               {draftEntry ? (
                 <>
                   <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                     {draftVerb} → {draftEntry.partyName} → {fmtAmt(String(draftEntry.amount), d?.currency)}
                   </p>
-                  <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+                  <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
                     Routes to <strong>{APPROVER_LABEL[draftEntry.requiredApprover]}</strong> for approval · maker ≠ checker enforced. Nothing posts to Tally until approved.
                   </p>
                 </>
@@ -393,10 +393,10 @@ export function OcrUpload({
             <CheckCircle2 size={24} style={{ color: "var(--green)" }} />
           </div>
           <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>Staged for approval</p>
-          <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
             {draftEntry ? <>It&apos;s in the Entries queue as &quot;Pending&quot; for <strong>{APPROVER_LABEL[draftEntry.requiredApprover]}</strong>. Nothing is in Tally yet.</> : "It's in your Entries queue as Pending."}
           </p>
-          <button onClick={() => { setStage("idle"); setStatus(null); }} className="mt-4 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer" style={{ background: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-2)" }}>Scan another</button>
+          <button onClick={() => { setStage("idle"); setStatus(null); }} className="mt-4 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer" style={{ background: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-2)" }}>Scan another</button>
         </motion.div>
       )}
 
@@ -418,7 +418,7 @@ function ConfidenceChip({ conf }: { conf: number | null }) {
   const pct = Math.round(conf * 100);
   const color = conf >= 0.9 ? "var(--green)" : conf >= 0.78 ? "var(--yellow)" : "var(--red)";
   return (
-    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums" style={{ background: `color-mix(in srgb, ${color} 12%, transparent)`, color }}>
+    <span className="inline-flex items-center gap-1 text-[12px] font-bold px-1.5 py-0.5 rounded tabular-nums" style={{ background: `color-mix(in srgb, ${color} 12%, transparent)`, color }}>
       {pct}%
     </span>
   );
@@ -429,11 +429,11 @@ function FieldRow({ label, value, confidence, mono }: { label: string; value: st
   return (
     <div className="rounded-lg px-3 py-2" style={{ background: needsReview ? "color-mix(in srgb, var(--yellow) 8%, transparent)" : "var(--bg-hover)", border: needsReview ? "1px solid color-mix(in srgb, var(--yellow) 30%, transparent)" : "1px solid var(--border)" }}>
       <div className="flex items-center justify-between gap-2 mb-0.5">
-        <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>{label}</p>
+        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>{label}</p>
         <ConfidenceChip conf={confidence} />
       </div>
       <p className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)", fontFamily: mono ? "'Space Grotesk', sans-serif" : undefined }}>{value}</p>
-      {needsReview && <p className="text-[10px] mt-0.5 flex items-center gap-1" style={{ color: "var(--yellow)" }}><AlertTriangle size={9} /> Low confidence — please verify</p>}
+      {needsReview && <p className="text-[12px] mt-0.5 flex items-center gap-1" style={{ color: "var(--yellow)" }}><AlertTriangle size={9} /> Low confidence — please verify</p>}
     </div>
   );
 }
@@ -443,7 +443,7 @@ function Feature({ icon, title, body }: { icon: React.ReactNode; title: string; 
     <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <div className="mb-2">{icon}</div>
       <p className="text-[12px] font-bold mb-1" style={{ color: "var(--text-1)" }}>{title}</p>
-      <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-3)" }}>{body}</p>
+      <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>{body}</p>
     </div>
   );
 }

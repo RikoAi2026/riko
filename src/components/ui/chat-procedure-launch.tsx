@@ -131,7 +131,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
             </p>
           </div>
           <span
-            className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full flex-shrink-0"
+            className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full flex-shrink-0"
             style={{
               color: PRACTICE_COLORS[procedure.practice],
               background: `color-mix(in srgb, ${PRACTICE_COLORS[procedure.practice]} 12%, transparent)`,
@@ -222,7 +222,7 @@ function ConfirmSummaryExtras({
       {/* Deliverables preview */}
       <div className="flex items-center gap-1.5 flex-wrap">
         <span
-          className="text-[10px] uppercase tracking-wider font-semibold"
+          className="text-[12px] uppercase tracking-wider font-semibold"
           style={{ color: "var(--text-4)" }}
         >
           Delivers
@@ -233,7 +233,7 @@ function ConfirmSummaryExtras({
           return (
             <span
               key={o.key}
-              className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded"
+              className="inline-flex items-center gap-1 text-[12px] font-medium px-1.5 py-0.5 rounded"
               style={{
                 background: `color-mix(in srgb, ${DELIVERABLE_COLORS[o.type]} 10%, transparent)`,
                 color: DELIVERABLE_COLORS[o.type],
@@ -323,7 +323,7 @@ function WorkingBody({
               />
             )}
             <span
-              className="text-[11px]"
+              className="text-[12px]"
               style={{
                 color:
                   s.state === "pending"
@@ -354,7 +354,7 @@ function WorkingBody({
         <div className="flex justify-end mt-1">
           <button
             onClick={handleOpenJob}
-            className="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
+            className="text-[12px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
             style={{ color: "var(--text-3)" }}
           >
             Open Job
@@ -397,7 +397,7 @@ function NeedsAttentionPanel({
         border: "1px solid color-mix(in srgb, var(--orange) 28%, transparent)",
       }}
     >
-      <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-1)" }}>
+      <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-1)" }}>
         {question}
       </p>
       {chips.length > 0 && (
@@ -406,7 +406,7 @@ function NeedsAttentionPanel({
             <button
               key={c}
               onClick={() => onResume(c)}
-              className="text-[10.5px] font-medium px-2 py-1 rounded-full cursor-pointer"
+              className="text-[12px] font-medium px-2 py-1 rounded-full cursor-pointer"
               style={{
                 background: "var(--bg-surface)",
                 color: "var(--text-1)",
@@ -423,7 +423,7 @@ function NeedsAttentionPanel({
           value={freeText}
           onChange={(e) => setFreeText(e.target.value)}
           placeholder="Or type your answer…"
-          className="flex-1 text-[11px] px-2 py-1 rounded-md bg-transparent outline-none"
+          className="flex-1 text-[12px] px-2 py-1 rounded-md bg-transparent outline-none"
           style={{
             color: "var(--text-1)",
             border: "1px solid var(--border)",
@@ -443,7 +443,7 @@ function NeedsAttentionPanel({
             }
           }}
           disabled={!freeText.trim()}
-          className="text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer disabled:opacity-40"
+          className="text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer disabled:opacity-40"
           style={{ background: "var(--orange)", color: "white" }}
         >
           Resume
@@ -517,7 +517,7 @@ function DoneBody({
         </p>
       </div>
 
-      <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+      <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
         Delivered the workpaper set for <strong>{company}</strong>. Tap a file
         to preview the sheets, or pick a next step below to keep going.
       </p>
@@ -534,7 +534,7 @@ function DoneBody({
           }}
         >
           <p
-            className="text-[10px] uppercase tracking-wider font-bold flex items-center gap-1"
+            className="text-[12px] uppercase tracking-wider font-bold flex items-center gap-1"
             style={{ color: "var(--blue)" }}
           >
             <Sparkles size={9} />
@@ -544,7 +544,7 @@ function DoneBody({
             {assumptions.map((a, i) => (
               <li
                 key={i}
-                className="text-[11px] leading-relaxed flex items-start gap-1.5"
+                className="text-[12px] leading-relaxed flex items-start gap-1.5"
                 style={{ color: "var(--text-2)" }}
               >
                 <span style={{ color: "var(--blue)" }}>•</span>
@@ -578,12 +578,12 @@ function DoneBody({
                 />
                 <div className="min-w-0">
                   <p
-                    className="text-[11.5px] font-semibold truncate"
+                    className="text-[12px] font-semibold truncate"
                     style={{ color: "var(--text-1)" }}
                   >
                     {d.filename}
                   </p>
-                  <p className="text-[9.5px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     {d.label} · {d.size_kb} KB
                   </p>
                 </div>
@@ -599,7 +599,7 @@ function DoneBody({
           next task back into chat instead of ejecting to a report page. */}
       <div className="flex flex-col gap-1.5 pt-1">
         <p
-          className="text-[10px] uppercase tracking-wider font-semibold"
+          className="text-[12px] uppercase tracking-wider font-semibold"
           style={{ color: "var(--text-4)" }}
         >
           Continue
@@ -609,7 +609,7 @@ function DoneBody({
             <button
               key={f.label}
               onClick={() => handleAsk(f.query)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-90"
               style={{
                 background: "color-mix(in srgb, var(--green) 12%, transparent)",
                 color: "var(--green)",
@@ -640,7 +640,7 @@ function DoneBody({
         />
         <button
           onClick={handleOpenJob}
-          className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+          className="inline-flex items-center gap-1 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
           style={{
             background: "var(--bg-surface)",
             color: "var(--text-2)",
@@ -667,7 +667,7 @@ function ActionChip({
   return (
     <button
       onClick={onClick}
-      className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+      className="inline-flex items-center gap-1 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
       style={{
         background: "var(--bg-surface)",
         color: "var(--text-2)",
@@ -723,7 +723,7 @@ function Gstr1MonthPicker() {
   if (months === null) {
     return (
       <div
-        className="rounded-md px-3 py-2 text-[11px]"
+        className="rounded-md px-3 py-2 text-[12px]"
         style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
       >
         Loading your months…
@@ -747,11 +747,11 @@ function Gstr1MonthPicker() {
         style={{ borderBottom: "1px solid color-mix(in srgb, var(--green) 18%, transparent)" }}
       >
         <CalendarClock size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
-        <span className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
+        <span className="text-[12px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
           Return month
         </span>
         {companyName && (
-          <span className="text-[10px] truncate" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>
             · {companyName}
           </span>
         )}
@@ -772,7 +772,7 @@ function Gstr1MonthPicker() {
             </option>
           ))}
         </select>
-        <p className="text-[10px] mt-1.5" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-1.5" style={{ color: "var(--text-4)" }}>
           Defaults to your latest month with sales. Pick an earlier month to file or review it.
         </p>
       </div>
@@ -823,7 +823,7 @@ function Gstr2bMonthPicker() {
   if (months === null) {
     return (
       <div
-        className="rounded-md px-3 py-2 text-[11px]"
+        className="rounded-md px-3 py-2 text-[12px]"
         style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
       >
         Loading your months…
@@ -847,11 +847,11 @@ function Gstr2bMonthPicker() {
         style={{ borderBottom: "1px solid color-mix(in srgb, var(--green) 18%, transparent)" }}
       >
         <CalendarClock size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
-        <span className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
+        <span className="text-[12px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
           Recon month
         </span>
         {companyName && (
-          <span className="text-[10px] truncate" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>
             · {companyName}
           </span>
         )}
@@ -872,7 +872,7 @@ function Gstr2bMonthPicker() {
             </option>
           ))}
         </select>
-        <p className="text-[10px] mt-1.5" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-1.5" style={{ color: "var(--text-4)" }}>
           Books side of 2B, from your purchase register. Defaults to your latest active month.
         </p>
       </div>
@@ -909,7 +909,7 @@ function TemplatePickPanel() {
   if (!selection) {
     return (
       <div
-        className="rounded-md px-3 py-2 text-[11px]"
+        className="rounded-md px-3 py-2 text-[12px]"
         style={{
           background: "color-mix(in srgb, var(--orange) 8%, transparent)",
           border: "1px solid color-mix(in srgb, var(--orange) 25%, transparent)",
@@ -947,7 +947,7 @@ function TemplatePickPanel() {
         <div className="flex items-center gap-1.5 min-w-0">
           <Sparkles size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
           <span
-            className="text-[10px] uppercase tracking-wider font-bold"
+            className="text-[12px] uppercase tracking-wider font-bold"
             style={{ color: "var(--green)" }}
           >
             Riko picked
@@ -962,7 +962,7 @@ function TemplatePickPanel() {
             })()}
           </span>
           <span
-            className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
             style={{
               color: toneColor,
               background: `color-mix(in srgb, ${toneColor} 12%, transparent)`,
@@ -972,7 +972,7 @@ function TemplatePickPanel() {
           </span>
         </div>
         <span
-          className="text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded"
+          className="text-[12px] font-bold tabular-nums px-1.5 py-0.5 rounded"
           style={{
             color: "var(--green)",
             background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -988,7 +988,7 @@ function TemplatePickPanel() {
         {pick.reasons.map((r, i) => (
           <span
             key={i}
-            className="text-[9.5px] font-medium px-1.5 py-0.5 rounded"
+            className="text-[12px] font-medium px-1.5 py-0.5 rounded"
             style={{
               background: "var(--bg-surface)",
               color: "var(--text-3)",
@@ -1002,7 +1002,7 @@ function TemplatePickPanel() {
 
       {/* Rendered preview */}
       <div
-        className="px-2.5 py-2 text-[11px] leading-relaxed whitespace-pre-line"
+        className="px-2.5 py-2 text-[12px] leading-relaxed whitespace-pre-line"
         style={{
           background: "var(--bg-surface)",
           color: "var(--text-2)",
@@ -1020,7 +1020,7 @@ function TemplatePickPanel() {
           background: "color-mix(in srgb, var(--green) 4%, transparent)",
         }}
       >
-        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {runnerUp ? (
             <>
               Next best:{" "}
@@ -1035,7 +1035,7 @@ function TemplatePickPanel() {
         </span>
         <button
           type="button"
-          className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+          className="text-[12px] font-semibold cursor-pointer hover:underline"
           style={{ color: "var(--text-3)" }}
           title="Open template catalog"
           onClick={() =>

@@ -180,7 +180,7 @@ export function InvoiceDocument({
         }}
       >
         <ShieldCheck size={13} style={{ color: "var(--orange)", flexShrink: 0, marginTop: 1 }} />
-        <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-2)" }}>
+        <p className="text-[12px] leading-snug" style={{ color: "var(--text-2)" }}>
           Preview · draft {inv.kind} invoice, not yet filed or issued. Riko reads
           Tally today; <strong>Post to Tally</strong> stages the matching voucher in
           Entries for the right approver.
@@ -193,7 +193,7 @@ export function InvoiceDocument({
           <div className="flex items-center gap-1.5 mb-1">
             <FileText size={15} style={{ color: "var(--green)" }} />
             <span
-              className="text-[10px] uppercase tracking-wider font-bold"
+              className="text-[12px] uppercase tracking-wider font-bold"
               style={{ color: "var(--green)" }}
             >
               {docLabel}
@@ -205,15 +205,15 @@ export function InvoiceDocument({
           >
             {inv.seller.name}
           </h1>
-          <p className="text-[10.5px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>
             {inv.seller.address}
           </p>
-          <p className="text-[10.5px] mt-0.5 tabular-nums" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] mt-0.5 tabular-nums" style={{ color: "var(--text-2)" }}>
             GSTIN {inv.seller.gstin} · {inv.seller.state}
           </p>
         </div>
         <div className="text-right flex-shrink-0">
-          <p className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
             Invoice No
           </p>
           <p
@@ -222,7 +222,7 @@ export function InvoiceDocument({
           >
             {inv.invoiceNo}
           </p>
-          <p className="text-[10.5px] mt-1.5 tabular-nums" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-1.5 tabular-nums" style={{ color: "var(--text-3)" }}>
             {inv.date}
           </p>
         </div>
@@ -233,27 +233,27 @@ export function InvoiceDocument({
         className="rounded-md p-3 mb-4"
         style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
       >
-        <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
           {inv.kind === "purchase" ? "Bill from" : "Bill to"}
         </p>
         <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-1)" }}>
           {inv.buyer.name}
         </p>
-        <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
           {inv.buyer.address}
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1">
-          <span className="text-[10.5px] tabular-nums" style={{ color: "var(--text-2)" }}>
+          <span className="text-[12px] tabular-nums" style={{ color: "var(--text-2)" }}>
             GSTIN {inv.buyer.gstin}
           </span>
-          <span className="text-[10.5px]" style={{ color: "var(--text-2)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-2)" }}>
             Place of supply: {inv.placeOfSupply}
           </span>
         </div>
       </div>
 
       {/* Line items */}
-      <table className="w-full text-[11px]" style={{ borderCollapse: "collapse" }}>
+      <table className="w-full text-[12px]" style={{ borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}>
             <th className="text-left font-medium py-1.5 pr-2">#</th>
@@ -293,8 +293,8 @@ export function InvoiceDocument({
               : [{ label: `IGST @ ${inv.gstRate}%`, value: inr2(gst) }]),
           ].map((row) => (
             <div key={row.label} className="flex items-center justify-between py-1">
-              <span className="text-[11px]" style={{ color: "var(--text-3)" }}>{row.label}</span>
-              <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-2)" }}>
+              <span className="text-[12px]" style={{ color: "var(--text-3)" }}>{row.label}</span>
+              <span className="text-[12px] tabular-nums" style={{ color: "var(--text-2)" }}>
                 {row.value}
               </span>
             </div>
@@ -316,7 +316,7 @@ export function InvoiceDocument({
         </div>
       </div>
 
-      <p className="text-[10.5px] mt-2 italic" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-2 italic" style={{ color: "var(--text-3)" }}>
         {amountInWords(grand)}
       </p>
 
@@ -327,28 +327,28 @@ export function InvoiceDocument({
       >
         {inv.bank && (
           <div>
-            <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-1 flex items-center gap-1" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-1 flex items-center gap-1" style={{ color: "var(--text-4)" }}>
               <Landmark size={11} /> Bank details
             </p>
-            <p className="text-[10.5px]" style={{ color: "var(--text-2)" }}>{inv.bank.name}</p>
-            <p className="text-[10.5px] tabular-nums" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-2)" }}>{inv.bank.name}</p>
+            <p className="text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>
               A/C {inv.bank.account} · IFSC {inv.bank.ifsc}
             </p>
           </div>
         )}
         {inv.terms && (
           <div>
-            <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
               Terms
             </p>
-            <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] leading-snug" style={{ color: "var(--text-3)" }}>
               {inv.terms}
             </p>
           </div>
         )}
       </div>
 
-      <p className="text-[9.5px] mt-4 text-center" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-4 text-center" style={{ color: "var(--text-4)" }}>
         Computer-generated draft · {job?.client_name ?? inv.seller.name} · prepared by Riko
       </p>
     </article>

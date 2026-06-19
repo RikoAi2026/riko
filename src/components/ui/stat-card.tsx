@@ -44,7 +44,7 @@ export function StatCard({
       <div className="h-1" style={{ background: urgent ? "var(--red)" : accent }} />
       <div className="px-3 py-3">
         <p
-          className="text-[10px] uppercase tracking-wider font-medium mb-1"
+          className="text-[12px] uppercase tracking-wider font-medium mb-1"
           style={{ color: "var(--text-4)" }}
         >
           {label}
@@ -59,7 +59,7 @@ export function StatCard({
           {value}
         </p>
         {sub && (
-          <p className="text-[10px] mt-1" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
             {sub}
           </p>
         )}

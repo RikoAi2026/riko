@@ -126,7 +126,7 @@ export function SkillCreator({ open, onClose, onCreate }: SkillCreatorProps) {
                   <span key={i} className="h-1 rounded-full flex-1 transition-colors" style={{ background: i <= step ? "var(--gold, #D4A853)" : "var(--border)" }} />
                 ))}
               </div>
-              <p className="text-[10px] mt-1.5" style={{ color: "var(--text-4)" }}>Step {step + 1} of 3 · Riko scaffolds the 9 sections; you refine them.</p>
+              <p className="text-[12px] mt-1.5" style={{ color: "var(--text-4)" }}>Step {step + 1} of 3 · Riko scaffolds the 9 sections; you refine them.</p>
             </div>
 
             {/* Body */}
@@ -143,7 +143,7 @@ export function SkillCreator({ open, onClose, onCreate }: SkillCreatorProps) {
                     className="w-full text-[13px] rounded-md px-3 py-2 outline-none"
                     style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-1)" }}
                   />
-                  <p className="text-[11px] mt-2 leading-relaxed" style={{ color: "var(--text-3)" }}>Name it the way you&apos;d ask for it in chat. Riko will use it as the trigger.</p>
+                  <p className="text-[12px] mt-2 leading-relaxed" style={{ color: "var(--text-3)" }}>Name it the way you&apos;d ask for it in chat. Riko will use it as the trigger.</p>
                 </div>
               )}
               {step === 1 && (
@@ -154,7 +154,7 @@ export function SkillCreator({ open, onClose, onCreate }: SkillCreatorProps) {
                       <button
                         key={p}
                         onClick={() => setPractice(p)}
-                        className="text-[11.5px] font-semibold px-2.5 py-1 rounded-full cursor-pointer"
+                        className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer"
                         style={{
                           background: practice === p ? `color-mix(in srgb, ${PRACTICE_COLORS[p]} 14%, transparent)` : "var(--bg-primary)",
                           color: practice === p ? PRACTICE_COLORS[p] : "var(--text-2)",
@@ -165,7 +165,7 @@ export function SkillCreator({ open, onClose, onCreate }: SkillCreatorProps) {
                       </button>
                     ))}
                   </div>
-                  <p className="text-[11px] mt-3 leading-relaxed" style={{ color: "var(--text-3)" }}>This sets the colour and groups the skill in your library.</p>
+                  <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-3)" }}>This sets the colour and groups the skill in your library.</p>
                 </div>
               )}
               {step === 2 && (
@@ -180,7 +180,7 @@ export function SkillCreator({ open, onClose, onCreate }: SkillCreatorProps) {
                     className="w-full text-[12.5px] leading-relaxed rounded-md px-3 py-2 outline-none resize-y"
                     style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-1)" }}
                   />
-                  <p className="text-[11px] mt-2 leading-relaxed" style={{ color: "var(--text-3)" }}>Plain English. Riko drafts the workflow, key rules, and examples from this — you edit them after.</p>
+                  <p className="text-[12px] mt-2 leading-relaxed" style={{ color: "var(--text-3)" }}>Plain English. Riko drafts the workflow, key rules, and examples from this — you edit them after.</p>
                 </div>
               )}
             </div>

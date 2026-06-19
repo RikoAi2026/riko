@@ -48,7 +48,7 @@ export function ChatFinancingFlow() {
       <div className="rounded-lg px-3.5 py-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
         <div className="flex items-center gap-1.5 mb-1.5">
           <TrendingDown size={13} style={{ color: "var(--orange)" }} />
-          <span className="text-[9.5px] font-bold uppercase tracking-wider" style={{ color: "var(--orange)" }}>
+          <span className="text-[12px] font-bold uppercase tracking-wider" style={{ color: "var(--orange)" }}>
             Working-capital gap
           </span>
         </div>
@@ -87,7 +87,7 @@ export function ChatFinancingFlow() {
       {stage === "opened" && (
         <button
           onClick={() => window.dispatchEvent(new CustomEvent("riko:open-financing-lead"))}
-          className="flex items-center gap-1.5 text-[11px] font-medium self-start cursor-pointer"
+          className="flex items-center gap-1.5 text-[12px] font-medium self-start cursor-pointer"
           style={{ color: accent }}
         >
           <Check size={12} />

@@ -136,7 +136,7 @@ export function PartySalesDrawer({
               <h3 className="text-[14px] font-bold truncate" style={{ color: "var(--text-1)" }}>
                 {party}
               </h3>
-              <p className="text-[9.5px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                 Customer ledger · lifetime, from the migrated books · click an invoice to drill to
                 the voucher
               </p>
@@ -154,7 +154,7 @@ export function PartySalesDrawer({
 
         <div className="p-4 space-y-4">
           {loading && (
-            <p className="text-[11px] flex items-center gap-1.5 py-6 justify-center" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] flex items-center gap-1.5 py-6 justify-center" style={{ color: "var(--text-3)" }}>
               <RefreshCw size={12} className="animate-spin" />
               Reading the party's ledger + invoice trail…
             </p>
@@ -187,7 +187,7 @@ export function PartySalesDrawer({
                     color="var(--blue)"
                   />
                 </div>
-                <p className="text-[8.5px] mt-1" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
                   {fnCite("get_party_wise_sales_paginated (lifetime range) · ")}netting done by the source, not here
                 </p>
               </div>
@@ -198,10 +198,10 @@ export function PartySalesDrawer({
                   className="rounded-md p-3"
                   style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
                 >
-                  <p className="text-[10px] font-semibold mb-0.5" style={{ color: "var(--text-2)" }}>
+                  <p className="text-[12px] font-semibold mb-0.5" style={{ color: "var(--text-2)" }}>
                     Monthly sales to this party
                   </p>
-                  <p className="text-[8.5px] mb-2" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
                     {fnCite("get_party_sales_by_month · ")}last {last18.length} months with sales ·{" "}
                     {monthsWithSales.length} active months lifetime
                   </p>
@@ -219,16 +219,16 @@ export function PartySalesDrawer({
                     ))}
                   </div>
                   <div className="flex justify-between mt-1">
-                    <span className="text-[8.5px]" style={{ color: "var(--text-4)" }}>
+                    <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                       {MONTH_ABBR[last18[0].month_number]} {last18[0].year}
                     </span>
-                    <span className="text-[8.5px]" style={{ color: "var(--text-4)" }}>
+                    <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                       {MONTH_ABBR[last18[last18.length - 1].month_number]}{" "}
                       {last18[last18.length - 1].year}
                     </span>
                   </div>
                   {hasSiblings && (
-                    <p className="text-[9px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
+                    <p className="text-[12px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
                       Flag:{fnCite(" get_party_sales_by_month")} this monthly trend pattern-matches the name, so it also
                       sweeps sibling ledgers (Σ {inr(monthlySum)} vs this ledger's own{" "}
                       {inr(exactSales ?? 0)}). The tiles above are the exact ledger only.
@@ -243,7 +243,7 @@ export function PartySalesDrawer({
                 style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
               >
                 <div className="px-3 pt-2.5 pb-1.5">
-                  <p className="text-[10px] font-semibold" style={{ color: "var(--text-2)" }}>
+                  <p className="text-[12px] font-semibold" style={{ color: "var(--text-2)" }}>
                     Invoice trail{" "}
                     <span style={{ color: "var(--text-4)" }}>
                       · {serverCount !== null ? `${serverCount} on the books` : `${trail.invoices.length} fetched`}
@@ -252,7 +252,7 @@ export function PartySalesDrawer({
                         : ""}
                     </span>
                   </p>
-                  <p className="text-[8.5px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                     {fnCite("get_sales_bills_data_paginated · ")}newest first · counts every Sales voucher
                     incl. zero/negative adjustment vouchers (so it can exceed the invoice count
                     on History). Tap a bill for its voucher economics + the invoice document.
@@ -261,7 +261,7 @@ export function PartySalesDrawer({
                   </p>
                 </div>
                 {trail.invoices.length === 0 ? (
-                  <p className="px-3 pb-3 text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                  <p className="px-3 pb-3 text-[12px]" style={{ color: "var(--text-4)" }}>
                     No sales invoices found for this exact party name.
                   </p>
                 ) : (
@@ -284,11 +284,11 @@ export function PartySalesDrawer({
                             <FileText size={12} style={{ color: "var(--green)", flexShrink: 0 }} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
-                                <span className="text-[11px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                                <span className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
                                   {inv.invoice_number || "(unnumbered)"}
                                 </span>
                                 <span
-                                  className="text-[8.5px] font-semibold px-1 py-px rounded flex-shrink-0"
+                                  className="text-[12px] font-semibold px-1 py-px rounded flex-shrink-0"
                                   style={{
                                     color: "var(--green)",
                                     background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -297,16 +297,16 @@ export function PartySalesDrawer({
                                   Sales
                                 </span>
                               </div>
-                              <p className="text-[9px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                              <p className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
                                 {inv.invoice_date} · voucher #{inv.tally_id}
                               </p>
                             </div>
                             <div className="text-right flex-shrink-0">
-                              <p className="text-[11.5px] font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>
+                              <p className="text-[12px] font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>
                                 {inr(inv.total_amount)}
                               </p>
                               {open && (
-                                <p className="text-[8.5px] tabular-nums" style={{ color: "var(--red)" }}>
+                                <p className="text-[12px] tabular-nums" style={{ color: "var(--red)" }}>
                                   Outstanding {inr(open.outstanding_amount)}
                                   {open.days_overdue > 0 ? ` · ${open.days_overdue}d` : ""}
                                 </p>
@@ -333,7 +333,7 @@ export function PartySalesDrawer({
                 style={{ border: "1px dashed var(--border)" }}
               >
                 <Info size={11} style={{ color: "var(--text-4)", flexShrink: 0, marginTop: 1 }} />
-                <p className="text-[9.5px] leading-snug" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] leading-snug" style={{ color: "var(--text-4)" }}>
                   Credit notes against this party total{" "}
                   <span style={{ color: "var(--orange)" }}>
                     {trail.lifetime ? inr(trail.lifetime.credit_note_amount) : "NA"}
@@ -387,7 +387,7 @@ function VoucherEconomics({
   return (
     <div className="px-3 pb-3 pt-1" style={{ background: "var(--bg-secondary)" }}>
       {loading ? (
-        <p className="text-[10px] flex items-center gap-1.5 py-1" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] flex items-center gap-1.5 py-1" style={{ color: "var(--text-3)" }}>
           <RefreshCw size={10} className="animate-spin" /> {clientSafe("get_order_gross_profit", "Reading voucher economics")}…
         </p>
       ) : gp ? (
@@ -398,13 +398,13 @@ function VoucherEconomics({
           <Econ label="Margin" value={`${gp.gross_margin_percent}%`} color="var(--blue)" />
         </div>
       ) : (
-        <p className="text-[9.5px] py-1" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] py-1" style={{ color: "var(--text-4)" }}>
           No economics row for this voucher (fn returned none — no cost allocations on it).
         </p>
       )}
       <button
         onClick={onOpenInvoice}
-        className="mt-1 flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+        className="mt-1 flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
         style={{ background: "var(--green)", color: "#fff" }}
       >
         <FileText size={11} /> Open invoice document
@@ -416,10 +416,10 @@ function VoucherEconomics({
 function Econ({ label, value, color }: { label: string; value: string; color: string }) {
   return (
     <div>
-      <p className="text-[8px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
         {label}
       </p>
-      <p className="text-[11px] font-bold tabular-nums" style={{ color }}>
+      <p className="text-[12px] font-bold tabular-nums" style={{ color }}>
         {value}
       </p>
     </div>
@@ -432,7 +432,7 @@ function Tile({ label, value, color }: { label: string; value: string; color: st
       className="rounded-md p-2.5 text-center"
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >
-      <p className="text-[8.5px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider mb-0.5" style={{ color: "var(--text-4)" }}>
         {label}
       </p>
       <p className="text-[14px] font-bold tabular-nums" style={{ color }}>

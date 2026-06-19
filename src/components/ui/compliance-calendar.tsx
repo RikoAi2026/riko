@@ -52,7 +52,7 @@ export function ComplianceCalendar() {
           Compliance Calendar
         </h3>
         <span
-          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+          className="text-[12px] font-semibold px-2 py-0.5 rounded-full"
           style={{
             background: "color-mix(in srgb, var(--blue) 15%, transparent)",
             color: "var(--blue)",
@@ -71,7 +71,7 @@ export function ComplianceCalendar() {
         ].map((l) => (
           <span
             key={l.label}
-            className="flex items-center gap-1.5 text-[10px]"
+            className="flex items-center gap-1.5 text-[12px]"
             style={{ color: "var(--text-4)" }}
           >
             <span
@@ -123,7 +123,7 @@ export function ComplianceCalendar() {
                   {day}
                 </span>
                 <span
-                  className="text-[10px] uppercase font-semibold tracking-wider mt-0.5"
+                  className="text-[12px] uppercase font-semibold tracking-wider mt-0.5"
                   style={{ color: "var(--text-4)" }}
                 >
                   {month}
@@ -144,7 +144,7 @@ export function ComplianceCalendar() {
                   </p>
                 </div>
                 <p
-                  className="text-[10px] mt-0.5 uppercase tracking-wider font-medium"
+                  className="text-[12px] mt-0.5 uppercase tracking-wider font-medium"
                   style={{ color: "var(--text-4)" }}
                 >
                   {item.section}
@@ -161,7 +161,7 @@ export function ComplianceCalendar() {
               <div className="flex flex-col items-end justify-between py-2 pr-3 pl-1 flex-shrink-0 gap-1">
                 <div className="flex items-center gap-1.5 flex-wrap justify-end">
                   <span
-                    className="inline-flex items-center gap-1 text-[10px] font-medium tabular-nums"
+                    className="inline-flex items-center gap-1 text-[12px] font-medium tabular-nums"
                     style={{ color: "var(--text-3)" }}
                   >
                     <Users size={10} />
@@ -169,7 +169,7 @@ export function ComplianceCalendar() {
                   </span>
                   {item.amount && item.amount !== "\u2014" && (
                     <span
-                      className="text-[10px] font-semibold tabular-nums"
+                      className="text-[12px] font-semibold tabular-nums"
                       style={{
                         color,
                         fontFamily: "'Space Grotesk', sans-serif",
@@ -181,7 +181,7 @@ export function ComplianceCalendar() {
                 </div>
 
                 <button
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80 whitespace-nowrap"
                   style={{ color }}
                   onClick={() => {
                     /* If the item is wired to a Riko procedure, fire the
@@ -217,7 +217,7 @@ export function ComplianceCalendar() {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-3 flex items-center gap-1 text-[11px] font-semibold cursor-pointer hover:underline"
+          className="mt-3 flex items-center gap-1 text-[12px] font-semibold cursor-pointer hover:underline"
           style={{ color: "var(--text-3)" }}
         >
           <ChevronDown
@@ -235,7 +235,7 @@ export function ComplianceCalendar() {
 
       {/* Footer note */}
       <p
-        className="text-[10px] mt-3 leading-relaxed italic"
+        className="text-[12px] mt-3 leading-relaxed italic"
         style={{ color: "var(--text-4)" }}
       >
         Auto-generated from your client portfolio · Prepare hands off to chat with the right procedure.

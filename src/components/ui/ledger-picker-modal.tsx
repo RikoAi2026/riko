@@ -205,7 +205,7 @@ export function LedgerPickerModal({
                     Auto-reminder · Pick parties
                   </h3>
                   <span
-                    className="text-[10px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
+                    className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
                     style={{
                       background: "color-mix(in srgb, var(--green) 14%, transparent)",
                       color: "var(--green)",
@@ -218,7 +218,7 @@ export function LedgerPickerModal({
                   <button
                     type="button"
                     onClick={selectAllApplicable}
-                    className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+                    className="text-[12px] font-semibold cursor-pointer hover:underline"
                     style={{ color: "var(--blue)" }}
                   >
                     Select all applicable
@@ -227,7 +227,7 @@ export function LedgerPickerModal({
                   <button
                     type="button"
                     onClick={unselectAll}
-                    className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+                    className="text-[12px] font-semibold cursor-pointer hover:underline"
                     style={{ color: "var(--text-3)" }}
                   >
                     Unselect all
@@ -260,7 +260,7 @@ export function LedgerPickerModal({
                 {search && (
                   <button
                     onClick={() => setSearch("")}
-                    className="text-[10px] cursor-pointer"
+                    className="text-[12px] cursor-pointer"
                     style={{ color: "var(--text-4)" }}
                   >
                     Clear
@@ -312,7 +312,7 @@ export function LedgerPickerModal({
                           }}
                         >
                           {isSelected && !locked && (
-                            <span className="text-[9px] text-white">✓</span>
+                            <span className="text-[12px] text-white">✓</span>
                           )}
                           {locked && <Lock size={9} style={{ color: "var(--text-4)" }} />}
                         </div>
@@ -327,7 +327,7 @@ export function LedgerPickerModal({
                               {party.name}
                             </span>
                             <span
-                              className="text-[10.5px] tabular-nums flex-shrink-0"
+                              className="text-[12px] tabular-nums flex-shrink-0"
                               style={{ color: "var(--text-3)" }}
                             >
                               {formatINR(party.amount)}
@@ -336,7 +336,7 @@ export function LedgerPickerModal({
                           <div className="flex items-center gap-1.5 mt-0.5">
                             {locked ? (
                               <span
-                                className="text-[10px]"
+                                className="text-[12px]"
                                 style={{
                                   color: noEmail ? "var(--red)" : "var(--text-4)",
                                 }}
@@ -347,7 +347,7 @@ export function LedgerPickerModal({
                               </span>
                             ) : eligibility.verdict === "needs-review" ? (
                               <span
-                                className="text-[10px] flex items-center gap-1"
+                                className="text-[12px] flex items-center gap-1"
                                 style={{ color: "var(--yellow)" }}
                               >
                                 <AlertTriangle size={9} />
@@ -355,7 +355,7 @@ export function LedgerPickerModal({
                               </span>
                             ) : (
                               <span
-                                className="text-[10px] flex items-center gap-1"
+                                className="text-[12px] flex items-center gap-1"
                                 style={{ color: "var(--text-4)" }}
                               >
                                 <CheckCircle2 size={9} style={{ color: "var(--green)" }} />
@@ -375,7 +375,7 @@ export function LedgerPickerModal({
                 className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap"
                 style={{ borderTop: "1px solid var(--border)" }}
               >
-                <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   <strong style={{ color: "var(--text-2)" }}>{selected.size}</strong> selected
                   {" · "}
                   <strong style={{ color: "var(--text-2)" }}>{stats.eligibleCount}</strong> eligible

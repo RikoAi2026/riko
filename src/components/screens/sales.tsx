@@ -79,7 +79,7 @@ function SalesPeriodPicker() {
           // "Latest 12 months" is the default window → clear the override.
           setSalesPeriod(p && p.label !== "Latest 12 months" ? p : null);
         }}
-        className="text-[11px] px-2 py-1 rounded-md cursor-pointer outline-none"
+        className="text-[12px] px-2 py-1 rounded-md cursor-pointer outline-none"
         style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
         aria-label="Sales reporting window"
         title="Re-scope sales, customers, products and the charts to this window"
@@ -122,7 +122,7 @@ export function SalesScreen() {
         <SalesPeriodPicker />
       </div>
       {/* Window: the picked period, or anchored to the latest month with sales. */}
-      <p className="text-[11px] mb-4" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
         {data
           ? `Window ${data.windowFrom} → ${data.windowTo} · prior-year ghost ${data.prevFrom.slice(0, 7)} → ${data.prevTo.slice(0, 7)}`
           : "Live sales from the migrated books"}
@@ -170,7 +170,7 @@ export function SalesScreen() {
           action={
             <button
               onClick={retryLiveSales}
-              className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+              className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
               style={{ background: "var(--red)", color: "#fff" }}
             >
               Retry <ArrowRight size={11} />
@@ -332,13 +332,13 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
           <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
             Sales growth analysis
           </p>
-          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {d.monthSpan ? `${d.monthSpan.count} months (${d.monthSpan.first} – ${d.monthSpan.last})` : "lifetime"} ·
             bars = Σ{fnCite(" get_monthly_sales_data")} per calendar year (client Σ, labeled) · line = growth % vs prior year
           </p>
         </div>
         <span
-          className="text-[9px] font-semibold px-1.5 py-0.5 rounded"
+          className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
           style={{
             color: tieOk ? "var(--green)" : "var(--red)",
             background: tieOk
@@ -398,7 +398,7 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
         )}
       </svg>
       </div>
-      <p className="text-[8.5px] mt-1" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
         Growth % is a labeled derivation (Δ vs prior calendar year of the same fn rows) · the line is clamped to ±100% for scale; exact value printed under each year
       </p>
     </div>
@@ -424,7 +424,7 @@ function MonthlyChart({ d }: { d: LiveSales }) {
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
         Monthly sales — window vs prior year
       </p>
-      <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
         {fnCite("get_monthly_sales_breakdown · ")}solid = current window · outline = same month last year · labels on months with sales
       </p>
       <div className="overflow-x-auto">
@@ -516,7 +516,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
             Ledger — party-wise sales
           </p>
-          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {isSearch
               ? `Full-books search${fnCite(" via get_party_wise_sales_paginated")} · ${rows.length} match${rows.length === 1 ? "" : "es"} (lifetime amounts)`
               : `${fnCite("get_party_wise_sales · ")}anchored window · showing ${Math.min(visible, d.partyWise.length)} of ${d.partyWise.length} by net — search to reach ANY party on the books`}
@@ -536,7 +536,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search all parties…"
-            className="bg-transparent outline-none text-[11px] w-36 sm:w-44"
+            className="bg-transparent outline-none text-[12px] w-36 sm:w-44"
             style={{ color: "var(--text-1)" }}
           />
         </div>
@@ -549,7 +549,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
             {["Party", "Gross sales", "Credit notes", "Net"].map((h, i) => (
               <th
                 key={h}
-                className={`px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${h === "Credit notes" ? "hidden sm:table-cell" : ""} ${h === "Party" ? "w-[40%] sm:w-auto" : ""}`}
+                className={`px-4 py-2 font-medium text-[12px] ${i ? "text-right" : "text-left"} ${h === "Credit notes" ? "hidden sm:table-cell" : ""} ${h === "Party" ? "w-[40%] sm:w-auto" : ""}`}
                 style={{ color: "var(--text-4)" }}
               >
                 {h}
@@ -560,7 +560,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
         <tbody>
           {rows.length === 0 && (
             <tr style={{ borderTop: "1px solid var(--border)" }}>
-              <td colSpan={4} className="px-4 py-3 text-[10.5px]" style={{ color: "var(--text-4)" }}>
+              <td colSpan={4} className="px-4 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>
                 No parties match "{q.trim()}" on the books.
               </td>
             </tr>
@@ -582,7 +582,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
                 {inr(p.net_amount)}
                 {/* CN folds here below sm */}
                 {p.credit_note_amount > 0 && (
-                  <span className="block sm:hidden text-[8.5px] font-normal tabular-nums" style={{ color: "var(--orange)" }}>
+                  <span className="block sm:hidden text-[12px] font-normal tabular-nums" style={{ color: "var(--orange)" }}>
                     CN −{inr(p.credit_note_amount)}
                   </span>
                 )}
@@ -599,7 +599,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           {visible < d.partyWise.length && (
             <button
               onClick={() => setVisible((v) => Math.min(v + PARTY_PAGE, d.partyWise.length))}
-              className="text-[11px] font-semibold cursor-pointer hover:underline"
+              className="text-[12px] font-semibold cursor-pointer hover:underline"
               style={{ color: "var(--green)" }}
             >
               Show {Math.min(PARTY_PAGE, d.partyWise.length - visible)} more · {d.partyWise.length - visible} hidden
@@ -608,7 +608,7 @@ function LedgerTable({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           {visible > 12 && (
             <button
               onClick={() => setVisible(12)}
-              className="text-[11px] font-medium cursor-pointer hover:underline"
+              className="text-[12px] font-medium cursor-pointer hover:underline"
               style={{ color: "var(--text-4)" }}
             >
               Show top 12
@@ -655,7 +655,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
         <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
           Top customers (window)
         </p>
-        <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
           {fnCite("get_top_customers_by_sales · ")}caveat: this also counts Sales Order / Delivery Note voucher
           types — marketplace totals can exceed pure invoice revenue. Click a customer to open their
           ledger → invoices → voucher.
@@ -668,7 +668,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
               {["Customer", "Sales", "Invoices", "Avg invoice", "Last sale"].map((h, i) => (
                 <th
                   key={h}
-                  className={`px-2.5 sm:px-4 py-2 font-medium text-[10px] ${i ? "text-right whitespace-nowrap" : "text-left w-full"} ${["Avg invoice", "Last sale"].includes(h) ? "hidden sm:table-cell" : ""}`}
+                  className={`px-2.5 sm:px-4 py-2 font-medium text-[12px] ${i ? "text-right whitespace-nowrap" : "text-left w-full"} ${["Avg invoice", "Last sale"].includes(h) ? "hidden sm:table-cell" : ""}`}
                   style={{ color: "var(--text-4)" }}
                 >
                   {h}
@@ -690,14 +690,14 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
                     the card edge on phones. */}
                 <td className="px-2.5 sm:px-4 py-2 w-full max-w-0 underline-offset-2 hover:underline" style={{ color: "var(--text-1)" }}>
                   <span className="block truncate" title={c.party_name}>{c.party_name}</span>
-                  <span className="block sm:hidden text-[9px] tabular-nums no-underline" style={{ color: "var(--text-4)" }}>
+                  <span className="block sm:hidden text-[12px] tabular-nums no-underline" style={{ color: "var(--text-4)" }}>
                     last sale {c.last_sale_date ?? "—"}
                   </span>
                 </td>
                 <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums font-semibold whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(c.total_sales)}</td>
                 <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>{c.invoice_count}</td>
                 <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>{inr(c.avg_invoice_value)}</td>
-                <td className="px-4 py-2 text-right text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>{c.last_sale_date ?? "—"}</td>
+                <td className="px-4 py-2 text-right text-[12px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>{c.last_sale_date ?? "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -709,7 +709,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
         <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
           Customer health (fn-scored)
         </p>
-        <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
           {fnCite("get_customer_sales_metrics · ")}churn_risk + lifetime_value are computed for you
         </p>
         {/* Mobile (<sm): AOV + LTV fold away so churn risk stays visible. */}
@@ -719,7 +719,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
               {["Customer", "Revenue", "Orders", "AOV", "LTV", "Churn risk"].map((h, i) => (
                 <th
                   key={h}
-                  className={`px-2.5 sm:px-4 py-2 font-medium text-[10px] ${i ? "text-right whitespace-nowrap" : "text-left w-full"} ${["AOV", "LTV"].includes(h) ? "hidden sm:table-cell" : ""}`}
+                  className={`px-2.5 sm:px-4 py-2 font-medium text-[12px] ${i ? "text-right whitespace-nowrap" : "text-left w-full"} ${["AOV", "LTV"].includes(h) ? "hidden sm:table-cell" : ""}`}
                   style={{ color: "var(--text-4)" }}
                 >
                   {h}
@@ -745,7 +745,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
                 <td className="px-4 py-2 text-right tabular-nums hidden sm:table-cell" style={{ color: "var(--text-2)" }}>{inr(c.lifetime_value)}</td>
                 <td className="px-2.5 sm:px-4 py-2 text-right">
                   <span
-                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                    className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
                     style={{
                       color: c.churn_risk === "high" ? "var(--red)" : c.churn_risk === "medium" ? "var(--yellow)" : "var(--green)",
                       background: "var(--bg-secondary)",
@@ -782,9 +782,9 @@ function ProductsTab({ d, onProduct }: { d: LiveSales; onProduct: (p: LiveSales[
         <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
           <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
             Top products by revenue{" "}
-            <span className="font-normal text-[10px]" style={{ color: "var(--text-4)" }}>· tap a row for the full breakdown</span>
+            <span className="font-normal text-[12px]" style={{ color: "var(--text-4)" }}>· tap a row for the full breakdown</span>
           </p>
-          <p className="text-[10px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
             {clientSafe(
               "get_product_sales_metrics · margin shown ONLY when the fn flags has_accurate_margin — otherwise NA (get_product_gross_margin is broken at source, flagged).",
               "Margin is shown ONLY where the source can support it accurately — otherwise NA, never estimated.",
@@ -797,7 +797,7 @@ function ProductsTab({ d, onProduct }: { d: LiveSales; onProduct: (p: LiveSales[
             <thead>
               <tr style={{ background: "var(--bg-secondary)" }}>
                 {["Product", "Revenue", "Units", "Margin"].map((h, i) => (
-                  <th key={h} className={`px-2.5 sm:px-4 py-2 font-medium text-[10px] ${i ? "text-right" : "text-left"} ${h === "Product" ? "w-full" : "whitespace-nowrap"}`} style={{ color: "var(--text-4)" }}>
+                  <th key={h} className={`px-2.5 sm:px-4 py-2 font-medium text-[12px] ${i ? "text-right" : "text-left"} ${h === "Product" ? "w-full" : "whitespace-nowrap"}`} style={{ color: "var(--text-4)" }}>
                     {h}
                   </th>
                 ))}
@@ -824,12 +824,12 @@ function ProductsTab({ d, onProduct }: { d: LiveSales; onProduct: (p: LiveSales[
           {d.products.length > 15 && (
             <div className="flex items-center justify-center gap-4 py-2.5" style={{ borderTop: "1px solid var(--border)" }}>
               {visible < d.products.length && (
-                <button onClick={() => setVisible((v) => Math.min(v + PRODUCT_PAGE, d.products.length))} className="text-[11px] font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
+                <button onClick={() => setVisible((v) => Math.min(v + PRODUCT_PAGE, d.products.length))} className="text-[12px] font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
                   Show {Math.min(PRODUCT_PAGE, d.products.length - visible)} more · {d.products.length - visible} hidden
                 </button>
               )}
               {visible > 15 && (
-                <button onClick={() => setVisible(15)} className="text-[11px] font-semibold cursor-pointer" style={{ color: "var(--text-4)" }}>
+                <button onClick={() => setVisible(15)} className="text-[12px] font-semibold cursor-pointer" style={{ color: "var(--text-4)" }}>
                   Show top 15
                 </button>
               )}
@@ -860,13 +860,13 @@ function ConcentrationCard({
   return (
     <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-0.5" style={{ color: "var(--text-2)" }}>{title}</p>
-      <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>{fnCite("get_sales_total denominator · ")}{subtitle}</p>
+      <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>{fnCite("get_sales_total denominator · ")}{subtitle}</p>
       <div className="space-y-2.5">
         {rows.map((r) => (
           <div key={r.n}>
             <div className="flex items-baseline justify-between mb-1">
-              <span className="text-[11px]" style={{ color: "var(--text-2)" }}>{r.label}</span>
-              <span className="text-[11px] tabular-nums" style={{ color: "var(--text-3)" }}>
+              <span className="text-[12px]" style={{ color: "var(--text-2)" }}>{r.label}</span>
+              <span className="text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>
                 {inr(r.value)} · <span className="font-bold" style={{ color: r.share >= 60 ? "var(--orange)" : "var(--text-1)" }}>{r.share.toFixed(0)}%</span>
               </span>
             </div>
@@ -934,7 +934,7 @@ function InsightsTab({ d }: { d: LiveSales }) {
         <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
           YoY divergence by month
         </p>
-        <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
           {fnCite("get_monthly_sales_breakdown (two windows) · ")}green above = grew vs same month last year
         </p>
         <div className="flex items-center gap-1.5 h-32">
@@ -950,7 +950,7 @@ function InsightsTab({ d }: { d: LiveSales }) {
                 <div className="h-14 flex items-start">
                   {diff < 0 && <div className="w-3 rounded-b" style={{ height: h, background: "var(--red)" }} />}
                 </div>
-                <span className="text-[8.5px]" style={{ color: "var(--text-4)" }}>{p.label}</span>
+                <span className="text-[12px]" style={{ color: "var(--text-4)" }}>{p.label}</span>
               </div>
             );
           })}
@@ -962,15 +962,15 @@ function InsightsTab({ d }: { d: LiveSales }) {
         <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
           New vs existing customers by month
         </p>
-        <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
           {fnCite("get_monthly_revenue_breakdown · ")}new vs existing customers per month
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
           {d.revBreakdown.map((m) => (
             <div key={m.month} className="rounded-md p-2 text-center" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
-              <p className="text-[9px] font-semibold" style={{ color: "var(--text-4)" }}>{m.month}</p>
-              <p className="text-[11px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{formatINR(m.revenue)}</p>
-              <p className="text-[9px]" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] font-semibold" style={{ color: "var(--text-4)" }}>{m.month}</p>
+              <p className="text-[12px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{formatINR(m.revenue)}</p>
+              <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
                 <span style={{ color: "var(--green)" }}>{m.new_customers} new</span> · {m.existing_customers} repeat
               </p>
             </div>
@@ -988,12 +988,12 @@ function Kpi({ label, value, color, sub }: { label: string; value: string; color
     <div className="rounded-md p-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <div className="flex items-center gap-1.5 mb-1">
         <span aria-hidden className="inline-block flex-shrink-0" style={{ width: 5, height: 5, borderRadius: 999, background: color }} />
-        <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>{label}</p>
+        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>{label}</p>
       </div>
       <p className="text-xl font-semibold tabular-nums" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif", letterSpacing: "-0.02em" }}>
         {value}
       </p>
-      {sub && <p className="text-[9px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>{sub}</p>}
+      {sub && <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>{sub}</p>}
     </div>
   );
 }
@@ -1001,7 +1001,7 @@ function Kpi({ label, value, color, sub }: { label: string; value: string; color
 function GapNote({ text }: { text: string }) {
   return (
     <div
-      className="rounded-lg px-3 py-2 flex items-start gap-2 text-[10.5px]"
+      className="rounded-lg px-3 py-2 flex items-start gap-2 text-[12px]"
       style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
     >
       <Info size={11} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -1016,7 +1016,7 @@ function StateCard({ icon, title, body, action }: { icon: React.ReactNode; title
       <span className="flex-shrink-0 mt-0.5">{icon}</span>
       <div className="flex-1 min-w-0">
         <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>{title}</p>
-        <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
       </div>
       {action}
     </div>

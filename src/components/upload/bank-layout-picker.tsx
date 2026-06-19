@@ -66,14 +66,14 @@ export function BankLayoutPicker({
             <>
               <CheckCircle2 size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
               <span
-                className="text-[10px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--green)" }}
               >
                 Layout detected
               </span>
               <span style={{ color: "var(--text-4)" }}>·</span>
               <span
-                className="text-[11px] font-semibold truncate"
+                className="text-[12px] font-semibold truncate"
                 style={{ color: "var(--text-2)" }}
               >
                 {detectedLayout?.bank} {detectedLayout?.product}
@@ -83,14 +83,14 @@ export function BankLayoutPicker({
             <>
               <Sparkles size={11} style={{ color: "var(--orange)", flexShrink: 0 }} />
               <span
-                className="text-[10px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--orange)" }}
               >
                 Layout not recognised
               </span>
               <span style={{ color: "var(--text-4)" }}>·</span>
               <span
-                className="text-[11px]"
+                className="text-[12px]"
                 style={{ color: "var(--text-3)" }}
               >
                 Pick one below
@@ -100,7 +100,7 @@ export function BankLayoutPicker({
         </div>
         {detected && (
           <span
-            className="text-[9.5px] font-bold tabular-nums px-1.5 py-0.5 rounded"
+            className="text-[12px] font-bold tabular-nums px-1.5 py-0.5 rounded"
             style={{
               color: "var(--green)",
               background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -150,13 +150,13 @@ export function BankLayoutPicker({
               />
               <div className="flex-1 min-w-0">
                 <p
-                  className="text-[11.5px] font-semibold leading-tight"
+                  className="text-[12px] font-semibold leading-tight"
                   style={{ color: "var(--text-1)" }}
                 >
                   {layout.bank} <span style={{ color: "var(--text-3)", fontWeight: 400 }}>· {layout.product}</span>
                 </p>
                 <p
-                  className="text-[10px] mt-0.5"
+                  className="text-[12px] mt-0.5"
                   style={{ color: "var(--text-4)" }}
                 >
                   {layout.formats.join(" / ").toUpperCase()} ·{" "}
@@ -167,7 +167,7 @@ export function BankLayoutPicker({
               </div>
               {wasAutoDetected && (
                 <span
-                  className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                  className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                   style={{
                     color: "var(--green)",
                     background:
@@ -209,14 +209,14 @@ export function BankLayoutPicker({
           />
           <div className="flex-1 min-w-0">
             <p
-              className="text-[11.5px] font-semibold leading-tight flex items-center gap-1"
+              className="text-[12px] font-semibold leading-tight flex items-center gap-1"
               style={{ color: "var(--text-1)" }}
             >
               <Plus size={11} style={{ color: "var(--text-3)" }} />
               Define custom layout
             </p>
             <p
-              className="text-[10px] mt-0.5"
+              className="text-[12px] mt-0.5"
               style={{ color: "var(--text-4)" }}
             >
               For banks I don't recognise · I'll walk you through one-time mapping + save it

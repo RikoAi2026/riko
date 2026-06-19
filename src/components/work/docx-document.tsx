@@ -543,9 +543,9 @@ function KpiGrid({ items }: { items: Extract<Section, { kind: "kpis" }>["items"]
           className="rounded-md p-2.5"
           style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${TONE_VAR[k.accent ?? "neutral"]}` }}
         >
-          <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+          <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
           <p className="text-[16px] font-bold tabular-nums leading-tight mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
-          {k.sub && <p className="text-[9.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{k.sub}</p>}
+          {k.sub && <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>{k.sub}</p>}
         </div>
       ))}
     </div>
@@ -564,10 +564,10 @@ function ActionList({ items, title }: Extract<Section, { kind: "actions" }>) {
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>{a.title}</p>
                 {a.impact && (
-                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0 whitespace-nowrap" style={{ color: TONE_VAR[a.urgency ?? "blue"], background: `color-mix(in srgb, ${TONE_VAR[a.urgency ?? "blue"]} 12%, transparent)` }}>{a.impact}</span>
+                  <span className="text-[12px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0 whitespace-nowrap" style={{ color: TONE_VAR[a.urgency ?? "blue"], background: `color-mix(in srgb, ${TONE_VAR[a.urgency ?? "blue"]} 12%, transparent)` }}>{a.impact}</span>
                 )}
               </div>
-              <p className="text-[11px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>{a.detail}</p>
+              <p className="text-[12px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>{a.detail}</p>
             </div>
           </div>
         ))}
@@ -580,7 +580,7 @@ function DocTable({ columns, rows, title, numericFrom }: Extract<Section, { kind
   return (
     <div className="my-4">
       {title && <h2 className="text-[13px] font-bold mb-2" style={{ color: "var(--text-1)" }}>{title}</h2>}
-      <table className="w-full text-[11px]" style={{ borderCollapse: "collapse" }}>
+      <table className="w-full text-[12px]" style={{ borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}>
             {columns.map((c, i) => (
@@ -606,8 +606,8 @@ function Callout({ tone, title, lines }: Extract<Section, { kind: "callout" }>) 
   const c = TONE_VAR[tone];
   return (
     <div className="rounded-md p-3 my-4" style={{ background: `color-mix(in srgb, ${c} 6%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 26%, transparent)` }}>
-      <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: c }}>{title}</p>
-      <ul className="text-[11.5px] leading-relaxed pl-4 flex flex-col gap-0.5" style={{ color: "var(--text-2)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-bold mb-1.5" style={{ color: c }}>{title}</p>
+      <ul className="text-[12px] leading-relaxed pl-4 flex flex-col gap-0.5" style={{ color: "var(--text-2)" }}>
         {lines.map((l, i) => <li key={i} style={{ listStyle: "disc" }}>{l}</li>)}
       </ul>
     </div>
@@ -629,20 +629,20 @@ export function DocxDocument({ job, editing = false }: { job: Job; editing?: boo
         ...(editing ? { outline: "1.5px dashed color-mix(in srgb, var(--green) 50%, transparent)", outlineOffset: 4, cursor: "text" } : {}),
       }}
     >
-      <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
         Riko Procedures · {job.procedure_name}
       </p>
       <h1 className="text-[20px] font-bold leading-tight mb-1" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
         {job.client_name} · {period(job)}
       </h1>
-      <p className="text-[10.5px] mb-5" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mb-5" style={{ color: "var(--text-3)" }}>
         Prepared by Riko · Reviewer required · {job.age}
       </p>
 
       {job.assumptions && job.assumptions.length > 0 && (
         <div className="rounded p-3 mb-5" style={{ background: "color-mix(in srgb, var(--blue) 6%, transparent)", border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)" }}>
-          <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: "var(--blue)" }}>Here&apos;s what I assumed</p>
-          <ul className="text-[11px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold mb-1.5" style={{ color: "var(--blue)" }}>Here&apos;s what I assumed</p>
+          <ul className="text-[12px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
             {job.assumptions.map((a, i) => <li key={i} style={{ listStyle: "disc" }}>{a}</li>)}
           </ul>
         </div>
@@ -673,7 +673,7 @@ export function DocxDocument({ job, editing = false }: { job: Job; editing?: boo
             );
           case "signoff":
             return (
-              <p key={i} className="text-[10.5px] italic mt-5 pt-4" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>{s.text}</p>
+              <p key={i} className="text-[12px] italic mt-5 pt-4" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>{s.text}</p>
             );
         }
       })}

@@ -96,7 +96,7 @@ export function ItemDetailSheet({
               <p className="text-[13px] font-bold leading-tight" style={{ color: "var(--text-1)" }}>
                 {item.name}
               </p>
-              <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                 {fnCite("get_item_overview · ")}live books · read-only
               </p>
             </div>
@@ -132,7 +132,7 @@ export function ItemDetailSheet({
 
             {/* Lifetime line — also from the overview fn. */}
             {ov && (
-              <p className="text-[10.5px] mb-4 flex flex-wrap gap-x-4 gap-y-1" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mb-4 flex flex-wrap gap-x-4 gap-y-1" style={{ color: "var(--text-3)" }}>
                 <span>Sold {qtyFmt(ov.total_sold_qty)} · {inr(ov.total_sold_amount)} (avg {inr(ov.avg_sale_rate)})</span>
                 <span>Purchased {qtyFmt(ov.total_purchased_qty)} · {inr(ov.total_purchased_amount)} (avg {inr(ov.avg_purchase_rate)})</span>
                 <span>Last sale {ov.last_sale_date ?? "—"}{ov.last_sale_rate ? ` @ ${inr(ov.last_sale_rate)}` : ""}</span>
@@ -146,7 +146,7 @@ export function ItemDetailSheet({
                 <button
                   key={t}
                   onClick={() => setTab(t)}
-                  className="text-[11px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
+                  className="text-[12px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
                   style={{
                     background: tab === t ? "var(--bg-surface)" : "transparent",
                     color: tab === t ? "var(--text-1)" : "var(--text-3)",
@@ -159,36 +159,36 @@ export function ItemDetailSheet({
             </div>
 
             {!detail && !error && (
-              <p className="flex items-center gap-2 text-[11px] py-6 justify-center" style={{ color: "var(--text-4)" }}>
+              <p className="flex items-center gap-2 text-[12px] py-6 justify-center" style={{ color: "var(--text-4)" }}>
                 <RefreshCw size={12} className="animate-spin" style={{ color: "var(--green)" }} />
                 Reading this item&apos;s books…
               </p>
             )}
             {error && (
-              <p className="text-[11px] py-4" style={{ color: "var(--red)" }}>
+              <p className="text-[12px] py-4" style={{ color: "var(--red)" }}>
                 Item fetch failed: {error}
               </p>
             )}
 
             {detail && tab === "Recent transactions" && (
               <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-                <p className="text-[10px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
+                <p className="text-[12px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
                   <CalendarDays size={11} /> {fnCite("get_item_transactions · ")}latest {detail.transactions.length} voucher lines
                 </p>
                 {detail.transactions.length === 0 ? (
-                  <p className="px-3 py-3 text-[11px]" style={{ color: "var(--text-4)" }}>No transactions on the books for this item.</p>
+                  <p className="px-3 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>No transactions on the books for this item.</p>
                 ) : (
                   detail.transactions.map((t) => (
                     <div key={`${t.voucher_id}-${t.invoice_date}-${t.amount}`} className="flex items-center justify-between gap-3 px-3 py-2" style={{ borderTop: "1px solid var(--border)" }}>
                       <div className="min-w-0">
-                        <p className="text-[11.5px] truncate" style={{ color: "var(--text-1)" }}>{t.party_name ?? "(no party)"}</p>
-                        <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px] truncate" style={{ color: "var(--text-1)" }}>{t.party_name ?? "(no party)"}</p>
+                        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                           {t.invoice_date ?? "?"} · {t.voucher_type ?? "voucher"} #{t.voucher_id}
                         </p>
                       </div>
                       <div className="text-right flex-shrink-0">
-                        <p className="text-[11.5px] font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>{inr(t.amount)}</p>
-                        <p className="text-[10px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px] font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>{inr(t.amount)}</p>
+                        <p className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
                           Qty {qtyFmt(t.qty)} @ {inr(t.rate)}
                         </p>
                       </div>
@@ -200,17 +200,17 @@ export function ItemDetailSheet({
 
             {detail && tab === "Top parties" && (
               <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-                <p className="text-[10px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
+                <p className="text-[12px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
                   <Users size={11} /> {fnCite("get_item_top_parties · ")}by lifetime value
                 </p>
                 {detail.parties.length === 0 ? (
-                  <p className="px-3 py-3 text-[11px]" style={{ color: "var(--text-4)" }}>No parties on the books for this item.</p>
+                  <p className="px-3 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>No parties on the books for this item.</p>
                 ) : (
                   detail.parties.map((p) => (
                     <div key={`${p.party_name}-${p.party_kind}`} className="flex items-center justify-between gap-3 px-3 py-2" style={{ borderTop: "1px solid var(--border)" }}>
                       <div className="min-w-0 flex items-center gap-2">
                         <span
-                          className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full flex-shrink-0"
+                          className="text-[12px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full flex-shrink-0"
                           style={{
                             background: p.party_kind === "customer" ? "color-mix(in srgb, var(--green) 12%, transparent)" : "color-mix(in srgb, var(--orange) 12%, transparent)",
                             color: p.party_kind === "customer" ? "var(--green)" : "var(--orange)",
@@ -219,13 +219,13 @@ export function ItemDetailSheet({
                           {p.party_kind ?? "party"}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-[11.5px] truncate" style={{ color: "var(--text-1)" }}>{p.party_name ?? "(no name)"}</p>
-                          <p className="text-[10px]" style={{ color: "var(--text-4)" }}>Last: {p.last_transaction_date ?? "—"}</p>
+                          <p className="text-[12px] truncate" style={{ color: "var(--text-1)" }}>{p.party_name ?? "(no name)"}</p>
+                          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>Last: {p.last_transaction_date ?? "—"}</p>
                         </div>
                       </div>
                       <div className="text-right flex-shrink-0">
-                        <p className="text-[11.5px] font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>{inr(p.total_amount)}</p>
-                        <p className="text-[10px] tabular-nums" style={{ color: "var(--text-4)" }}>Qty {qtyFmt(p.total_qty)}</p>
+                        <p className="text-[12px] font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>{inr(p.total_amount)}</p>
+                        <p className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>Qty {qtyFmt(p.total_qty)}</p>
                       </div>
                     </div>
                   ))
@@ -235,24 +235,24 @@ export function ItemDetailSheet({
 
             {detail && tab === "Monthly movement" && (
               <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-                <p className="text-[10px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
+                <p className="text-[12px] px-3 py-2 flex items-center gap-1.5" style={{ color: "var(--text-4)", background: "var(--bg-surface)" }}>
                   <TrendingUp size={11} /> {fnCite("get_item_monthly_movement · ")}months with activity
                 </p>
                 {detail.movement.length === 0 ? (
-                  <p className="px-3 py-3 text-[11px]" style={{ color: "var(--text-4)" }}>No stock movement on the books for this item.</p>
+                  <p className="px-3 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>No stock movement on the books for this item.</p>
                 ) : (
                   detail.movement.map((m) => (
                     <div key={m.month} className="flex items-center justify-between gap-3 px-3 py-2" style={{ borderTop: "1px solid var(--border)" }}>
-                      <p className="text-[11.5px] font-medium" style={{ color: "var(--text-1)" }}>{m.month}</p>
+                      <p className="text-[12px] font-medium" style={{ color: "var(--text-1)" }}>{m.month}</p>
                       <div className="flex gap-4 text-right tabular-nums">
-                        <span className="text-[11px]" style={{ color: "var(--green)" }} title={`In value ${inr(m.in_amount)}`}>
-                          +{qtyFmt(m.in_qty)} <span className="text-[9px]" style={{ color: "var(--text-4)" }}>in</span>
+                        <span className="text-[12px]" style={{ color: "var(--green)" }} title={`In value ${inr(m.in_amount)}`}>
+                          +{qtyFmt(m.in_qty)} <span className="text-[12px]" style={{ color: "var(--text-4)" }}>in</span>
                         </span>
-                        <span className="text-[11px]" style={{ color: "var(--red)" }} title={`Out value ${inr(m.out_amount)}`}>
-                          −{qtyFmt(m.out_qty)} <span className="text-[9px]" style={{ color: "var(--text-4)" }}>out</span>
+                        <span className="text-[12px]" style={{ color: "var(--red)" }} title={`Out value ${inr(m.out_amount)}`}>
+                          −{qtyFmt(m.out_qty)} <span className="text-[12px]" style={{ color: "var(--text-4)" }}>out</span>
                         </span>
-                        <span className="text-[11px] font-semibold w-16" style={{ color: m.net_qty >= 0 ? "var(--green)" : "var(--red)" }}>
-                          {m.net_qty >= 0 ? "+" : "−"}{qtyFmt(Math.abs(m.net_qty))} <span className="text-[9px] font-normal" style={{ color: "var(--text-4)" }}>net</span>
+                        <span className="text-[12px] font-semibold w-16" style={{ color: m.net_qty >= 0 ? "var(--green)" : "var(--red)" }}>
+                          {m.net_qty >= 0 ? "+" : "−"}{qtyFmt(Math.abs(m.net_qty))} <span className="text-[12px] font-normal" style={{ color: "var(--text-4)" }}>net</span>
                         </span>
                       </div>
                     </div>
@@ -282,14 +282,14 @@ function StatTile({
 }) {
   return (
     <div className="rounded-md p-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-      <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
+      <p className="flex items-center gap-1.5 text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
         {icon} {label}
       </p>
       <p className="text-[15px] font-semibold tabular-nums truncate" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }} title={value}>
         {value}
       </p>
       {sub && (
-        <p className="text-[9.5px] mt-0.5 truncate" style={{ color: subColor ?? "var(--text-4)" }} title={sub}>
+        <p className="text-[12px] mt-0.5 truncate" style={{ color: subColor ?? "var(--text-4)" }} title={sub}>
           {sub}
         </p>
       )}

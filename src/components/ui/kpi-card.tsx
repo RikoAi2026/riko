@@ -97,7 +97,7 @@ export function KpiCard({
                 />
               )}
               <p
-                className="text-[10px] uppercase tracking-wider font-medium"
+                className="text-[12px] uppercase tracking-wider font-medium"
                 style={{ color: "var(--text-4)" }}
               >
                 {title}

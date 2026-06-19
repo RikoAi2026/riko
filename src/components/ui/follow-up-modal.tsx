@@ -144,7 +144,7 @@ export function FollowUpModal({
                   </h3>
                   {context && (context.amount != null || context.oldestDays != null) && (
                     <p
-                      className="text-[10px] mt-0.5 tabular-nums"
+                      className="text-[12px] mt-0.5 tabular-nums"
                       style={{ color: "var(--text-4)" }}
                     >
                       {context.amount != null && <>Net due {formatINR(context.amount)}</>}
@@ -168,7 +168,7 @@ export function FollowUpModal({
                 {/* Next follow-up date */}
                 <div>
                   <label
-                    className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-semibold mb-1.5"
+                    className="flex items-center gap-1.5 text-[12px] uppercase tracking-wider font-semibold mb-1.5"
                     style={{ color: "var(--text-4)" }}
                   >
                     <Calendar size={11} />
@@ -200,7 +200,7 @@ export function FollowUpModal({
                         key={chip.label}
                         type="button"
                         onClick={() => setDate(chip.iso)}
-                        className="text-[10.5px] font-medium px-2 py-1 rounded-md cursor-pointer"
+                        className="text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer"
                         style={{
                           background:
                             date === chip.iso
@@ -222,7 +222,7 @@ export function FollowUpModal({
                 {/* Remark */}
                 <div>
                   <label
-                    className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-semibold mb-1.5"
+                    className="flex items-center gap-1.5 text-[12px] uppercase tracking-wider font-semibold mb-1.5"
                     style={{ color: "var(--text-4)" }}
                   >
                     <MessageSquare size={11} />
@@ -242,7 +242,7 @@ export function FollowUpModal({
                     }}
                   />
                   <p
-                    className="text-[9.5px] mt-1 text-right tabular-nums"
+                    className="text-[12px] mt-1 text-right tabular-nums"
                     style={{ color: "var(--text-4)" }}
                   >
                     {remark.length}/200
@@ -258,7 +258,7 @@ export function FollowUpModal({
                 <button
                   onClick={handleClear}
                   disabled={!date && !remark}
-                  className="text-[11px] font-medium flex items-center gap-1 px-2 py-1.5 rounded-md cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="text-[12px] font-medium flex items-center gap-1 px-2 py-1.5 rounded-md cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ color: "var(--text-4)" }}
                   title="Clear both fields"
                 >

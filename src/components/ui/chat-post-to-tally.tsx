@@ -443,11 +443,11 @@ export function ChatPostToTally() {
         <span className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
           Post to Tally
         </span>
-        <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
           · {BATCH.length} approved vouchers
         </span>
         <span
-          className="text-[9px] uppercase tracking-wider font-bold ml-auto px-1.5 py-0.5 rounded-full flex-shrink-0"
+          className="text-[12px] uppercase tracking-wider font-bold ml-auto px-1.5 py-0.5 rounded-full flex-shrink-0"
           style={{ color: "var(--text-4)", background: "var(--bg-hover)" }}
         >
           {state === "done" ? "Staged" : state === "staging" ? "Staging" : "Review"}
@@ -458,7 +458,7 @@ export function ChatPostToTally() {
         {/* ── REVIEW ──────────────────────────────────────────────── */}
         {state === "review" && (
           <>
-            <p className="text-[11.5px] leading-snug mb-3" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] leading-snug mb-3" style={{ color: "var(--text-2)" }}>
               These vouchers were drafted upstream (chat, New Entry forms, bill
               proposals, bank import) and approved. Each carries its own type — an
               accounting voucher (Dr/Cr), an inventory movement, or an order
@@ -474,12 +474,12 @@ export function ChatPostToTally() {
                     <div className="flex items-center gap-1.5 mb-1.5">
                       <Icon size={12} style={{ color: "var(--text-3)" }} />
                       <span
-                        className="text-[10px] font-bold uppercase tracking-wider"
+                        className="text-[12px] font-bold uppercase tracking-wider"
                         style={{ color: "var(--text-4)" }}
                       >
                         {ENTRY_TYPE_LABELS[g.type]}
                       </span>
-                      <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                      <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         · {g.items.length}
                       </span>
                     </div>
@@ -535,7 +535,7 @@ export function ChatPostToTally() {
                                 </span>
                               </span>
                               <span
-                                className="text-[10px] flex items-center gap-1.5 flex-wrap mt-0.5"
+                                className="text-[12px] flex items-center gap-1.5 flex-wrap mt-0.5"
                                 style={{ color: "var(--text-3)" }}
                               >
                                 <span>{v.voucherNo}</span>
@@ -582,7 +582,7 @@ export function ChatPostToTally() {
               style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
             >
               <ShieldCheck size={13} style={{ color: "var(--banking)", flexShrink: 0, marginTop: 1 }} />
-              <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] leading-snug" style={{ color: "var(--text-3)" }}>
                 Connector is read-only today, so this stages a labelled preview into
                 the Entries queue for your approver. The live write-back posts via the
                 Tally gateway once it&apos;s on — REMOTEID keeps a re-run from
@@ -593,7 +593,7 @@ export function ChatPostToTally() {
             <button
               onClick={stageBatch}
               disabled={selectedCount === 0}
-              className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-2 rounded-md cursor-pointer mt-3 w-full justify-center"
+              className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-md cursor-pointer mt-3 w-full justify-center"
               style={{
                 background: selectedCount === 0 ? "var(--bg-hover)" : "var(--green)",
                 color: selectedCount === 0 ? "var(--text-4)" : "#fff",
@@ -612,7 +612,7 @@ export function ChatPostToTally() {
             <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-1)" }}>
               Posting {selectedCount} voucher{selectedCount === 1 ? "" : "s"}…
             </p>
-            <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               Checking masters · stamping REMOTEID · pre-flight Dr = Cr / stock.
             </p>
           </div>
@@ -621,7 +621,7 @@ export function ChatPostToTally() {
         {/* ── DONE ────────────────────────────────────────────────── */}
         {state === "done" && (
           <div className="flex flex-col gap-2.5">
-            <p className="text-[11.5px] leading-snug" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] leading-snug" style={{ color: "var(--text-2)" }}>
               Staged {staged.length} voucher{staged.length === 1 ? "" : "s"}{" "}
               into the Entries queue. Today that&apos;s a labelled preview — the live write-back
               posts via the Tally gateway once the connector is on. Each carries its
@@ -643,12 +643,12 @@ export function ChatPostToTally() {
                     <Check size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
                     <Icon size={12} style={{ color: "var(--text-3)", flexShrink: 0 }} />
                     <span
-                      className="text-[11.5px] font-medium truncate flex-1"
+                      className="text-[12px] font-medium truncate flex-1"
                       style={{ color: "var(--text-1)" }}
                     >
                       {s.party}
                     </span>
-                    <span className="text-[10px]" style={{ color: "var(--text-3)" }}>
+                    <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
                       → {approverLabel(s.approver)}
                     </span>
                   </div>
@@ -658,7 +658,7 @@ export function ChatPostToTally() {
 
             <button
               onClick={() => navigate("entries")}
-              className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer self-start mt-0.5"
+              className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer self-start mt-0.5"
               style={{ background: "var(--green)", color: "#fff" }}
             >
               Open in Entries <ExternalLink size={12} />

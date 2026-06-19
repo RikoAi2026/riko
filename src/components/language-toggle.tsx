@@ -7,7 +7,7 @@ export function LanguageToggle() {
 
   return (
     <div
-      className="flex items-center rounded-lg overflow-hidden text-[10px] font-bold cursor-pointer"
+      className="flex items-center rounded-lg overflow-hidden text-[12px] font-bold cursor-pointer"
       style={{
         background: "var(--bg-surface)",
         border: "1px solid var(--border)",

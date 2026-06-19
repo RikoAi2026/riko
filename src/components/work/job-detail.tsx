@@ -95,7 +95,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                 · {job.client_name}
               </span>
             </h2>
-            <p className="text-[10.5px] mt-0.5 flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5 flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
               <span
                 className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider"
                 style={{ color: STATUS_COLORS[job.status] }}
@@ -122,7 +122,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                     `Run ${job.procedure_slug.replace(/-/g, " ")} for June 2026`,
                   )
                 }
-                className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
+                className="hidden md:flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{
                   background: "color-mix(in srgb, var(--green) 12%, transparent)",
                   color: "var(--green)",
@@ -138,7 +138,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                   fireEvent("riko:navigate", "knowledge");
                   fireEvent("riko:toast", `Opening the ${job.procedure_name} skill to edit`);
                 }}
-                className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
+                className="hidden md:flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{
                   background: "var(--bg-surface)",
                   color: "var(--text-2)",
@@ -154,7 +154,7 @@ export function JobDetail({ job, onBack, onOpenDeliverable }: JobDetailProps) {
                   fireEvent("riko:navigate", "knowledge");
                   fireEvent("riko:toast", `Drafting a new skill from this ${job.procedure_name} job`);
                 }}
-                className="hidden md:flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded-md cursor-pointer"
+                className="hidden md:flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{
                   background: "var(--bg-surface)",
                   color: "var(--text-2)",
@@ -291,7 +291,7 @@ function WorkingView({ job }: { job: Job }) {
         ))}
       </ul>
       <p
-        className="text-[10.5px] mt-6 max-w-sm text-center"
+        className="text-[12px] mt-6 max-w-sm text-center"
         style={{ color: "var(--text-4)" }}
       >
         {t.workingNote}
@@ -368,7 +368,7 @@ function ActivityTimeline({ job }: { job: Job }) {
         <p className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
           Activity
         </p>
-        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           · every step traces to its source
         </span>
       </div>
@@ -393,14 +393,14 @@ function ActivityTimeline({ job }: { job: Job }) {
               </span>
               <div className="flex-1 min-w-0">
                 <p
-                  className="text-[11.5px] leading-snug"
+                  className="text-[12px] leading-snug"
                   style={{ color: "var(--text-2)" }}
                 >
                   {r.verb}
                 </p>
                 {r.file && (
                   <span
-                    className="inline-flex items-center gap-1 mt-1 text-[10px] px-1.5 py-0.5 rounded"
+                    className="inline-flex items-center gap-1 mt-1 text-[12px] px-1.5 py-0.5 rounded"
                     style={{
                       background: "var(--bg-primary)",
                       border: "1px solid var(--border)",
@@ -413,7 +413,7 @@ function ActivityTimeline({ job }: { job: Job }) {
                 )}
               </div>
               <span
-                className="text-[10px] tabular-nums flex-shrink-0 mt-0.5"
+                className="text-[12px] tabular-nums flex-shrink-0 mt-0.5"
                 style={{
                   color: "var(--text-4)",
                   fontFamily: "'Space Grotesk', sans-serif",
@@ -454,7 +454,7 @@ function NarrativeBody({
           }}
         >
           <p
-            className="text-[10.5px] uppercase tracking-wider font-bold mb-1"
+            className="text-[12px] uppercase tracking-wider font-bold mb-1"
             style={{ color: "var(--orange)" }}
           >
             Needs your call
@@ -464,13 +464,13 @@ function NarrativeBody({
           </p>
           <div className="flex items-center gap-2 mt-3">
             <button
-              className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+              className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
               style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}
             >
               Answer
             </button>
             <button
-              className="text-[11px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
+              className="text-[12px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
               style={{ background: "transparent", color: "var(--text-3)" }}
             >
               Open in chat
@@ -483,7 +483,7 @@ function NarrativeBody({
       {job.summary_paragraph && (
         <section>
           <p
-            className="text-[11px] uppercase tracking-wider font-bold mb-2"
+            className="text-[12px] uppercase tracking-wider font-bold mb-2"
             style={{ color: "var(--text-4)" }}
           >
             Summary
@@ -508,7 +508,7 @@ function NarrativeBody({
           }}
         >
           <p
-            className="text-[11px] uppercase tracking-wider font-bold mb-2 flex items-center gap-1.5"
+            className="text-[12px] uppercase tracking-wider font-bold mb-2 flex items-center gap-1.5"
             style={{ color: "var(--blue)" }}
           >
             <Sparkles size={11} />
@@ -518,7 +518,7 @@ function NarrativeBody({
             {job.assumptions.map((a, i) => (
               <li
                 key={i}
-                className="text-[11.5px] leading-relaxed flex items-start gap-2"
+                className="text-[12px] leading-relaxed flex items-start gap-2"
                 style={{ color: "var(--text-2)" }}
               >
                 <span style={{ color: "var(--blue)" }}>•</span>
@@ -534,7 +534,7 @@ function NarrativeBody({
       {job.key_results && job.key_results.length > 0 && (
         <section>
           <p
-            className="text-[11px] uppercase tracking-wider font-bold mb-2"
+            className="text-[12px] uppercase tracking-wider font-bold mb-2"
             style={{ color: "var(--text-4)" }}
           >
             Highlights
@@ -546,7 +546,7 @@ function NarrativeBody({
                 className="flex items-center justify-between gap-2 py-1.5 px-3 rounded-md"
                 style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
               >
-                <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
                   {kr.label}
                 </span>
                 <span
@@ -565,7 +565,7 @@ function NarrativeBody({
       {job.findings_paragraphs && job.findings_paragraphs.length > 0 && (
         <section>
           <p
-            className="text-[11px] uppercase tracking-wider font-bold mb-2"
+            className="text-[12px] uppercase tracking-wider font-bold mb-2"
             style={{ color: "var(--text-4)" }}
           >
             Notable findings
@@ -584,7 +584,7 @@ function NarrativeBody({
       {job.deliverables.length > 0 && (
         <section>
           <p
-            className="text-[11px] uppercase tracking-wider font-bold mb-2"
+            className="text-[12px] uppercase tracking-wider font-bold mb-2"
             style={{ color: "var(--text-4)" }}
           >
             Deliverables
@@ -615,7 +615,7 @@ function NarrativeBody({
                       >
                         {d.filename}
                       </p>
-                      <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         {d.label} · {d.size_kb} KB
                       </p>
                     </div>
@@ -649,7 +649,7 @@ function NarrativeBody({
             >
               <Copy size={12} />
             </button>
-            <p className="text-[10px] ml-2" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] ml-2" style={{ color: "var(--text-4)" }}>
               Verify the numbers before you act on them.
             </p>
           </div>
@@ -659,7 +659,7 @@ function NarrativeBody({
               the next task picks up where this left off. */}
           <div className="mt-4 flex flex-col gap-1.5">
             <p
-              className="text-[10px] uppercase tracking-wider font-semibold"
+              className="text-[12px] uppercase tracking-wider font-semibold"
               style={{ color: "var(--text-4)" }}
             >
               Continue in chat
@@ -669,7 +669,7 @@ function NarrativeBody({
                 <button
                   key={f.label}
                   onClick={() => fireEvent("riko:ask-riko", f.query)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-90"
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-90"
                   style={{
                     background: "color-mix(in srgb, var(--green) 12%, transparent)",
                     color: "var(--green)",
@@ -686,7 +686,7 @@ function NarrativeBody({
                     `Ask a follow-up about the ${job.procedure_name} run for ${job.client_name}`,
                   )
                 }
-                className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                className="inline-flex items-center gap-1 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
                 style={{
                   background: "var(--bg-surface)",
                   color: "var(--text-2)",
@@ -708,7 +708,7 @@ function NarrativeBody({
         <div className="flex items-center gap-2 min-w-0">
           <Sparkles size={14} style={{ color: "var(--text-2)", flexShrink: 0 }} />
           <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
               Skill
             </p>
             <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
@@ -718,7 +718,7 @@ function NarrativeBody({
         </div>
         <button
           onClick={() => fireEvent("riko:navigate", "knowledge")}
-          className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex-shrink-0"
+          className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex-shrink-0"
           style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-primary)" }}
           title="See and edit how Riko runs this"
         >

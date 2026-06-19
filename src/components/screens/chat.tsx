@@ -615,7 +615,7 @@ function Chips({
         <button
           key={t}
           onClick={() => onPick(t)}
-          className="text-[11px] px-3 py-2 min-h-[36px] md:min-h-0 md:py-1 rounded-full cursor-pointer transition-colors hover:opacity-80"
+          className="text-[12px] px-3 py-2 min-h-[36px] md:min-h-0 md:py-1 rounded-full cursor-pointer transition-colors hover:opacity-80"
           style={{
             background: "var(--bg-surface)",
             border: "1px solid var(--border)",
@@ -659,7 +659,7 @@ function UserBubble({
             }}
           >
             <FileText size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
-            <p className="text-[11px] font-semibold truncate" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-2)" }}>
               {attachment.fileName}
             </p>
           </div>
@@ -702,7 +702,7 @@ function ThinkingLive({ startedAt }: { startedAt: number }) {
   return (
     <RikoMsg>
       <div
-        className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[11px] font-medium"
+        className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[12px] font-medium"
         style={{
           background: "var(--bg-surface)",
           border: "1px solid var(--border)",
@@ -744,7 +744,7 @@ function ThinkingChip({
       <button
         type="button"
         onClick={() => reasoning && setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors hover:opacity-80"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors hover:opacity-80"
         style={{
           background: "color-mix(in srgb, var(--green) 8%, transparent)",
           border: "1px solid color-mix(in srgb, var(--green) 22%, transparent)",
@@ -775,7 +775,7 @@ function ThinkingChip({
             className="overflow-hidden"
           >
             <div
-              className="mt-1.5 px-3 py-2 rounded-md text-[11px] leading-relaxed"
+              className="mt-1.5 px-3 py-2 rounded-md text-[12px] leading-relaxed"
               style={{
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border)",
@@ -796,7 +796,7 @@ function ThinkingChip({
 function GeneratedBadge({ label }: { label: string }) {
   return (
     <span
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-medium"
       style={{
         background: "color-mix(in srgb, var(--purple) 10%, transparent)",
         border: "1px solid color-mix(in srgb, var(--purple) 25%, transparent)",
@@ -932,7 +932,7 @@ function ExchangeReceivables({ onFollowup }: { onFollowup: (q: string) => void }
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Top Receivables
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               Total outstanding: ₹{(total / 1e7).toFixed(2)}Cr · DSO {K.dso.toFixed(0)} days
             </p>
           </div>
@@ -958,7 +958,7 @@ function ExchangeReceivables({ onFollowup }: { onFollowup: (q: string) => void }
                 >
                   {r.name}
                 </p>
-                <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   {r.days} days overdue · {r.bills} bills
                 </p>
               </div>
@@ -969,7 +969,7 @@ function ExchangeReceivables({ onFollowup }: { onFollowup: (q: string) => void }
                 ₹{(r.amount / 1e5).toFixed(1)}L
               </span>
               <button
-                className="text-[10px] font-semibold px-2 py-1 rounded-md flex-shrink-0 cursor-pointer"
+                className="text-[12px] font-semibold px-2 py-1 rounded-md flex-shrink-0 cursor-pointer"
                 style={{
                   background: "var(--bg-hover)",
                   color: "var(--green)",
@@ -1031,7 +1031,7 @@ function ExchangePayables({ onFollowup }: { onFollowup: (q: string) => void }) {
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Vendors you owe
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               ₹{(total / 1e7).toFixed(2)}Cr payable · ₹{(msmeTotal / 1e5).toFixed(1)}L MSME
             </p>
           </div>
@@ -1061,7 +1061,7 @@ function ExchangePayables({ onFollowup }: { onFollowup: (q: string) => void }) {
                   </p>
                   {p.msme && (
                     <span
-                      className="text-[9px] font-bold px-1 py-0.5 rounded"
+                      className="text-[12px] font-bold px-1 py-0.5 rounded"
                       style={{
                         background: "color-mix(in srgb, var(--orange) 15%, transparent)",
                         color: "var(--orange)",
@@ -1071,7 +1071,7 @@ function ExchangePayables({ onFollowup }: { onFollowup: (q: string) => void }) {
                     </span>
                   )}
                 </div>
-                <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   {p.days}d aged · {p.category}
                 </p>
               </div>
@@ -1133,7 +1133,7 @@ function ExchangeMIS({ onFollowup }: { onFollowup: (q: string) => void }) {
               style={{ background: "var(--bg-hover)", border: "1px solid var(--border)" }}
             >
               <span className="text-lg">{p.icon}</span>
-              <span className="text-[10px] font-medium" style={{ color: "var(--text-3)" }}>
+              <span className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>
                 {p.label}
               </span>
             </div>
@@ -1169,7 +1169,7 @@ function ExchangeRevenueTrend({ onFollowup }: { onFollowup: (q: string) => void 
               {new Date().getFullYear() - 1}-{String(new Date().getFullYear()).slice(-2)}{" "}
               revenue
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               Total: ₹{(R.rev / 1e7).toFixed(2)}Cr · YoY {K.yoy.toFixed(0)}%
             </p>
           </div>
@@ -1230,7 +1230,7 @@ function ExchangeCashFlow({ onFollowup }: { onFollowup: (q: string) => void }) {
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Next 6 weeks cash forecast
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               Based on confirmed invoices + recurring expenses
             </p>
           </div>
@@ -1253,7 +1253,7 @@ function ExchangeCashFlow({ onFollowup }: { onFollowup: (q: string) => void }) {
           {CASH_FORECAST_SCENARIOS.map((s) => (
             <div
               key={s.label}
-              className="flex items-center justify-between text-[11px] gap-2"
+              className="flex items-center justify-between text-[12px] gap-2"
             >
               <span style={{ color: "var(--text-3)" }}>{s.label}</span>
               <div className="flex items-center gap-2">
@@ -1264,7 +1264,7 @@ function ExchangeCashFlow({ onFollowup }: { onFollowup: (q: string) => void }) {
                   {s.runwayDays}d runway
                 </span>
                 <span
-                  className="text-[9px] px-1.5 py-0.5 rounded tabular-nums"
+                  className="text-[12px] px-1.5 py-0.5 rounded tabular-nums"
                   style={{
                     background: `color-mix(in srgb, ${s.color} 10%, transparent)`,
                     color: s.color,
@@ -1342,7 +1342,7 @@ function ExchangeRunway({ onFollowup }: { onFollowup: (q: string) => void }) {
         className="hidden md:block rounded-md p-4 mb-2"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
-        <p className="text-[11px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
           Cash runway
         </p>
         <p
@@ -1388,7 +1388,7 @@ function ExchangeExpenses({ onFollowup }: { onFollowup: (q: string) => void }) {
         <p className="text-sm font-bold mb-1" style={{ color: "var(--text-1)" }}>
           Where your money goes
         </p>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           Total spend this FY: ₹{(totalExp / 1e7).toFixed(2)}Cr
         </p>
       </div>
@@ -1451,7 +1451,7 @@ function ExchangeWaterfall({ onFollowup }: { onFollowup: (q: string) => void }) 
         <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
           P&amp;L waterfall
         </p>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           Revenue → EBITDA: how each cost eats into profit
         </p>
       </div>
@@ -1488,7 +1488,7 @@ function ExchangeGstRecon({ onFollowup }: { onFollowup: (q: string) => void }) {
         <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
           Reconciling Tally purchases with GSTR-2B
         </p>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {RECONCILIATION.totalTallyInvoices} Tally invoices · {RECONCILIATION.totalPortalInvoices}{" "}
           on portal · Last run {RECONCILIATION.lastRunAt}
         </p>
@@ -1541,12 +1541,12 @@ function ExchangeGstHealth({ onFollowup }: { onFollowup: (q: string) => void }) 
             >
               {rating}
             </span>
-            <span className="text-[8px] uppercase tracking-wider mt-1" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px] uppercase tracking-wider mt-1" style={{ color: "var(--text-4)" }}>
               rating
             </span>
           </div>
           <div className="flex-1 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-[12px]">
               <span style={{ color: "var(--text-3)" }}>Filing streak</span>
               <span
                 className="font-bold tabular-nums"
@@ -1555,7 +1555,7 @@ function ExchangeGstHealth({ onFollowup }: { onFollowup: (q: string) => void }) 
                 {GST_HEALTH.filingStreak} months
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-[12px]">
               <span style={{ color: "var(--text-3)" }}>Avg days early</span>
               <span
                 className="font-bold tabular-nums"
@@ -1564,7 +1564,7 @@ function ExchangeGstHealth({ onFollowup }: { onFollowup: (q: string) => void }) 
                 {GST_HEALTH.avgDaysBeforeDue} days
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-[12px]">
               <span style={{ color: "var(--text-3)" }}>ITC match rate</span>
               <span
                 className="font-bold tabular-nums"
@@ -1573,7 +1573,7 @@ function ExchangeGstHealth({ onFollowup }: { onFollowup: (q: string) => void }) 
                 {GST_HEALTH.itcMatchRate}%
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-[12px]">
               <span style={{ color: "var(--text-3)" }}>Excess ITC unclaimed</span>
               <span
                 className="font-bold tabular-nums"
@@ -1594,7 +1594,7 @@ function ExchangeGstHealth({ onFollowup }: { onFollowup: (q: string) => void }) 
         className="hidden md:block rounded-md p-4 mb-2"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
-        <p className="text-[11px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
           Compliance rating · from INFINI
         </p>
         <p
@@ -1641,7 +1641,7 @@ function ExchangeTopCustomers({ onFollowup }: { onFollowup: (q: string) => void 
         <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
           Top customers by revenue
         </p>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           Top 10 = ₹{(total / 1e7).toFixed(2)}Cr of ₹{(R.rev / 1e7).toFixed(2)}Cr total revenue
         </p>
       </div>
@@ -1707,7 +1707,7 @@ function ExchangeHealthScore({ onFollowup }: { onFollowup: (q: string) => void }
           <div className="flex-1 space-y-2">
             {HEALTH_SCORES.map((h) => (
               <div key={h.label}>
-                <div className="flex justify-between text-[11px] mb-0.5">
+                <div className="flex justify-between text-[12px] mb-0.5">
                   <span style={{ color: "var(--text-2)" }}>{h.label}</span>
                   <span
                     className="tabular-nums font-bold"
@@ -1739,7 +1739,7 @@ function ExchangeHealthScore({ onFollowup }: { onFollowup: (q: string) => void }
         className="hidden md:block rounded-md p-4 mb-2"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
-        <p className="text-[11px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
           Business health
         </p>
         <p
@@ -1791,7 +1791,7 @@ function ExchangeDeadStock({ onFollowup }: { onFollowup: (q: string) => void }) 
             {DEAD_STOCK_SUMMARY.pctOfInventory.toFixed(1)}% of inventory
           </Pill>
         </div>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {DEAD_STOCK_SUMMARY.totalSkus} SKUs · ₹
           {(DEAD_STOCK_SUMMARY.totalValue / 1e5).toFixed(1)}L locked · avg age{" "}
           {DEAD_STOCK_SUMMARY.avgAge} months
@@ -1858,7 +1858,7 @@ function ExchangeReturns({ onFollowup }: { onFollowup: (q: string) => void }) {
           </p>
           <Pill color="var(--red)">{RETURNS_SUMMARY.returnRate.toFixed(1)}% of gross</Pill>
         </div>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           ₹{(RETURNS_SUMMARY.totalReturns / 1e7).toFixed(2)}Cr returned ·{" "}
           {RETURNS_SUMMARY.returnCount} orders · trending{" "}
           {RETURNS_SUMMARY.trendDirection} {RETURNS_SUMMARY.trendPct}%
@@ -1922,7 +1922,7 @@ function ExchangeCohortRetention({ onFollowup }: { onFollowup: (q: string) => vo
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Customer retention cohorts
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {COHORT_RETENTION.length} quarterly cohorts · avg Q2 retention{" "}
               {avgQ2Retention.toFixed(0)}%
             </p>
@@ -1962,7 +1962,7 @@ function ExchangeMoneyFlow({ onFollowup }: { onFollowup: (q: string) => void }) 
         <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
           Where your money flows
         </p>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           Revenue → expense buckets · particle density tracks rupee volume · Marketing &amp; CAC glow brightest
         </p>
       </div>
@@ -1981,7 +1981,7 @@ function ExchangeMoneyFlow({ onFollowup }: { onFollowup: (q: string) => void }) 
 
       {/* Read-out strip — every ₹100 of revenue */}
       <div
-        className="rounded-md p-3 mb-2 text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1"
+        className="rounded-md p-3 mb-2 text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1"
         style={{
           background: "color-mix(in srgb, var(--bg-surface) 60%, transparent)",
           border: "1px solid var(--border)",
@@ -2054,7 +2054,7 @@ function ExchangeCustomerLtv({ onFollowup }: { onFollowup: (q: string) => void }
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Customer LTV vs recency
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               Each dot = one customer · size = order count · color = channel
             </p>
           </div>
@@ -2097,7 +2097,7 @@ function ExchangeCyclicTransactions({ onFollowup }: { onFollowup: (q: string) =>
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Cyclic transactions (round-trip flag)
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {CYCLIC_TRANSACTIONS.length} parties appear as BOTH customer and supplier · {highSev} high severity
             </p>
           </div>
@@ -2139,7 +2139,7 @@ function ExchangeRelatedParty({ onFollowup }: { onFollowup: (q: string) => void 
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Related-party transactions
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               Sales ₹{(salesTotal / 1e5).toFixed(1)}L · Purchases ₹{(purchTotal / 1e5).toFixed(1)}L · {RELATED_PARTY_SALES.length + RELATED_PARTY_PURCHASES.length} parties flagged
             </p>
           </div>
@@ -2178,7 +2178,7 @@ function ExchangeRecurringRevenue({ onFollowup }: { onFollowup: (q: string) => v
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Recurring revenue quality
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               ₹{(r.recurringRevenue / 1e7).toFixed(2)}Cr of ₹{(r.totalRevenue / 1e7).toFixed(2)}Cr total · {r.recurringPartyCount} of {r.totalCustomerCount} customers repeat
             </p>
           </div>
@@ -2222,7 +2222,7 @@ function ExchangeHsnWise({ onFollowup }: { onFollowup: (q: string) => void }) {
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Sales by HSN code
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {HSN_WISE_SALES.length} HSN codes · ₹{(totalTaxable / 1e7).toFixed(2)}Cr taxable · GSTR-1 Table 12 summary
             </p>
           </div>
@@ -2264,7 +2264,7 @@ function ExchangeStateWise({ onFollowup }: { onFollowup: (q: string) => void }) 
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Sales by state
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {STATE_WISE_SALES.length} states with material volume · ₹{(total / 1e7).toFixed(2)}Cr taxable
             </p>
           </div>
@@ -2304,7 +2304,7 @@ function ExchangeFilingDelay({ onFollowup }: { onFollowup: (q: string) => void }
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               Filing delay calendar (24 months)
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {FILING_STATS.onTimeMonths} of {FILING_STATS.totalMonthsTracked} filings on time · best streak {FILING_STATS.maxStreakMonths} months
             </p>
           </div>
@@ -2360,7 +2360,7 @@ function ExchangeCreateEntry({ onFollowup }: { onFollowup: (q: string) => void }
       >
         <div className="flex items-center gap-2 mb-2 flex-wrap">
           <span
-            className="text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded"
             style={{
               background: "var(--bg-hover)",
               color: "var(--green)",
@@ -2372,7 +2372,7 @@ function ExchangeCreateEntry({ onFollowup }: { onFollowup: (q: string) => void }
             {typeLabel}
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
             Not yet in Tally
           </span>
         </div>
@@ -2382,11 +2382,11 @@ function ExchangeCreateEntry({ onFollowup }: { onFollowup: (q: string) => void }
               {drafted.partyName}
             </p>
             {drafted.partyGstin && (
-              <p className="text-[10px] font-mono" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] font-mono" style={{ color: "var(--text-4)" }}>
                 {drafted.partyGstin}
               </p>
             )}
-            <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
               {drafted.particulars}
             </p>
           </div>
@@ -2407,23 +2407,23 @@ function ExchangeCreateEntry({ onFollowup }: { onFollowup: (q: string) => void }
         >
           <div>
             <p
-              className="text-[9px] uppercase tracking-wider font-medium"
+              className="text-[12px] uppercase tracking-wider font-medium"
               style={{ color: "var(--text-4)" }}
             >
               Ledger cascade
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-2)" }}>
               {drafted.ledgerImpact.length} accounts · GST register · inventory
             </p>
           </div>
           <div>
             <p
-              className="text-[9px] uppercase tracking-wider font-medium"
+              className="text-[12px] uppercase tracking-wider font-medium"
               style={{ color: "var(--text-4)" }}
             >
               Routes to
             </p>
-            <p className="text-[11px] mt-0.5 font-semibold" style={{ color: "var(--text-1)" }}>
+            <p className="text-[12px] mt-0.5 font-semibold" style={{ color: "var(--text-1)" }}>
               {approverLabelFor(drafted.requiredApprover)}
             </p>
           </div>
@@ -2468,7 +2468,7 @@ function ExchangeCreateEntry({ onFollowup }: { onFollowup: (q: string) => void }
 function UploadDraftedPill({ label }: { label: string }) {
   return (
     <span
-      className="text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded"
+      className="text-[12px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded"
       style={{
         background: "var(--bg-hover)",
         color: "var(--green)",
@@ -2505,21 +2505,21 @@ function BatchPreviewRow({
       <Icon size={12} style={{ color, flexShrink: 0, marginTop: 2 }} />
       <div className="flex-1 min-w-0">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="text-[11px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+          <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
             {partyName}
           </p>
           <p
-            className="text-[11px] tabular-nums"
+            className="text-[12px] tabular-nums"
             style={{ color: amount < 0 ? "var(--red)" : "var(--text-2)", fontFamily: "'Space Grotesk', sans-serif" }}
           >
             {amount === 0 ? "—" : `₹${Math.abs(amount).toLocaleString("en-IN")}`}
           </p>
         </div>
-        <p className="text-[10px] truncate" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>
           {particulars}
         </p>
         {note && (
-          <p className="text-[10px] mt-0.5" style={{ color }}>
+          <p className="text-[12px] mt-0.5" style={{ color }}>
             {note}
           </p>
         )}
@@ -2546,7 +2546,7 @@ function ExchangeUploadBill({ onFollowup }: { onFollowup: (q: string) => void })
             Purchase voucher
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
             OCR {Math.round(b.confidence * 100)}% avg
           </span>
         </div>
@@ -2555,10 +2555,10 @@ function ExchangeUploadBill({ onFollowup }: { onFollowup: (q: string) => void })
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               {b.vendorName}
             </p>
-            <p className="text-[10px] font-mono" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] font-mono" style={{ color: "var(--text-4)" }}>
               {b.gstin} · {b.invoiceNumber} · {b.invoiceDate}
             </p>
-            <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
               Freight & logistics · CGST 9% + SGST 9% (intra-state)
             </p>
           </div>
@@ -2574,18 +2574,18 @@ function ExchangeUploadBill({ onFollowup }: { onFollowup: (q: string) => void })
           style={{ borderTop: "1px solid color-mix(in srgb, var(--green) 18%, transparent)" }}
         >
           <div>
-            <p className="text-[9px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
               Ledger cascade
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-2)" }}>
               {b.ledgerImpact.length} accounts · GST register
             </p>
           </div>
           <div>
-            <p className="text-[9px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
               Routes to
             </p>
-            <p className="text-[11px] mt-0.5 font-semibold" style={{ color: "var(--text-1)" }}>
+            <p className="text-[12px] mt-0.5 font-semibold" style={{ color: "var(--text-1)" }}>
               Accounts team
             </p>
           </div>
@@ -2630,7 +2630,7 @@ function ExchangeUploadInvoice({ onFollowup }: { onFollowup: (q: string) => void
             Sales voucher
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
             OCR {Math.round(inv.confidence * 100)}% avg
           </span>
         </div>
@@ -2639,10 +2639,10 @@ function ExchangeUploadInvoice({ onFollowup }: { onFollowup: (q: string) => void
             <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
               {inv.buyerName}
             </p>
-            <p className="text-[10px] font-mono" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] font-mono" style={{ color: "var(--text-4)" }}>
               {inv.gstin} · {inv.invoiceNumber} · {inv.invoiceDate}
             </p>
-            <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
               Marketplace sale · IGST 18% (inter-state · buyer in 27 MH)
             </p>
           </div>
@@ -2658,18 +2658,18 @@ function ExchangeUploadInvoice({ onFollowup }: { onFollowup: (q: string) => void
           style={{ borderTop: "1px solid color-mix(in srgb, var(--green) 18%, transparent)" }}
         >
           <div>
-            <p className="text-[9px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
               Ledger cascade
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-2)" }}>
               {inv.ledgerImpact.length} accounts · GST register
             </p>
           </div>
           <div>
-            <p className="text-[9px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
               Routes to
             </p>
-            <p className="text-[11px] mt-0.5 font-semibold" style={{ color: "var(--text-1)" }}>
+            <p className="text-[12px] mt-0.5 font-semibold" style={{ color: "var(--text-1)" }}>
               Accounts Head
             </p>
           </div>
@@ -2712,7 +2712,7 @@ function ExchangeUploadBankRecon({ onFollowup }: { onFollowup: (q: string) => vo
             {s.accountNumber}
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
             {s.period}
           </span>
         </div>
@@ -2723,13 +2723,13 @@ function ExchangeUploadBankRecon({ onFollowup }: { onFollowup: (q: string) => vo
             className="rounded-lg p-2.5"
             style={{ background: "color-mix(in srgb, var(--green) 12%, transparent)" }}
           >
-            <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--green)" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--green)" }}>
               Auto-matched
             </p>
             <p className="text-lg font-bold tabular-nums" style={{ color: "var(--green)" }}>
               {s.matched}
             </p>
-            <p className="text-[10px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               of {s.totalLines} lines
             </p>
           </div>
@@ -2737,18 +2737,18 @@ function ExchangeUploadBankRecon({ onFollowup }: { onFollowup: (q: string) => vo
             className="rounded-lg p-2.5"
             style={{ background: "color-mix(in srgb, var(--yellow) 12%, transparent)" }}
           >
-            <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--yellow)" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--yellow)" }}>
               Unmatched
             </p>
             <p className="text-lg font-bold tabular-nums" style={{ color: "var(--yellow)" }}>
               {s.unmatched}
             </p>
-            <p className="text-[10px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               need review
             </p>
           </div>
           <div className="rounded-lg p-2.5" style={{ background: "var(--bg-primary)" }}>
-            <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
               Net flow
             </p>
             <p
@@ -2761,7 +2761,7 @@ function ExchangeUploadBankRecon({ onFollowup }: { onFollowup: (q: string) => vo
               {s.netFlow >= 0 ? "+" : ""}
               ₹{(s.netFlow / 1e5).toFixed(1)}L
             </p>
-            <p className="text-[10px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               for the period
             </p>
           </div>
@@ -2769,7 +2769,7 @@ function ExchangeUploadBankRecon({ onFollowup }: { onFollowup: (q: string) => vo
 
         {/* Mini preview — first 4 unmatched lines */}
         <p
-          className="text-[9px] uppercase tracking-wider font-medium mb-2"
+          className="text-[12px] uppercase tracking-wider font-medium mb-2"
           style={{ color: "var(--text-4)" }}
         >
           Needs review
@@ -2785,15 +2785,15 @@ function ExchangeUploadBankRecon({ onFollowup }: { onFollowup: (q: string) => vo
                 style={{ background: "var(--bg-primary)" }}
               >
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                  <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
                     {l.description}
                   </p>
-                  <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     {l.date} · {l.type}
                   </p>
                 </div>
                 <p
-                  className="text-[11px] tabular-nums"
+                  className="text-[12px] tabular-nums"
                   style={{
                     color: l.type === "credit" ? "var(--green)" : "var(--red)",
                     fontFamily: "'Space Grotesk', sans-serif",
@@ -2871,7 +2871,7 @@ function ExchangeUploadBatch({
             {meta.label}
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
             → {typeLabel}
           </span>
         </div>
@@ -2881,7 +2881,7 @@ function ExchangeUploadBatch({
             <p className="text-sm font-bold truncate" style={{ color: "var(--text-1)" }}>
               {sample.fileName}
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               {sample.totalRows} rows · {sample.columns.length} columns detected
             </p>
           </div>
@@ -2905,7 +2905,7 @@ function ExchangeUploadBatch({
             className="rounded-lg p-2"
             style={{ background: "color-mix(in srgb, var(--green) 12%, transparent)" }}
           >
-            <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--green)" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--green)" }}>
               Auto-drafted
             </p>
             <p className="text-base font-bold tabular-nums" style={{ color: "var(--green)" }}>
@@ -2916,7 +2916,7 @@ function ExchangeUploadBatch({
             className="rounded-lg p-2"
             style={{ background: "color-mix(in srgb, var(--yellow) 12%, transparent)" }}
           >
-            <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--yellow)" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--yellow)" }}>
               Needs review
             </p>
             <p className="text-base font-bold tabular-nums" style={{ color: "var(--yellow)" }}>
@@ -2927,7 +2927,7 @@ function ExchangeUploadBatch({
             className="rounded-lg p-2"
             style={{ background: "color-mix(in srgb, var(--red) 12%, transparent)" }}
           >
-            <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--red)" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--red)" }}>
               Skipped
             </p>
             <p className="text-base font-bold tabular-nums" style={{ color: "var(--red)" }}>
@@ -2938,7 +2938,7 @@ function ExchangeUploadBatch({
 
         {/* Row previews — first 4 to stay compact */}
         <p
-          className="text-[9px] uppercase tracking-wider font-medium mb-1.5"
+          className="text-[12px] uppercase tracking-wider font-medium mb-1.5"
           style={{ color: "var(--text-4)" }}
         >
           First rows
@@ -3010,18 +3010,18 @@ function ExchangeUnknown({ onFollowup }: { onFollowup: (q: string) => void }) {
           }}
         >
           <span
-            className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold"
+            className="inline-flex items-center justify-center w-5 h-5 rounded-full text-[12px] font-bold"
             style={{ background: "var(--green)", color: "white" }}
           >
             ▶
           </span>
           <span
-            className="text-[11.5px] font-semibold flex-1 text-left"
+            className="text-[12px] font-semibold flex-1 text-left"
             style={{ color: "var(--text-1)" }}
           >
             Run Monthly MIS for May
           </span>
-          <span className="text-[9.5px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
+          <span className="text-[12px] uppercase tracking-wider font-bold" style={{ color: "var(--green)" }}>
             Skill
           </span>
         </button>
@@ -3043,7 +3043,7 @@ function ExchangeUnknown({ onFollowup }: { onFollowup: (q: string) => void }) {
               }}
             >
               <span className="text-sm">{s.icon}</span>
-              <span className="text-[11px]" style={{ color: "var(--text-2)" }}>
+              <span className="text-[12px]" style={{ color: "var(--text-2)" }}>
                 {s.q}
               </span>
             </button>
@@ -3325,7 +3325,7 @@ function RunProcedureResultPane() {
                 new CustomEvent("riko:open-job", { detail: st.jobId }),
               )
             }
-            className="mt-3 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+            className="mt-3 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
             style={{ background: "var(--green)", color: "#fff" }}
           >
             Open Job →
@@ -3450,7 +3450,7 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
       style={{ background: "#fff", border: "1px solid var(--border)" }}
     >
       <div className="p-6" style={{ color: "#0F172A" }}>
-        <p className="text-[10px] uppercase tracking-widest font-bold mb-1" style={{ color: "#64748B" }}>
+        <p className="text-[12px] uppercase tracking-widest font-bold mb-1" style={{ color: "#64748B" }}>
           Management Information System
         </p>
         <p className="text-xl font-bold">Monthly MIS Report</p>
@@ -3613,10 +3613,10 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
           >
             {rating}
           </span>
-          <span className="text-[10px] uppercase tracking-wider mt-2" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px] uppercase tracking-wider mt-2" style={{ color: "var(--text-4)" }}>
             Compliance rating
           </span>
-          <span className="text-[9px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
             from INFINI
           </span>
         </div>
@@ -3726,7 +3726,7 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
       <p className="text-sm font-bold mb-1" style={{ color: "var(--text-1)" }}>
         Money flow · Revenue to Net P&amp;L
       </p>
-      <p className="text-[11px] mb-3" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
         Particle density = rupee volume · Marketing &amp; CAC pulse loudest
       </p>
       <MoneyMachineFlow height={460} />
@@ -3947,13 +3947,13 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
         >
           <div className="flex items-center gap-2 mb-2 flex-wrap">
             <span
-              className="text-[10px] font-bold uppercase tracking-widest"
+              className="text-[12px] font-bold uppercase tracking-widest"
               style={{ color: "var(--text-4)" }}
             >
               {typeLabel}
             </span>
             <span
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
+              className="text-[12px] font-semibold px-2 py-0.5 rounded-md"
               style={{ background: stateMeta.bgColor, color: stateMeta.color }}
             >
               {stateMeta.label}
@@ -3962,7 +3962,7 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
           <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>
             {drafted.partyName}
           </h2>
-          <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
             {drafted.particulars}
           </p>
           <p
@@ -3981,12 +3981,12 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
           style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
         >
           <p
-            className="text-[10px] uppercase tracking-wider font-bold mb-2"
+            className="text-[12px] uppercase tracking-wider font-bold mb-2"
             style={{ color: "var(--text-4)" }}
           >
             Ledger cascade on post
           </p>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12px]">
             <tbody>
               {drafted.ledgerImpact.map((l, i) => (
                 <tr
@@ -4036,10 +4036,10 @@ const RESULT_RENDERERS: Record<Intent, (ctx: ResultCtx) => JSX.Element> = {
             <span style={{ color: "var(--yellow)", fontSize: 16 }}>⚡</span>
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] font-bold" style={{ color: "var(--text-1)" }}>
+            <p className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
               Next: approval from {approverLbl}
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               Value band ₹{(drafted.amount / 1e5).toFixed(1)}L routes to {approverLbl.toLowerCase()}.
               They&apos;ll see this in their queue; rejected drafts return with a reason.
             </p>
@@ -4127,7 +4127,7 @@ function UploadResultHero({
           <p className="text-xs font-semibold truncate" style={{ color: "var(--text-2)" }}>
             {filename}
           </p>
-          <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
             {subtitle}
           </p>
         </div>
@@ -4153,12 +4153,12 @@ function LedgerCascadeTable({
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >
       <p
-        className="text-[10px] uppercase tracking-wider font-bold mb-2"
+        className="text-[12px] uppercase tracking-wider font-bold mb-2"
         style={{ color: "var(--text-4)" }}
       >
         Ledger cascade on post
       </p>
-      <table className="w-full text-[11px]">
+      <table className="w-full text-[12px]">
         <tbody>
           {impacts.map((l, i) => (
             <tr
@@ -4210,7 +4210,7 @@ function UploadBillResult() {
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
         <p
-          className="text-[10px] uppercase tracking-wider font-bold mb-2"
+          className="text-[12px] uppercase tracking-wider font-bold mb-2"
           style={{ color: "var(--text-4)" }}
         >
           OCR confidence
@@ -4238,7 +4238,7 @@ function UploadBillResult() {
           </p>
         </div>
         {b.lowConfidenceFields.length > 0 && (
-          <p className="text-[11px] mt-2" style={{ color: "var(--yellow)" }}>
+          <p className="text-[12px] mt-2" style={{ color: "var(--yellow)" }}>
             ⚠ Low confidence: {b.lowConfidenceFields.join(", ")}
           </p>
         )}
@@ -4263,12 +4263,12 @@ function UploadInvoiceResult() {
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
         <p
-          className="text-[10px] uppercase tracking-wider font-bold mb-2"
+          className="text-[12px] uppercase tracking-wider font-bold mb-2"
           style={{ color: "var(--text-4)" }}
         >
           Tax applied
         </p>
-        <div className="grid grid-cols-2 gap-3 text-[11px]">
+        <div className="grid grid-cols-2 gap-3 text-[12px]">
           <div>
             <p style={{ color: "var(--text-4)" }}>Taxable value</p>
             <p
@@ -4312,7 +4312,7 @@ function UploadBankReconResult() {
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
         <div className="px-4 py-2.5" style={{ borderBottom: "1px solid var(--border)" }}>
-          <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
             Transaction lines
           </p>
         </div>
@@ -4324,11 +4324,11 @@ function UploadBankReconResult() {
               style={{ borderTop: i > 0 ? "1px solid var(--border)" : "none" }}
             >
               <div className="min-w-[76px]">
-                <p className="text-[11px] font-mono" style={{ color: "var(--text-3)" }}>
+                <p className="text-[12px] font-mono" style={{ color: "var(--text-3)" }}>
                   {l.date.slice(5)}
                 </p>
                 <span
-                  className="text-[9px] uppercase tracking-wider font-bold"
+                  className="text-[12px] uppercase tracking-wider font-bold"
                   style={{ color: l.type === "credit" ? "var(--green)" : "var(--red)" }}
                 >
                   {l.type}
@@ -4339,7 +4339,7 @@ function UploadBankReconResult() {
                   {l.description}
                 </p>
                 <p
-                  className="text-[10px]"
+                  className="text-[12px]"
                   style={{ color: l.match ? "var(--green)" : "var(--yellow)" }}
                 >
                   {l.match ?? "⚠ No auto-match — needs review"}
@@ -4395,7 +4395,7 @@ function UploadBatchResult({ kind }: { kind: UploadKind }) {
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
         <p
-          className="text-[10px] uppercase tracking-wider font-bold mb-2"
+          className="text-[12px] uppercase tracking-wider font-bold mb-2"
           style={{ color: "var(--text-4)" }}
         >
           Column mapping
@@ -4404,7 +4404,7 @@ function UploadBatchResult({ kind }: { kind: UploadKind }) {
           {sample.columns.map((c) => (
             <span
               key={c}
-              className="text-[10px] font-mono px-2 py-1 rounded-md"
+              className="text-[12px] font-mono px-2 py-1 rounded-md"
               style={{
                 background: "var(--bg-hover)",
                 color: "var(--text-2)",
@@ -4423,10 +4423,10 @@ function UploadBatchResult({ kind }: { kind: UploadKind }) {
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
         <div className="px-4 py-2.5 flex items-center justify-between" style={{ borderBottom: "1px solid var(--border)" }}>
-          <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
             First {sample.rows.length} of {sample.totalRows} rows
           </p>
-          <div className="flex items-center gap-3 text-[10px]">
+          <div className="flex items-center gap-3 text-[12px]">
             <span style={{ color: "var(--green)" }}>✓ {sample.okCount} ok</span>
             <span style={{ color: "var(--yellow)" }}>⚠ {sample.warnCount} review</span>
             <span style={{ color: "var(--red)" }}>✗ {sample.errorCount} skipped</span>
@@ -4532,7 +4532,7 @@ function AddSourceItem({
           </span>
           {badge && (
             <span
-              className="text-[8.5px] font-bold uppercase tracking-wider px-1 py-0.5 rounded"
+              className="text-[12px] font-bold uppercase tracking-wider px-1 py-0.5 rounded"
               style={{ color: "var(--text-4)", background: "var(--bg-primary)", border: "1px solid var(--border)" }}
             >
               {badge}
@@ -4540,7 +4540,7 @@ function AddSourceItem({
           )}
         </div>
         {sub && (
-          <p className="text-[10px] mt-0.5 truncate" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-4)" }}>
             {sub}
           </p>
         )}
@@ -4677,7 +4677,7 @@ function InputBar({
             <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
               {attachment.fileName}
             </p>
-            <p className="text-[10px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               Detected as <strong>{UPLOAD_KIND_META[attachment.kind].label}</strong> ·{" "}
               Riko will draft entries and route to approval
             </p>
@@ -4917,9 +4917,9 @@ function ChatOutline({
         title="Jump to a question"
       >
         <List size={14} />
-        <span className="text-[11px] font-semibold hidden sm:inline">Jump to</span>
+        <span className="text-[12px] font-semibold hidden sm:inline">Jump to</span>
         <span
-          className="text-[10px] font-mono rounded-full px-1.5 tabular-nums"
+          className="text-[12px] font-mono rounded-full px-1.5 tabular-nums"
           style={{ background: "var(--bg-hover)", color: "var(--text-3)" }}
         >
           {turns.length}
@@ -4942,7 +4942,7 @@ function ChatOutline({
             }}
           >
             <div
-              className="px-3 py-2 text-[10px] font-bold uppercase tracking-widest"
+              className="px-3 py-2 text-[12px] font-bold uppercase tracking-widest"
               style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}
             >
               In this conversation
@@ -4961,7 +4961,7 @@ function ChatOutline({
                   onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                 >
                   <span
-                    className="text-[10px] font-mono mt-0.5 flex-shrink-0 tabular-nums"
+                    className="text-[12px] font-mono mt-0.5 flex-shrink-0 tabular-nums"
                     style={{ color: "var(--text-4)" }}
                   >
                     {String(i + 1).padStart(2, "0")}
@@ -5030,7 +5030,7 @@ function ExportPreviewPanel({
       <div className="flex-1 overflow-hidden" style={{ background: "#fff" }}>
         <iframe title={preview.filename} srcDoc={preview.html} className="w-full h-full" style={{ border: "none", background: "#fff" }} />
       </div>
-      <div className="px-5 py-2 text-[10px]" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)", background: "var(--bg-secondary)" }}>
+      <div className="px-5 py-2 text-[12px]" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)", background: "var(--bg-secondary)" }}>
         Live figures from your Tally books · {preview.format === "xlsx" ? "opens in Excel / Sheets" : "opens in Word / Docs"} · this is the file that downloaded.
       </div>
     </div>
@@ -5091,7 +5091,7 @@ function ResultPanel({
       >
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className="text-[10px] font-bold tracking-widest uppercase flex-shrink-0"
+            className="text-[12px] font-bold tracking-widest uppercase flex-shrink-0"
             style={{ color: "var(--text-4)" }}
           >
             Result
@@ -5927,7 +5927,7 @@ export function ChatScreen({
                           <span className="text-[12px] flex-1">{p}</span>
                           {isLive && (
                             <span
-                              className="text-[9px] font-bold px-1.5 py-0.5 rounded flex-shrink-0"
+                              className="text-[12px] font-bold px-1.5 py-0.5 rounded flex-shrink-0"
                               style={{
                                 background: "color-mix(in srgb, var(--green) 15%, transparent)",
                                 color: "var(--green)",
@@ -5950,7 +5950,7 @@ export function ChatScreen({
 
             {/* Hint */}
             <p
-              className="text-center text-[11px] mt-6"
+              className="text-center text-[12px] mt-6"
               style={{ color: "var(--text-4)" }}
             >
               Or type your own question below — Riko understands plain English.
@@ -5959,7 +5959,7 @@ export function ChatScreen({
             {/* Upload hint — tie the new attach button to the empty state
                 so users discover it without scrolling through prompts. */}
             <div
-              className="mt-4 flex items-center justify-center gap-2 text-[11px] flex-wrap px-2"
+              className="mt-4 flex items-center justify-center gap-2 text-[12px] flex-wrap px-2"
               style={{ color: "var(--text-3)" }}
             >
               <Paperclip size={12} style={{ color: "var(--green)" }} />
@@ -6096,13 +6096,13 @@ export function ChatScreen({
                         {ec.format === "xlsx"
                           ? <FileSpreadsheet size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
                           : <FileText size={14} style={{ color: "var(--blue)", flexShrink: 0 }} />}
-                        <span className="text-[11px] font-mono truncate" style={{ color: "var(--text-1)" }}>{ec.filename}</span>
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full ml-auto flex-shrink-0" style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
+                        <span className="text-[12px] font-mono truncate" style={{ color: "var(--text-1)" }}>{ec.filename}</span>
+                        <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded-full ml-auto flex-shrink-0" style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
                           real file · live figures
                         </span>
                         <ChevronRight size={14} style={{ color: "var(--text-3)", flexShrink: 0 }} />
                       </button>
-                      <p className="text-[11px] mt-2" style={{ color: "var(--text-3)" }}>
+                      <p className="text-[12px] mt-2" style={{ color: "var(--text-3)" }}>
                         Built from &ldquo;{ec.title}&rdquo; — <button onClick={openPreview} className="underline cursor-pointer" style={{ color: "var(--green)" }}>view it here</button> or open the download in {ec.format === "xlsx" ? "Excel / Sheets" : "Word / Docs"}.
                       </p>
                     </div>
@@ -6145,7 +6145,7 @@ export function ChatScreen({
               <div className="hidden md:flex justify-center mt-3">
                 <button
                   onClick={() => setCanvasDismissed(false)}
-                  className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-full cursor-pointer transition-opacity hover:opacity-80"
+                  className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-full cursor-pointer transition-opacity hover:opacity-80"
                   style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-2)" }}
                 >
                   Show {currentLabel} panel

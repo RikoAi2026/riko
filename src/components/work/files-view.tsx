@@ -80,7 +80,7 @@ export function FilesView({ onOpenDeliverable }: FilesViewProps) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by filename or client"
-            className="text-[11.5px] bg-transparent outline-none flex-1 min-w-0"
+            className="text-[12px] bg-transparent outline-none flex-1 min-w-0"
             style={{ color: "var(--text-1)" }}
           />
         </div>
@@ -120,15 +120,15 @@ export function FilesView({ onOpenDeliverable }: FilesViewProps) {
                 >
                   {row.deliverable.filename}
                 </p>
-                <p className="text-[10.5px]" style={{ color: "var(--text-3)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
                   {row.job.client_name} · {row.job.procedure_name}
                 </p>
               </div>
               <div className="text-right flex-shrink-0">
-                <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   {row.job.age}
                 </p>
-                <p className="text-[10px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
                   {row.deliverable.size_kb} KB
                 </p>
               </div>

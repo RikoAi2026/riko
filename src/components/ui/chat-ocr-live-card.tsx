@@ -173,7 +173,7 @@ export default function ChatOcrLiveCard({
         <p className="text-[12px] font-bold flex-1 truncate" style={{ color: "var(--text-1)" }}>
           Live document scan · {fileName}
         </p>
-        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}>
+        <span className="text-[12px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}>
           LIVE
         </span>
       </div>
@@ -227,7 +227,7 @@ export default function ChatOcrLiveCard({
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2">
         {fields.map((f) => (
           <div key={f.label}>
-            <p className="text-[9px] font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>{f.label}</p>
+            <p className="text-[12px] font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>{f.label}</p>
             <p className="text-[12px] font-semibold truncate tabular-nums" style={{ color: "var(--text-1)" }}>{f.value}</p>
           </div>
         ))}
@@ -236,7 +236,7 @@ export default function ChatOcrLiveCard({
       {status.lineItems.length > 0 && (
         <div className="mt-3 rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
           {status.lineItems.slice(0, 6).map((li, i) => (
-            <div key={i} className="flex items-center gap-2 px-2.5 py-1.5 text-[11px]" style={{ borderBottom: i < Math.min(status.lineItems.length, 6) - 1 ? "1px solid var(--border)" : "none" }}>
+            <div key={i} className="flex items-center gap-2 px-2.5 py-1.5 text-[12px]" style={{ borderBottom: i < Math.min(status.lineItems.length, 6) - 1 ? "1px solid var(--border)" : "none" }}>
               <FileText size={11} style={{ color: "var(--text-3)", flexShrink: 0 }} />
               <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text-1)" }}>{li.description ?? "item"}</span>
               <span className="tabular-nums whitespace-nowrap" style={{ color: "var(--text-2)" }}>
@@ -250,15 +250,15 @@ export default function ChatOcrLiveCard({
       {(warnings.length > 0 || duplicate || conf !== null) && (
         <div className="mt-2.5 space-y-1">
           {conf !== null && (
-            <p className="text-[10px] font-semibold" style={{ color: conf >= 0.85 ? "var(--green)" : "#b45309" }}>
+            <p className="text-[12px] font-semibold" style={{ color: conf >= 0.85 ? "var(--green)" : "#b45309" }}>
               Extraction confidence {(conf * 100).toFixed(0)}%{conf < 0.85 ? " · routed to the review queue" : ""}
             </p>
           )}
           {duplicate && (
-            <p className="text-[10px] font-semibold" style={{ color: "#b45309" }}>Possible duplicate — a similar document already exists.</p>
+            <p className="text-[12px] font-semibold" style={{ color: "#b45309" }}>Possible duplicate — a similar document already exists.</p>
           )}
           {warnings.slice(0, 3).map((w, i) => (
-            <p key={i} className="text-[10px]" style={{ color: "#b45309" }}>⚠ {w}</p>
+            <p key={i} className="text-[12px]" style={{ color: "#b45309" }}>⚠ {w}</p>
           ))}
         </div>
       )}
@@ -272,7 +272,7 @@ export default function ChatOcrLiveCard({
         <div className="flex items-center gap-2 mt-3 flex-wrap">
           <button
             onClick={() => decide(status, "confirm")}
-            className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[12px] font-bold px-3 py-1.5 rounded-lg cursor-pointer"
             style={{ background: "var(--green)", color: "#fff" }}
           >
             <Check size={12} /> Looks right
@@ -280,25 +280,25 @@ export default function ChatOcrLiveCard({
           {!drafted ? (
             <button
               onClick={() => draftEntry(status)}
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
               style={{ background: "var(--bg-primary)", color: "var(--text-1)", border: "1px solid var(--border)" }}
             >
               <FilePlus2 size={12} /> Create draft entry
             </button>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold" style={{ color: "var(--green)" }}>
+            <span className="inline-flex items-center gap-1 text-[12px] font-bold" style={{ color: "var(--green)" }}>
               <FilePlus2 size={10} /> Drafted · in your Entries queue
             </span>
           )}
           <button
             onClick={() => decide(status, "reject")}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
             style={{ background: "var(--bg-primary)", color: "var(--text-2)", border: "1px solid var(--border)" }}
           >
             <X size={12} /> Reject
           </button>
         </div>
-        <p className="text-[10px] mt-1.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-1.5" style={{ color: "var(--text-3)" }}>
           “Create draft entry” stages a purchase voucher for approval — nothing posts to Tally until a checker approves it.
         </p>
       </>,
@@ -311,7 +311,7 @@ export default function ChatOcrLiveCard({
       {body}
       <div className="flex items-center gap-2 mt-3 flex-wrap">
         <span
-          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
+          className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full"
           style={
             phase.action === "confirm"
               ? { background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }
@@ -323,14 +323,14 @@ export default function ChatOcrLiveCard({
         {phase.action === "confirm" && !drafted && (
           <button
             onClick={() => draftEntry(status)}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
             style={{ background: "var(--green)", color: "#fff" }}
           >
             <FilePlus2 size={12} /> Create draft entry
           </button>
         )}
         {drafted && (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold" style={{ color: "var(--green)" }}>
+          <span className="inline-flex items-center gap-1 text-[12px] font-bold" style={{ color: "var(--green)" }}>
             <FilePlus2 size={10} /> Drafted · in your Entries queue
           </span>
         )}
@@ -338,14 +338,14 @@ export default function ChatOcrLiveCard({
           <button
             onClick={() => saveKb(status)}
             disabled={savingKb}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
             style={{ background: "var(--bg-primary)", color: "var(--text-1)", border: "1px solid var(--border)", opacity: savingKb ? 0.6 : 1 }}
           >
             <BookOpen size={12} /> {savingKb ? "Saving…" : "Save to my knowledge base"}
           </button>
         )}
         {phase.savedToKb && (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold" style={{ color: "var(--green)" }}>
+          <span className="inline-flex items-center gap-1 text-[12px] font-bold" style={{ color: "var(--green)" }}>
             <BookOpen size={10} /> Saved to your knowledge base — I'll remember this document
           </span>
         )}

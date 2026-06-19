@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Instrument_Serif, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { I18nProvider } from "@/lib/i18n-context";
@@ -46,6 +46,15 @@ export const metadata: Metadata = {
     ],
     apple: [{ url: "/apple-touch-icon.png", sizes: "256x256" }],
   },
+};
+
+// MOBILE_TYPOGRAPHY.md §7 — width=device-width + initial-scale=1, zoom NEVER
+// disabled (no user-scalable=no / maximum-scale), and viewport-fit=cover so
+// env(safe-area-inset-*) applies on notched phones (the dvh/bottom-nav fix).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

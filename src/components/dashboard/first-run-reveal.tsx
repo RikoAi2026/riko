@@ -131,7 +131,7 @@ export function FirstRunReveal({
                   <p className="text-[15px] font-bold" style={{ color: "var(--text-1)" }}>
                     Riko just read the books.
                   </p>
-                  <p className="text-[11px] mt-1 flex items-center justify-center gap-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-1 flex items-center justify-center gap-1" style={{ color: "var(--text-4)" }}>
                     <BookOpen size={11} aria-hidden /> {reveal.companyName} · live from Tally
                   </p>
                 </div>
@@ -146,7 +146,7 @@ export function FirstRunReveal({
                 </div>
 
                 <p
-                  className="text-[10.5px] leading-snug rounded-md px-3 py-2"
+                  className="text-[12px] leading-snug rounded-md px-3 py-2"
                   style={{ background: "color-mix(in srgb, var(--blue) 8%, transparent)", color: "var(--text-3)", border: "1px solid color-mix(in srgb, var(--blue) 18%, transparent)" }}
                 >
                   Real Tally books, shown as sample data

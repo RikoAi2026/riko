@@ -50,7 +50,7 @@ function renderBodyWithVariables(body: string) {
       return (
         <span
           key={i}
-          className="inline-block px-1 py-0.5 rounded text-[10px] font-medium mx-0.5"
+          className="inline-block px-1 py-0.5 rounded text-[12px] font-medium mx-0.5"
           style={{
             background: "color-mix(in srgb, var(--purple) 12%, transparent)",
             color: "var(--purple)",
@@ -82,7 +82,7 @@ function ApprovalBadge({
           : FileWarning;
   return (
     <span
-      className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+      className="inline-flex items-center gap-1 text-[12px] font-semibold px-1.5 py-0.5 rounded-full"
       style={{
         color,
         background: `color-mix(in srgb, ${color} 12%, transparent)`,
@@ -132,7 +132,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
           {template.category && (
             <>
               <span
-                className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                className="inline-flex items-center gap-1 text-[12px] font-semibold px-1.5 py-0.5 rounded"
                 style={{
                   background: `color-mix(in srgb, ${CATEGORY_COLORS[template.category]} 12%, transparent)`,
                   color: CATEGORY_COLORS[template.category],
@@ -149,14 +149,14 @@ export function TemplateCard({ template }: TemplateCardProps) {
             <ChannelIcon size={13} style={{ color: "var(--text-3)" }} />
           </span>
           <span
-            className="text-[10px] font-semibold uppercase tracking-wider"
+            className="text-[12px] font-semibold uppercase tracking-wider"
             style={{ color: "var(--text-3)" }}
           >
             {CHANNEL_LABELS[template.channel]}
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
           <span
-            className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
             style={{
               color: toneColor,
               background: `color-mix(in srgb, ${toneColor} 12%, transparent)`,
@@ -179,7 +179,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
           </p>
           {template.description && (
             <p
-              className="text-[10.5px] mt-0.5"
+              className="text-[12px] mt-0.5"
               style={{ color: "var(--text-4)" }}
             >
               {template.description}
@@ -190,7 +190,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
         {/* Subject (email only) */}
         {template.subject && (
           <div
-            className="rounded-md px-2 py-1 text-[10.5px] flex items-start gap-1.5"
+            className="rounded-md px-2 py-1 text-[12px] flex items-start gap-1.5"
             style={{
               background: "color-mix(in srgb, var(--text-3) 6%, transparent)",
               border: "1px solid var(--border)",
@@ -198,7 +198,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
             }}
           >
             <span
-              className="text-[9px] uppercase tracking-wider font-bold flex-shrink-0 pt-0.5"
+              className="text-[12px] uppercase tracking-wider font-bold flex-shrink-0 pt-0.5"
               style={{ color: "var(--text-4)" }}
             >
               Sub
@@ -211,7 +211,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
 
         {/* Body preview */}
         <div
-          className="text-[11px] leading-relaxed whitespace-pre-line"
+          className="text-[12px] leading-relaxed whitespace-pre-line"
           style={{ color: "var(--text-2)" }}
         >
           {renderBodyWithVariables(template.body)}
@@ -231,13 +231,13 @@ export function TemplateCard({ template }: TemplateCardProps) {
             <div className="flex items-center gap-1.5">
               <Code2 size={11} style={{ color: "var(--purple)" }} />
               <code
-                className="text-[10.5px] font-bold"
+                className="text-[12px] font-bold"
                 style={{ color: "var(--purple)" }}
               >
                 {template.rpc.function}()
               </code>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap text-[9.5px]" style={{ color: "var(--text-4)" }}>
+            <div className="flex items-center gap-1.5 flex-wrap text-[12px]" style={{ color: "var(--text-4)" }}>
               <span>
                 {template.rpc.parameters.length} param
                 {template.rpc.parameters.length === 1 ? "" : "s"}
@@ -262,13 +262,13 @@ export function TemplateCard({ template }: TemplateCardProps) {
           style={{ borderTop: "1px dashed var(--border)" }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {PROVIDER_LABELS[template.approval.provider]}
               {template.approval.providerId && (
                 <>
                   {" · "}
                   <code
-                    className="text-[9.5px] px-1 py-0.5 rounded"
+                    className="text-[12px] px-1 py-0.5 rounded"
                     style={{
                       background: "color-mix(in srgb, var(--text-3) 6%, transparent)",
                       color: "var(--text-3)",
@@ -282,7 +282,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
           </div>
           {template.cadenceNote && (
             <p
-              className="text-[10px] italic"
+              className="text-[12px] italic"
               style={{ color: "var(--text-4)" }}
             >
               {template.cadenceNote}
@@ -290,7 +290,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
           )}
           {template.stats && template.stats.sentLast30d > 0 && (
             <div
-              className="flex items-center gap-1 text-[10px]"
+              className="flex items-center gap-1 text-[12px]"
               style={{ color: "var(--text-3)" }}
             >
               <BarChart3 size={10} />
@@ -309,7 +309,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
         style={{ borderTop: "1px solid var(--border)" }}
       >
         <button
-          className="flex items-center gap-1 text-[10.5px] font-medium px-2 py-1 rounded cursor-pointer"
+          className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded cursor-pointer"
           style={{ color: "var(--text-3)" }}
           title="Edit template (mock)"
         >
@@ -317,7 +317,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
           Edit
         </button>
         <button
-          className="flex items-center gap-1 text-[10.5px] font-medium px-2 py-1 rounded cursor-pointer"
+          className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded cursor-pointer"
           style={{ color: "var(--text-3)" }}
           title="Clone template (mock)"
         >
@@ -326,7 +326,7 @@ export function TemplateCard({ template }: TemplateCardProps) {
         </button>
         {template.approval.status === "draft" && (
           <button
-            className="flex items-center gap-1 text-[10.5px] font-semibold px-2 py-1 rounded cursor-pointer"
+            className="flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded cursor-pointer"
             style={{
               background: "color-mix(in srgb, var(--orange) 12%, transparent)",
               color: "var(--orange)",

@@ -176,18 +176,18 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
             className="w-full text-[12px] leading-relaxed rounded-md p-2.5 outline-none resize-y"
             style={{ background: "var(--bg-primary)", border: "1px solid var(--gold, #D4A853)", color: "var(--text-1)" }}
           />
-          <p className="text-[10px] mt-1" style={{ color: "var(--text-4)" }}>One item per line.</p>
+          <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>One item per line.</p>
           <div className="flex items-center gap-2 mt-2">
             <button
               onClick={() => saveEdit(field)}
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
+              className="text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
               style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}
             >
               Save
             </button>
             <button
               onClick={() => setEditing(null)}
-              className="text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
+              className="text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer"
               style={{ color: "var(--text-3)", border: "1px solid var(--border)" }}
             >
               Cancel
@@ -198,7 +198,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
     }
 
     if (!live.length) {
-      return <p className="text-[11.5px] italic" style={{ color: "var(--text-4)" }}>None logged yet.</p>;
+      return <p className="text-[12px] italic" style={{ color: "var(--text-4)" }}>None logged yet.</p>;
     }
 
     return (
@@ -222,7 +222,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
     return (
       <button
         onClick={() => beginEdit(field, valueOf(field, items))}
-        className="flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer opacity-70 hover:opacity-100"
+        className="flex items-center gap-1 text-[12px] font-medium px-1.5 py-0.5 rounded cursor-pointer opacity-70 hover:opacity-100"
         style={{ color: "var(--text-3)", border: "1px solid var(--border)" }}
       >
         <Pencil size={10} />
@@ -243,24 +243,24 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
           <div className="flex flex-col gap-3">
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--green)" }}>Trigger when</p>
+                <p className="text-[12px] font-bold uppercase tracking-wider" style={{ color: "var(--green)" }}>Trigger when</p>
                 <SectionEditButton field="use_when" items={skill!.use_when} />
               </div>
               <EditableList field="use_when" items={skill!.use_when} tone="good" />
             </div>
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--red)" }}>Do NOT trigger when</p>
+                <p className="text-[12px] font-bold uppercase tracking-wider" style={{ color: "var(--red)" }}>Do NOT trigger when</p>
                 <SectionEditButton field="do_not_use_when" items={skill!.do_not_use_when} />
               </div>
               <EditableList field="do_not_use_when" items={skill!.do_not_use_when} tone="bad" />
             </div>
             {skill!.composes_with.length > 0 && (
               <div>
-                <p className="text-[10.5px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-4)" }}>Composes with</p>
+                <p className="text-[12px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-4)" }}>Composes with</p>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {skill!.composes_with.map((c) => (
-                    <span key={c} className="text-[10.5px] font-medium px-2 py-0.5 rounded-full" style={{ background: "var(--bg-primary)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
+                    <span key={c} className="text-[12px] font-medium px-2 py-0.5 rounded-full" style={{ background: "var(--bg-primary)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                       {c}
                     </span>
                   ))}
@@ -276,9 +276,9 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
               <div key={i} className="flex items-center justify-between gap-3 rounded-md px-2.5 py-2" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-[12px]" style={{ color: "var(--text-2)" }}>{q.label}</span>
-                  {q.required && <span className="text-[9px] font-bold uppercase" style={{ color: "var(--orange)" }}>required</span>}
+                  {q.required && <span className="text-[12px] font-bold uppercase" style={{ color: "var(--orange)" }}>required</span>}
                 </div>
-                <span className="text-[11.5px] font-medium tabular-nums text-right flex-shrink-0" style={{ color: "var(--text-1)" }}>{q.value}</span>
+                <span className="text-[12px] font-medium tabular-nums text-right flex-shrink-0" style={{ color: "var(--text-1)" }}>{q.value}</span>
               </div>
             ))}
           </div>
@@ -292,10 +292,10 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
               const Icon = WORKFLOW_KIND_ICON[s.kind] ?? Cpu;
               return (
                 <li key={i} className="flex items-center gap-2.5">
-                  <span className="flex items-center justify-center rounded-full text-[10px] font-bold flex-shrink-0" style={{ width: 18, height: 18, background: "var(--bg-primary)", color: "var(--text-3)", border: "1px solid var(--border)" }}>{i + 1}</span>
+                  <span className="flex items-center justify-center rounded-full text-[12px] font-bold flex-shrink-0" style={{ width: 18, height: 18, background: "var(--bg-primary)", color: "var(--text-3)", border: "1px solid var(--border)" }}>{i + 1}</span>
                   <Icon size={13} style={{ color: "var(--text-4)", flexShrink: 0 }} />
                   <span className="text-[12px] flex-1" style={{ color: "var(--text-2)" }}>{s.title}</span>
-                  <span className="text-[9.5px] font-medium uppercase tracking-wide flex-shrink-0" style={{ color: "var(--text-4)" }}>{WORKFLOW_KIND_LABEL[s.kind]}</span>
+                  <span className="text-[12px] font-medium uppercase tracking-wide flex-shrink-0" style={{ color: "var(--text-4)" }}>{WORKFLOW_KIND_LABEL[s.kind]}</span>
                 </li>
               );
             })}
@@ -308,12 +308,12 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
             <EditableList field="key_rules" items={skill!.key_rules} tone="neutral" />
             {variantNote && (
               <div className="mt-3 rounded-md p-2.5" style={{ background: `color-mix(in srgb, ${accent} 8%, transparent)`, border: `1px solid color-mix(in srgb, ${accent} 30%, transparent)` }}>
-                <p className="text-[10px] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1" style={{ color: accent }}>
+                <p className="text-[12px] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1" style={{ color: accent }}>
                   <Users size={11} /> Client-specific · {variantNote.client}
                 </p>
                 <ul className="flex flex-col gap-1">
                   {variantNote.notes.map((n, i) => (
-                    <li key={i} className="flex items-start gap-2 text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                    <li key={i} className="flex items-start gap-2 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                       <span className="flex-shrink-0 mt-1.5 w-1 h-1 rounded-full" style={{ background: accent }} />
                       <span>{n}</span>
                     </li>
@@ -322,7 +322,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
               </div>
             )}
             {variant !== "all" && !variantNote && (
-              <p className="text-[11px] italic mt-2.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] italic mt-2.5" style={{ color: "var(--text-4)" }}>
                 No client-specific notes for {variant} yet — Riko runs the default rules.
               </p>
             )}
@@ -336,10 +336,10 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
             {skill!.examples.map((ex, i) => (
               <div key={i} className="flex flex-col gap-1.5">
                 <div className="self-end max-w-[85%] rounded-2xl rounded-br-sm px-3 py-1.5" style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}>
-                  <span className="text-[11.5px]">{ex.user}</span>
+                  <span className="text-[12px]">{ex.user}</span>
                 </div>
                 <div className="self-start max-w-[90%] rounded-2xl rounded-bl-sm px-3 py-2" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
-                  <span className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>{ex.riko}</span>
+                  <span className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>{ex.riko}</span>
                 </div>
               </div>
             ))}
@@ -382,10 +382,10 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
             <div className="flex-shrink-0 px-5 pt-4 pb-3" style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-surface)" }}>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full flex-shrink-0" style={{ color: accent, background: `color-mix(in srgb, ${accent} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${accent} 30%, transparent)` }}>
+                  <span className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full flex-shrink-0" style={{ color: accent, background: `color-mix(in srgb, ${accent} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${accent} 30%, transparent)` }}>
                     {PRACTICE_LABELS[skill.practice]}
                   </span>
-                  <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0" style={{ background: skill.source === "firm-custom" ? "color-mix(in srgb, var(--green) 12%, transparent)" : "var(--bg-primary)", color: skill.source === "firm-custom" ? "var(--green)" : "var(--text-3)", border: "1px solid var(--border)" }}>
+                  <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0" style={{ background: skill.source === "firm-custom" ? "color-mix(in srgb, var(--green) 12%, transparent)" : "var(--bg-primary)", color: skill.source === "firm-custom" ? "var(--green)" : "var(--text-3)", border: "1px solid var(--border)" }}>
                     {sourceLabel(skill.source)}
                   </span>
                 </div>
@@ -411,7 +411,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                   Run this skill
                   <ArrowRight size={13} />
                 </button>
-                <span className="text-[10.5px] leading-snug" style={{ color: "var(--text-4)", maxWidth: 280 }}>
+                <span className="text-[12px] leading-snug" style={{ color: "var(--text-4)", maxWidth: 280 }}>
                   Riko confirms the details first. Nothing posts to Tally without your sign-off.
                 </span>
               </div>
@@ -447,7 +447,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                       <Settings2 size={16} style={{ color: accent, flexShrink: 0, marginTop: 1 }} />
                       <div className="min-w-0">
                         <p className="text-[12.5px] font-bold" style={{ color: "var(--text-1)" }}>How Riko runs this</p>
-                        <p className="text-[10.5px] leading-snug mt-0.5" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px] leading-snug mt-0.5" style={{ color: "var(--text-4)" }}>
                           The playbook Riko follows — the questions it asks, the rules it enforces, where it stops. Edit it to change how Riko runs this, every time.
                         </p>
                       </div>
@@ -475,7 +475,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                         <div className="relative ml-auto">
                           <button
                             onClick={() => setVariantOpen((o) => !o)}
-                            className="flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                            className="flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
                             style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
                           >
                             <Users size={12} />
@@ -488,7 +488,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                                 <button
                                   key={opt}
                                   onClick={() => { setVariant(opt); setVariantOpen(false); }}
-                                  className="w-full text-left text-[11.5px] px-3 py-1.5 cursor-pointer flex items-center justify-between gap-2"
+                                  className="w-full text-left text-[12px] px-3 py-1.5 cursor-pointer flex items-center justify-between gap-2"
                                   style={{ color: opt === variant ? "var(--text-1)" : "var(--text-2)", background: opt === variant ? "var(--bg-hover)" : "transparent" }}
                                 >
                                   {opt === "all" ? "All clients (default)" : opt}
@@ -497,7 +497,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                               ))}
                               <button
                                 onClick={() => { setVariantOpen(false); toast("Client variants are configured per engagement (demo)"); }}
-                                className="w-full text-left text-[11.5px] px-3 py-1.5 cursor-pointer"
+                                className="w-full text-left text-[12px] px-3 py-1.5 cursor-pointer"
                                 style={{ color: "var(--text-3)", borderTop: "1px solid var(--border)" }}
                               >
                                 + Add client variant
@@ -507,7 +507,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                         </div>
                       </div>
 
-                      <p className="text-[10px] italic" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px] italic" style={{ color: "var(--text-4)" }}>
                         This is the firm&apos;s editable playbook. Edits here are local to this demo.
                       </p>
 
@@ -533,7 +533,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                               <div className="flex items-center gap-2">
                                 {/* Editorial section number — the marketing
                                     system's "01 /" eyebrow grammar. */}
-                                <span className="font-label text-[10px] font-bold" style={{ color: "var(--text-4)" }}>
+                                <span className="font-label text-[12px] font-bold" style={{ color: "var(--text-4)" }}>
                                   {String(si + 1).padStart(2, "0")} /
                                 </span>
                                 <Icon size={15} style={{ color: accent }} />
@@ -541,7 +541,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                               </div>
                               {singleEditField && <SectionEditButton field={singleEditField} items={singleEditItems} />}
                             </div>
-                            <p className="text-[10.5px] mb-2" style={{ color: "var(--text-4)" }}>{meta.blurb}</p>
+                            <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>{meta.blurb}</p>
                             {renderBody(meta.key)}
                           </section>
                         );
@@ -558,7 +558,7 @@ export function SkillDetail({ skill, open, onClose, onRun }: SkillDetailProps) {
                             {thread.map((turn, i) => (
                               <div key={i} className={turn.who === "user" ? "self-end max-w-[85%]" : "self-start max-w-[90%]"}>
                                 <div className="rounded-2xl px-3 py-2" style={turn.who === "user" ? { background: "var(--text-1)", color: "var(--bg-surface)", borderBottomRightRadius: 4 } : { background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-2)", borderBottomLeftRadius: 4 }}>
-                                  <span className="text-[11.5px] leading-relaxed">{turn.text}</span>
+                                  <span className="text-[12px] leading-relaxed">{turn.text}</span>
                                 </div>
                               </div>
                             ))}

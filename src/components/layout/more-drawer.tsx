@@ -109,7 +109,7 @@ export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawer
                 <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>
                   All sections
                 </h3>
-                <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   {visible.length} available as {roleConfig.name}
                 </p>
               </div>
@@ -160,7 +160,7 @@ export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawer
                       {section.label}
                     </span>
                     <span
-                      className="text-[10px] text-left leading-tight"
+                      className="text-[12px] text-left leading-tight"
                       style={{ color: "var(--text-4)" }}
                     >
                       {section.description}
@@ -176,7 +176,7 @@ export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawer
               style={{ borderTop: "1px solid var(--border)" }}
             >
               <span
-                className="text-[10px] font-semibold uppercase tracking-wider"
+                className="text-[12px] font-semibold uppercase tracking-wider"
                 style={{ color: "var(--text-4)" }}
               >
                 Viewing as {roleConfig.icon} {role}

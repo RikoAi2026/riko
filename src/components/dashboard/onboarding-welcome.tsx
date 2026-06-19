@@ -101,7 +101,7 @@ export function OnboardingWelcome({
                 </div>
 
                 <p
-                  className="text-[10.5px] leading-snug rounded-md px-3 py-2"
+                  className="text-[12px] leading-snug rounded-md px-3 py-2"
                   style={{ background: "color-mix(in srgb, var(--blue) 8%, transparent)", color: "var(--text-3)", border: "1px solid color-mix(in srgb, var(--blue) 18%, transparent)" }}
                 >
                   You will explore {companyName ? companyName : "a real company"}&apos;s books: real Tally

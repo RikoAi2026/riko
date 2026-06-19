@@ -37,7 +37,7 @@ export default function AdminPage() {
         <div className="flex items-center gap-2">
           <RikoMark size={26} mode="idle" />
           <span className="text-[13px] font-bold" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>Riko Admin</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ background: "var(--bg-surface)", color: "var(--text-4)", border: "1px solid var(--border)" }}>internal</span>
+          <span className="text-[12px] px-1.5 py-0.5 rounded-full" style={{ background: "var(--bg-surface)", color: "var(--text-4)", border: "1px solid var(--border)" }}>internal</span>
         </div>
         <div className="flex items-center gap-2">
           <ThemeToggle />

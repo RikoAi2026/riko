@@ -158,7 +158,7 @@ export function TdsScreen() {
         {/* -------------------------------------------------------- */}
         <motion.div {...sectionAnim}>
           <p
-            className="text-[10px] uppercase tracking-wider font-medium mb-2"
+            className="text-[12px] uppercase tracking-wider font-medium mb-2"
             style={{ color: "var(--text-4)" }}
           >
             Upcoming Deadlines
@@ -181,7 +181,7 @@ export function TdsScreen() {
                   <div className="px-3 py-3">
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <p
-                        className="text-[10px] uppercase tracking-wider font-medium leading-tight"
+                        className="text-[12px] uppercase tracking-wider font-medium leading-tight"
                         style={{ color: "var(--text-4)" }}
                       >
                         {card.label}
@@ -210,7 +210,7 @@ export function TdsScreen() {
                         {card.amount}
                       </span>
                       <span
-                        className="text-[10px] px-1.5 py-0.5 rounded tabular-nums"
+                        className="text-[12px] px-1.5 py-0.5 rounded tabular-nums"
                         style={{
                           color: card.urgent ? "var(--red)" : "var(--text-4)",
                           background: card.urgent
@@ -267,12 +267,12 @@ export function TdsScreen() {
               <h3 className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
                 TDS by Section
               </h3>
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                 March 2026 · {totalTransactions} transactions · {TDS_SECTIONS.length} sections
               </p>
             </div>
             <span
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              className="text-[12px] font-semibold px-2 py-0.5 rounded-full"
               style={{
                 background: "color-mix(in srgb, var(--blue) 15%, transparent)",
                 color: "var(--blue)",
@@ -394,7 +394,7 @@ export function TdsScreen() {
                   style={{ borderTop: "1px solid var(--border)" }}
                 >
                   <span
-                    className="inline-flex items-center justify-center font-bold text-[11px] w-12 h-12 rounded flex-shrink-0"
+                    className="inline-flex items-center justify-center font-bold text-[12px] w-12 h-12 rounded flex-shrink-0"
                     style={{
                       color,
                       background: `color-mix(in srgb, ${color} 14%, transparent)`,
@@ -410,7 +410,7 @@ export function TdsScreen() {
                     >
                       {s.desc}
                     </p>
-                    <p className="text-[10px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
                       {s.transactions} txns · {s.rate > 0 ? `${s.rate}%` : "slab"}
                     </p>
                   </div>
@@ -466,7 +466,7 @@ export function TdsScreen() {
                 <h3 className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
                   Top Deductees
                 </h3>
-                <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                   Sorted by highest TDS
                 </p>
               </div>
@@ -499,7 +499,7 @@ export function TdsScreen() {
                     <button
                       key={opt}
                       onClick={() => setSectionFilter(opt)}
-                      className="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                      className="text-[12px] font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
                       style={{
                         background: active
                           ? `color-mix(in srgb, ${color} 18%, transparent)`
@@ -559,7 +559,7 @@ export function TdsScreen() {
                       </td>
                       <td className="px-4 py-2.5">
                         <span
-                          className="inline-block font-bold text-[10px] px-1.5 py-0.5 rounded"
+                          className="inline-block font-bold text-[12px] px-1.5 py-0.5 rounded"
                           style={{
                             color,
                             background: `color-mix(in srgb, ${color} 14%, transparent)`,
@@ -664,7 +664,7 @@ export function TdsScreen() {
                       {d.name}
                     </p>
                     <span
-                      className="inline-block font-bold text-[10px] px-1.5 py-0.5 rounded flex-shrink-0"
+                      className="inline-block font-bold text-[12px] px-1.5 py-0.5 rounded flex-shrink-0"
                       style={{
                         color,
                         background: `color-mix(in srgb, ${color} 14%, transparent)`,
@@ -674,14 +674,14 @@ export function TdsScreen() {
                     </span>
                   </div>
                   <p
-                    className="text-[10px] mb-1.5 tabular-nums"
+                    className="text-[12px] mb-1.5 tabular-nums"
                     style={{ color: "var(--text-4)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
                     PAN {maskPan(d.pan)} · {d.tdsRate}%
                   </p>
                   <div className="flex items-end justify-between">
                     <div>
-                      <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         Amount Paid
                       </p>
                       <p
@@ -695,7 +695,7 @@ export function TdsScreen() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         TDS
                       </p>
                       <p

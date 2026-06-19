@@ -136,7 +136,7 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
               Send Payment Reminder
             </h3>
             <p
-              className="text-[11px] leading-tight truncate"
+              className="text-[12px] leading-tight truncate"
               style={{ color: "var(--text-3)" }}
             >
               via WhatsApp · WAMe
@@ -180,7 +180,7 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
               }}
             >
               <p
-                className="text-[11px] mb-2 font-medium"
+                className="text-[12px] mb-2 font-medium"
                 style={{ color: WA_DARK_TEAL }}
               >
                 {waPhone ? `To: ${prettyWaPhone(waPhone)}` : "WhatsApp will ask which contact to send to"}
@@ -204,7 +204,7 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
                     {template.preview}
                   </p>
                   <p
-                    className="text-[10px] mt-1 text-right"
+                    className="text-[12px] mt-1 text-right"
                     style={{ color: "#667781" }}
                   >
                     {template.sentTime}
@@ -215,7 +215,7 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
 
             {/* Honest WAMe note — Riko opens WhatsApp, the owner sends. */}
             <p
-              className="text-[10.5px] mt-2.5 leading-relaxed"
+              className="text-[12px] mt-2.5 leading-relaxed"
               style={{ color: "var(--text-4)" }}
             >
               Riko opens WhatsApp with this message ready — you review and hit

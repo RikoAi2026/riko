@@ -182,7 +182,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
           />
           {id === "entries" && pendingApprovalCount > 0 && (
             <span
-              className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center text-[9px] font-bold"
+              className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full flex items-center justify-center text-[12px] font-bold"
               style={{
                 background: "var(--red)",
                 color: "white",
@@ -195,7 +195,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
           )}
         </div>
         <span
-          className="text-[9.5px] mt-0.5 leading-none font-medium"
+          className="text-[12px] mt-0.5 leading-none font-medium"
           style={{ color: active ? "var(--green)" : "var(--text-4)" }}
         >
           {label}
@@ -282,7 +282,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
             >
               <MoreHorizontal size={20} style={{ color: "var(--text-3)" }} />
               <span
-                className="text-[9.5px] mt-0.5 leading-none font-medium"
+                className="text-[12px] mt-0.5 leading-none font-medium"
                 style={{ color: "var(--text-4)" }}
               >
                 {moreExpanded ? "Less" : "More"}

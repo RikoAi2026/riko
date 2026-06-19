@@ -315,7 +315,7 @@ export function EntriesScreen() {
               <span>{t.label}</span>
               {count > 0 && (
                 <span
-                  className="text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums"
+                  className="text-[12px] font-bold px-1.5 py-0.5 rounded-full tabular-nums"
                   style={{
                     background: active
                       ? "var(--bg-hover)"
@@ -360,7 +360,7 @@ export function EntriesScreen() {
           onChange={(v) => setSourceFilter(v as EntrySource | "all")}
         />
         <span
-          className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md"
+          className="flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1.5 rounded-md"
           style={{ color: "var(--text-4)" }}
         >
           <Filter size={12} />
@@ -379,7 +379,7 @@ export function EntriesScreen() {
             <p className="text-sm font-medium" style={{ color: "var(--text-2)" }}>
               No entries match your filters
             </p>
-            <p className="text-[11px] mt-1" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
               Try clearing filters or changing the tab.
             </p>
           </div>
@@ -463,13 +463,13 @@ function EntryRow({
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap mb-0.5">
           <span
-            className="text-[10px] font-bold uppercase tracking-wider"
+            className="text-[12px] font-bold uppercase tracking-wider"
             style={{ color: "var(--text-4)" }}
           >
             {typeLabel}
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
             {sourceLabel}
           </span>
           {/* OCR confidence chip — Addendum F. Only shown for
@@ -483,7 +483,7 @@ function EntryRow({
               avg >= 0.9 ? "var(--green)" : avg >= 0.78 ? "var(--orange)" : "var(--red)";
             return (
               <span
-                className="inline-flex items-center gap-0.5 text-[9.5px] font-bold tabular-nums px-1.5 py-0.5 rounded-full"
+                className="inline-flex items-center gap-0.5 text-[12px] font-bold tabular-nums px-1.5 py-0.5 rounded-full"
                 style={{
                   color,
                   background: `color-mix(in srgb, ${color} 12%, transparent)`,
@@ -497,14 +497,14 @@ function EntryRow({
             );
           })()}
           <span style={{ color: "var(--text-4)" }}>·</span>
-          <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
             {displayDate}
           </span>
           {entry.voucherNumber && (
             <>
               <span style={{ color: "var(--text-4)" }}>·</span>
               <span
-                className="text-[10px] font-mono font-semibold"
+                className="text-[12px] font-mono font-semibold"
                 style={{ color: "var(--green)" }}
               >
                 {entry.voucherNumber}
@@ -519,13 +519,13 @@ function EntryRow({
           {entry.partyName}
         </p>
         <p
-          className="text-[11px] truncate"
+          className="text-[12px] truncate"
           style={{ color: "var(--text-3)" }}
         >
           {entry.particulars}
         </p>
         <p
-          className="text-[10px] truncate mt-0.5 flex items-center gap-1"
+          className="text-[12px] truncate mt-0.5 flex items-center gap-1"
           style={{ color: "var(--text-4)" }}
         >
           <UserCircle2 size={10} className="flex-shrink-0 opacity-70" />
@@ -551,14 +551,14 @@ function EntryRow({
       {/* Right: state chip + chevron */}
       <div className="flex-shrink-0 flex items-center gap-2">
         <span
-          className="text-[10px] font-semibold px-2 py-1 rounded-md whitespace-nowrap"
+          className="text-[12px] font-semibold px-2 py-1 rounded-md whitespace-nowrap"
           style={{ background: stateMeta.bgColor, color: stateMeta.color }}
         >
           {stateMeta.label}
         </span>
         {canApprove && (
           <span
-            className="text-[10px] font-bold px-2 py-1 rounded-md whitespace-nowrap"
+            className="text-[12px] font-bold px-2 py-1 rounded-md whitespace-nowrap"
             style={{
               background: "var(--yellow)",
               color: "white",

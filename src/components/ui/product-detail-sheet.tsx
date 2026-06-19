@@ -30,10 +30,10 @@ function Tile({ label, value, sub, icon, accent }: { label: string; value: strin
     <div className="rounded-md p-3" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
       <div className="flex items-center gap-1.5 mb-1">
         <span style={{ color: accent ?? "var(--text-4)" }}>{icon}</span>
-        <span className="text-[9px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{label}</span>
+        <span className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{label}</span>
       </div>
       <p className="text-[15px] font-bold tabular-nums leading-none" style={{ color: accent ?? "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{value}</p>
-      {sub && <p className="text-[9px] mt-1 leading-snug" style={{ color: "var(--text-4)" }}>{sub}</p>}
+      {sub && <p className="text-[12px] mt-1 leading-snug" style={{ color: "var(--text-4)" }}>{sub}</p>}
     </div>
   );
 }
@@ -86,7 +86,7 @@ export function ProductDetailSheet({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <Trophy size={12} style={{ color: "var(--green)" }} aria-hidden />
-                <span className="text-[10px] font-semibold" style={{ color: "var(--green)" }}>#{rank} by revenue</span>
+                <span className="text-[12px] font-semibold" style={{ color: "var(--green)" }}>#{rank} by revenue</span>
               </div>
               <p className="text-[14px] font-bold leading-tight" style={{ color: "var(--text-1)" }}>{product.name}</p>
             </div>
@@ -106,14 +106,14 @@ export function ProductDetailSheet({
             </div>
 
             <div className="mt-4">
-              <p className="text-[10px] mb-1.5" style={{ color: "var(--text-4)" }}>Revenue vs the #1 product</p>
+              <p className="text-[12px] mb-1.5" style={{ color: "var(--text-4)" }}>Revenue vs the #1 product</p>
               <div className="h-2 rounded-full overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
                 <div className="h-full rounded-full" style={{ width: `${relBar}%`, background: "var(--green)" }} />
               </div>
             </div>
 
             <div
-              className="mt-4 rounded-md p-3 text-[10.5px] leading-snug"
+              className="mt-4 rounded-md p-3 text-[12px] leading-snug"
               style={{ background: "color-mix(in srgb, var(--blue) 7%, transparent)", border: "1px solid color-mix(in srgb, var(--blue) 18%, transparent)", color: "var(--text-3)" }}
             >
               {fnCite("get_product_sales_metrics is name-keyed with no per-product trend/buyer fn. ")}

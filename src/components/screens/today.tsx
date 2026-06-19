@@ -183,7 +183,7 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
       {/* ─── 1. Morning greeting + cash position ─── */}
       <header className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-label text-[10px] font-bold mb-1" style={{ color: "var(--text-4)" }}>
+          <p className="font-label text-[12px] font-bold mb-1" style={{ color: "var(--text-4)" }}>
             Today · {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
           </p>
           <h1
@@ -214,7 +214,7 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
                 new CustomEvent("riko:navigate", { detail: "dashboard" }),
               )
             }
-            className="inline-flex items-center gap-1 mt-2.5 text-[11.5px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+            className="inline-flex items-center gap-1 mt-2.5 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
             style={{ color: "var(--green)" }}
           >
             Open full dashboard
@@ -236,11 +236,11 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
             >
               Run these today
             </h2>
-            <p className="text-[11.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               Picks from Riko · one click + one confirm to start
             </p>
           </div>
-          <span className="hidden sm:inline text-[10px] italic" style={{ color: "var(--text-4)" }}>
+          <span className="hidden sm:inline text-[12px] italic" style={{ color: "var(--text-4)" }}>
             Or say <code style={{ background: "var(--bg-surface)", padding: "1px 5px", borderRadius: 4 }}>run MIS for May</code> in chat.
           </span>
         </div>
@@ -280,7 +280,7 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
               onClick={() =>
                 window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "work" }))
               }
-              className="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
+              className="text-[12px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
               style={{ color: "var(--text-3)" }}
               title="Today shows the slice that needs you; the board has every job"
             >
@@ -322,7 +322,7 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
               onClick={() =>
                 window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "work" }))
               }
-              className="text-[11px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
+              className="text-[12px] font-medium flex items-center gap-1 cursor-pointer hover:underline"
               style={{ color: "var(--text-3)" }}
             >
               See all on the board
@@ -371,7 +371,7 @@ export function TodayScreen({ onAskRiko }: TodayScreenProps = {}) {
       </section>
 
       {/* Subtle footer attribution */}
-      <p className="text-[10px] italic text-center pt-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] italic text-center pt-2" style={{ color: "var(--text-4)" }}>
         Viewing as {roleConfig.icon} {roleConfig.name} · Riko does accounting.
       </p>
     </motion.div>

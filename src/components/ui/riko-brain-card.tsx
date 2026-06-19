@@ -34,7 +34,7 @@ function InlineMd({ text }: { text: string }) {
           return (
             <span
               key={i}
-              className="inline-flex items-center gap-1 align-middle mx-0.5 px-1.5 py-px rounded-full text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 align-middle mx-0.5 px-1.5 py-px rounded-full text-[12px] font-semibold"
               style={{ background: "color-mix(in srgb, var(--green) 12%, var(--bg-surface))", color: "var(--green)", border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)" }}
             >
               <BookOpen size={9} />
@@ -284,7 +284,7 @@ export default function RikoBrainCard({ question }: { question: string }) {
       {/* provenance strip */}
       <div className="flex items-center gap-2 px-4 pt-3 flex-wrap">
         <span
-          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
+          className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full"
           style={
             result.deterministic
               ? { background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }
@@ -295,24 +295,24 @@ export default function RikoBrainCard({ question }: { question: string }) {
           {result.deterministic ? "Straight from your data" : "AI summary · figures verified"}
         </span>
         {okTools.length > 0 && (
-          <span className="inline-flex items-center gap-1 text-[10px] font-semibold" style={{ color: "var(--text-3)" }}>
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: "var(--text-3)" }}>
             <Database size={10} />
             {okTools.length} source{okTools.length === 1 ? "" : "s"}
           </span>
         )}
         {kbCount > 0 && (
-          <span className="inline-flex items-center gap-1 text-[10px] font-semibold" style={{ color: "var(--text-3)" }}>
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: "var(--text-3)" }}>
             <BookOpen size={10} />
             {kbCount} knowledge note{kbCount === 1 ? "" : "s"}
           </span>
         )}
         {guard.unprovenFigures.length === 0 ? (
-          <span className="inline-flex items-center gap-1 text-[10px] font-semibold" style={{ color: "var(--green)" }}>
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: "var(--green)" }}>
             <ShieldCheck size={10} />
             every figure traced
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 text-[10px] font-semibold" style={{ color: "#b45309" }}>
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold" style={{ color: "#b45309" }}>
             <ShieldAlert size={10} />
             {guard.replaced ? "summary replaced with verified data" : `${guard.unprovenFigures.length} figure(s) flagged`}
           </span>
@@ -339,7 +339,7 @@ export default function RikoBrainCard({ question }: { question: string }) {
             <BrainVisualStack visuals={result.visuals} />
           </div>
           <div
-            className="hidden md:flex items-center gap-1.5 mx-4 mb-3 px-3 py-1.5 rounded-lg text-[11px] font-semibold"
+            className="hidden md:flex items-center gap-1.5 mx-4 mb-3 px-3 py-1.5 rounded-lg text-[12px] font-semibold"
             style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
           >
             <PanelRight size={12} style={{ color: "var(--green)" }} />
@@ -353,7 +353,7 @@ export default function RikoBrainCard({ question }: { question: string }) {
       {okTools.length > 0 && followUps.length > 0 && (
         <div className="px-4 pb-3 flex flex-wrap items-center gap-1.5">
           <span
-            className="text-[10px] font-bold uppercase tracking-wide mr-0.5"
+            className="text-[12px] font-bold uppercase tracking-wide mr-0.5"
             style={{ color: "var(--text-4)" }}
           >
             Ask next
@@ -364,7 +364,7 @@ export default function RikoBrainCard({ question }: { question: string }) {
               onClick={() =>
                 window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: q }))
               }
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-opacity hover:opacity-80"
+              className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-opacity hover:opacity-80"
               style={{
                 background: "var(--bg-primary)",
                 color: "var(--text-2)",
@@ -384,7 +384,7 @@ export default function RikoBrainCard({ question }: { question: string }) {
       {!IS_CLIENT_MODE && (<>
       <button
         onClick={() => setShowTrace(!showTrace)}
-        className="w-full flex items-center gap-1.5 px-4 py-2 text-[11px] font-semibold cursor-pointer"
+        className="w-full flex items-center gap-1.5 px-4 py-2 text-[12px] font-semibold cursor-pointer"
         style={{ color: "var(--text-3)", borderTop: "1px solid var(--border)", background: "var(--bg-primary)" }}
       >
         {showTrace ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -394,12 +394,12 @@ export default function RikoBrainCard({ question }: { question: string }) {
         <div className="px-4 pb-3 pt-1 space-y-2" style={{ background: "var(--bg-primary)" }}>
           {t.toolRuns.length > 0 && (
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
                 Data pulled (read-only from Tally)
               </p>
               {t.toolRuns.map((r) => (
-                <p key={r.tool} className="text-[11px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-                  {r.ok ? "✓" : "✗"} <code className="text-[10px]">{r.fn}</code> · {r.rowCount} row{r.rowCount === 1 ? "" : "s"} · {r.ms}ms
+                <p key={r.tool} className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                  {r.ok ? "✓" : "✗"} <code className="text-[12px]">{r.fn}</code> · {r.rowCount} row{r.rowCount === 1 ? "" : "s"} · {r.ms}ms
                   {r.error ? ` · ${r.error}` : ""}
                 </p>
               ))}
@@ -407,22 +407,22 @@ export default function RikoBrainCard({ question }: { question: string }) {
           )}
           {(t.kbStatic.length > 0 || t.kbCustomer.length > 0) && (
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
                 Knowledge consulted (kept separate from your figures)
               </p>
               {t.kbStatic.map((h, i) => (
-                <p key={`s${i}`} className="text-[11px]" style={{ color: "var(--text-2)" }}>
+                <p key={`s${i}`} className="text-[12px]" style={{ color: "var(--text-2)" }}>
                   📘 Accounting canon · {h.title} · {(h.similarity * 100).toFixed(0)}% match
                 </p>
               ))}
               {t.kbCustomer.map((h, i) => (
-                <p key={`c${i}`} className="text-[11px]" style={{ color: "var(--text-2)" }}>
+                <p key={`c${i}`} className="text-[12px]" style={{ color: "var(--text-2)" }}>
                   🗂 Your notes · {h.title} · {(h.similarity * 100).toFixed(0)}% match
                 </p>
               ))}
             </div>
           )}
-          <p className="text-[10px]" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
             Planner: {t.planner} · {t.synthesis.used ? `synthesis: ${t.synthesis.model} (${t.synthesis.ms}ms)` : "no AI synthesis — rendered directly from tool results"} ·
             guard checked {guard.provenanceCount} values
           </p>

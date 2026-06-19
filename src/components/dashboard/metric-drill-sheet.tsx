@@ -117,7 +117,7 @@ export function MetricDrillSheet() {
                 </button>
               ) : null}
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 text-[10px]" style={{ color: "var(--text-4)" }}>
+                <div className="flex items-center gap-1 text-[12px]" style={{ color: "var(--text-4)" }}>
                   <span className="truncate">{detail.label}</span>
                   {stack.slice(1).map((f, i) => (
                     <span key={i} className="flex items-center gap-1 min-w-0">
@@ -195,14 +195,14 @@ function OverviewView({
     <div className="flex flex-col gap-4">
       {headline && (
         <div className="rounded-md p-3" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
-          <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{headline.label}</p>
+          <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{headline.label}</p>
           <p className="text-2xl font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "var(--font-display, inherit)" }}>{signed(headline.value)}</p>
-          {headline.sub ? <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>{headline.sub}</p> : null}
+          {headline.sub ? <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>{headline.sub}</p> : null}
         </div>
       )}
       {sections.map((sec, si) => (
         <div key={si}>
-          <p className="text-[10px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>{sec.title}</p>
+          <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>{sec.title}</p>
           <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
             {sec.rows.map((r, ri) => (
               <button
@@ -218,7 +218,7 @@ function OverviewView({
               >
                 <div className="min-w-0">
                   <p className="text-[12px] truncate" style={{ color: "var(--text-1)" }}>{r.label}</p>
-                  {r.sub ? <p className="text-[10px] truncate" style={{ color: "var(--text-4)" }}>{r.sub}</p> : null}
+                  {r.sub ? <p className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>{r.sub}</p> : null}
                 </div>
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   <span className="text-[12px] font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>{signed(r.value)}</span>
@@ -228,7 +228,7 @@ function OverviewView({
             ))}
           </div>
           {sec.footer ? (
-            <button onClick={sec.footer.onTap} className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
+            <button onClick={sec.footer.onTap} className="mt-1.5 flex items-center gap-1 text-[12px] font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
               {sec.footer.label} <ArrowRight size={12} />
             </button>
           ) : null}
@@ -389,7 +389,7 @@ function TxnsView({
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-[10px]" style={{ color: "var(--text-4)" }}>{total.toLocaleString("en-IN")} vouchers · tap any to verify its ledger lines</p>
+      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{total.toLocaleString("en-IN")} vouchers · tap any to verify its ledger lines</p>
       <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
         {rows.map((r, i) => {
           const isLedger = "debit" in r;
@@ -404,7 +404,7 @@ function TxnsView({
             >
               <div className="min-w-0">
                 <p className="text-[12px] truncate" style={{ color: "var(--text-1)" }}>{r.party_name || "—"}</p>
-                <p className="text-[10px] truncate" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>
                   {r.voucher_type_name}{r.invoice_number ? ` · ${r.invoice_number}` : ""}{r.invoice_date ? ` · ${new Date(r.invoice_date).toLocaleDateString("en-IN")}` : ""}
                 </p>
               </div>
@@ -417,7 +417,7 @@ function TxnsView({
         })}
       </div>
       {rows.length < total ? (
-        <button onClick={() => void load(false)} disabled={loading} className="text-[11px] font-semibold px-3 py-2 rounded-md cursor-pointer self-center disabled:opacity-50" style={{ color: "var(--text-2)", border: "1px solid var(--border)" }}>
+        <button onClick={() => void load(false)} disabled={loading} className="text-[12px] font-semibold px-3 py-2 rounded-md cursor-pointer self-center disabled:opacity-50" style={{ color: "var(--text-2)", border: "1px solid var(--border)" }}>
           {loading ? "Loading…" : `Load more (${rows.length} of ${total.toLocaleString("en-IN")})`}
         </button>
       ) : null}
@@ -426,13 +426,13 @@ function TxnsView({
 }
 
 function Centered({ children }: { children: ReactNode }) {
-  return <div className="flex items-center gap-2 py-8 justify-center text-[11px]" style={{ color: "var(--text-4)" }}>{children}</div>;
+  return <div className="flex items-center gap-2 py-8 justify-center text-[12px]" style={{ color: "var(--text-4)" }}>{children}</div>;
 }
 function ErrorBox({ msg }: { msg: string }) {
   return (
     <div className="flex items-start gap-2 px-3 py-2 rounded-md" style={{ background: "color-mix(in srgb, var(--red) 8%, var(--bg-primary))", border: "1px solid color-mix(in srgb, var(--red) 25%, var(--border))" }}>
       <AlertTriangle size={13} style={{ color: "var(--red)", flexShrink: 0, marginTop: 1 }} />
-      <p className="text-[10.5px]" style={{ color: "var(--text-2)" }}>{msg}</p>
+      <p className="text-[12px]" style={{ color: "var(--text-2)" }}>{msg}</p>
     </div>
   );
 }

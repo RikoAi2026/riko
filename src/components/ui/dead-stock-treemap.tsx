@@ -219,11 +219,11 @@ export function DeadStockTreemap({ height = 420, onAsk }: DeadStockTreemapProps)
           <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
             Dead stock treemap
           </p>
-          <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
             Tile size = locked capital · color = age · click to drill in
           </p>
         </div>
-        <div className="flex items-center gap-3 text-[10px]" style={{ color: "var(--text-3)" }}>
+        <div className="flex items-center gap-3 text-[12px]" style={{ color: "var(--text-3)" }}>
           <span className="flex items-center gap-1">
             <span
               className="w-2.5 h-2.5 rounded-sm"
@@ -256,7 +256,7 @@ export function DeadStockTreemap({ height = 420, onAsk }: DeadStockTreemapProps)
 
       {/* Summary footer */}
       <div
-        className="flex items-center justify-between mt-3 pt-3 text-[11px]"
+        className="flex items-center justify-between mt-3 pt-3 text-[12px]"
         style={{ borderTop: "1px solid var(--border)" }}
       >
         <span style={{ color: "var(--text-3)" }}>

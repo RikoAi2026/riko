@@ -118,7 +118,7 @@ body {
   font-family: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  font-size: 11px;
+  font-size: 0.75rem; /* 12px — caption floor */
 }
 
 .tabular-nums {
@@ -134,7 +134,7 @@ body {
 .riko-input {
   width: 100%;
   padding: 8px 10px;
-  font-size: 13px;
+  font-size: 1rem; /* 16px — no iOS focus-zoom (MOBILE_TYPOGRAPHY §4) */
   color: var(--text-1);
   background: var(--bg-primary);
   border: 1px solid var(--border);
@@ -159,7 +159,7 @@ body {
   justify-content: center;
   gap: 6px;
   padding: 8px 14px;
-  font-size: 13px;
+  font-size: 0.875rem; /* 14px */
   font-weight: 600;
   color: #fff;
   background: var(--green, #16A34A);
@@ -204,6 +204,16 @@ body {
   outline-offset: 2px;
   border-radius: 4px;
 }
+/* ── Mobile input sizing (MOBILE_TYPOGRAPHY.md §4) ────────────────────
+   Every form control renders at ≥16px so focusing it never triggers iOS
+   Safari's auto-zoom. Unlayered here so it beats Tailwind's layered
+   text-* utilities — a stray text-[11px] on an <input> can't shrink it
+   back below the 16px threshold. Compact toolbar inputs may grow a touch
+   as a result; that's the intended trade for no focus-zoom. */
+input, textarea, select {
+  font-size: 1rem; /* 16px */
+}
+
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {

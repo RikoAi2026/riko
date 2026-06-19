@@ -115,7 +115,7 @@ export function BatchUploadTray({ open, onClose }: BatchUploadTrayProps) {
                       Batch upload — {summary.total} files
                     </h3>
                     <p
-                      className="text-[11px] mt-0.5"
+                      className="text-[12px] mt-0.5"
                       style={{ color: "var(--text-3)" }}
                     >
                       {summary.extracted_high} high-confidence ·{" "}
@@ -153,7 +153,7 @@ export function BatchUploadTray({ open, onClose }: BatchUploadTrayProps) {
                   background: "var(--bg-secondary)",
                 }}
               >
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center justify-between text-[12px]">
                   <span style={{ color: "var(--text-3)" }}>
                     <strong className="tabular-nums" style={{ color: "var(--text-1)" }}>
                       {summary.extracted_high + summary.extracted_medium}
@@ -186,7 +186,7 @@ export function BatchUploadTray({ open, onClose }: BatchUploadTrayProps) {
                     }}
                   />
                 </div>
-                <div className="flex items-center gap-2 text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                <div className="flex items-center gap-2 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                   <Distribution color="var(--green)" label={`${summary.extracted_high} high`} />
                   <Distribution color="var(--orange)" label={`${summary.extracted_medium} medium`} />
                   <Distribution color="var(--red)" label={`${summary.failed} failed`} />
@@ -200,7 +200,7 @@ export function BatchUploadTray({ open, onClose }: BatchUploadTrayProps) {
                 ))}
                 {summary.total > summary.shown && (
                   <div
-                    className="px-3 py-2.5 text-[11px] text-center italic"
+                    className="px-3 py-2.5 text-[12px] text-center italic"
                     style={{ color: "var(--text-4)" }}
                   >
                     + {summary.total - summary.shown} more files extracted off-screen ·
@@ -217,7 +217,7 @@ export function BatchUploadTray({ open, onClose }: BatchUploadTrayProps) {
                   background: "var(--bg-secondary)",
                 }}
               >
-                <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   Drafts queue in Entries · approve in one click
                 </span>
                 <button
@@ -276,13 +276,13 @@ function FileRow({ file }: { file: BatchUploadFile }) {
       <Icon size={14} style={{ color: "var(--text-3)", flexShrink: 0 }} />
       <div className="flex-1 min-w-0">
         <p
-          className="text-[11.5px] font-medium truncate"
+          className="text-[12px] font-medium truncate"
           style={{ color: "var(--text-1)" }}
           title={file.fileName}
         >
           {file.fileName}
         </p>
-        <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           {file.party_extracted || (file.failure_reason ?? `${file.size_kb} KB`)}
           {file.amount_extracted && (
             <>
@@ -297,7 +297,7 @@ function FileRow({ file }: { file: BatchUploadFile }) {
       <div className="flex items-center gap-1.5 flex-shrink-0">
         {file.confidence !== undefined && (
           <span
-            className="text-[9.5px] font-bold tabular-nums px-1.5 py-0.5 rounded"
+            className="text-[12px] font-bold tabular-nums px-1.5 py-0.5 rounded"
             style={{
               color: file.confidence >= 0.9 ? "var(--green)" : "var(--orange)",
               background: `color-mix(in srgb, ${
@@ -309,7 +309,7 @@ function FileRow({ file }: { file: BatchUploadFile }) {
           </span>
         )}
         <span
-          className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap"
+          className="inline-flex items-center gap-1 text-[12px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap"
           style={{
             color: statusMeta.color,
             background: `color-mix(in srgb, ${statusMeta.color} 12%, transparent)`,

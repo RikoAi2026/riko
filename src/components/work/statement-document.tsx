@@ -67,27 +67,27 @@ export function StatementDocument({ job }: { job: Job }) {
               <p className="text-[15px] font-bold" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
                 Bandra Soap Pvt Ltd
               </p>
-              <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
                 Plot 14, Linking Road, Bandra West, Mumbai 400050 · GSTIN 27AABCS1234L1Z5
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--text-2)" }}>
+              <p className="text-[12px] font-bold uppercase tracking-wider" style={{ color: "var(--text-2)" }}>
                 Statement of Account
               </p>
-              <p className="text-[10.5px] mt-0.5 tabular-nums" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-0.5 tabular-nums" style={{ color: "var(--text-3)" }}>
                 {job.period ?? "1 Apr – 10 Jun 2026"} · as of 10 Jun 2026
               </p>
             </div>
           </div>
           <div className="mt-3 rounded px-3 py-2" style={{ background: "var(--bg-secondary)" }}>
-            <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-bold" style={{ color: "var(--text-4)" }}>
               Party
             </p>
             <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-1)" }}>
               Nykaa E-Retail Pvt Ltd
             </p>
-            <p className="text-[10.5px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               GSTIN 27AAACN6153K1Z5 · Sundry Debtor
             </p>
           </div>
@@ -95,13 +95,13 @@ export function StatementDocument({ job }: { job: Job }) {
 
         {/* Ledger table */}
         <div className="px-6 py-4 overflow-x-auto">
-          <table className="w-full text-[11.5px]" style={{ borderCollapse: "collapse" }}>
+          <table className="w-full text-[12px]" style={{ borderCollapse: "collapse" }}>
             <thead>
               <tr style={{ borderBottom: "1.5px solid var(--text-1)" }}>
                 {["Date", "Particulars", "Vch No", "Debit", "Credit", "Balance"].map((h, i) => (
                   <th
                     key={h}
-                    className={`py-1.5 font-bold text-[10px] uppercase tracking-wider ${i >= 3 ? "text-right" : "text-left"}`}
+                    className={`py-1.5 font-bold text-[12px] uppercase tracking-wider ${i >= 3 ? "text-right" : "text-left"}`}
                     style={{ color: "var(--text-3)" }}
                   >
                     {h}
@@ -154,7 +154,7 @@ export function StatementDocument({ job }: { job: Job }) {
 
         {/* Ageing strip */}
         <div className="px-6 pb-4">
-          <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold mb-1.5" style={{ color: "var(--text-4)" }}>
             Ageing of closing balance
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -164,7 +164,7 @@ export function StatementDocument({ job }: { job: Job }) {
                 className="rounded px-2.5 py-2"
                 style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
               >
-                <p className="text-[10px]" style={{ color: "var(--text-4)" }}>{a.bucket}</p>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{a.bucket}</p>
                 <p
                   className="text-[12.5px] font-semibold tabular-nums"
                   style={{ color: a.amount > 0 ? "var(--text-1)" : "var(--text-4)" }}
@@ -178,7 +178,7 @@ export function StatementDocument({ job }: { job: Job }) {
 
         {/* Honesty footer */}
         <div className="px-6 py-3" style={{ borderTop: "1px solid var(--border)", background: "var(--bg-secondary)" }}>
-          <p className="text-[10px] leading-relaxed" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
             Statement of account per the books of Bandra Soap Pvt Ltd as of the last sync · E&OE.
             This is a statement of facts, not a demand notice. If your records differ, please share
             your last entries — voucher numbers above make the reconciliation quick.

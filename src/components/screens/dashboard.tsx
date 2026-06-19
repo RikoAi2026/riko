@@ -98,7 +98,7 @@ function DashboardPeriodPicker() {
           // "Latest 12 months" is the default window → clear the override.
           setDashboardPeriod(p && p.label !== "Latest 12 months" ? p : null);
         }}
-        className="text-[11px] px-2 py-1 rounded-md cursor-pointer outline-none"
+        className="text-[12px] px-2 py-1 rounded-md cursor-pointer outline-none"
         style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
         aria-label="Dashboard reporting window"
         title="Re-scope revenue, P&L and the charts to this window"
@@ -153,7 +153,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
         </h2>
         <DashboardPeriodPicker />
       </div>
-      <p className="text-[11px] mb-4" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
         {data
           ? `${data.windowFrom} → ${data.windowTo} · revenue, P&L and the charts re-scope to this window; cash, receivables & payables are current balances`
           : "Live financials from the migrated books"}
@@ -201,7 +201,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           action={
             <button
               onClick={retryLiveDashboard}
-              className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+              className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
               style={{ background: "var(--red)", color: "#fff" }}
             >
               Retry <ArrowRight size={11} />
@@ -280,7 +280,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
                 Monthly revenue & net result
               </p>
-              <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                 {fnCite("get_monthly_profit_breakdown(p_year, p_company_id) · ")}bar = total_revenue · dot = net_profit sign
               </p>
               <div className="flex items-end gap-1.5 h-32">
@@ -300,7 +300,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
                           title={`${m.month}: revenue ${inr(m.total_revenue)} · COGS ${inr(m.total_cogs)} · net ${inrSigned(m.net_profit)}`}
                         />
                       </div>
-                      <span className="text-[8.5px] truncate w-full text-center" style={{ color: "var(--text-4)" }}>
+                      <span className="text-[12px] truncate w-full text-center" style={{ color: "var(--text-4)" }}>
                         {m.month.split(" ")[0]}
                       </span>
                     </div>
@@ -349,7 +349,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               // Dev-only honest empty-state; hidden from clients (WIP / names a fn).
               return IS_CLIENT_MODE ? null : (
                 <div
-                  className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
+                  className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[12px]"
                   style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
                 >
                   <Info size={11} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -362,18 +362,18 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             return (
               <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
                 <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Cash forecast (fn-computed)</p>
-                <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>forecast_cash_flow(p_company_id, p_months_ahead: 3)</p>
+                <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>forecast_cash_flow(p_company_id, p_months_ahead: 3)</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {data.forecast.slice(0, 6).map((f, i) => (
                     <div key={`${f.forecast_month}-${f.scenario ?? i}`} className="rounded-md p-2" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
-                      <p className="text-[9px] font-semibold" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px] font-semibold" style={{ color: "var(--text-4)" }}>
                         {f.forecast_month}
                         {f.scenario ? ` · ${f.scenario}` : ""}
                       </p>
-                      <p className="text-[10px] tabular-nums" style={{ color: "var(--text-2)" }}>
+                      <p className="text-[12px] tabular-nums" style={{ color: "var(--text-2)" }}>
                         in {inr(f.expected_inflows)} · out {inr(f.expected_outflows)}
                       </p>
-                      <p className="text-[10px] tabular-nums font-bold" style={{ color: f.net_cash_flow >= 0 ? "var(--green)" : "var(--red)" }}>
+                      <p className="text-[12px] tabular-nums font-bold" style={{ color: f.net_cash_flow >= 0 ? "var(--green)" : "var(--red)" }}>
                         net {inrSigned(f.net_cash_flow)} · bal {inrSigned(f.cumulative_balance)}
                       </p>
                     </div>
@@ -387,7 +387,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               Dev-only: internal gap note (and names a fn), hidden from clients. */}
           {!IS_CLIENT_MODE && (
             <div
-              className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[10.5px]"
+              className="rounded-lg px-3 py-2 mb-5 flex items-start gap-2 text-[12px]"
               style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}
             >
               <Info size={11} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -437,7 +437,7 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Cash flow by month</p>
-      <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
         {fnCite("get_comprehensive_cash_flow · ")}inflows up, outflows down, line = net per month
       </p>
       {/* Mobile: keep SVG text readable by letting the chart scroll
@@ -479,7 +479,7 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
         ))}
       </svg>
       </div>
-      <p className="text-[9.5px] mt-1 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-1 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--green)" }} />Money in</span>
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--red)" }} />Money out</span>
         <span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "var(--blue)" }} />Net for the month</span>
@@ -513,7 +513,7 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Where the money went (window P&amp;L)</p>
-      <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
         {fnCite("get_profit_and_loss_statement — ")}each step is the fn&apos;s own column; revenue is voucher-gross (labeled caveat)
       </p>
       <div className="overflow-x-auto">
@@ -566,7 +566,7 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Where expenses go — top ledgers</p>
-      <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
         {fnCite("get_expense_breakdown_by_ledger.breakdown · ")}total {lakh(total)} (direct {lakh(direct)} · indirect {lakh(indirect)}) ·
         share = ledger ÷ the same fn&apos;s total_expense
       </p>
@@ -576,7 +576,7 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
       <div className="space-y-2">
         {top.map((r) => (
           <div key={r.ledger_name} className="flex items-center gap-1.5 sm:gap-2">
-            <span className="text-[10.5px] w-28 sm:w-44 truncate flex-shrink-0" style={{ color: "var(--text-2)" }} title={`${r.ledger_name} · ${r.transaction_count} transactions`}>
+            <span className="text-[12px] w-28 sm:w-44 truncate flex-shrink-0" style={{ color: "var(--text-2)" }} title={`${r.ledger_name} · ${r.transaction_count} transactions`}>
               {r.ledger_name}
             </span>
             <div className="flex-1 min-w-[24px] h-3.5 rounded-sm overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
@@ -585,17 +585,17 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
                 style={{ width: `${Math.max(2, (r.total_amount / max) * 100)}%`, background: "var(--orange)", opacity: 0.85 }}
               />
             </div>
-            <span className="text-[10px] tabular-nums w-14 sm:w-16 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>
+            <span className="text-[12px] tabular-nums w-14 sm:w-16 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>
               {lakh(r.total_amount)}
             </span>
-            <span className="text-[9.5px] tabular-nums w-8 sm:w-9 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px] tabular-nums w-8 sm:w-9 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
               {total > 0 ? `${Math.round((r.total_amount / total) * 100)}%` : "—"}
             </span>
           </div>
         ))}
       </div>
       {rows.length > top.length && (
-        <p className="text-[9.5px] mt-2" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-2" style={{ color: "var(--text-4)" }}>
           + {rows.length - top.length} more ledgers covering {lakh(Math.max(0, total - shownSum))} — full list in the expense breakdown fn
         </p>
       )}
@@ -649,12 +649,12 @@ function Kpi({
       )}
       <div className="flex items-center gap-1.5 mb-1">
         <span aria-hidden className="inline-block flex-shrink-0" style={{ width: 5, height: 5, borderRadius: 999, background: color }} />
-        <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>{label}</p>
+        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>{label}</p>
       </div>
       <p className="text-lg font-semibold tabular-nums" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif", letterSpacing: "-0.02em" }}>
         {value}
       </p>
-      {sub && <p className="text-[9px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>{sub}</p>}
+      {sub && <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>{sub}</p>}
     </div>
   );
 }
@@ -665,7 +665,7 @@ function StateCard({ icon, title, body, action }: { icon: React.ReactNode; title
       <span className="flex-shrink-0 mt-0.5">{icon}</span>
       <div className="flex-1 min-w-0">
         <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>{title}</p>
-        <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
       </div>
       {action}
     </div>

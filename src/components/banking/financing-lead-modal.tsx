@@ -35,9 +35,9 @@ const accent = "var(--banking)";
 function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-3 py-1.5" style={{ borderBottom: "1px solid var(--border)" }}>
-      <span className="text-[11px] flex-shrink-0" style={{ color: "var(--text-3)" }}>{label}</span>
+      <span className="text-[12px] flex-shrink-0" style={{ color: "var(--text-3)" }}>{label}</span>
       <span
-        className="text-[11.5px] font-semibold text-right"
+        className="text-[12px] font-semibold text-right"
         style={{ color: "var(--text-1)", fontFamily: mono ? "'Space Grotesk', sans-serif" : undefined }}
       >
         {value}
@@ -105,7 +105,7 @@ export function FinancingLeadModal() {
                   <h2 className="text-[14px] font-bold leading-tight" style={{ color: accent, fontFamily: "'Space Grotesk', sans-serif" }}>
                     ICICI Bill Discounting
                   </h2>
-                  <p className="text-[10.5px]" style={{ color: "var(--text-3)" }}>Eligibility check · pre-filled from your books</p>
+                  <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Eligibility check · pre-filled from your books</p>
                 </div>
               </div>
               <button onClick={() => setOpen(false)} className="p-1 rounded-md cursor-pointer flex-shrink-0" style={{ color: "var(--text-3)" }} aria-label="Close">
@@ -118,14 +118,14 @@ export function FinancingLeadModal() {
               {/* Buyer-backed nuance — the credit point */}
               <div className="flex items-start gap-2 rounded-md px-2.5 py-2" style={{ background: "color-mix(in srgb, var(--banking) 8%, transparent)" }}>
                 <ShieldCheck size={14} style={{ color: accent, flexShrink: 0, marginTop: 1 }} />
-                <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                   Eligibility is based on the <strong>buyer&apos;s credit (Amazon)</strong>, not Bandra Soap&apos;s P&amp;L. The advance is secured by a blue-chip receivable, so a cash-tight seller still qualifies.
                 </p>
               </div>
 
               {/* The invoice (pre-filled) */}
               <section>
-                <p className="text-[9.5px] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
                   <FileText size={11} /> Invoice (from Tally)
                 </p>
                 <div className="rounded-lg px-3 py-1" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
@@ -140,7 +140,7 @@ export function FinancingLeadModal() {
 
               {/* Indicative terms (computed) */}
               <section>
-                <p className="text-[9.5px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-4)" }}>
                   Indicative terms (computed from your books)
                 </p>
                 <div className="rounded-lg px-3 py-1" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
@@ -153,12 +153,12 @@ export function FinancingLeadModal() {
 
               {/* Data shared on consent */}
               <section>
-                <p className="text-[9.5px] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
                   <Database size={11} /> Shared with ICICI on your consent
                 </p>
                 <ul className="flex flex-col gap-1">
                   {DATA_SHARED_WITH_ICICI.map((d, i) => (
-                    <li key={i} className="flex items-start gap-2 text-[11px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                    <li key={i} className="flex items-start gap-2 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                       <Check size={12} style={{ color: accent, flexShrink: 0, marginTop: 2 }} />
                       <span>{d}</span>
                     </li>
@@ -179,7 +179,7 @@ export function FinancingLeadModal() {
                 >
                   {consent && <Check size={12} color="#fff" />}
                 </span>
-                <span className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+                <span className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
                   I consent to share the data above with ICICI Bank for this eligibility check.
                 </span>
               </button>
@@ -202,7 +202,7 @@ export function FinancingLeadModal() {
                   Submit to ICICI
                 </button>
               )}
-              <p className="text-[9.5px] italic text-center mt-2" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] italic text-center mt-2" style={{ color: "var(--text-4)" }}>
                 Indicative only. Riko proposes — you approve. Data shared with ICICI on your consent.
               </p>
             </div>

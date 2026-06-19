@@ -91,7 +91,7 @@ function ProvenanceModal({
             <div className="flex items-center gap-1.5">
               <ScanSearch size={12} style={{ color: "var(--green)" }} />
               <span
-                className="text-[9.5px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--text-4)" }}
               >
                 Trace to source
@@ -120,12 +120,12 @@ function ProvenanceModal({
             style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
           >
             <p
-              className="text-[9.5px] uppercase tracking-wider font-semibold mb-0.5"
+              className="text-[12px] uppercase tracking-wider font-semibold mb-0.5"
               style={{ color: "var(--text-4)" }}
             >
               How it&apos;s derived
             </p>
-            <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
               {trace.formula}
             </p>
           </div>
@@ -133,7 +133,7 @@ function ProvenanceModal({
           {/* Source rows */}
           <div>
             <p
-              className="text-[9.5px] uppercase tracking-wider font-semibold mb-1"
+              className="text-[12px] uppercase tracking-wider font-semibold mb-1"
               style={{ color: "var(--text-4)" }}
             >
               {originLabel}
@@ -157,17 +157,17 @@ function ProvenanceModal({
                     }}
                   >
                     <div className="min-w-0">
-                      <p className="text-[11.5px] font-medium" style={{ color: "var(--text-1)" }}>
+                      <p className="text-[12px] font-medium" style={{ color: "var(--text-1)" }}>
                         {title}
                       </p>
                       {sub && (
-                        <p className="text-[10px] leading-snug mt-0.5" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px] leading-snug mt-0.5" style={{ color: "var(--text-4)" }}>
                           {sub}
                         </p>
                       )}
                     </div>
                     <span
-                      className="text-[11.5px] tabular-nums flex-shrink-0"
+                      className="text-[12px] tabular-nums flex-shrink-0"
                       style={{ fontFamily: "'Space Grotesk', sans-serif", color: "var(--text-1)" }}
                     >
                       {s.amount}
@@ -187,13 +187,13 @@ function ProvenanceModal({
             }}
           >
             <Check size={13} style={{ color: "var(--green)", flexShrink: 0 }} />
-            <span className="text-[11.5px] font-semibold" style={{ color: "var(--green)" }}>
+            <span className="text-[12px] font-semibold" style={{ color: "var(--green)" }}>
               {trace.ratio ? `Resolves to ${trace.tiesTo}` : `Ties to ${trace.tiesTo}`}
             </span>
           </div>
 
           {/* Honesty */}
-          <p className="text-[10px] leading-relaxed" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-4)" }}>
             {trace.note ? `${trace.note} ` : ""}Traced from your consented Tally + GST · read-only ·
             sample data for this demo.
           </p>

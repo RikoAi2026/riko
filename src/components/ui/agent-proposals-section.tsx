@@ -129,7 +129,7 @@ export function AgentProposalsSection({
           </p>
         </div>
         <span
-          className="text-[10px] uppercase tracking-wider font-medium tabular-nums flex-shrink-0 flex items-center gap-2"
+          className="text-[12px] uppercase tracking-wider font-medium tabular-nums flex-shrink-0 flex items-center gap-2"
           style={{ color: "var(--text-4)" }}
         >
           <span>{counts.open + counts.approved} open</span>
@@ -156,7 +156,7 @@ export function AgentProposalsSection({
             <button
               key={f.id}
               onClick={() => setFilter(f.id)}
-              className="text-[11px] font-medium px-2 py-0.5 rounded cursor-pointer flex items-center gap-1.5 flex-shrink-0"
+              className="text-[12px] font-medium px-2 py-0.5 rounded cursor-pointer flex items-center gap-1.5 flex-shrink-0"
               style={{
                 background: active ? "var(--bg-hover)" : "transparent",
                 color: active ? "var(--text-1)" : "var(--text-4)",
@@ -175,7 +175,7 @@ export function AgentProposalsSection({
       <div>
         {filtered.length === 0 ? (
           <p
-            className="text-[11px] text-center py-8 italic"
+            className="text-[12px] text-center py-8 italic"
             style={{ color: "var(--text-4)" }}
           >
             Nothing in this bucket.
@@ -201,7 +201,7 @@ export function AgentProposalsSection({
 
       {/* ─── Footer trust line (legacy chrome, minimal) ─── */}
       <div
-        className="px-4 py-2 text-[10px] flex items-center justify-between flex-wrap gap-2"
+        className="px-4 py-2 text-[12px] flex items-center justify-between flex-wrap gap-2"
         style={{
           borderTop: "1px solid var(--border)",
           color: "var(--text-4)",

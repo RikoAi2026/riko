@@ -112,7 +112,7 @@ export default function BrainResultPanel() {
       {/* Insights */}
       {result.insights.length > 0 && (
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
             What this means
           </p>
           <InsightList insights={result.insights} />
@@ -121,13 +121,13 @@ export default function BrainResultPanel() {
 
       {/* Charts */}
       <div>
-        <p className="text-[10px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
           The numbers, visualised
         </p>
         <BrainVisualStack visuals={result.visuals} />
       </div>
 
-      <p className="text-[10px] leading-relaxed pt-1" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] leading-relaxed pt-1" style={{ color: "var(--text-4)" }}>
         Every figure is read live from your Tally books (read-only) and verified before display.
         Use the download / share icons above to export this view.
       </p>

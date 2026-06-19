@@ -85,7 +85,7 @@ export function VoucherDetailSheet({ open, onClose, cid, tallyId }: Props) {
                   <h3 className="text-sm font-bold truncate" style={{ color: "var(--text-1)" }}>
                     {h ? `${h.voucher_type_name}${h.invoice_number ? ` · ${h.invoice_number}` : ""}` : "Voucher"}
                   </h3>
-                  <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                     {h?.party_name ? `${h.party_name} · ` : ""}
                     {h?.invoice_date ? new Date(h.invoice_date).toLocaleDateString("en-IN") : ""}
                     {` · voucher #${tallyId}`}
@@ -101,18 +101,18 @@ export function VoucherDetailSheet({ open, onClose, cid, tallyId }: Props) {
                 {loading ? (
                   <div className="flex items-center gap-2 py-6 justify-center" style={{ color: "var(--text-4)" }}>
                     <Loader2 size={14} className="animate-spin" />
-                    <span className="text-[11px]">Reading the voucher from your books…</span>
+                    <span className="text-[12px]">Reading the voucher from your books…</span>
                   </div>
                 ) : error ? (
                   <div className="flex items-start gap-2 px-3 py-2 rounded-md" style={{ background: "color-mix(in srgb, var(--red) 8%, var(--bg-primary))", border: "1px solid color-mix(in srgb, var(--red) 25%, var(--border))" }}>
                     <AlertTriangle size={13} style={{ color: "var(--red)", flexShrink: 0, marginTop: 1 }} />
-                    <p className="text-[10.5px]" style={{ color: "var(--text-2)" }}>{error}</p>
+                    <p className="text-[12px]" style={{ color: "var(--text-2)" }}>{error}</p>
                   </div>
                 ) : data && data.lines.length > 0 ? (
                   <>
                     {/* Dr/Cr ledger table */}
                     <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-                      <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 px-3 py-1.5 text-[9px] uppercase tracking-wider font-semibold" style={{ background: "var(--bg-primary)", color: "var(--text-4)" }}>
+                      <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 px-3 py-1.5 text-[12px] uppercase tracking-wider font-semibold" style={{ background: "var(--bg-primary)", color: "var(--text-4)" }}>
                         <span>Ledger</span>
                         <span className="text-right w-20">Debit</span>
                         <span className="text-right w-20">Credit</span>
@@ -120,19 +120,19 @@ export function VoucherDetailSheet({ open, onClose, cid, tallyId }: Props) {
                       {data.lines.map((l, i) => (
                         <div
                           key={`${l.ledger_name}-${i}`}
-                          className="grid grid-cols-[1fr_auto_auto] gap-x-4 px-3 py-2 text-[11px] items-center"
+                          className="grid grid-cols-[1fr_auto_auto] gap-x-4 px-3 py-2 text-[12px] items-center"
                           style={{ borderTop: "1px solid var(--border)", color: "var(--text-2)" }}
                         >
                           <span className="truncate">
                             {l.ledger_name}
-                            {l.group_name ? <span className="text-[9px] ml-1" style={{ color: "var(--text-4)" }}>{l.group_name}</span> : null}
+                            {l.group_name ? <span className="text-[12px] ml-1" style={{ color: "var(--text-4)" }}>{l.group_name}</span> : null}
                           </span>
                           <span className="text-right w-20 tabular-nums" style={{ color: l.debit ? "var(--text-1)" : "var(--text-4)" }}>{l.debit ? inr(l.debit) : "—"}</span>
                           <span className="text-right w-20 tabular-nums" style={{ color: l.credit ? "var(--text-1)" : "var(--text-4)" }}>{l.credit ? inr(l.credit) : "—"}</span>
                         </div>
                       ))}
                       {/* Totals */}
-                      <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 px-3 py-2 text-[11px] font-bold items-center" style={{ borderTop: "2px solid var(--border)", background: "var(--bg-primary)", color: "var(--text-1)" }}>
+                      <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 px-3 py-2 text-[12px] font-bold items-center" style={{ borderTop: "2px solid var(--border)", background: "var(--bg-primary)", color: "var(--text-1)" }}>
                         <span>Total</span>
                         <span className="text-right w-20 tabular-nums">{inr(data.sumDebit)}</span>
                         <span className="text-right w-20 tabular-nums">{inr(data.sumCredit)}</span>
@@ -142,29 +142,29 @@ export function VoucherDetailSheet({ open, onClose, cid, tallyId }: Props) {
                     {/* Balance + verifiability */}
                     <div className="flex items-center gap-2 mt-3">
                       {data.balanced ? (
-                        <span className="flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-md" style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
+                        <span className="flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md" style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
                           <CheckCircle2 size={11} /> Balanced · Dr = Cr
                         </span>
                       ) : (
-                        <span className="flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-md" style={{ color: "var(--orange)", background: "color-mix(in srgb, var(--orange) 12%, transparent)" }}>
+                        <span className="flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md" style={{ color: "var(--orange)", background: "color-mix(in srgb, var(--orange) 12%, transparent)" }}>
                           <AlertTriangle size={11} /> Dr ≠ Cr (partial lines)
                         </span>
                       )}
                     </div>
 
                     {h?.remarks ? (
-                      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-3)" }}>
+                      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-3)" }}>
                         <span className="font-semibold" style={{ color: "var(--text-4)" }}>Narration: </span>{h.remarks}
                       </p>
                     ) : null}
 
-                    <div className="flex items-center gap-1.5 mt-3 text-[9.5px]" style={{ color: "var(--text-4)" }}>
+                    <div className="flex items-center gap-1.5 mt-3 text-[12px]" style={{ color: "var(--text-4)" }}>
                       <ShieldCheck size={11} style={{ color: "var(--green)" }} />
                       Straight from your Tally books — these are the exact posted ledger lines.
                     </div>
                   </>
                 ) : (
-                  <p className="text-[11px] py-6 text-center" style={{ color: "var(--text-4)" }}>No ledger lines found for this voucher.</p>
+                  <p className="text-[12px] py-6 text-center" style={{ color: "var(--text-4)" }}>No ledger lines found for this voucher.</p>
                 )}
               </div>
 

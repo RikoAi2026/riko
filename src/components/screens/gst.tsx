@@ -123,7 +123,7 @@ function ComplianceRatingBadge({
       >
         {rating}
       </span>
-      <span className="text-[8px] uppercase tracking-wider mt-1" style={{ color: "var(--text-4)" }}>
+      <span className="text-[12px] uppercase tracking-wider mt-1" style={{ color: "var(--text-4)" }}>
         rating
       </span>
     </div>
@@ -150,18 +150,18 @@ function FilingTrackerCard() {
           <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
             Return Filing Tracker
           </p>
-          <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
             Last 12 months · on-time, late, pending at a glance
           </p>
         </div>
         {/* Legend */}
-        <div className="flex items-center gap-3 text-[10px]" style={{ color: "var(--text-3)" }}>
+        <div className="flex items-center gap-3 text-[12px]" style={{ color: "var(--text-3)" }}>
           {(["on-time", "late", "not-filed"] as const).map((s) => {
             const meta = FILING_STATUS_META[s];
             return (
               <span key={s} className="inline-flex items-center gap-1">
                 <span
-                  className="inline-flex items-center justify-center w-4 h-4 rounded text-[10px] font-bold"
+                  className="inline-flex items-center justify-center w-4 h-4 rounded text-[12px] font-bold"
                   style={{
                     background: `color-mix(in srgb, ${meta.color} 14%, transparent)`,
                     color: meta.color,
@@ -178,7 +178,7 @@ function FilingTrackerCard() {
 
       {/* Grid: 2 rows (GSTR-1, GSTR-3B) × 12 columns (months). On mobile it scrolls horizontally. */}
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px] tabular-nums" style={{ minWidth: 640 }}>
+        <table className="w-full text-[12px] tabular-nums" style={{ minWidth: 640 }}>
           <thead>
             <tr>
               <th
@@ -282,7 +282,7 @@ function TriageCard({
         <div className="flex items-center gap-1.5 flex-wrap">
           {blockers > 0 && (
             <span
-              className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+              className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
               style={{
                 background: "color-mix(in srgb, var(--red) 15%, transparent)",
                 color: "var(--red)",
@@ -293,7 +293,7 @@ function TriageCard({
           )}
           {warnings > 0 && (
             <span
-              className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+              className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
               style={{
                 background: "color-mix(in srgb, var(--yellow) 15%, transparent)",
                 color: "var(--yellow)",
@@ -336,7 +336,7 @@ function TriageCard({
                   {item.detail}
                 </p>
                 <p
-                  className="text-[11px] mt-1.5 font-medium inline-flex items-center gap-1"
+                  className="text-[12px] mt-1.5 font-medium inline-flex items-center gap-1"
                   style={{ color: "var(--green)" }}
                 >
                   <ArrowRight size={10} />
@@ -402,13 +402,13 @@ function Stepper({
                 {isComplete ? (
                   <Check size={14} strokeWidth={3} />
                 ) : (
-                  <span className="text-[11px] font-bold tabular-nums">
+                  <span className="text-[12px] font-bold tabular-nums">
                     {i + 1}
                   </span>
                 )}
               </div>
               <span
-                className="text-[10px] font-medium text-center whitespace-nowrap"
+                className="text-[12px] font-medium text-center whitespace-nowrap"
                 style={{ color }}
               >
                 {step}
@@ -454,13 +454,13 @@ function PhaseCard({ phase, label, status, weeks, items, blocker }: PhaseCardPro
     >
       <div className="flex items-center justify-between mb-2">
         <span
-          className="text-[10px] font-bold uppercase tracking-wider"
+          className="text-[12px] font-bold uppercase tracking-wider"
           style={{ color: "var(--text-4)" }}
         >
           {phase}
         </span>
         <span
-          className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider tabular-nums"
+          className="inline-flex items-center gap-1 text-[12px] font-semibold uppercase tracking-wider tabular-nums"
           style={{ color }}
         >
           <span
@@ -477,14 +477,14 @@ function PhaseCard({ phase, label, status, weeks, items, blocker }: PhaseCardPro
       >
         {label}
       </p>
-      <p className="text-[10px] mb-2 tabular-nums" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-2 tabular-nums" style={{ color: "var(--text-4)" }}>
         Weeks {weeks}
       </p>
       <ul className="flex flex-col gap-0.5">
         {items.map((it) => (
           <li
             key={it}
-            className="text-[11px] leading-snug flex items-start gap-1.5"
+            className="text-[12px] leading-snug flex items-start gap-1.5"
             style={{ color: "var(--text-3)" }}
           >
             <span
@@ -497,7 +497,7 @@ function PhaseCard({ phase, label, status, weeks, items, blocker }: PhaseCardPro
       </ul>
       {blocker && (
         <p
-          className="text-[10px] mt-2 pt-2 leading-relaxed"
+          className="text-[12px] mt-2 pt-2 leading-relaxed"
           style={{
             color: "var(--red)",
             borderTop: "1px solid var(--border)",
@@ -607,7 +607,7 @@ export function GstScreen() {
       <button
         type="button"
         onClick={() => setShowDetail((v) => !v)}
-        className="inline-flex items-center gap-1.5 text-[11px] font-semibold mb-5 px-3 py-1.5 rounded-full cursor-pointer transition-colors"
+        className="inline-flex items-center gap-1.5 text-[12px] font-semibold mb-5 px-3 py-1.5 rounded-full cursor-pointer transition-colors"
         style={{
           background: "transparent",
           border: "1px solid var(--border)",
@@ -646,7 +646,7 @@ export function GstScreen() {
         <div className="flex items-center gap-2 mb-2">
           <Info size={12} style={{ color: "var(--text-4)" }} />
           <p
-            className="text-[10px] uppercase tracking-wider font-bold"
+            className="text-[12px] uppercase tracking-wider font-bold"
             style={{ color: "var(--text-4)" }}
           >
             Build Roadmap &middot; What ships now vs later
@@ -687,7 +687,7 @@ export function GstScreen() {
             style={{ color: "var(--text-2)" }}
           >
             <span
-              className="text-[10px] font-bold uppercase tracking-wider"
+              className="text-[12px] font-bold uppercase tracking-wider"
               style={{ color: "var(--blue)" }}
             >
               GSTR-2B
@@ -712,7 +712,7 @@ export function GstScreen() {
         <button
           type="button"
           onClick={() => console.log("refresh gst data")}
-          className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80 flex-shrink-0"
+          className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80 flex-shrink-0"
           style={{ color: "var(--blue)" }}
         >
           <RefreshCw size={11} />
@@ -739,7 +739,7 @@ export function GstScreen() {
             <ComplianceRatingBadge rating={GST_HEALTH.complianceRating} />
             <div>
               <p
-                className="text-[10px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--text-4)" }}
               >
                 Compliance rating
@@ -751,7 +751,7 @@ export function GstScreen() {
                 Strong compliance
               </p>
               <p
-                className="text-[11px] mt-0.5"
+                className="text-[12px] mt-0.5"
                 style={{ color: "var(--text-3)" }}
               >
                 From INFINI GST Advanced API · per GSTIN
@@ -797,7 +797,7 @@ export function GstScreen() {
                 <div className="flex items-center gap-1.5 mb-1">
                   <span style={{ color: s.color }}>{s.icon}</span>
                   <p
-                    className="text-[10px] uppercase tracking-wider font-medium"
+                    className="text-[12px] uppercase tracking-wider font-medium"
                     style={{ color: "var(--text-4)" }}
                   >
                     {s.label}
@@ -834,7 +834,7 @@ export function GstScreen() {
               {fL(GST_HEALTH.excessItcUnclaimed)} excess ITC available for refund
             </p>
             <p
-              className="text-[11px] mt-0.5"
+              className="text-[12px] mt-0.5"
               style={{ color: "var(--text-3)" }}
             >
               File RFD-01 to claim — don&rsquo;t leave cash with the government.
@@ -843,7 +843,7 @@ export function GstScreen() {
           <button
             type="button"
             onClick={() => console.log("file rfd-01")}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer flex-shrink-0"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer flex-shrink-0"
             style={{
               background: "var(--green)",
               color: "#052E16",
@@ -982,7 +982,7 @@ export function GstScreen() {
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <p
-                    className="text-[10px] uppercase tracking-wider font-medium"
+                    className="text-[12px] uppercase tracking-wider font-medium"
                     style={{ color: "var(--text-4)" }}
                   >
                     {s.label}
@@ -999,7 +999,7 @@ export function GstScreen() {
                   {s.count}
                 </p>
                 <p
-                  className="text-[11px] mt-1.5 tabular-nums"
+                  className="text-[12px] mt-1.5 tabular-nums"
                   style={{ color: s.color }}
                 >
                   {s.amount}
@@ -1040,7 +1040,7 @@ export function GstScreen() {
                aggregated by supplier (what CAs think in). Month =
                6-month rollup for period-level drift. */}
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
               View
             </span>
             <div
@@ -1054,7 +1054,7 @@ export function GstScreen() {
                   <button
                     key={v}
                     onClick={() => setReconView(v)}
-                    className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
+                    className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
                     style={{
                       background: active ? "var(--bg-hover)" : "transparent",
                       color: active ? "var(--text-1)" : "var(--text-3)",
@@ -1093,7 +1093,7 @@ export function GstScreen() {
                   key={f.key}
                   type="button"
                   onClick={() => setReconFilter(f.key)}
-                  className="text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+                  className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
                   style={{
                     background: active
                       ? "var(--green)"
@@ -1211,7 +1211,7 @@ export function GstScreen() {
                         </td>
                         <td className="px-3 py-2.5">
                           <span
-                            className="text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap"
+                            className="text-[12px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap"
                             style={{
                               background: `color-mix(in srgb, ${color} 14%, transparent)`,
                               color,
@@ -1227,7 +1227,7 @@ export function GstScreen() {
                               onClick={() =>
                                 console.log("remind", line.supplier)
                               }
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                               style={{ color: "#25D366" }}
                             >
                               <MessageCircle size={10} />
@@ -1240,7 +1240,7 @@ export function GstScreen() {
                               onClick={() =>
                                 console.log("reconcile", line.invoiceNo)
                               }
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                               style={{ color: "var(--yellow)" }}
                             >
                               Reconcile
@@ -1249,7 +1249,7 @@ export function GstScreen() {
                           )}
                           {line.status === "matched" && (
                             <span
-                              className="text-[11px]"
+                              className="text-[12px]"
                               style={{ color: "var(--text-4)" }}
                             >
                               —
@@ -1261,7 +1261,7 @@ export function GstScreen() {
                               onClick={() =>
                                 console.log("add to tally", line.invoiceNo)
                               }
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                               style={{ color: "var(--blue)" }}
                             >
                               Add to Tally
@@ -1390,7 +1390,7 @@ export function GstScreen() {
           >
             <div>
               <p
-                className="text-[10px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--text-4)" }}
               >
                 Outward supplies return
@@ -1509,7 +1509,7 @@ export function GstScreen() {
                   style={{ background: "var(--bg-secondary)" }}
                 >
                   <p
-                    className="text-[10px] uppercase tracking-wider font-medium"
+                    className="text-[12px] uppercase tracking-wider font-medium"
                     style={{ color: "var(--text-4)" }}
                   >
                     {s.label}
@@ -1530,7 +1530,7 @@ export function GstScreen() {
               className="mt-3 pt-3 flex items-center justify-between"
               style={{ borderTop: "1px solid var(--border)" }}
             >
-              <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                 Total tax
               </p>
               <p
@@ -1612,7 +1612,7 @@ export function GstScreen() {
               className="flex-shrink-0 mt-0.5"
             />
             <p
-              className="text-[11px] leading-relaxed"
+              className="text-[12px] leading-relaxed"
               style={{ color: "var(--text-3)" }}
             >
               Filing requires INFINI save/submit/file API — currently pending. UX preview only.
@@ -1642,7 +1642,7 @@ export function GstScreen() {
           >
             <div>
               <p
-                className="text-[10px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--text-4)" }}
               >
                 Summary return + tax payment
@@ -1798,7 +1798,7 @@ export function GstScreen() {
                   >
                     {fL(FILING_STATE.gstr3b.summary.itcExcess)} excess ITC available for refund
                   </p>
-                  <p className="text-[11px] mt-0.5" style={{ color: "#15803D" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "#15803D" }}>
                     File RFD-01 separately after 3B submission.
                   </p>
                 </div>
@@ -1867,7 +1867,7 @@ export function GstScreen() {
               className="flex-shrink-0 mt-0.5"
             />
             <p
-              className="text-[11px] leading-relaxed"
+              className="text-[12px] leading-relaxed"
               style={{ color: "var(--text-3)" }}
             >
               INFINI API pending — preview only.
@@ -1930,7 +1930,7 @@ export function GstScreen() {
                   key={f.key}
                   type="button"
                   onClick={() => setHistoryFilter(f.key)}
-                  className="text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+                  className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
                   style={{
                     background: active
                       ? "var(--green)"
@@ -2003,7 +2003,7 @@ export function GstScreen() {
                       </td>
                       <td className="px-3 py-2.5">
                         <span
-                          className="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                          className="text-[12px] font-bold px-1.5 py-0.5 rounded"
                           style={{
                             background:
                               h.type === "GSTR-1"
@@ -2035,7 +2035,7 @@ export function GstScreen() {
                       </td>
                       <td className="px-3 py-2.5">
                         <span
-                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                          className="inline-flex items-center gap-1 text-[12px] font-semibold px-1.5 py-0.5 rounded"
                           style={{
                             background:
                               "var(--bg-hover)",
@@ -2066,7 +2066,7 @@ export function GstScreen() {
                           <button
                             type="button"
                             onClick={() => console.log("download pdf", h.id)}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                            className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                             style={{ color: "var(--green)" }}
                             title="Download PDF"
                           >
@@ -2076,7 +2076,7 @@ export function GstScreen() {
                           <button
                             type="button"
                             onClick={() => console.log("view json", h.id)}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                            className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                             style={{ color: "var(--blue)" }}
                             title="View JSON"
                           >
@@ -2086,7 +2086,7 @@ export function GstScreen() {
                           <button
                             type="button"
                             onClick={() => console.log("send to ca", h.id)}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                            className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                             style={{ color: "var(--text-3)" }}
                             title="Send to CA"
                           >
@@ -2171,7 +2171,7 @@ function VendorReconTable({
                   <td className="px-3 py-2 font-semibold" style={{ color: "var(--text-1)" }}>
                     {v.supplier}
                   </td>
-                  <td className="px-3 py-2 font-mono text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <td className="px-3 py-2 font-mono text-[12px]" style={{ color: "var(--text-4)" }}>
                     {v.gstin}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums" style={{ color: "var(--text-2)" }}>
@@ -2183,7 +2183,7 @@ function VendorReconTable({
                   <td className="px-3 py-2 text-right tabular-nums" style={{ color: "var(--text-3)", fontFamily: "'Space Grotesk', sans-serif" }}>
                     {v.totalPortalValue > 0 ? `₹${v.totalPortalValue.toLocaleString("en-IN")}` : "—"}
                   </td>
-                  <td className="px-3 py-2 text-center tabular-nums text-[11px]" title="Auto-matched / Manual-matched / Partial match">
+                  <td className="px-3 py-2 text-center tabular-nums text-[12px]" title="Auto-matched / Manual-matched / Partial match">
                     <span className="font-semibold" style={{ color: v.matched > 0 ? "var(--green)" : "var(--text-4)" }}>
                       {v.matched}
                     </span>
@@ -2199,7 +2199,7 @@ function VendorReconTable({
                   <td className="px-3 py-2 text-center tabular-nums font-semibold" style={{ color: v.mismatches > 0 ? "var(--yellow)" : "var(--text-4)" }}>
                     {v.mismatches}
                   </td>
-                  <td className="px-3 py-2 text-center tabular-nums text-[11px]" style={{ color: "var(--text-3)" }}>
+                  <td className="px-3 py-2 text-center tabular-nums text-[12px]" style={{ color: "var(--text-3)" }}>
                     <span style={{ color: v.missingFromPortal > 0 ? "var(--red)" : "var(--text-4)" }}>
                       {v.missingFromPortal}
                     </span>
@@ -2213,7 +2213,7 @@ function VendorReconTable({
                   </td>
                   <td className="px-3 py-2">
                     <span
-                      className="text-[10px] font-semibold px-2 py-0.5 rounded"
+                      className="text-[12px] font-semibold px-2 py-0.5 rounded"
                       style={{
                         color: statusMeta.color,
                         background: `color-mix(in srgb, ${statusMeta.color} 14%, transparent)`,
@@ -2282,7 +2282,7 @@ function MonthReconTable({
                   <td className="px-3 py-2 font-semibold" style={{ color: "var(--text-1)" }}>
                     {m.month}
                     {isCurrent && (
-                      <span className="ml-1.5 text-[9px] font-bold uppercase tracking-wider" style={{ color: "var(--green)" }}>
+                      <span className="ml-1.5 text-[12px] font-bold uppercase tracking-wider" style={{ color: "var(--green)" }}>
                         · current
                       </span>
                     )}
@@ -2296,7 +2296,7 @@ function MonthReconTable({
                   <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: diffColor }}>
                     {diff > 0 ? "+" : ""}{diff}
                   </td>
-                  <td className="px-3 py-2 text-center tabular-nums text-[11px]" title="Auto-matched / Manual-matched / Partial match">
+                  <td className="px-3 py-2 text-center tabular-nums text-[12px]" title="Auto-matched / Manual-matched / Partial match">
                     <span className="font-semibold" style={{ color: "var(--green)" }}>
                       {m.matched}
                     </span>
@@ -2312,7 +2312,7 @@ function MonthReconTable({
                   <td className="px-3 py-2 text-center tabular-nums font-semibold" style={{ color: m.mismatches > 0 ? "var(--yellow)" : "var(--text-4)" }}>
                     {m.mismatches}
                   </td>
-                  <td className="px-3 py-2 text-center tabular-nums text-[11px]" style={{ color: "var(--text-3)" }}>
+                  <td className="px-3 py-2 text-center tabular-nums text-[12px]" style={{ color: "var(--text-3)" }}>
                     <span style={{ color: m.missingFromPortal > 0 ? "var(--red)" : "var(--text-4)" }}>
                       {m.missingFromPortal}
                     </span>
@@ -2334,7 +2334,7 @@ function MonthReconTable({
         </table>
       </div>
       <div
-        className="px-4 py-3 text-[11px]"
+        className="px-4 py-3 text-[12px]"
         style={{ background: "var(--bg-secondary)", borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
       >
         <strong style={{ color: "var(--text-2)" }}>Diff</strong> = Tally invoices − Portal invoices. Positive = your books have more than the portal (suppliers haven&apos;t filed yet, watch ITC at risk). Negative = portal has invoices you haven&apos;t booked.

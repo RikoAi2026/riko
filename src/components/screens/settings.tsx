@@ -294,7 +294,7 @@ function SectionCard({
             {title}
           </p>
           {subtitle && (
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
               {subtitle}
             </p>
           )}
@@ -349,7 +349,7 @@ function ProfileTab() {
             </div>
             <button
               type="button"
-              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors"
               style={{
                 background: "var(--bg-secondary)",
                 border: "1px solid var(--border)",
@@ -359,7 +359,7 @@ function ProfileTab() {
               <Camera size={12} />
               Upload photo
             </button>
-            <p className="text-[10px] text-center" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] text-center" style={{ color: "var(--text-4)" }}>
               JPG or PNG, max 2MB
             </p>
           </div>
@@ -416,7 +416,7 @@ function ProfileTab() {
               <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
                 Two-factor authentication
               </p>
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                 SMS or authenticator app codes on sign-in
               </p>
             </div>
@@ -444,7 +444,7 @@ function ProfileTab() {
               <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
                 Password
               </p>
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                 Last updated 4 months ago
               </p>
             </div>
@@ -524,7 +524,7 @@ function BillingTab() {
         <div className="p-5 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <span
-              className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
+              className="inline-flex items-center gap-1 text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
               style={{
                 background: "color-mix(in srgb, var(--purple) 18%, transparent)",
                 color: "var(--purple)",
@@ -585,7 +585,7 @@ function BillingTab() {
               <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
                 HDFC Credit Card ending 4532
               </p>
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                 Expires 09/27 · Y. Patel
               </p>
             </div>
@@ -635,7 +635,7 @@ function BillingTab() {
                   <td className="px-4 py-3 tabular-nums" style={{ color: "var(--text-1)" }}>{inv.amount}</td>
                   <td className="px-4 py-3">
                     <span
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                      className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full"
                       style={{
                         background: "var(--bg-hover)",
                         border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
@@ -649,7 +649,7 @@ function BillingTab() {
                   <td className="px-4 py-3 text-right">
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors"
                       style={{
                         background: "color-mix(in srgb, var(--green) 12%, transparent)",
                         color: "var(--green)",
@@ -689,7 +689,7 @@ function UsageBar({
         <span className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
           {label}
         </span>
-        <span className="text-[11px] tabular-nums" style={{ color: "var(--text-3)" }}>
+        <span className="text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>
           <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{used.toLocaleString("en-IN")}</span>
           {" / "}
           {total.toLocaleString("en-IN")} {unit}
@@ -708,7 +708,7 @@ function UsageBar({
           style={{ background: color }}
         />
       </div>
-      <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
         {pct.toFixed(0)}% used
       </p>
     </div>
@@ -775,7 +775,7 @@ function IntegrationsTab() {
                     </p>
                     {intg.connected ? (
                       <span
-                        className="inline-flex items-center gap-1 text-[10px] font-semibold mt-0.5"
+                        className="inline-flex items-center gap-1 text-[12px] font-semibold mt-0.5"
                         style={{ color: "var(--green)" }}
                       >
                         <Check size={10} strokeWidth={3} />
@@ -783,7 +783,7 @@ function IntegrationsTab() {
                       </span>
                     ) : (
                       <span
-                        className="inline-flex items-center gap-1 text-[10px] font-semibold mt-0.5"
+                        className="inline-flex items-center gap-1 text-[12px] font-semibold mt-0.5"
                         style={{ color: "var(--text-4)" }}
                       >
                         Not connected
@@ -792,7 +792,7 @@ function IntegrationsTab() {
                   </div>
                 </div>
               </div>
-              <p className="text-[11px] leading-snug" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] leading-snug" style={{ color: "var(--text-3)" }}>
                 {intg.desc}
               </p>
               <button
@@ -900,7 +900,7 @@ function ApiKeysTab() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <code
-                        className="text-[11px] px-2 py-1 rounded tabular-nums"
+                        className="text-[12px] px-2 py-1 rounded tabular-nums"
                         style={{
                           background: "var(--bg-secondary)",
                           color: "var(--text-2)",
@@ -934,7 +934,7 @@ function ApiKeysTab() {
                     <button
                       type="button"
                       onClick={() => setKeys((p) => p.filter((x) => x.id !== k.id))}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors"
                       style={{
                         background: "color-mix(in srgb, var(--red) 12%, transparent)",
                         color: "var(--red)",
@@ -958,7 +958,7 @@ function ApiKeysTab() {
           }}
         >
           <AlertCircle size={13} style={{ color: "var(--yellow)", marginTop: 2 }} />
-          <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
             Treat API keys like passwords. Never commit them to Git or share them in chat.
           </p>
         </div>
@@ -1074,7 +1074,7 @@ function NotificationsTab() {
                   <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
                     {it.label}
                   </p>
-                  <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                     {it.desc}
                   </p>
                 </div>
@@ -1095,7 +1095,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return (
     <label className="flex flex-col gap-1">
       <span
-        className="text-[10px] uppercase tracking-wider font-medium"
+        className="text-[12px] uppercase tracking-wider font-medium"
         style={{ color: "var(--text-4)" }}
       >
         {label}
@@ -1345,7 +1345,7 @@ function TeamTab() {
                 Invite team member
               </p>
               <p
-                className="text-[11px] mt-0.5"
+                className="text-[12px] mt-0.5"
                 style={{ color: "var(--text-4)" }}
               >
                 Send an invite via WhatsApp, Email, or shareable link.
@@ -1466,7 +1466,7 @@ function TeamTab() {
           {/* Channel chips */}
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="text-[10px] uppercase tracking-wider font-semibold"
+              className="text-[12px] uppercase tracking-wider font-semibold"
               style={{ color: "var(--text-4)" }}
             >
               Send via:
@@ -1486,7 +1486,7 @@ function TeamTab() {
           <button
             type="button"
             onClick={() => setBulkOpen(true)}
-            className="self-start inline-flex items-center gap-1.5 text-[11px] font-semibold transition-opacity hover:opacity-80 cursor-pointer"
+            className="self-start inline-flex items-center gap-1.5 text-[12px] font-semibold transition-opacity hover:opacity-80 cursor-pointer"
             style={{ color: "var(--green)" }}
           >
             <FileSpreadsheet size={12} />
@@ -1518,7 +1518,7 @@ function TeamTab() {
             >
               Team members
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
               {members.length} people with access to this workspace
             </p>
           </div>
@@ -1600,7 +1600,7 @@ function TeamTab() {
               What each role can see
             </p>
             <p
-              className="text-[11px] mt-0.5"
+              className="text-[12px] mt-0.5"
               style={{ color: "var(--text-4)" }}
             >
               Preview the product as any role to verify permissions.
@@ -1648,14 +1648,14 @@ function TeamTab() {
                 </div>
 
                 <p
-                  className="text-[11px] leading-snug"
+                  className="text-[12px] leading-snug"
                   style={{ color: "var(--text-3)" }}
                 >
                   {cfg.description}
                 </p>
 
                 <div
-                  className="text-[10px] font-semibold tabular-nums"
+                  className="text-[12px] font-semibold tabular-nums"
                   style={{ color: cfg.color }}
                 >
                   {cfg.permissions.length} permissions
@@ -1664,7 +1664,7 @@ function TeamTab() {
                 <button
                   type="button"
                   onClick={() => setRole(r)}
-                  className="mt-1 inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
+                  className="mt-1 inline-flex items-center justify-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
                   style={{
                     background: `color-mix(in srgb, ${cfg.color} 18%, transparent)`,
                     border: `1px solid color-mix(in srgb, ${cfg.color} 35%, transparent)`,
@@ -1715,7 +1715,7 @@ function TeamTab() {
               Recent team activity
             </p>
             <p
-              className="text-[11px] mt-0.5"
+              className="text-[12px] mt-0.5"
               style={{ color: "var(--text-4)" }}
             >
               The last {ACTIVITY_LOG.length} actions across your team.
@@ -1743,7 +1743,7 @@ function TeamTab() {
               >
                 {/* Avatar */}
                 <span
-                  className="flex items-center justify-center rounded-full flex-shrink-0 text-[11px] font-bold"
+                  className="flex items-center justify-center rounded-full flex-shrink-0 text-[12px] font-bold"
                   style={{
                     width: 28,
                     height: 28,
@@ -1769,7 +1769,7 @@ function TeamTab() {
                     </span>
                   </p>
                   <p
-                    className="text-[10px] mt-0.5 tabular-nums"
+                    className="text-[12px] mt-0.5 tabular-nums"
                     style={{ color: "var(--text-4)" }}
                   >
                     {a.at}
@@ -1778,7 +1778,7 @@ function TeamTab() {
 
                 {/* Role badge */}
                 <span
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
                   style={{
                     background: `color-mix(in srgb, ${cfg.color} 15%, transparent)`,
                     border: `1px solid color-mix(in srgb, ${cfg.color} 30%, transparent)`,
@@ -2054,7 +2054,7 @@ function BulkInviteModal({ open, onClose, onSent }: BulkInviteModalProps) {
                   <h3 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                     Bulk invite team members
                   </h3>
-                  <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                     Upload a CSV with team details to invite everyone at once
                   </p>
                 </div>
@@ -2115,7 +2115,7 @@ function BulkInviteModal({ open, onClose, onSent }: BulkInviteModalProps) {
                     <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
                       Drop CSV here
                     </p>
-                    <p className="text-[11px] mt-1" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
                       (columns: name, email, phone, role)
                     </p>
                     <p
@@ -2130,7 +2130,7 @@ function BulkInviteModal({ open, onClose, onSent }: BulkInviteModalProps) {
                     <button
                       type="button"
                       onClick={(e) => e.preventDefault()}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold transition-opacity hover:opacity-80 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[12px] font-semibold transition-opacity hover:opacity-80 cursor-pointer"
                       style={{ color: "var(--blue)" }}
                     >
                       <Download size={12} />
@@ -2163,7 +2163,7 @@ function BulkInviteModal({ open, onClose, onSent }: BulkInviteModalProps) {
                         <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
                           team-invites-apr.csv
                         </p>
-                        <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                           5 rows parsed · 5 valid · 0 errors
                         </p>
                       </div>
@@ -2171,7 +2171,7 @@ function BulkInviteModal({ open, onClose, onSent }: BulkInviteModalProps) {
                     <button
                       type="button"
                       onClick={() => setDropped(false)}
-                      className="text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                      className="text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                       style={{ color: "var(--text-3)" }}
                     >
                       Replace
@@ -2224,7 +2224,7 @@ function BulkInviteModal({ open, onClose, onSent }: BulkInviteModalProps) {
                               </td>
                               <td className="px-3 py-2">
                                 <span
-                                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                                  className="inline-flex items-center gap-1 text-[12px] font-semibold px-1.5 py-0.5 rounded"
                                   style={{
                                     background: "var(--bg-hover)",
                                     color: "var(--green)",
@@ -2327,7 +2327,7 @@ function StatCard({ title, value, icon, accent, extra }: StatCardProps) {
         <div className="flex items-start justify-between">
           <div className="flex-1 min-w-0">
             <p
-              className="text-[10px] uppercase tracking-wider font-medium mb-2"
+              className="text-[12px] uppercase tracking-wider font-medium mb-2"
               style={{ color: "var(--text-4)" }}
             >
               {title}
@@ -2368,7 +2368,7 @@ interface ChipProps {
 function Chip({ children, icon, color, active }: ChipProps) {
   return (
     <span
-      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-full"
+      className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-full"
       style={{
         background: active
           ? `color-mix(in srgb, ${color} 15%, transparent)`
@@ -2395,7 +2395,7 @@ function TH({
 }) {
   return (
     <th
-      className={`text-[10px] font-semibold uppercase tracking-wider px-4 py-2.5 text-left ${className}`}
+      className={`text-[12px] font-semibold uppercase tracking-wider px-4 py-2.5 text-left ${className}`}
       style={{ color: "var(--text-4)" }}
     >
       {children}
@@ -2445,7 +2445,7 @@ function MemberRow({ member, onChangeRole, onRemove }: MemberRowProps) {
               {member.name}
             </p>
             <p
-              className="text-[11px] mt-0.5 truncate"
+              className="text-[12px] mt-0.5 truncate"
               style={{ color: "var(--text-4)" }}
             >
               {member.email}
@@ -2454,7 +2454,7 @@ function MemberRow({ member, onChangeRole, onRemove }: MemberRowProps) {
         </div>
       </td>
       <td
-        className="px-4 py-3 text-[11px] tabular-nums"
+        className="px-4 py-3 text-[12px] tabular-nums"
         style={{ color: "var(--text-3)" }}
       >
         {member.phone}
@@ -2465,7 +2465,7 @@ function MemberRow({ member, onChangeRole, onRemove }: MemberRowProps) {
       <td className="px-4 py-3">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span
-            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full"
             style={{
               background: `color-mix(in srgb, ${statusCfg.color} 15%, transparent)`,
               border: `1px solid color-mix(in srgb, ${statusCfg.color} 30%, transparent)`,
@@ -2480,7 +2480,7 @@ function MemberRow({ member, onChangeRole, onRemove }: MemberRowProps) {
           </span>
           {member.status === "pending" && (
             <span
-              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full"
               style={{
                 background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
                 border: "1px solid color-mix(in srgb, var(--yellow) 25%, transparent)",
@@ -2494,7 +2494,7 @@ function MemberRow({ member, onChangeRole, onRemove }: MemberRowProps) {
         </div>
       </td>
       <td
-        className="px-4 py-3 text-[11px] tabular-nums"
+        className="px-4 py-3 text-[12px] tabular-nums"
         style={{ color: "var(--text-3)" }}
       >
         {member.lastActive}
@@ -2539,7 +2539,7 @@ function MemberCard({ member, onChangeRole, onRemove }: MemberRowProps) {
               {member.name}
             </p>
             <p
-              className="text-[11px] mt-0.5 truncate"
+              className="text-[12px] mt-0.5 truncate"
               style={{ color: "var(--text-4)" }}
             >
               {member.email}
@@ -2548,7 +2548,7 @@ function MemberCard({ member, onChangeRole, onRemove }: MemberRowProps) {
         </div>
         <div className="flex items-center gap-1 flex-shrink-0 flex-wrap justify-end">
           <span
-            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full"
             style={{
               background: `color-mix(in srgb, ${statusCfg.color} 15%, transparent)`,
               border: `1px solid color-mix(in srgb, ${statusCfg.color} 30%, transparent)`,
@@ -2559,7 +2559,7 @@ function MemberCard({ member, onChangeRole, onRemove }: MemberRowProps) {
           </span>
           {member.status === "pending" && (
             <span
-              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full"
               style={{
                 background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
                 border: "1px solid color-mix(in srgb, var(--yellow) 25%, transparent)",
@@ -2650,7 +2650,7 @@ function RolePillSelector({ role, onChange }: RolePillSelectorProps) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full cursor-pointer transition-opacity hover:opacity-85"
+        className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full cursor-pointer transition-opacity hover:opacity-85"
         style={{
           background: `color-mix(in srgb, ${cfg.color} 15%, transparent)`,
           border: `1px solid color-mix(in srgb, ${cfg.color} 30%, transparent)`,
@@ -2700,7 +2700,7 @@ function RolePillSelector({ role, onChange }: RolePillSelectorProps) {
                     {c.icon}
                   </span>
                   <span
-                    className="text-[11px] font-semibold flex-1"
+                    className="text-[12px] font-semibold flex-1"
                     style={{ color: "var(--text-1)" }}
                   >
                     {c.name}
@@ -2767,7 +2767,7 @@ function ApprovalsTab() {
             >
               <div className="flex-shrink-0 min-w-[100px]">
                 <p
-                  className="text-[10px] uppercase tracking-wider font-medium"
+                  className="text-[12px] uppercase tracking-wider font-medium"
                   style={{ color: "var(--text-4)" }}
                 >
                   Tier {i + 1}
@@ -2785,7 +2785,7 @@ function ApprovalsTab() {
               <div className="flex items-center gap-2 flex-1 flex-wrap">
                 <div className="flex items-center gap-2">
                   <label
-                    className="text-[11px] font-medium"
+                    className="text-[12px] font-medium"
                     style={{ color: "var(--text-3)" }}
                   >
                     Up to
@@ -2808,7 +2808,7 @@ function ApprovalsTab() {
                 <span style={{ color: "var(--text-4)" }}>→</span>
                 <div className="flex items-center gap-2 flex-1">
                   <label
-                    className="text-[11px] font-medium"
+                    className="text-[12px] font-medium"
                     style={{ color: "var(--text-3)" }}
                   >
                     Routes to
@@ -2831,7 +2831,7 @@ function ApprovalsTab() {
                 </div>
               </div>
               <p
-                className="text-[11px]"
+                className="text-[12px]"
                 style={{ color: "var(--text-4)" }}
               >
                 {formatINR(t.maxValue)}
@@ -2866,7 +2866,7 @@ function ApprovalsTab() {
 
       <SectionCard title="Voucher type permissions" subtitle="Which roles can draft, approve, and post each voucher type">
         <div className="overflow-x-auto mt-3">
-          <table className="w-full text-[11px] min-w-[640px]">
+          <table className="w-full text-[12px] min-w-[640px]">
             <thead>
               <tr style={{ color: "var(--text-4)" }}>
                 <th className="text-left py-2 px-2 font-medium">Voucher type</th>
@@ -2922,7 +2922,7 @@ function ApprovalsTab() {
             </tbody>
           </table>
           <p
-            className="text-[10px] mt-3 flex items-center gap-4 flex-wrap"
+            className="text-[12px] mt-3 flex items-center gap-4 flex-wrap"
             style={{ color: "var(--text-4)" }}
           >
             <span>
@@ -2988,7 +2988,7 @@ function ToggleRow({
         <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
           {title}
         </p>
-        <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
           {desc}
         </p>
       </div>
@@ -3105,7 +3105,7 @@ function RemindersTab() {
           border: "1px solid var(--border)",
         }}
       >
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {rules.enabled
             ? <>Active. Next cron <span style={{ color: "var(--text-2)" }}>{rules.cronTimeIst}</span> IST {nextBatchDateLabel(rules)}.</>
             : <>Reminders are paused. Toggle on above to start.</>}
@@ -3204,7 +3204,7 @@ function SetupGateSection({
       >
         <div className="flex items-center gap-2">
           <span
-            className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
             style={{
               background: "color-mix(in srgb, var(--green) 14%, transparent)",
               color: "var(--green)",
@@ -3217,7 +3217,7 @@ function SetupGateSection({
           </h3>
         </div>
         <span
-          className="text-[10.5px]"
+          className="text-[12px]"
           style={{
             color: gate.canFire && gate.contactsFullyImported
               ? "var(--green)"
@@ -3339,7 +3339,7 @@ function SetupGateSection({
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.18 }}
-              className="rounded-md p-3 text-[11.5px] leading-relaxed"
+              className="rounded-md p-3 text-[12px] leading-relaxed"
               style={{
                 background: "color-mix(in srgb, var(--blue) 8%, transparent)",
                 border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
@@ -3418,7 +3418,7 @@ function GateRow({
           <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-1)" }}>
             {title}
           </p>
-          <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
             {subtitle}
           </p>
         </div>
@@ -3436,7 +3436,7 @@ function GateRow({
             <button
               onClick={onSecondaryAction}
               disabled={disabled}
-              className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex-1 sm:flex-none"
+              className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex-1 sm:flex-none"
               style={{
                 background: "transparent",
                 color: "var(--text-2)",
@@ -3449,7 +3449,7 @@ function GateRow({
           <button
             onClick={onAction}
             disabled={disabled}
-            className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1 flex-1 sm:flex-none"
+            className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1 flex-1 sm:flex-none"
             style={{
               background: actionVariant === "primary" ? "var(--green)" : "transparent",
               color: actionVariant === "primary" ? "#fff" : "var(--text-2)",
@@ -3497,7 +3497,7 @@ function DefaultsSection({
       >
         <div className="flex items-center gap-2">
           <span
-            className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
             style={{
               background: "color-mix(in srgb, var(--blue) 14%, transparent)",
               color: "var(--blue)",
@@ -3509,7 +3509,7 @@ function DefaultsSection({
             Defaults
           </h3>
         </div>
-        <span className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           Applied to all new parties
         </span>
       </div>
@@ -3543,7 +3543,7 @@ function DefaultsSection({
                     </span>
                     {t.recommended && (
                       <span
-                        className="text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded"
+                        className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded"
                         style={{
                           background: "color-mix(in srgb, var(--green) 14%, transparent)",
                           color: "var(--green)",
@@ -3553,7 +3553,7 @@ function DefaultsSection({
                       </span>
                     )}
                   </div>
-                  <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-3)" }}>
+                  <p className="text-[12px] leading-snug" style={{ color: "var(--text-3)" }}>
                     {t.blurb}
                   </p>
                 </button>
@@ -3565,7 +3565,7 @@ function DefaultsSection({
           {(rules.triggerType === "n-days-after-due" ||
             rules.triggerType === "n-days-before-due") && (
             <div className="flex items-center gap-2 mt-2">
-              <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
+              <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
                 Send
               </span>
               <input
@@ -3584,7 +3584,7 @@ function DefaultsSection({
                   fontFamily: "'Space Grotesk', sans-serif",
                 }}
               />
-              <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
+              <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
                 day{rules.triggerOffsetDays === 1 ? "" : "s"}{" "}
                 {rules.triggerType === "n-days-after-due" ? "after" : "before"} due date
               </span>
@@ -3597,10 +3597,10 @@ function DefaultsSection({
           {rules.triggerType === "monthly" && (
             <div className="flex flex-col gap-2 mt-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
+                <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
                   Send on day
                 </span>
-                <span className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   {rules.triggerDayOfMonth > 28
                     ? `Days 29-31 fall back to month-end if the month is shorter`
                     : `${ordinalDay(rules.triggerDayOfMonth)} of every month · ${rules.cronTimeIst} IST`}
@@ -3614,7 +3614,7 @@ function DefaultsSection({
                       key={d}
                       type="button"
                       onClick={() => update("triggerDayOfMonth", d)}
-                      className="text-[11px] py-1.5 rounded-md cursor-pointer tabular-nums transition-colors"
+                      className="text-[12px] py-1.5 rounded-md cursor-pointer tabular-nums transition-colors"
                       style={{
                         background: active
                           ? "var(--blue)"
@@ -3681,7 +3681,7 @@ function DefaultsSection({
             {/* Greeting — supports {partyName} placeholder */}
             <div>
               <p
-                className="text-[10.5px] uppercase tracking-wider font-semibold mb-1.5"
+                className="text-[12px] uppercase tracking-wider font-semibold mb-1.5"
                 style={{ color: "var(--text-4)" }}
               >
                 Greeting
@@ -3700,7 +3700,7 @@ function DefaultsSection({
                 }}
               />
               <p
-                className="text-[10px] mt-1"
+                className="text-[12px] mt-1"
                 style={{ color: "var(--text-4)" }}
               >
                 Use <code style={{ color: "var(--blue)" }}>{"{partyName}"}</code> to insert the party name.
@@ -3711,7 +3711,7 @@ function DefaultsSection({
             {/* Columns multi-select */}
             <div>
               <p
-                className="text-[10.5px] uppercase tracking-wider font-semibold mb-1.5"
+                className="text-[12px] uppercase tracking-wider font-semibold mb-1.5"
                 style={{ color: "var(--text-4)" }}
               >
                 Columns to include
@@ -3729,7 +3729,7 @@ function DefaultsSection({
                           : [...rules.includeColumnsInReminder, c.id];
                         update("includeColumnsInReminder", next);
                       }}
-                      className="text-[11px] font-medium px-2.5 py-1 rounded-md cursor-pointer flex items-center gap-1.5"
+                      className="text-[12px] font-medium px-2.5 py-1 rounded-md cursor-pointer flex items-center gap-1.5"
                       style={{
                         background: active
                           ? "color-mix(in srgb, var(--green) 12%, transparent)"
@@ -3745,7 +3745,7 @@ function DefaultsSection({
                 })}
               </div>
               <p
-                className="text-[10px] mt-1.5"
+                className="text-[12px] mt-1.5"
                 style={{ color: "var(--text-4)" }}
               >
                 {rules.includeColumnsInReminder.length === 0
@@ -3788,7 +3788,7 @@ function DefaultsSection({
                   <Mail size={13} style={{ color: "var(--text-3)" }} />
                   Email identity
                 </span>
-                <span className="text-[10.5px] truncate" style={{ color: "var(--text-4)" }}>
+                <span className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>
                   Reply-to · Signature · From-address
                 </span>
               </summary>
@@ -3797,7 +3797,7 @@ function DefaultsSection({
                 style={{ borderTop: "1px solid var(--border)", background: "var(--bg-surface)" }}
               >
                 <div>
-                  <p className="text-[10.5px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
                     From-address
                   </p>
                   <input
@@ -3809,7 +3809,7 @@ function DefaultsSection({
                   />
                 </div>
                 <div>
-                  <p className="text-[10.5px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
                     Reply-to email
                   </p>
                   <input
@@ -3819,12 +3819,12 @@ function DefaultsSection({
                     className="w-full text-[12px] px-3 py-2 rounded-md"
                     style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-1)" }}
                   />
-                  <p className="text-[10px] mt-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
                     Replies route here. Usually <code style={{ color: "var(--blue)" }}>accounts@</code> while sends come from the owner's address.
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10.5px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
                     Signature
                   </p>
                   <textarea
@@ -3851,7 +3851,7 @@ function DefaultsSection({
                   <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
                     Add bank account to footer
                   </p>
-                  <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
                     Appends your company bank details so the recipient can settle directly.
                     Pulled from your Tally company master.
                   </p>
@@ -3883,7 +3883,7 @@ function DefaultsSection({
                     style={{ overflow: "hidden" }}
                   >
                     <div
-                      className="px-4 py-3 text-[10.5px] leading-relaxed tabular-nums"
+                      className="px-4 py-3 text-[12px] leading-relaxed tabular-nums"
                       style={{
                         borderTop: "1px solid var(--border)",
                         background: "var(--bg-surface)",
@@ -3891,7 +3891,7 @@ function DefaultsSection({
                       }}
                     >
                       <p
-                        className="text-[9.5px] uppercase tracking-wider font-semibold mb-1.5"
+                        className="text-[12px] uppercase tracking-wider font-semibold mb-1.5"
                         style={{ color: "var(--text-4)" }}
                       >
                         Footer preview
@@ -3943,7 +3943,7 @@ function DefaultsSection({
                         Math.max(7, Math.min(120, parseInt(e.target.value, 10) || 45)),
                       )
                     }
-                    className="w-12 text-[10.5px] font-semibold px-1.5 py-0.5 rounded tabular-nums text-right"
+                    className="w-12 text-[12px] font-semibold px-1.5 py-0.5 rounded tabular-nums text-right"
                     style={{ background: "var(--bg-primary)", color: "var(--text-1)", border: "1px solid var(--border)" }}
                   />
                 }
@@ -3972,7 +3972,7 @@ function DefaultsSection({
             </div>
             <button
               type="button"
-              className="text-[10.5px] font-semibold mt-2 cursor-pointer"
+              className="text-[12px] font-semibold mt-2 cursor-pointer"
               style={{ color: "var(--blue)" }}
             >
               Request a custom template →
@@ -4028,11 +4028,11 @@ function DefaultsSection({
               title="Go to Outstanding — send WhatsApp reminders manually from each party row"
             >
               <MessageCircle size={13} style={{ color: "var(--text-3)" }} />
-              <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-2)" }}>
+              <span className="text-[12px] font-semibold" style={{ color: "var(--text-2)" }}>
                 WhatsApp
               </span>
               <span
-                className="text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex items-center gap-1"
+                className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex items-center gap-1"
                 style={{
                   background: "color-mix(in srgb, var(--orange) 14%, transparent)",
                   color: "var(--orange)",
@@ -4043,7 +4043,7 @@ function DefaultsSection({
               </span>
             </button>
           </div>
-          <p className="text-[10px] mt-1.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-1.5" style={{ color: "var(--text-4)" }}>
             <span aria-hidden>↳</span> WhatsApp via WAMe (wa.me deep-link) — sent from{" "}
             <span style={{ color: "var(--text-3)", fontWeight: 600 }}>Outstanding → Remind</span>{" "}
             on each party row.
@@ -4078,11 +4078,11 @@ function DefaultRow({
   return (
     <div className="flex flex-col gap-2">
       <div>
-        <p className="text-[11.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>
           {label}
         </p>
         {help && (
-          <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {help}
           </p>
         )}
@@ -4129,16 +4129,16 @@ function CollapsibleAdvanced({
               flexShrink: 0,
             }}
           />
-          <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-2)" }}>
+          <span className="text-[12px] font-semibold" style={{ color: "var(--text-2)" }}>
             {label}
           </span>
           {hint && (
-            <span className="text-[10.5px] hidden sm:inline" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px] hidden sm:inline" style={{ color: "var(--text-4)" }}>
               · {hint}
             </span>
           )}
         </div>
-        <span className="text-[10.5px] flex-shrink-0" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px] flex-shrink-0" style={{ color: "var(--text-4)" }}>
           {open ? "Hide" : "Show"}
         </span>
       </button>
@@ -4215,7 +4215,7 @@ function PerEventToggle({
           </p>
           {recommended && (
             <span
-              className="text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
+              className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
               style={{
                 background: "color-mix(in srgb, var(--green) 14%, transparent)",
                 color: "var(--green)",
@@ -4225,7 +4225,7 @@ function PerEventToggle({
             </span>
           )}
         </div>
-        <p className="text-[10.5px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>
           {subtitle}
         </p>
       </div>
@@ -4322,7 +4322,7 @@ function FollowUpCadenceControls({
                 </span>
                 {p.recommended && (
                   <span
-                    className="text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded"
+                    className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded"
                     style={{
                       background: "color-mix(in srgb, var(--green) 14%, transparent)",
                       color: "var(--green)",
@@ -4332,7 +4332,7 @@ function FollowUpCadenceControls({
                   </span>
                 )}
               </div>
-              <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] leading-snug" style={{ color: "var(--text-3)" }}>
                 {p.subtitle}
               </p>
             </button>
@@ -4341,7 +4341,7 @@ function FollowUpCadenceControls({
       </div>
 
       {/* Knobs row 2 — custom frequency + max + escalation */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11.5px]" style={{ color: "var(--text-3)" }}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px]" style={{ color: "var(--text-3)" }}>
         <span className="flex items-center gap-1.5">
           Or custom:
           <input
@@ -4444,10 +4444,10 @@ function SchedulePreview({
       style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
     >
       <div className="flex items-center justify-between mb-2">
-        <span className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
           Schedule preview · for one party
         </span>
-        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {rules.maxRemindersPerParty} reminders, then manual handoff
         </span>
       </div>
@@ -4480,7 +4480,7 @@ function SchedulePreview({
           }}
         >
           <span
-            className="text-[8.5px] font-bold uppercase tracking-wider mb-0.5"
+            className="text-[12px] font-bold uppercase tracking-wider mb-0.5"
             style={{ color: "var(--text-4)" }}
           >
             Due
@@ -4514,7 +4514,7 @@ function SchedulePreview({
             >
               {/* Day label above */}
               <span
-                className="text-[10px] font-semibold tabular-nums"
+                className="text-[12px] font-semibold tabular-nums"
                 style={{
                   color: isEscalate ? "var(--red)" : "var(--text-2)",
                   fontFamily: "'Space Grotesk', sans-serif",
@@ -4570,7 +4570,7 @@ function SchedulePreview({
             >
               {/* Sequence dot */}
               <span
-                className="flex-shrink-0 inline-flex items-center justify-center text-[9px] font-bold"
+                className="flex-shrink-0 inline-flex items-center justify-center text-[12px] font-bold"
                 style={{
                   width: 18,
                   height: 18,
@@ -4583,7 +4583,7 @@ function SchedulePreview({
               </span>
               {/* Day offset */}
               <span
-                className="text-[11.5px] font-semibold tabular-nums w-12 flex-shrink-0"
+                className="text-[12px] font-semibold tabular-nums w-12 flex-shrink-0"
                 style={{
                   color: isEscalate ? "var(--red)" : "var(--text-1)",
                   fontFamily: "'Space Grotesk', sans-serif",
@@ -4593,7 +4593,7 @@ function SchedulePreview({
               </span>
               {/* Tone pill */}
               <span
-                className="text-[9.5px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
+                className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
                 style={{
                   background: `color-mix(in srgb, ${color} 14%, transparent)`,
                   color,
@@ -4602,7 +4602,7 @@ function SchedulePreview({
                 {s.toneLabel}
               </span>
               {/* Description */}
-              <span className="text-[10.5px] flex-1 min-w-0 truncate" style={{ color: "var(--text-3)" }}>
+              <span className="text-[12px] flex-1 min-w-0 truncate" style={{ color: "var(--text-3)" }}>
                 {isEscalate ? "Manual handoff to Accounts" : s.sequence === 1 ? "First reminder fires" : `Reminder #${s.sequence}`}
               </span>
             </div>
@@ -4611,7 +4611,7 @@ function SchedulePreview({
       </div>
 
       {/* Plain-English summary line */}
-      <p className="text-[10.5px] mt-2" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-2" style={{ color: "var(--text-3)" }}>
         First reminder fires{" "}
         <strong style={{ color: "var(--text-1)" }}>
           {rules.triggerType === "n-days-after-due" && `${rules.triggerOffsetDays}d after due`}
@@ -4653,7 +4653,7 @@ function TermsLadderStep({
       }}
     >
       <div
-        className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold tabular-nums"
+        className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[12px] font-bold tabular-nums"
         style={{
           background: `color-mix(in srgb, ${accent} 18%, transparent)`,
           color: accent,
@@ -4663,12 +4663,12 @@ function TermsLadderStep({
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <p className="text-[11.5px] font-bold" style={{ color: "var(--text-1)" }}>
+          <p className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
             {title}
           </p>
           {editable}
         </div>
-        <p className="text-[9.5px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {subtitle}
         </p>
       </div>
@@ -4705,10 +4705,10 @@ function ToneChip({
         border: `1px solid ${active ? "var(--green)" : "var(--border)"}`,
       }}
     >
-      <p className="text-[11.5px] font-bold" style={{ color: active ? "var(--green)" : "var(--text-1)" }}>
+      <p className="text-[12px] font-bold" style={{ color: active ? "var(--green)" : "var(--text-1)" }}>
         {label}
       </p>
-      <p className="text-[10px] mt-0.5 leading-snug" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-0.5 leading-snug" style={{ color: "var(--text-4)" }}>
         {sub}
       </p>
     </button>
@@ -4753,10 +4753,10 @@ function ChannelToggle({
       {channel === "whatsapp" && <MessageCircle size={13} style={{ color: "var(--green)" }} />}
       {channel === "email" && <Mail size={13} style={{ color: "var(--blue)" }} />}
       {channel === "sms" && <Bell size={13} style={{ color: "var(--orange)" }} />}
-      <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-1)" }}>
+      <span className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
         {label}
       </span>
-      <span className="text-[10px] tabular-nums" style={{ color: "var(--text-4)" }}>
+      <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
         {(replyRate * 100).toFixed(0)}% reply
       </span>
     </div>
@@ -4835,7 +4835,7 @@ function RecipientStrategyPicker({
       {/* Role chip selector — only visible when by-role active */}
       {isByRole && (
         <div className="ml-1 flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] uppercase tracking-wider font-semibold mr-1" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px] uppercase tracking-wider font-semibold mr-1" style={{ color: "var(--text-4)" }}>
             Roles to include:
           </span>
           {(["owner", "accounting", "finance", "purchase", "operations", "sales", "other"] as ContactRole[]).map((r) => {
@@ -4846,7 +4846,7 @@ function RecipientStrategyPicker({
                 key={r}
                 type="button"
                 onClick={() => toggleRole(r)}
-                className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer flex items-center gap-1"
+                className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer flex items-center gap-1"
                 style={{
                   background: active
                     ? `color-mix(in srgb, ${c} 18%, transparent)`
@@ -4871,7 +4871,7 @@ function RecipientStrategyPicker({
           border: "1px solid var(--border)",
         }}
       >
-        <div className="flex items-center gap-3 text-[11px] flex-wrap">
+        <div className="flex items-center gap-3 text-[12px] flex-wrap">
           <span style={{ color: "var(--text-4)" }}>Coverage:</span>
           <span style={{ color: "var(--text-2)" }}>
             <strong style={{ color: "var(--text-1)" }}>{coverage.totalContacts}</strong> contacts across{" "}
@@ -4895,7 +4895,7 @@ function RecipientStrategyPicker({
         <button
           type="button"
           onClick={onManageContacts}
-          className="text-[11px] font-semibold px-3 py-1 rounded-md cursor-pointer flex items-center gap-1 flex-shrink-0"
+          className="text-[12px] font-semibold px-3 py-1 rounded-md cursor-pointer flex items-center gap-1 flex-shrink-0"
           style={{
             background: "transparent",
             color: "var(--text-2)",
@@ -4948,14 +4948,14 @@ function StrategyOption({
       <span className="flex-1 min-w-0">
         <span className="flex items-center gap-2 mb-0.5 flex-wrap">
           <span
-            className="text-[11.5px] font-bold"
+            className="text-[12px] font-bold"
             style={{ color: active ? "var(--green)" : "var(--text-1)" }}
           >
             {label}
           </span>
           {recommended && (
             <span
-              className="text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded"
+              className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded"
               style={{
                 background: "color-mix(in srgb, var(--green) 14%, transparent)",
                 color: "var(--green)",
@@ -4965,7 +4965,7 @@ function StrategyOption({
             </span>
           )}
         </span>
-        <span className="text-[10.5px] leading-snug block" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px] leading-snug block" style={{ color: "var(--text-4)" }}>
           {blurb}
         </span>
       </span>
@@ -5009,7 +5009,7 @@ function MonitorSection({ rules }: { rules: ReminderAutomationRules }) {
       >
         <div className="flex items-center gap-2">
           <span
-            className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
             style={{
               background: "color-mix(in srgb, var(--purple) 14%, transparent)",
               color: "var(--purple)",
@@ -5021,7 +5021,7 @@ function MonitorSection({ rules }: { rules: ReminderAutomationRules }) {
             Monitor
           </h3>
         </div>
-        <span className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {filtered.length} of {allRows.length} · Trigger:{" "}
           <span style={{ color: "var(--text-2)" }}>
             {rules.triggerType === "n-days-after-due" && `${rules.triggerOffsetDays}d after due`}
@@ -5046,7 +5046,7 @@ function MonitorSection({ rules }: { rules: ReminderAutomationRules }) {
                   key={f.id}
                   type="button"
                   onClick={() => setFilter(f.id)}
-                  className="text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors flex items-center gap-1.5"
+                  className="text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer transition-colors flex items-center gap-1.5"
                   style={{
                     background: active ? "var(--bg-surface)" : "transparent",
                     color: active ? "var(--text-1)" : "var(--text-3)",
@@ -5055,7 +5055,7 @@ function MonitorSection({ rules }: { rules: ReminderAutomationRules }) {
                 >
                   {f.label}
                   <span
-                    className="text-[9.5px] tabular-nums px-1.5 py-0.5 rounded"
+                    className="text-[12px] tabular-nums px-1.5 py-0.5 rounded"
                     style={{
                       background: active ? "var(--bg-hover)" : "var(--bg-secondary)",
                       color: "var(--text-4)",
@@ -5077,7 +5077,7 @@ function MonitorSection({ rules }: { rules: ReminderAutomationRules }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search party"
-              className="bg-transparent text-[11.5px] outline-none flex-1 min-w-0"
+              className="bg-transparent text-[12px] outline-none flex-1 min-w-0"
               style={{ color: "var(--text-1)" }}
             />
           </div>
@@ -5088,7 +5088,7 @@ function MonitorSection({ rules }: { rules: ReminderAutomationRules }) {
           className="hidden md:block rounded-md overflow-hidden"
           style={{ border: "1px solid var(--border)" }}
         >
-          <table className="w-full text-[11.5px]">
+          <table className="w-full text-[12px]">
             <thead style={{ background: "var(--bg-primary)" }}>
               <tr>
                 {[
@@ -5102,7 +5102,7 @@ function MonitorSection({ rules }: { rules: ReminderAutomationRules }) {
                 ].map((h) => (
                   <th
                     key={h.label}
-                    className={`px-3 py-2 font-semibold uppercase tracking-wider text-[10px] ${h.align === "right" ? "text-right" : "text-left"}`}
+                    className={`px-3 py-2 font-semibold uppercase tracking-wider text-[12px] ${h.align === "right" ? "text-right" : "text-left"}`}
                     style={{
                       color: "var(--text-4)",
                       borderBottom: "1px solid var(--border)",
@@ -5156,7 +5156,7 @@ function MonitorRow({ row, striped }: { row: ReminderMonitorRow; striped: boolea
         <p className="font-semibold truncate max-w-[200px]" style={{ color: "var(--text-1)" }}>
           {row.partyName}
         </p>
-        <p className="text-[10px] truncate max-w-[200px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] truncate max-w-[200px]" style={{ color: "var(--text-4)" }}>
           {row.contact.contactPerson ?? row.contact.phone ?? row.contact.email ?? "No contact"} · {row.daysOverdue}d overdue
         </p>
       </td>
@@ -5166,7 +5166,7 @@ function MonitorRow({ row, striped }: { row: ReminderMonitorRow; striped: boolea
       <td className="px-3 py-2.5">
         <MonitorStatusPill status={row.status} />
       </td>
-      <td className="px-3 py-2.5 text-[10.5px]" style={{ color: row.status === "queued" ? "var(--text-1)" : "var(--text-4)" }}>
+      <td className="px-3 py-2.5 text-[12px]" style={{ color: row.status === "queued" ? "var(--text-1)" : "var(--text-4)" }}>
         {row.nextLabel}
       </td>
       <td className="px-3 py-2.5">
@@ -5179,11 +5179,11 @@ function MonitorRow({ row, striped }: { row: ReminderMonitorRow; striped: boolea
       <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: "var(--text-2)", fontFamily: "'Space Grotesk', sans-serif" }}>
         {row.openRate === null ? "—" : `${Math.round(row.openRate * 100)}%`}
       </td>
-      <td className="px-3 py-2.5 text-[10.5px]" style={{ color: "var(--text-3)" }}>
+      <td className="px-3 py-2.5 text-[12px]" style={{ color: "var(--text-3)" }}>
         {row.lastSentLabel}
         {row.attributedPayment && (
           <span
-            className="ml-1.5 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+            className="ml-1.5 text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
             style={{
               background: "color-mix(in srgb, var(--green) 14%, transparent)",
               color: "var(--green)",
@@ -5215,13 +5215,13 @@ function MonitorCard({ row }: { row: ReminderMonitorRow }) {
           <p className="text-[12px] font-bold truncate" style={{ color: "var(--text-1)" }}>
             {row.partyName}
           </p>
-          <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
             {row.daysOverdue}d overdue · {formatINR(row.amount)}
           </p>
         </div>
         <MonitorStatusPill status={row.status} />
       </div>
-      <div className="flex items-center justify-between text-[10px]" style={{ color: "var(--text-3)" }}>
+      <div className="flex items-center justify-between text-[12px]" style={{ color: "var(--text-3)" }}>
         <span className="truncate flex-1 min-w-0 mr-2">{row.nextLabel}</span>
         <div className="flex items-center gap-1 flex-shrink-0">
           {row.channels.map((c) => <ChannelDot key={c} channel={c} />)}
@@ -5230,11 +5230,11 @@ function MonitorCard({ row }: { row: ReminderMonitorRow }) {
           </span>
         </div>
       </div>
-      <div className="flex items-center justify-between text-[10px] pt-1" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
+      <div className="flex items-center justify-between text-[12px] pt-1" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
         <span>Last: {row.lastSentLabel}</span>
         {row.attributedPayment && (
           <span
-            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
             style={{
               background: "color-mix(in srgb, var(--green) 14%, transparent)",
               color: "var(--green)",
@@ -5261,7 +5261,7 @@ function MonitorStatusPill({ status }: { status: ReminderMonitorRow["status"] })
   const c = cfg[status];
   return (
     <span
-      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded"
+      className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded"
       style={{ background: c.bg, color: c.color }}
     >
       {c.icon}
@@ -5280,7 +5280,7 @@ function ChannelDot({ channel }: { channel: ReminderChannel }) {
   return (
     <span
       title={c.title}
-      className="inline-flex items-center justify-center text-[8.5px] font-bold rounded"
+      className="inline-flex items-center justify-center text-[12px] font-bold rounded"
       style={{
         width: 14,
         height: 14,
@@ -5343,7 +5343,7 @@ function AdvancedSection({
             }}
           />
           <span
-            className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded flex-shrink-0"
+            className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded flex-shrink-0"
             style={{
               background: "color-mix(in srgb, var(--text-3) 14%, transparent)",
               color: "var(--text-3)",
@@ -5355,13 +5355,13 @@ function AdvancedSection({
             Settings
           </span>
           <span
-            className="text-[10.5px] truncate hidden sm:inline"
+            className="text-[12px] truncate hidden sm:inline"
             style={{ color: "var(--text-4)" }}
           >
             · Templates · Schedule · Exclusions · Escalation · Auto-stop · Channels · Analytics
           </span>
         </div>
-        <span className="text-[10.5px] flex-shrink-0" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px] flex-shrink-0" style={{ color: "var(--text-4)" }}>
           {open ? "Hide" : "Show"}
         </span>
       </button>
@@ -5467,7 +5467,7 @@ function LiveStateHero({ rules }: { rules: ReminderAutomationRules }) {
            ~150px mobile, removes 3 tile-shaped objects from the first
            viewport. Detailed charts live in Advanced > Analytics. */}
       <p
-        className="text-[10.5px] flex flex-wrap items-center gap-x-3 gap-y-1 px-1"
+        className="text-[12px] flex flex-wrap items-center gap-x-3 gap-y-1 px-1"
         style={{ color: "var(--text-4)" }}
       >
         <span>
@@ -5523,7 +5523,7 @@ function LiveTile({
       }}
     >
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-medium" style={{ color: "var(--text-3)" }}>
+        <span className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>
           {label}
         </span>
         {hero && <span style={{ color }}>{icon}</span>}
@@ -5539,12 +5539,12 @@ function LiveTile({
           {bigValue}
         </p>
         {suffix && (
-          <span className="text-[11px] font-medium" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px] font-medium" style={{ color: "var(--text-4)" }}>
             {suffix}
           </span>
         )}
       </div>
-      <p className="text-[11px] leading-snug" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] leading-snug" style={{ color: "var(--text-4)" }}>
         {subValue}
       </p>
     </motion.div>
@@ -5594,7 +5594,7 @@ function TemplatesSection({
     >
       {/* Compact provider-info strip */}
       <div
-        className="rounded-md p-2.5 mb-3 flex flex-wrap items-center gap-3 text-[10.5px]"
+        className="rounded-md p-2.5 mb-3 flex flex-wrap items-center gap-3 text-[12px]"
         style={{
           background: "color-mix(in srgb, var(--blue) 6%, transparent)",
           border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
@@ -5678,14 +5678,14 @@ function TemplateCard({
           <p className="text-sm font-bold" style={{ color: meta.color }}>
             {meta.label}
           </p>
-          <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
             {meta.bucket}
           </p>
         </div>
       </div>
 
       <p
-        className="text-[11px] leading-relaxed line-clamp-3 rounded-md p-2.5"
+        className="text-[12px] leading-relaxed line-clamp-3 rounded-md p-2.5"
         style={{ background: "var(--bg-primary)", color: "var(--text-2)" }}
       >
         {previewText}
@@ -5750,7 +5750,7 @@ function ChannelApprovalRow({
       {/* Row A — channel pill + status pill + (desktop only) context inline */}
       <div className="flex items-center gap-2 min-w-0 flex-1">
         <span
-          className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"
+          className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"
           style={{
             background: "var(--bg-hover)",
             color: "var(--text-3)",
@@ -5761,14 +5761,14 @@ function ChannelApprovalRow({
           {channelLabel}
         </span>
         <span
-          className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
+          className="inline-flex items-center gap-1 text-[12px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
           style={{ background: cfg.bg, color: cfg.fg }}
           title={cfg.tooltip(approval)}
         >
           {cfg.symbol} {cfg.label}
         </span>
         {/* Context inline on desktop only */}
-        <span className="hidden sm:inline text-[10px] truncate" style={{ color: "var(--text-4)" }}>
+        <span className="hidden sm:inline text-[12px] truncate" style={{ color: "var(--text-4)" }}>
           {contextLine}
         </span>
       </div>
@@ -5777,7 +5777,7 @@ function ChannelApprovalRow({
            Long rejection reasons need room to breathe; on desktop they
            truncate inline next to the status pill. */}
       <p
-        className="sm:hidden text-[10px] leading-snug"
+        className="sm:hidden text-[12px] leading-snug"
         style={{ color: "var(--text-4)" }}
       >
         {contextLine}
@@ -5788,7 +5788,7 @@ function ChannelApprovalRow({
         type="button"
         onClick={onRequestRevision}
         disabled={actionDisabled}
-        className="text-[10px] font-semibold px-2 py-1.5 rounded-md cursor-pointer flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50 w-full sm:w-auto"
+        className="text-[12px] font-semibold px-2 py-1.5 rounded-md cursor-pointer flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50 w-full sm:w-auto"
         style={{
           background: actionDisabled ? "transparent" : "var(--bg-hover)",
           color: actionDisabled ? "var(--text-4)" : "var(--text-2)",
@@ -5903,7 +5903,7 @@ function TemplateRevisionModal({
               <h3 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                 Request revision · <span style={{ color: meta.color }}>{meta.label}</span> · {channelLabel}
               </h3>
-              <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                 {reviewer.reviewer} · ETA {reviewer.sla}
               </p>
             </div>
@@ -5938,7 +5938,7 @@ function TemplateRevisionModal({
               <>
                 {/* Provider context callout */}
                 <div
-                  className="rounded-md p-3 text-[11px]"
+                  className="rounded-md p-3 text-[12px]"
                   style={{
                     background: "color-mix(in srgb, var(--blue) 6%, transparent)",
                     border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
@@ -5976,14 +5976,14 @@ function TemplateRevisionModal({
 
                 {/* Original (read-only) */}
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+                  <span className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
                     Currently approved version
                   </span>
                   <textarea
                     value={original}
                     readOnly
                     rows={4}
-                    className="text-[11.5px] rounded-md px-3 py-2 resize-none cursor-not-allowed"
+                    className="text-[12px] rounded-md px-3 py-2 resize-none cursor-not-allowed"
                     style={{
                       background: "var(--bg-primary)",
                       color: "var(--text-3)",
@@ -5995,14 +5995,14 @@ function TemplateRevisionModal({
 
                 {/* New revision (editable) */}
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+                  <span className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
                     Your proposed revision
                   </span>
                   <textarea
                     value={body}
                     onChange={(e) => setBody(e.target.value)}
                     rows={6}
-                    className="text-[11.5px] rounded-md px-3 py-2 resize-none outline-none"
+                    className="text-[12px] rounded-md px-3 py-2 resize-none outline-none"
                     style={{
                       background: "var(--bg-primary)",
                       color: "var(--text-1)",
@@ -6010,14 +6010,14 @@ function TemplateRevisionModal({
                       fontFamily: "monospace",
                     }}
                   />
-                  <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     Variables: {"{party_name}, {invoice_no}, {net_amount}, {due_date}, {days_overdue}, {company_name}"}
                   </span>
                 </label>
 
                 {/* Reason for change */}
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+                  <span className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
                     Reason for revision (sent to reviewer)
                   </span>
                   <input
@@ -6025,7 +6025,7 @@ function TemplateRevisionModal({
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="e.g. Adding payment link, softening tone, fixing typo"
-                    className="text-[11.5px] rounded-md px-3 py-2 outline-none"
+                    className="text-[12px] rounded-md px-3 py-2 outline-none"
                     style={{
                       background: "var(--bg-primary)",
                       color: "var(--text-1)",
@@ -6036,7 +6036,7 @@ function TemplateRevisionModal({
 
                 {/* Footer actions */}
                 <div className="flex items-center justify-between pt-2">
-                  <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     Submitting locks this template until {reviewer.reviewer} responds.
                   </p>
                   <div className="flex items-center gap-2">
@@ -6128,7 +6128,7 @@ function ScheduleSection({
             <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
               Daily send time
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               Cron fires at this IST time. Business hours (10 AM) works best for reply rates.
             </p>
           </div>
@@ -6153,7 +6153,7 @@ function ScheduleSection({
             <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
               Quiet hours
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               Reminders only fire within this window — skips nights + early mornings.
             </p>
           </div>
@@ -6165,7 +6165,7 @@ function ScheduleSection({
               className="text-[12px] font-semibold px-2 py-1 rounded-md"
               style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
             />
-            <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
               to
             </span>
             <input
@@ -6303,7 +6303,7 @@ function ExclusionList({
           {heading}
         </p>
         <span
-          className="text-[10px] font-bold px-1.5 py-0.5 rounded-md tabular-nums"
+          className="text-[12px] font-bold px-1.5 py-0.5 rounded-md tabular-nums"
           style={{
             background: `color-mix(in srgb, ${color} 15%, transparent)`,
             color,
@@ -6312,7 +6312,7 @@ function ExclusionList({
           {parties.length}
         </span>
       </div>
-      <p className="text-[11px] mb-3" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mb-3" style={{ color: "var(--text-3)" }}>
         {subheading}
       </p>
       {parties.length > 0 ? (
@@ -6320,7 +6320,7 @@ function ExclusionList({
           {parties.map((p) => (
             <span
               key={p}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-md"
+              className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md"
               style={{
                 background: `color-mix(in srgb, ${color} 10%, transparent)`,
                 color,
@@ -6340,7 +6340,7 @@ function ExclusionList({
           ))}
         </div>
       ) : (
-        <p className="text-[11px] mb-3 italic" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mb-3 italic" style={{ color: "var(--text-4)" }}>
           No parties in this list yet.
         </p>
       )}
@@ -6369,7 +6369,7 @@ function ExclusionList({
           </select>
           <button
             onClick={() => setAdding(false)}
-            className="text-[11px] px-2 py-1.5 rounded-md cursor-pointer"
+            className="text-[12px] px-2 py-1.5 rounded-md cursor-pointer"
             style={{ color: "var(--text-4)" }}
           >
             Cancel
@@ -6378,7 +6378,7 @@ function ExclusionList({
       ) : (
         <button
           onClick={() => setAdding(true)}
-          className="flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+          className="flex items-center gap-1 text-[12px] font-semibold cursor-pointer"
           style={{ color }}
         >
           <Plus size={11} />
@@ -6413,7 +6413,7 @@ function EscalationSection({
             <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
               Auto-escalate after no reply
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               Creates a to-do for the assigned role. Useful when reminders alone aren&apos;t working.
             </p>
           </div>
@@ -6435,7 +6435,7 @@ function EscalationSection({
                 fontFamily: "'Space Grotesk', sans-serif",
               }}
             />
-            <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
               days → assign to
             </span>
             <select
@@ -6502,7 +6502,7 @@ function StopRulesSection({
             <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
               Stop on payment received
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               When Tally syncs a receipt voucher for the party, skip reminders for{" "}
               <strong style={{ color: "var(--text-2)" }}>
                 {rules.stopOnPaymentReceivedWindowDays}d
@@ -6546,7 +6546,7 @@ function StopRulesSection({
                 border: "1px solid var(--border)",
               }}
             />
-            <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+            <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
               day{rules.stopOnPaymentReceivedWindowDays === 1 ? "" : "s"}
             </span>
           </div>
@@ -6577,7 +6577,7 @@ function StopRulesSection({
             <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
               Stop on partial payment
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               Don&apos;t nag once they&apos;ve paid most of it. Threshold is the % of outstanding cleared.
             </p>
           </div>
@@ -6641,7 +6641,7 @@ function ChannelsSection({
           color="var(--orange)"
           icon={<MessageCircle size={14} />}
           summary={
-            <div className="flex items-center gap-3 flex-wrap text-[11px]" style={{ color: "var(--text-3)" }}>
+            <div className="flex items-center gap-3 flex-wrap text-[12px]" style={{ color: "var(--text-3)" }}>
               <StatusDot color="var(--orange)" label="Manual channel" />
               <span>Sent from Outstanding · Remind</span>
               <span>{rules.wameSenderNumber}</span>
@@ -6654,7 +6654,7 @@ function ChannelsSection({
                Web/Desktop with the message pre-filled, owner hits Send.
                Not part of automation by design. */}
           <p
-            className="text-[10.5px] leading-relaxed mb-3 rounded-md p-2.5"
+            className="text-[12px] leading-relaxed mb-3 rounded-md p-2.5"
             style={{
               background: "color-mix(in srgb, var(--orange) 6%, transparent)",
               border: "1px solid color-mix(in srgb, var(--orange) 22%, transparent)",
@@ -6676,7 +6676,7 @@ function ChannelsSection({
           </div>
           <div className="flex items-center gap-2 mt-3">
             <button
-              className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+              className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
               style={{ background: "var(--bg-hover)", color: "var(--text-2)" }}
               onClick={() => {
                 window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "outstanding" }));
@@ -6692,7 +6692,7 @@ function ChannelsSection({
           color="var(--blue)"
           icon={<Mail size={14} />}
           summary={
-            <div className="flex items-center gap-3 flex-wrap text-[11px]" style={{ color: "var(--text-3)" }}>
+            <div className="flex items-center gap-3 flex-wrap text-[12px]" style={{ color: "var(--text-3)" }}>
               <StatusDot color="var(--green)" label="Verified" />
               <span className="truncate">From: {rules.emailFromAddress}</span>
             </div>
@@ -6711,7 +6711,7 @@ function ChannelsSection({
             />
           </div>
           <div className="mt-3">
-            <p className="text-[10px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
               Signature
             </p>
             <textarea
@@ -6734,7 +6734,7 @@ function ChannelsSection({
           color="var(--text-2)"
           icon={<MessageCircle size={14} />}
           summary={
-            <div className="flex items-center gap-3 flex-wrap text-[11px]" style={{ color: "var(--text-3)" }}>
+            <div className="flex items-center gap-3 flex-wrap text-[12px]" style={{ color: "var(--text-3)" }}>
               <StatusDot color="var(--green)" label="DLT registered" />
               <span>₹{rules.smsCostPerMessage.toFixed(2)} / msg</span>
               <span>Header: {rules.smsDltHeader}</span>
@@ -6755,7 +6755,7 @@ function ChannelsSection({
               hint="Same as DLT header for most senders"
             />
           </div>
-          <p className="text-[11px] mt-3" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-3" style={{ color: "var(--text-4)" }}>
             SMS is the fallback channel — lower reply rate (~9%) but 100% delivery. Used when
             WhatsApp templates aren&apos;t approved yet or the party has opted out of WA.
           </p>
@@ -6861,7 +6861,7 @@ function HealthTile({
       className="rounded-lg p-3"
       style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
     >
-      <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
         {label}
       </p>
       <p
@@ -6870,7 +6870,7 @@ function HealthTile({
       >
         {value}
       </p>
-      <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
         {sub}
       </p>
     </div>
@@ -6890,7 +6890,7 @@ function FieldInput({
 }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>
         {label}
       </p>
       <input
@@ -6906,7 +6906,7 @@ function FieldInput({
         }}
       />
       {hint && (
-        <p className="text-[10px] mt-1" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
           {hint}
         </p>
       )}
@@ -6960,7 +6960,7 @@ function AnalyticsSection() {
 
         {/* 30-day stacked bar chart */}
         <div>
-          <p className="text-[11px] font-semibold mb-2" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] font-semibold mb-2" style={{ color: "var(--text-3)" }}>
             Daily sends by tier
           </p>
           <div
@@ -7014,7 +7014,7 @@ function AnalyticsSection() {
               );
             })}
           </div>
-          <div className="flex items-center justify-between text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+          <div className="flex items-center justify-between text-[12px] mt-2" style={{ color: "var(--text-4)" }}>
             <span>{a.dailySends[0]?.dayLabel}</span>
             <div className="flex items-center gap-3">
               {(["gentle", "standard", "firm", "final"] as ReminderTone[]).map((t) => (
@@ -7033,7 +7033,7 @@ function AnalyticsSection() {
 
         {/* Reply rate by channel */}
         <div>
-          <p className="text-[11px] font-semibold mb-2" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] font-semibold mb-2" style={{ color: "var(--text-3)" }}>
             Reply rate by channel
           </p>
           <div className="flex flex-col gap-2">
@@ -7043,7 +7043,7 @@ function AnalyticsSection() {
               const label = ch === "whatsapp" ? "WhatsApp" : ch === "email" ? "Email" : "SMS";
               return (
                 <div key={ch} className="flex items-center gap-3">
-                  <span className="text-[11px] font-semibold w-20 flex-shrink-0" style={{ color: "var(--text-2)" }}>
+                  <span className="text-[12px] font-semibold w-20 flex-shrink-0" style={{ color: "var(--text-2)" }}>
                     {label}
                   </span>
                   <div
@@ -7060,7 +7060,7 @@ function AnalyticsSection() {
                     />
                   </div>
                   <span
-                    className="text-[11px] font-bold tabular-nums w-10 text-right"
+                    className="text-[12px] font-bold tabular-nums w-10 text-right"
                     style={{ color, fontFamily: "'Space Grotesk', sans-serif" }}
                   >
                     {Math.round(rate * 100)}%
@@ -7073,7 +7073,7 @@ function AnalyticsSection() {
 
         {/* Payment correlation by tone */}
         <div>
-          <p className="text-[11px] font-semibold mb-2" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] font-semibold mb-2" style={{ color: "var(--text-3)" }}>
             Paid within 7 days of reminder, by tone
           </p>
           <div className="grid grid-cols-4 gap-2">
@@ -7089,7 +7089,7 @@ function AnalyticsSection() {
                     borderLeft: `3px solid ${TONE_META[t].color}`,
                   }}
                 >
-                  <span className="text-[10px] font-semibold capitalize" style={{ color: "var(--text-4)" }}>
+                  <span className="text-[12px] font-semibold capitalize" style={{ color: "var(--text-4)" }}>
                     {t}
                   </span>
                   <p
@@ -7098,14 +7098,14 @@ function AnalyticsSection() {
                   >
                     {Math.round(c.pct * 100)}%
                   </p>
-                  <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     {c.paidWithin7d} of {c.reminded} paid
                   </p>
                 </div>
               );
             })}
           </div>
-          <p className="text-[10px] mt-2 italic" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-2 italic" style={{ color: "var(--text-4)" }}>
             Gentle tone converts best — but only because it hits recent dues. Final tier is
             selection bias: these parties were already unlikely to pay.
           </p>
@@ -7131,7 +7131,7 @@ function SummaryStat({
       className="rounded-lg p-3"
       style={{ background: "var(--bg-hover)", border: "1px solid var(--border)" }}
     >
-      <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
         {label}
       </p>
       <p
@@ -7140,7 +7140,7 @@ function SummaryStat({
       >
         {value}
       </p>
-      <p className="text-[10px] mt-0.5" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
         {sub}
       </p>
     </div>
@@ -7176,7 +7176,7 @@ function RemNumericRow({
         <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
           {label}
         </p>
-        <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
           {desc}
         </p>
       </div>
@@ -7198,7 +7198,7 @@ function RemNumericRow({
             fontFamily: "'Space Grotesk', sans-serif",
           }}
         />
-        <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {suffix}
         </span>
       </div>

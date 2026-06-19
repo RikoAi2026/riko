@@ -57,7 +57,7 @@ export function SuggestedProcedureCard({
           </p>
         </div>
         <span
-          className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full flex-shrink-0"
+          className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full flex-shrink-0"
           style={{
             color: PRACTICE_COLORS[procedure.practice],
             background: `color-mix(in srgb, ${PRACTICE_COLORS[procedure.practice]} 12%, transparent)`,
@@ -69,7 +69,7 @@ export function SuggestedProcedureCard({
       </div>
 
       <p
-        className="text-[11px] mb-3 leading-relaxed"
+        className="text-[12px] mb-3 leading-relaxed"
         style={{ color: "var(--text-3)" }}
       >
         {reason}
@@ -78,12 +78,12 @@ export function SuggestedProcedureCard({
       <div className="flex-1" />
 
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           For {period}
         </span>
         <button
           onClick={() => onRun(procedure.slug, period)}
-          className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+          className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
           style={{
             background: "var(--green)",
             color: "white",

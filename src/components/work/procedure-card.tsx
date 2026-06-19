@@ -65,7 +65,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
         <div className="flex items-center gap-1.5 flex-wrap justify-end">
           {item.isDraft ? (
             <span
-              className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"
+              className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0"
               style={{
                 color: "var(--orange)",
                 background: "color-mix(in srgb, var(--orange) 12%, transparent)",
@@ -75,7 +75,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
             </span>
           ) : isFirm ? (
             <span
-              className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-1 flex-shrink-0"
+              className="text-[12px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-1 flex-shrink-0"
               style={{
                 color: "var(--green)",
                 background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -87,7 +87,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
             </span>
           ) : null}
           <span
-            className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full flex-shrink-0"
+            className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full flex-shrink-0"
             style={{
               color: accent,
               background: `color-mix(in srgb, ${accent} 12%, transparent)`,
@@ -106,7 +106,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
 
       {/* Description — clamped to 2 lines */}
       <p
-        className="text-[11.5px] leading-relaxed mb-3"
+        className="text-[12px] leading-relaxed mb-3"
         style={{
           color: "var(--text-3)",
           display: "-webkit-box",
@@ -123,7 +123,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
         {visibleTags.map((tag) => (
           <span
             key={tag}
-            className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded"
+            className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
             style={{
               background: "var(--bg-primary)",
               color: "var(--text-3)",
@@ -134,7 +134,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
           </span>
         ))}
         {overflow > 0 && (
-          <span className="text-[9.5px] font-medium" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px] font-medium" style={{ color: "var(--text-4)" }}>
             +{overflow} more
           </span>
         )}
@@ -145,7 +145,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
 
       {/* Footer — last-run/provenance + Open + Run */}
       <div className="flex items-end justify-between gap-2 mt-2">
-        <span className="text-[10px] leading-tight" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px] leading-tight" style={{ color: "var(--text-4)" }}>
           {item.isDraft
             ? "Draft · just now"
             : item.lastRun
@@ -161,7 +161,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <button
             onClick={() => onOpen(item.slug)}
-            className="flex items-center gap-1 text-[11.5px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+            className="flex items-center gap-1 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
             style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-primary)" }}
           >
             <BookOpen size={12} />
@@ -169,7 +169,7 @@ export function ProcedureCard({ item, onRun, onOpen }: ProcedureCardProps) {
           </button>
           <button
             onClick={() => onRun(item.slug)}
-            className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+            className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
             style={{ background: "var(--text-1)", color: "var(--bg-surface)" }}
           >
             Run

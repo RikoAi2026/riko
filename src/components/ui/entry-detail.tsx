@@ -130,20 +130,20 @@ export function EntryDetail({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 mb-1 flex-wrap">
               <span
-                className="text-[10px] font-bold uppercase tracking-widest"
+                className="text-[12px] font-bold uppercase tracking-widest"
                 style={{ color: "var(--text-4)" }}
               >
                 {typeLabel}
               </span>
               <span
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-md"
+                className="text-[12px] font-semibold px-2 py-0.5 rounded-md"
                 style={{ background: stateMeta.bgColor, color: stateMeta.color }}
               >
                 {stateMeta.label}
               </span>
               {entry.voucherNumber && (
                 <span
-                  className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md"
+                  className="text-[12px] font-mono font-semibold px-2 py-0.5 rounded-md"
                   style={{
                     background: "color-mix(in srgb, var(--green) 12%, transparent)",
                     color: "var(--green)",
@@ -160,7 +160,7 @@ export function EntryDetail({
               {entry.partyName}
             </h1>
             {entry.partyGstin && (
-              <p className="text-[11px] font-mono" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] font-mono" style={{ color: "var(--text-4)" }}>
                 {entry.partyGstin}
               </p>
             )}
@@ -178,7 +178,7 @@ export function EntryDetail({
             >
               {fmt(entry.amount)}
             </p>
-            <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {fullAmount(entry.amount)}
             </p>
           </div>
@@ -250,7 +250,7 @@ export function EntryDetail({
             )}
             <div className="flex-1" />
             <span
-              className="text-[10px] px-2 py-1 rounded-md"
+              className="text-[12px] px-2 py-1 rounded-md"
               style={{
                 background: "color-mix(in srgb, " + roleConfig.color + " 10%, transparent)",
                 color: roleConfig.color,
@@ -277,7 +277,7 @@ export function EntryDetail({
             >
               <AlertTriangle size={14} style={{ color: "var(--red)", flexShrink: 0, marginTop: 2 }} />
               <div className="flex-1">
-                <p className="text-[11px] font-bold mb-1" style={{ color: "var(--red)" }}>
+                <p className="text-[12px] font-bold mb-1" style={{ color: "var(--red)" }}>
                   Rejected by {entry.rejectedBy}
                 </p>
                 <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
@@ -299,7 +299,7 @@ export function EntryDetail({
           <h2 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
             Ledger impact
           </h2>
-          <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
             · {entry.ledgerImpact.length} accounts will be touched
           </span>
         </div>
@@ -371,7 +371,7 @@ export function EntryDetail({
           </tbody>
         </table>
         <p
-          className="text-[10px] mt-3 flex items-center gap-1.5"
+          className="text-[12px] mt-3 flex items-center gap-1.5"
           style={{ color: "var(--text-4)" }}
         >
           <Sparkles size={10} style={{ color: "var(--green)" }} />
@@ -409,7 +409,7 @@ export function EntryDetail({
                     {item.name}
                   </td>
                   <td
-                    className="py-2 font-mono text-[11px]"
+                    className="py-2 font-mono text-[12px]"
                     style={{ color: "var(--text-4)" }}
                   >
                     {item.hsn ?? "—"}
@@ -478,14 +478,14 @@ export function EntryDetail({
                   <span className="font-semibold">{h.action}</span>
                   {h.note && (
                     <span
-                      className="ml-1.5 text-[11px] italic"
+                      className="ml-1.5 text-[12px] italic"
                       style={{ color: "var(--text-3)" }}
                     >
                       — {h.note}
                     </span>
                   )}
                 </p>
-                <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                   {h.actor} · {h.actorRole === "system" ? "System" : h.actorRole}{" "}
                   · {new Date(h.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
                 </p>
@@ -591,7 +591,7 @@ function Meta({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <p
-        className="text-[10px] uppercase tracking-wider mb-0.5 font-medium"
+        className="text-[12px] uppercase tracking-wider mb-0.5 font-medium"
         style={{ color: "var(--text-4)" }}
       >
         {label}
