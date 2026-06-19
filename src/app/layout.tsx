@@ -35,16 +35,16 @@ const jetBrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Riko — UX Prototype",
+  title: "Riko AI",
   description: "The AI operating layer above Tally.",
   // Production logo assets from rikoai.in. The orbital green mark
   // is the canonical brand identity per Brand Manual section 02.
   icons: {
     icon: [
       { url: "/favicon.png", type: "image/png" },
-      { url: "/riko-logo.png", sizes: "192x192", type: "image/png" },
+      { url: "/riko-logo.png", sizes: "256x256", type: "image/png" },
     ],
-    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "256x256" }],
   },
 };
 
