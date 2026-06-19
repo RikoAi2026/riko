@@ -45,16 +45,18 @@ export function useOnboardingGate(authed: boolean): OnboardingState {
     let mounted = true;
     setState({ loading: true, showOnboarding: false });
     (async () => {
-      // Client build (app.rikoai.in). CONNECTED only when the gateway returns a
-      // clean, NON-EMPTY company list for THIS user (JWT-scoped via x-riko-token,
-      // never the shared dev identity). Empty list, error response, missing token,
-      // or any exception → treated as NOT connected: show Connect-your-Tally AND
-      // suppress the data layer, so no shared-dev/demo books ever surface.
-      // Conservative by design — the product requires "real data only after
-      // connection". When self-serve per-user connections exist (Stage B), revisit
-      // the error branch so a transient gateway blip can't bounce a genuinely
-      // connected user to onboarding.
-      let connected = false;
+      // Client build (app.rikoai.in). We gate to Connect-your-Tally ONLY on a
+      // DEFINITIVE answer from the gateway: a clean, successful response whose
+      // company list we can read AND which is empty for THIS user (JWT-scoped via
+      // x-riko-token, never the shared dev identity). A non-OK response, malformed
+      // body, missing token, or thrown error is INDETERMINATE and must NOT bounce a
+      // genuinely-connected user to onboarding — that false-negative is exactly the
+      // "I logged in but can't see my companies" bug. The shared-dev static
+      // fallback has been removed server-side (ALLOW_DEV_AUTH=false), so treating an
+      // indeterminate check as "show the app" can no longer surface anyone else's
+      // books. Default therefore is connected=true; only a confirmed empty list flips
+      // it to onboarding.
+      let connected = true;
       try {
         const live = await checkLiveMode();
         if (!live) {
@@ -76,12 +78,15 @@ export function useOnboardingGate(authed: boolean): OnboardingState {
           const j = (await res.json().catch(() => null)) as
             | { success?: boolean; data?: unknown }
             | null;
-          const list =
-            j && j.success && Array.isArray(j.data) ? (j.data as unknown[]) : null;
-          connected = list !== null && list.length > 0;
+          if (res.ok && j && j.success === true && Array.isArray(j.data)) {
+            // Definitive: gate only when the user truly owns zero companies.
+            connected = (j.data as unknown[]).length > 0;
+          }
+          // else: non-OK / malformed / !success → indeterminate, leave connected=true.
         }
+        // Missing token → indeterminate; the auth gate handles genuine sign-out.
       } catch {
-        connected = false;
+        connected = true;
       }
       if (!mounted) return;
       setClientConnected(connected);
