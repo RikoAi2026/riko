@@ -48,6 +48,8 @@ import {
   type PartyReminderOverride,
 } from "@/lib/use-party-reminder-overrides";
 import { TEAM_MEMBERS } from "@/lib/rbac";
+import { useLiveMode, useLiveCompany } from "@/lib/live-data";
+import { LiveAutoReminderModal } from "./live-auto-reminder-modal";
 
 interface SetAutoReminderModalProps {
   open: boolean;
@@ -60,7 +62,28 @@ interface SetAutoReminderModalProps {
   onAdvanced: () => void;
 }
 
-export function SetAutoReminderModal({
+/* Dispatcher. When the live gateway is up AND a company is selected, render the
+   REAL email-only modal (writes party_reminder_settings/party_contacts; the daily
+   cron sends via MSG91). Otherwise — Vercel mock, live still resolving, or no
+   company yet — render the original simulated modal. Both hooks run on every
+   render so hook order never changes between the live/mock branches. */
+export function SetAutoReminderModal(props: SetAutoReminderModalProps) {
+  const live = useLiveMode();
+  const liveCompany = useLiveCompany();
+  if (live === true && liveCompany > 0) {
+    return (
+      <LiveAutoReminderModal
+        open={props.open}
+        onClose={props.onClose}
+        partyName={props.partyName}
+        companyId={liveCompany}
+      />
+    );
+  }
+  return <MockAutoReminderModal {...props} />;
+}
+
+function MockAutoReminderModal({
   open,
   onClose,
   partyName,
