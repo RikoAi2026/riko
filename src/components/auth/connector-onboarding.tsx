@@ -32,7 +32,7 @@ import {
 import { RikoMark } from "@/components/ui/riko-mark";
 
 const CONNECTOR_URL =
-  "https://d1mcf8fbop7hmf.cloudfront.net/tally-sync/Riko-Tally-Sync-Setup.exe";
+  "https://d1mcf8fbop7hmf.cloudfront.net/win/live/Riko-Tally-Sync-Setup.exe";
 const INSTALL_GUIDE_URL = "https://rikoai.in/install-connector";
 
 function firstNameOf(fullName?: string): string {

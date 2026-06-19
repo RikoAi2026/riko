@@ -57,6 +57,14 @@ const RPC_ALLOWLIST = new Set([
   "get_smart_followups",
   "get_party_followup_history",
   "log_receivable_followup",
+  // Auto-reminders (email-only). The Outstanding per-party "Auto-reminder" toggle
+  // reads current enrollment + the party's email, and writes both. The daily cron
+  // drains party_reminder_settings server-side and sends via MSG91. upsert_* are
+  // the only writes; channels default to ['email'] in SQL (frontend never sends them).
+  "get_party_reminder_settings",
+  "get_party_contacts",
+  "upsert_party_reminder_settings",
+  "upsert_party_contact",
   // Inventory screen (live)
   "get_stock_items_paginated",
   "get_inventory_forecasting_data",
