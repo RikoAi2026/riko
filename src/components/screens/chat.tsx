@@ -38,7 +38,7 @@ import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-car
 import BrainResultPanel from "@/components/ui/brain-result-panel";
 import { BRAIN_RESULT_EVENT, getLastBrainResult } from "@/components/ui/brain-visuals";
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
-import { useLiveMode } from "@/lib/live-data";
+import { useLiveMode, useLiveCompanyName } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
 import { useCredits, CREDIT_COSTS } from "@/lib/credits";
 import {
@@ -5269,6 +5269,10 @@ interface ChatScreenProps {
    *  Causal Chain click). Auto-dispatches on mount if set, then calls
    *  onQuestionConsumed so the parent can clear it. */
   initialQuestion?: string | null;
+  /** When the pre-seeded question must answer from the live brain (e.g. a
+   *  "Riko noticed" data card), forces the live route + bypasses procedure
+   *  matching so it can't land in a canned workflow. */
+  initialForceLive?: boolean;
   onQuestionConsumed?: () => void;
   /** Optional: chips like "Open in Entries" navigate cross-tab via this. */
   onOpenTab?: (tabId: string) => void;
@@ -5276,6 +5280,7 @@ interface ChatScreenProps {
 
 export function ChatScreen({
   initialQuestion,
+  initialForceLive,
   onQuestionConsumed,
   onOpenTab,
 }: ChatScreenProps = {}) {
@@ -5307,6 +5312,9 @@ export function ChatScreen({
   // "I didn't quite catch that" dead end, and the + menu offers a live
   // document scan. When false (Vercel), the pure mock is untouched.
   const liveMode = useLiveMode();
+  // The selected live company's real name (undefined in mock mode) — so a
+  // procedure/job names the SAME company as the header, not the mock default.
+  const liveCompanyName = useLiveCompanyName();
   // Credit wallet, keyed to the signed-in account (old-app parity).
   // Every AI question spends 1 AI_CHAT credit; at zero the send is
   // blocked and the user is bounced to the Credits page to top up.
@@ -5385,7 +5393,7 @@ export function ChatScreen({
      RikoBrainCard so a typo'd/rephrased report request still reaches the real
      pipeline (e.g. monthly-mis → fetchLiveMis). */
   const launchProcedure = (slug: string, period: string) => {
-    const procedureSpec: ChatProcedureSpec = { slug, period, company: COMPANY.shortName };
+    const procedureSpec: ChatProcedureSpec = { slug, period, company: liveCompanyName ?? COMPANY.shortName };
     // Append the procedure card immediately — the brain card already showed its
     // "thinking" + "Starting …" hand-off, so no extra delay/timer is needed here.
     setMessages((prev) => [
@@ -5420,7 +5428,7 @@ export function ChatScreen({
     // classifier and go straight to the live brain so the demo's
     // flagship questions return REAL Tally data, not canned mock. When
     // live mode is off (Vercel), fall through to the normal mock path.
-    if (opts?.forceLive && liveMode === true) {
+    if (opts?.forceLive && liveMode !== false) {
       const uId = nextId("u");
       const aId = nextId("a");
       setMessages((prev) => [
@@ -5478,7 +5486,7 @@ export function ChatScreen({
       const procedureSpec: ChatProcedureSpec = {
         slug: procedureMatch.slug,
         period: procedureMatch.period,
-        company: COMPANY.shortName,
+        company: liveCompanyName ?? COMPANY.shortName,
         party: extractProcedureParty(text),
       };
       const uId = nextId("u");
@@ -5613,8 +5621,16 @@ export function ChatScreen({
        RPC exists and an honest "not available from your data" otherwise.
        The card runs the pipeline itself, so the assistant message lands
        immediately (no fake thinking delay). Action/flow intents (handled
-       earlier in this function) never reach here. */
-    if ((intent === "unknown" || BRAIN_DATA_INTENTS.has(intent)) && liveMode === true) {
+       earlier in this function) never reach here.
+
+       Guard is `liveMode !== false` (NOT `=== true`): in the live build the
+       health probe is briefly `null` on load, and gating on `=== true` let a
+       data question slip through to the hardcoded mock renderers during that
+       window (the "Cash flow forecast" fiction). Treating null/pending as
+       live means the live build NEVER shows canned data — the legacy mock
+       only renders when live mode is CONFIRMED off (the env-less demo build),
+       where the brain RPCs would 404 anyway. */
+    if ((intent === "unknown" || BRAIN_DATA_INTENTS.has(intent)) && liveMode !== false) {
       setMessages((prev) => [
         ...prev,
         { id: uId, role: "user", text, intent: "riko-brain" },
@@ -5725,7 +5741,7 @@ export function ChatScreen({
       initialQuestion !== consumedQuestionRef.current
     ) {
       consumedQuestionRef.current = initialQuestion;
-      handleSend(initialQuestion);
+      handleSend(initialQuestion, { forceLive: initialForceLive });
       onQuestionConsumed?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

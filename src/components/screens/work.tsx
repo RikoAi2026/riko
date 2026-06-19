@@ -21,6 +21,8 @@ import { FilesView } from "../work/files-view";
 import { JobDetail } from "../work/job-detail";
 import { ProcedureIntakeModal } from "../work/procedure-intake-modal";
 import { getProcedure } from "@/lib/procedures";
+import { useCompany } from "@/lib/company-context";
+import { useLiveCompanyName } from "@/lib/live-data";
 import {
   findJobAcrossSources,
   useChatJobsList,
@@ -47,6 +49,8 @@ const SUB_TABS: { id: SubTab; label: string }[] = [
 ];
 
 export function WorkScreen() {
+  const { current: COMPANY } = useCompany();
+  const liveCompanyName = useLiveCompanyName();
   const [sub, setSub] = useState<SubTab>("jobs");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [intakeSlug, setIntakeSlug] = useState<string | null>(null);
@@ -104,7 +108,7 @@ export function WorkScreen() {
       /period|as[_-]?of|week|quarter|month|fy|date/i.test(s.slot_key),
     );
     const period = periodSlot?.tally_resolved ?? "May 2026";
-    const id = spawnProcedureJob({ slug, period, company: "Bandra Soap" });
+    const id = spawnProcedureJob({ slug, period, company: liveCompanyName ?? COMPANY.shortName });
     setSub("jobs");
     if (id) setActiveJobId(id);
   };

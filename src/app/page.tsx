@@ -39,20 +39,31 @@ import { isTabVisible, SHOW_ROLE_SWITCHER, DEFAULT_LANDING_TAB, WIP_TABS_HIDDEN 
 import { useCompany } from "@/lib/company-context";
 import { useAuth } from "@/lib/auth-context";
 import { AuthScreen } from "@/components/auth/auth-screen";
+import { ConnectorModal, ConnectorBanner, DashboardEmpty } from "@/components/auth/connector-onboarding";
+import { useOnboardingGate } from "@/lib/onboarding";
 import { CreditsScreen as Credits } from "@/components/screens/credits";
 import { CreditBadge } from "@/components/credits/credit-badge";
 import { ArrowLeft, LogOut } from "lucide-react";
 
 export default function Home() {
   const { user, loading: authLoading, signOut } = useAuth();
+  const onboarding = useOnboardingGate(!!user);
   const [tab, setTab] = useState<TabId>(DEFAULT_LANDING_TAB as TabId);
   const [moreOpen, setMoreOpen] = useState(false);
+  // Connector onboarding (client mode, not connected): the download modal
+  // auto-opens on first render and can be closed; the top-bar warning persists
+  // and reopens it. See useOnboardingGate / connector-onboarding.tsx.
+  const [connectorOpen, setConnectorOpen] = useState(true);
   // Cross-tab chat handoff: any screen can dispatch a question into Chat.
   // Example: clicking a Causal Chain node on Dashboard opens Chat with
   // "Why am I losing money?" already sent.
   const [pendingChatQuestion, setPendingChatQuestion] = useState<string | null>(null);
-  const askRiko = (q: string) => {
+  // When an insight card (or any caller) asks in "brain" mode, force the live
+  // brain path so the question can never be hijacked into a canned procedure.
+  const [pendingChatForceLive, setPendingChatForceLive] = useState(false);
+  const askRiko = (q: string, opts?: { forceLive?: boolean }) => {
     setPendingChatQuestion(q);
+    setPendingChatForceLive(opts?.forceLive ?? false);
     setTab("chat");
   };
 
@@ -125,9 +136,13 @@ export default function Home() {
      callback wired through props (e.g. JobDetail's Re-run button). */
   useEffect(() => {
     const handler = (e: Event) => {
-      const q = (e as CustomEvent<string>).detail;
-      if (typeof q === "string") {
-        askRiko(q);
+      // Back-compat: most callers fire a bare question string. Insight cards
+      // fire { ask, mode } so a data card forces the brain (mode === "brain").
+      const d = (e as CustomEvent<string | { ask: string; mode?: "brain" | "procedure" }>).detail;
+      if (typeof d === "string") {
+        askRiko(d);
+      } else if (d && typeof d.ask === "string") {
+        askRiko(d.ask, { forceLive: d.mode === "brain" });
       }
     };
     window.addEventListener("riko:ask-riko", handler as EventListener);
@@ -171,6 +186,14 @@ export default function Home() {
   // gate + demo bypass). All hooks above run unconditionally first.
   if (authLoading) return <div className="min-h-[100dvh]" style={{ background: "var(--bg-primary)" }} />;
   if (!user) return <AuthScreen />;
+  // Self-serve onboarding gate (client mode): a signed-in user with no
+  // connected company sees "Connect your Tally", not the shared demo books.
+  if (onboarding.loading) return <div className="min-h-[100dvh]" style={{ background: "var(--bg-primary)" }} />;
+  // Client mode, signed in, no connected company → the app shell loads with an
+  // EMPTY dashboard (never demo books), a persistent connector warning bar, and
+  // an auto-opening, closeable connector-download modal. (Dev box: always false.)
+  const notConnected = onboarding.showOnboarding;
+  const firstName = (user.fullName || "").trim().split(/\s+/)[0];
 
   return (
     <div className="flex app-h-screen overflow-hidden">
@@ -208,42 +231,60 @@ export default function Home() {
             {/* Live mode: the header IS the company switcher (the one
                 control kept when the LiveAwsPanel strip was retired);
                 mock mode keeps the static demo identity. */}
-            <CompanySwitcher
-              fallback={
-                <div>
-                  <h1
-                    className="text-base md:text-lg font-bold leading-tight tracking-tight"
-                    style={{ color: "var(--text-1)" }}
-                  >
-                    {COMPANY.shortName}
-                  </h1>
-                  <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                    Tally · read-only
-                  </p>
-                </div>
-              }
-            />
+            {notConnected ? (
+              <div>
+                <h1
+                  className="text-base md:text-lg font-bold leading-tight tracking-tight"
+                  style={{ color: "var(--text-1)" }}
+                >
+                  {firstName ? `${firstName}'s workspace` : "Your workspace"}
+                </h1>
+                <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "#F59E0B" }}>
+                  Tally not connected
+                </p>
+              </div>
+            ) : (
+              <CompanySwitcher
+                fallback={
+                  <div>
+                    <h1
+                      className="text-base md:text-lg font-bold leading-tight tracking-tight"
+                      style={{ color: "var(--text-1)" }}
+                    >
+                      {COMPANY.shortName}
+                    </h1>
+                    <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                      Tally · read-only
+                    </p>
+                  </div>
+                }
+              />
+            )}
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
             {/* Connected status — the marketing system's pulsing live dot,
                 carrying the honesty line: connected, and read-only. */}
-            <span
-              className="hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
-              style={{
-                background: "color-mix(in srgb, var(--green) 8%, transparent)",
-                color: "var(--green)",
-                border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
-              }}
-            >
-              <span className="riko-live-dot" />
-              Tally · read-only
-            </span>
-            <span
-              className="hidden lg:inline rounded-md px-2 py-0.5 text-[10px] font-semibold"
-              style={{ background: "var(--bg-surface)", color: "var(--text-3)", border: "1px solid var(--border)" }}
-            >
-              {COMPANY.fy.replace("FY ", "FY")}
-            </span>
+            {!notConnected && (
+              <>
+                <span
+                  className="hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    background: "color-mix(in srgb, var(--green) 8%, transparent)",
+                    color: "var(--green)",
+                    border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
+                  }}
+                >
+                  <span className="riko-live-dot" />
+                  Tally · read-only
+                </span>
+                <span
+                  className="hidden lg:inline rounded-md px-2 py-0.5 text-[10px] font-semibold"
+                  style={{ background: "var(--bg-surface)", color: "var(--text-3)", border: "1px solid var(--border)" }}
+                >
+                  {COMPANY.fy.replace("FY ", "FY")}
+                </span>
+              </>
+            )}
             <CreditBadge />
             {SHOW_ROLE_SWITCHER && <RoleSwitcher />}
             {/* Language toggle hidden for now — i18n only covers ~18 strings
@@ -272,16 +313,26 @@ export default function Home() {
           </div>
         </header>
 
-        <SimulatedDataBanner />
+        {notConnected ? <ConnectorBanner onOpen={() => setConnectorOpen(true)} /> : <SimulatedDataBanner />}
 
         {/* Chat owns the full height below the header so its composer
             pins to the bottom (Ramp / Claude style). Every other screen
             keeps the padded, vertically-scrolling content area. */}
-        {tab === "chat" ? (
+        {notConnected ? (
+          <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(60px+env(safe-area-inset-bottom,0px))] md:pb-0">
+            <div className="p-4 md:p-6">
+              <DashboardEmpty onConnect={() => setConnectorOpen(true)} fullName={user.fullName} />
+            </div>
+          </div>
+        ) : tab === "chat" ? (
           <div className="flex flex-1 min-h-0">
             <Chat
               initialQuestion={pendingChatQuestion}
-              onQuestionConsumed={() => setPendingChatQuestion(null)}
+              initialForceLive={pendingChatForceLive}
+              onQuestionConsumed={() => {
+                setPendingChatQuestion(null);
+                setPendingChatForceLive(false);
+              }}
               onOpenTab={(id) => setTab(id as TabId)}
             />
           </div>
@@ -347,6 +398,18 @@ export default function Home() {
       {/* Global ICICI bill-discounting lead modal — opened from the chat
           financing offer card via the `riko:open-financing-lead` event. */}
       <FinancingLeadModal />
+
+      {/* Connector onboarding modal — client mode, not connected. Auto-opens
+          on first render; closeable; the top-bar ConnectorBanner reopens it. */}
+      {notConnected && (
+        <ConnectorModal
+          open={connectorOpen}
+          onClose={() => setConnectorOpen(false)}
+          fullName={user.fullName}
+          email={user.email}
+          onSignOut={signOut}
+        />
+      )}
 
       {/* Global toast host — renders every `riko:toast` event (save to
           Drive, post to Tally, skill edits, …). */}

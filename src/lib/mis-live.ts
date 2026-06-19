@@ -31,6 +31,11 @@ import {
 } from "./founder-briefing-live";
 import { formatINR } from "./data";
 import { clientSafe } from "./feature-flags";
+import {
+  dateRangeLabel,
+  parseReportPeriod,
+  type ReportPeriodRange,
+} from "./period-utils";
 
 /* ---------- row shapes ---------- */
 
@@ -156,147 +161,7 @@ function topParties(rows: PartyRow[], n = 3): PartyRow[] {
     .slice(0, n);
 }
 
-type MisPeriodKind = "month" | "quarter" | "fy" | "custom";
-
-interface MisPeriodRange {
-  label: string;
-  start: Date;
-  end: Date;
-  kind: MisPeriodKind;
-}
-
-const MONTH_INDEX: Record<string, number> = {
-  jan: 0,
-  feb: 1,
-  mar: 2,
-  apr: 3,
-  may: 4,
-  jun: 5,
-  jul: 6,
-  aug: 7,
-  sep: 8,
-  oct: 9,
-  nov: 10,
-  dec: 11,
-};
-
-function parseIsoDate(value: string): Date | null {
-  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return null;
-  const y = Number(m[1]);
-  const mo = Number(m[2]) - 1;
-  const d = Number(m[3]);
-  const out = new Date(y, mo, d);
-  return out.getFullYear() === y && out.getMonth() === mo && out.getDate() === d ? out : null;
-}
-
-function parseNamedDate(value: string): Date | null {
-  const m = value.match(/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{4})\b/i);
-  if (!m) return null;
-  const day = Number(m[1]);
-  const month = MONTH_INDEX[m[2].slice(0, 3).toLowerCase()];
-  const year = Number(m[3]);
-  const out = new Date(year, month, day);
-  return out.getFullYear() === year && out.getMonth() === month && out.getDate() === day ? out : null;
-}
-
-function displayDate(d: Date): string {
-  return `${d.getDate()} ${d.toLocaleString("en-IN", { month: "short" })} ${d.getFullYear()}`;
-}
-
-function dateRangeLabel(start: Date, end: Date): string {
-  return `${displayDate(start)} to ${displayDate(end)}`;
-}
-
-function normalizeYear(value: string): number {
-  const y = Number(value);
-  return y < 100 ? y + 2000 : y;
-}
-
-function parseMisPeriod(period?: string | null): MisPeriodRange | null {
-  const raw = period?.trim();
-  if (!raw) return null;
-  const lc = raw.toLowerCase();
-
-  const isoRange = raw.match(/\b(\d{4}-\d{2}-\d{2})\s+(?:to|and)\s+(\d{4}-\d{2}-\d{2})\b/i);
-  if (isoRange) {
-    const start = parseIsoDate(isoRange[1]);
-    const end = parseIsoDate(isoRange[2]);
-    if (start && end && start <= end) {
-      return { label: `${iso(start)} to ${iso(end)}`, start, end, kind: "custom" };
-    }
-  }
-
-  const namedRange = raw.match(
-    /\b(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\s+(?:to|and|-)\s+(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i,
-  );
-  if (namedRange) {
-    const start = parseNamedDate(namedRange[1]);
-    const end = parseNamedDate(namedRange[2]);
-    if (start && end && start <= end) {
-      return { label: dateRangeLabel(start, end), start, end, kind: "custom" };
-    }
-  }
-
-  const fiscalQuarterA = lc.match(/\bq([1-4])\s*(?:fy|financial\s+year)\s*'?(\d{4}|\d{2})(?:\s*[-/]\s*'?(\d{4}|\d{2}))?\b/);
-  const fiscalQuarterB = lc.match(/\b(?:fy|financial\s+year)\s*'?(\d{4}|\d{2})(?:\s*[-/]\s*'?(\d{4}|\d{2}))?\s*q([1-4])\b/);
-  if (fiscalQuarterA || fiscalQuarterB) {
-    const q = Number(fiscalQuarterA?.[1] ?? fiscalQuarterB?.[3]);
-    const startYear = normalizeYear(fiscalQuarterA?.[2] ?? fiscalQuarterB?.[1] ?? "");
-    const month = 3 + (q - 1) * 3;
-    const start = new Date(startYear, month, 1);
-    const end = new Date(startYear, month + 3, 0);
-    return {
-      label: `Q${q} FY ${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`,
-      start,
-      end,
-      kind: "quarter",
-    };
-  }
-
-  const fyPair =
-    lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\s*[-/]\s*'?(\d{4}|\d{2})\b/) ||
-    lc.match(/\b(20\d{2})\s*[-/]\s*(\d{4}|\d{2})\b/);
-  if (fyPair) {
-    const startYear = normalizeYear(fyPair[1]);
-    const endYear = normalizeYear(fyPair[2]);
-    if (endYear === startYear + 1) {
-      return {
-        label: `FY ${startYear}-${String(endYear % 100).padStart(2, "0")}`,
-        start: new Date(startYear, 3, 1),
-        end: new Date(endYear, 2, 31),
-        kind: "fy",
-      };
-    }
-  }
-
-  const fySingle = lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\b/);
-  if (fySingle) {
-    const startYear = normalizeYear(fySingle[1]);
-    return {
-      label: `FY ${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`,
-      start: new Date(startYear, 3, 1),
-      end: new Date(startYear + 1, 2, 31),
-      kind: "fy",
-    };
-  }
-
-  const calendarQuarter = raw.match(/\bQ([1-4])\s+(\d{4})\b/i);
-  if (calendarQuarter) {
-    const q = Number(calendarQuarter[1]);
-    const year = Number(calendarQuarter[2]);
-    const start = new Date(year, (q - 1) * 3, 1);
-    const end = new Date(year, q * 3, 0);
-    return { label: `Q${q} ${year}`, start, end, kind: "quarter" };
-  }
-
-  const month = parseMonthLabel(raw);
-  if (month) {
-    return { label: month.pretty, start: month.start, end: month.end, kind: "month" };
-  }
-
-  return null;
-}
+type MisPeriodRange = ReportPeriodRange;
 
 function previousMisRange(period: MisPeriodRange): MisPeriodRange {
   if (period.kind === "month") {
@@ -334,11 +199,33 @@ Sections, in order:
 2. What moved and why — revenue, gross margin and expenses versus the prior period, with the figures.
 3. Working capital & liquidity — the one thing to watch.
 4. Three recommendations, ranked by impact, each one line.
-Rules: under 320 words; plain prose and dash bullets only (no markdown headers or tables); use ONLY the figures provided; amounts in lakhs/crores.`;
+Rules: under 320 words; plain prose and dash bullets only (no markdown headers, tables, ** bold or * italic markers); do NOT add a title line or a word count; use ONLY the figures provided; amounts in lakhs/crores.`;
 
 async function fetchCommentary(
   context: Record<string, unknown>,
 ): Promise<LiveMis["commentary"]> {
+  /* The prompt asks for plain prose, but the models still slip in markdown
+     (**bold**, *italic*), a redundant "Management Commentary" header, and a
+     trailing "Word count: N" line. Our renderers print the text verbatim, so
+     those markers leak as literal characters. Strip them once here — every
+     surface (memo preview, docx body, downloaded .doc) then reads clean. */
+  const sanitizeCommentary = (raw: string): string =>
+    raw
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .filter(
+        (line) =>
+          !/^\s*[*_]*\s*management\s+commentary\s*[*_:]*\s*$/i.test(line) &&
+          !/^\s*[*_]*\s*word\s*count\s*[:=]?\s*\d+\s*[*_]*\s*$/i.test(line),
+      )
+      .join("\n")
+      .replace(/\*\*([^*]+)\*\*/g, "$1") // **bold**  -> bold
+      .replace(/(?<!\*)\*(?!\*)([^*\n]+)\*(?!\*)/g, "$1") // *italic* -> italic
+      .replace(/__([^_]+)__/g, "$1") // __bold__  -> bold
+      .replace(/(?<![A-Za-z0-9_])_([^_\n]+)_(?![A-Za-z0-9_])/g, "$1") // _italic_ -> italic
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
   for (const model of ["deepseek-r1", "nova-2-lite"]) {
     const ctrl = new AbortController();
     const t = window.setTimeout(() => ctrl.abort(), 29000);
@@ -357,7 +244,7 @@ async function fetchCommentary(
       };
       if (res.ok && j.response) {
         return {
-          text: j.response.trim(),
+          text: sanitizeCommentary(j.response),
           model: j.model ?? model,
           reasoning: j.reasoning ?? "",
           ms: Date.now() - started,
@@ -397,7 +284,7 @@ export async function fetchLiveMis(period?: string): Promise<LiveMis | null> {
 
     /* Requested period from chat; if absent/invalid, keep the old
        prototype behavior and anchor to the latest month with sales. */
-    let reportPeriod: MisPeriodRange | null = parseMisPeriod(period);
+    let reportPeriod: MisPeriodRange | null = parseReportPeriod(period);
     let series: { label: string; total: number }[] = [];
     if (monthly?.length) {
       const parsed = monthly

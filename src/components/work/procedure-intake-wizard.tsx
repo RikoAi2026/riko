@@ -224,8 +224,13 @@ export function ProcedureIntakeWizard({
   const isLiveGst = procedure ? LIVE_GST_SLUGS.has(procedure.slug) : false;
   const [liveCompany, setLiveCompany] = useState<{ id: number; name: string } | null>(null);
   const [liveResolved, setLiveResolved] = useState(false);
+  // Resolve the REAL selected company from the live books for EVERY
+  // procedure (not just GST) so the Company slot names the company the
+  // user is actually on — never the procedure's static mock default
+  // (e.g. "Bandra Soap" on a Meeting Prep Brief while viewing Purple).
+  // The frozen spec.company can be stale if live mode was still probing
+  // when the launch message was built; this is the authoritative read.
   useEffect(() => {
-    if (!isLiveGst) return;
     let alive = true;
     resolveLiveCompany()
       .then((c) => {
@@ -239,20 +244,22 @@ export function ProcedureIntakeWizard({
     return () => {
       alive = false;
     };
-  }, [isLiveGst, procedure?.slug]);
+  }, [procedure?.slug]);
 
   const questions: WizardQ[] = baseQuestions.map((q) => {
     if (q.kind !== "confirm") return q;
     // Party named in the launching command beats the slot's static default
     // (so "draft a call script for Buy More" shows Buy More, not the mock).
     if (q.key === "party" && partyOverride) return { ...q, value: partyOverride };
-    if (isLiveGst && q.key === "company") {
+    if (q.key === "company") {
+      // Authoritative live-company read for ANY procedure. Falls back to
+      // the (overridden or mock) static value only when live mode is off.
       return {
         ...q,
         value: liveCompany
           ? liveCompany.name
           : liveResolved
-          ? q.value // live mode off → keep the mock company
+          ? q.value // live mode off → keep the static company
           : "Resolving from your live books…",
       };
     }

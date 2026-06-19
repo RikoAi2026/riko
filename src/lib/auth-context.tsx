@@ -53,7 +53,7 @@ interface AuthContextValue {
   user: RikoUser | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<AuthResult>;
-  signUp: (email: string, password: string, fullName: string, phone?: string) => Promise<AuthResult>;
+  signUp: (email: string, password: string, fullName: string, phone: string) => Promise<AuthResult>;
   confirmSignUp: (email: string, code: string) => Promise<AuthResult>;
   resendCode: (email: string) => Promise<AuthResult>;
   signInDemo: () => Promise<AuthResult>;
@@ -234,11 +234,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signUp = useCallback(
-    async (email: string, password: string, fullName: string): Promise<AuthResult> => {
+    async (email: string, password: string, fullName: string, phone: string): Promise<AuthResult> => {
       email = email.trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: "Enter a valid email." };
       if (password.length < 8) return { ok: false, error: "Password must be at least 8 characters." };
       if (!fullName.trim()) return { ok: false, error: "Enter your name." };
+      // Cognito phone_number must be E.164; default the country code to +91 (India).
+      const digits = (phone || "").replace(/[^\d]/g, "");
+      const e164 = phone.trim().startsWith("+")
+        ? "+" + digits
+        : digits.length === 10
+          ? "+91" + digits
+          : digits.length === 12 && digits.startsWith("91")
+            ? "+" + digits
+            : "";
+      if (!/^\+\d{10,15}$/.test(e164)) return { ok: false, error: "Enter a valid mobile number (10 digits)." };
       try {
         const res = await cognito("SignUp", {
           ClientId: CLIENT_ID,
@@ -247,6 +257,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           UserAttributes: [
             { Name: "email", Value: email },
             { Name: "name", Value: fullName.trim() },
+            { Name: "phone_number", Value: e164 },
           ],
         });
         // A PreSignUp trigger may auto-confirm the user (UserConfirmed=true) —
