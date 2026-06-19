@@ -33,12 +33,14 @@ jobs:
         run: npm run build
 
       - name: Package standalone bundle
-        # Next.js output:"standalone" nests the server under the package subdir;
-        # fold static assets + public into it, then tar from that root.
+        # Next.js output:"standalone" puts server.js at .next/standalone/ (or under
+        # a package subdir if a workspace root is detected). Locate it, fold in the
+        # static assets + public/, then tar from that root.
         run: |
           set -e
-          APP=.next/standalone/riko-ux-prototype
-          test -f "$APP/server.js"
+          APP=$(dirname "$(find .next/standalone -maxdepth 2 -name server.js | head -1)")
+          echo "standalone app root: $APP"
+          test -n "$APP" && test -f "$APP/server.js"
           cp -r .next/static "$APP/.next/static"
           cp -r public "$APP/public"
           tar -czf riko-bundle.tar.gz -C "$APP" .
