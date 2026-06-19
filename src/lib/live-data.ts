@@ -16,6 +16,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { IS_CLIENT_MODE } from "./feature-flags";
 
 /* ---------- live-mode detection (module-cached, one probe per load) ---------- */
 
@@ -87,6 +88,32 @@ export function getLiveCompany(): number {
   return currentCompany;
 }
 
+/* ---------- client-mode connection gate ----------
+   CLIENT build only (app.rikoai.in). A brand-new self-serve signup has no
+   connected Tally company yet; until they connect, the data layer must return
+   EMPTY — never the shared-dev demo books (Bandra Soap et al.). The onboarding
+   gate (src/lib/onboarding.ts) resolves the user's real companies, JWT-scoped,
+   and calls setClientConnected(); useRpc / useFinance then short-circuit to
+   empty while not connected. The dev box is unaffected (IS_CLIENT_MODE is false
+   there), so its shared-dev demo stays intact. Defense-in-depth: even though
+   page.tsx renders an empty dashboard (no data screens mount) for an
+   unconnected user, any stray live hook still returns empty. */
+let clientConnected: boolean | null = null; // null = unknown / not yet resolved
+
+/** Onboarding gate calls this once it knows whether THIS user owns a company. */
+export function setClientConnected(v: boolean): void {
+  clientConnected = v;
+}
+
+export function getClientConnected(): boolean | null {
+  return clientConnected;
+}
+
+/** True when we must NOT hit the shared-dev backend (client build, not connected). */
+function dataSuppressed(): boolean {
+  return IS_CLIENT_MODE && clientConnected === false;
+}
+
 /* ---------- fetch hooks ---------- */
 
 export interface LiveResult<T> {
@@ -116,11 +143,22 @@ export function useRpc<T = Record<string, unknown>>(
   fn: string,
   args: Record<string, unknown> | null,
 ): LiveResult<T[]> {
-  const [state, setState] = useState<LiveResult<T[]>>({ data: null, loading: args !== null, error: null });
+  const suppressed = dataSuppressed();
+  const [state, setState] = useState<LiveResult<T[]>>({
+    data: suppressed ? ([] as T[]) : null,
+    loading: args !== null && !suppressed,
+    error: null,
+  });
   const argsKey = args === null ? null : JSON.stringify(args);
 
   useEffect(() => {
     if (argsKey === null) return;
+    // Client build, not connected → empty, without touching the shared dev
+    // identity (no demo-data leak). See setClientConnected().
+    if (dataSuppressed()) {
+      setState({ data: [] as T[], loading: false, error: null });
+      return;
+    }
     let mounted = true;
     setState({ data: null, loading: true, error: null });
     fetch(`/api/riko/rpc/${fn}`, {
@@ -153,10 +191,16 @@ export function useRpc<T = Record<string, unknown>>(
  * a single-element array (e.g. data: [-2391190.51]).
  */
 export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
-  const [state, setState] = useState<LiveResult<T>>({ data: null, loading: path !== null, error: null });
+  const suppressed = dataSuppressed();
+  const [state, setState] = useState<LiveResult<T>>({ data: null, loading: path !== null && !suppressed, error: null });
 
   useEffect(() => {
     if (path === null) return;
+    // Client build, not connected → no shared-dev fetch (no demo-data leak).
+    if (dataSuppressed()) {
+      setState({ data: null, loading: false, error: null });
+      return;
+    }
     let mounted = true;
     setState({ data: null, loading: true, error: null });
     fetch(`/api/riko/finance/${path}`)

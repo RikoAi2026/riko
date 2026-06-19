@@ -21,7 +21,7 @@
 
 import { useEffect, useState } from "react";
 import { getValidIdToken } from "./auth-context";
-import { checkLiveMode } from "./live-data";
+import { checkLiveMode, setClientConnected } from "./live-data";
 import { IS_CLIENT_MODE } from "./feature-flags";
 
 export interface OnboardingState {
@@ -37,34 +37,55 @@ export function useOnboardingGate(authed: boolean): OnboardingState {
 
   useEffect(() => {
     if (!IS_CLIENT_MODE || !authed) {
+      // Dev box / not signed in → never gate, never suppress the data layer.
+      setClientConnected(true);
       setState({ loading: false, showOnboarding: false });
       return;
     }
     let mounted = true;
     setState({ loading: true, showOnboarding: false });
     (async () => {
+      // Client build (app.rikoai.in). CONNECTED only when the gateway returns a
+      // clean, NON-EMPTY company list for THIS user (JWT-scoped via x-riko-token,
+      // never the shared dev identity). Empty list, error response, missing token,
+      // or any exception → treated as NOT connected: show Connect-your-Tally AND
+      // suppress the data layer, so no shared-dev/demo books ever surface.
+      // Conservative by design — the product requires "real data only after
+      // connection". When self-serve per-user connections exist (Stage B), revisit
+      // the error branch so a transient gateway blip can't bounce a genuinely
+      // connected user to onboarding.
+      let connected = false;
       try {
-        const [live, token] = await Promise.all([checkLiveMode(), getValidIdToken()]);
-        if (!mounted) return;
-        if (!live || !token) {
-          setState({ loading: false, showOnboarding: false });
+        const live = await checkLiveMode();
+        if (!live) {
+          // Proxy not configured (Vercel / mock) — not the client box. Don't gate,
+          // don't suppress.
+          if (mounted) {
+            setClientConnected(true);
+            setState({ loading: false, showOnboarding: false });
+          }
           return;
         }
-        const res = await fetch("/api/riko/rpc/get_user_companies", {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-riko-token": token },
-          body: "{}",
-        });
-        const j = (await res.json().catch(() => null)) as
-          | { success?: boolean; data?: unknown }
-          | null;
-        if (!mounted) return;
-        const list = j && j.success && Array.isArray(j.data) ? (j.data as unknown[]) : null;
-        // Gate ONLY on a clean, empty result; any error/unknown → let them in.
-        setState({ loading: false, showOnboarding: list !== null && list.length === 0 });
+        const token = await getValidIdToken();
+        if (token) {
+          const res = await fetch("/api/riko/rpc/get_user_companies", {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-riko-token": token },
+            body: "{}",
+          });
+          const j = (await res.json().catch(() => null)) as
+            | { success?: boolean; data?: unknown }
+            | null;
+          const list =
+            j && j.success && Array.isArray(j.data) ? (j.data as unknown[]) : null;
+          connected = list !== null && list.length > 0;
+        }
       } catch {
-        if (mounted) setState({ loading: false, showOnboarding: false });
+        connected = false;
       }
+      if (!mounted) return;
+      setClientConnected(connected);
+      setState({ loading: false, showOnboarding: !connected });
     })();
     return () => {
       mounted = false;
