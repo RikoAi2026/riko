@@ -70,11 +70,28 @@ export function AuthScreen() {
     const res = isSignup ? await signUp(email, password, fullName, phone) : await signIn(email, password);
     setBusy(false);
     if (res.needsConfirm) {
+      setBusy(false);
       setMode("confirm");
       setNotice(`We emailed a verification code to ${email}.`);
       return;
     }
-    if (!res.ok) setError(res.error ?? "Something went wrong.");
+    if (!res.ok) {
+      setBusy(false);
+      setError(res.error ?? "Something went wrong.");
+      return;
+    }
+    if (isSignup) {
+      // Account was auto-confirmed at signup → establish the session now so the
+      // user lands straight in the app (no separate sign-in step needed).
+      const signedIn = await signIn(email, password);
+      setBusy(false);
+      if (!signedIn.ok) {
+        setMode("signin");
+        setNotice("Account created — please sign in.");
+      }
+      return;
+    }
+    setBusy(false);
     // on success the AuthProvider sets the session → this screen unmounts
   };
 
