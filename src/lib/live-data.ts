@@ -140,6 +140,43 @@ function envelopeError(j: Envelope, status: number): string {
  * (e.g. while live mode is still unresolved). Rows come back as the
  * SQL function's to_jsonb(row) objects.
  */
+/* In-flight + short-TTL dedup. Many components each ask for the same data (every
+   screen calls get_user_companies), which otherwise fires a STORM of identical
+   network requests. Collapse identical (fn,args) calls within the window to ONE
+   request whose result is shared. Reads only; failures are never cached so a
+   retry can recover. The real per-user token (x-riko-token) is attached here —
+   the proxy turns it into Authorization: Bearer; the old shared-dev fallback is
+   disabled in prod, so without it the live screens 401 for every signed-in user. */
+const RPC_DEDUP_MS = 8000;
+const rpcShared = new Map<string, { ts: number; promise: Promise<{ data?: unknown[]; error?: string }> }>();
+
+function sharedRpc(fn: string, argsKey: string): Promise<{ data?: unknown[]; error?: string }> {
+  const key = `${fn}:${argsKey}`;
+  const hit = rpcShared.get(key);
+  if (hit && Date.now() - hit.ts < RPC_DEDUP_MS) return hit.promise;
+  const promise = (async () => {
+    const token = await getValidIdToken().catch(() => null);
+    try {
+      const r = await fetch(`/api/riko/rpc/${fn}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(token ? { "x-riko-token": token } : {}) },
+        body: argsKey,
+      });
+      const j = (await r.json()) as Envelope;
+      if (!r.ok || j.success === false) {
+        rpcShared.delete(key); // never cache a failure
+        return { error: envelopeError(j, r.status) };
+      }
+      return { data: (j.data as unknown[]) ?? [] };
+    } catch (e) {
+      rpcShared.delete(key);
+      return { error: e instanceof Error ? e.message : "fetch failed" };
+    }
+  })();
+  rpcShared.set(key, { ts: Date.now(), promise });
+  return promise;
+}
+
 export function useRpc<T = Record<string, unknown>>(
   fn: string,
   args: Record<string, unknown> | null,
@@ -162,32 +199,11 @@ export function useRpc<T = Record<string, unknown>>(
     }
     let mounted = true;
     setState({ data: null, loading: true, error: null });
-    void (async () => {
-      // Per-user identity: attach the real Cognito token (x-riko-token); the proxy
-      // translates it to Authorization: Bearer so the gateway scopes the query to
-      // THIS user. The old shared-dev (x-dev-user-id) fallback is disabled in prod,
-      // so without this the live screens come back empty for every signed-in user.
-      const token = await getValidIdToken().catch(() => null);
-      try {
-        const r = await fetch(`/api/riko/rpc/${fn}`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            ...(token ? { "x-riko-token": token } : {}),
-          },
-          body: argsKey,
-        });
-        const j = (await r.json()) as Envelope;
-        if (!mounted) return;
-        if (!r.ok || j.success === false) {
-          setState({ data: null, loading: false, error: envelopeError(j, r.status) });
-        } else {
-          setState({ data: (j.data as T[]) ?? [], loading: false, error: null });
-        }
-      } catch (e) {
-        if (mounted) setState({ data: null, loading: false, error: e instanceof Error ? e.message : "fetch failed" });
-      }
-    })();
+    void sharedRpc(fn, argsKey).then(({ data, error }) => {
+      if (!mounted) return;
+      if (error) setState({ data: null, loading: false, error });
+      else setState({ data: (data as T[]) ?? [], loading: false, error: null });
+    });
     return () => {
       mounted = false;
     };
