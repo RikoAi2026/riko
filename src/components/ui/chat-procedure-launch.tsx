@@ -66,6 +66,8 @@ export interface ChatProcedureSpec {
    *  overrides the procedure's static party slot in the intake wizard so
    *  the clicked/typed party flows through instead of a hardcoded default. */
   party?: string;
+  /** Raw launch command — monthly-mis decomposes it into a tailored MisSpec. */
+  prompt?: string;
 }
 
 interface ChatProcedureLaunchProps {

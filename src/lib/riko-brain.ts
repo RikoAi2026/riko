@@ -40,12 +40,23 @@ export interface CanonicalValue {
   value: number;      // base units (rupees / count / percent)
   formatted: string;  // "₹78.37L" — copy VERBATIM in synthesis
   kind: "currency" | "count" | "percent";
+  /** Semantic role used by the generic cross-tool insight deriver. */
+  role?: "total" | "top1" | "top5";
+  /** Entity behind a ranked value, e.g. the top customer / ledger name. */
+  entity?: string;
+  /** Computed-for-math value (e.g. top1/top5 feeding the concentration flag)
+   *  that stays in the provenance pool but is NOT rendered as a bullet — the
+   *  table + the insight already show it. */
+  hidden?: boolean;
 }
 
 export interface ToolRun {
   tool: string;
   fn: string;
   args: Record<string, unknown>;
+  /** True when this run is an enrichment companion (set from PlanArgs) — the
+   *  cross-tool deriver uses it to tell the main total from its breakdown. */
+  isCompanion?: boolean;
   ms: number;
   ok: boolean;
   rowCount: number;
@@ -144,6 +155,12 @@ interface Period {
   from: string; // ISO
   to: string;   // ISO
   label: string;
+  /** True when the user actually named a period; false for the fallthrough
+   *  default (current month). Tools that default to an all-time window —
+   *  e.g. top_customers — only re-scope when this is true, so a bare "top
+   *  customers" stays an all-time list but "top customers in FY22-23" honours
+   *  the asked window instead of returning the empty current month. */
+  explicit: boolean;
 }
 
 const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
@@ -152,10 +169,10 @@ export function extractBrainPeriod(q: string, now = new Date()): Period {
   const lc = q.toLowerCase();
   const y = now.getFullYear();
   const m = now.getMonth();
-  const span = (a: Date, b: Date, label: string): Period => ({ from: iso(a), to: iso(b), label });
-  const monthSpan = (yy: number, mm: number): Period =>
+  const span = (a: Date, b: Date, label: string, explicit = true): Period => ({ from: iso(a), to: iso(b), label, explicit });
+  const monthSpan = (yy: number, mm: number, explicit = true): Period =>
     span(new Date(yy, mm, 1), new Date(yy, mm + 1, 0),
-      `${MONTHS[mm][0].toUpperCase()}${MONTHS[mm].slice(1, 3)} ${yy}`);
+      `${MONTHS[mm][0].toUpperCase()}${MONTHS[mm].slice(1, 3)} ${yy}`, explicit);
 
   if (/\btoday\b|\baaj\b/.test(lc)) return span(now, now, "today");
   if (/yesterday/.test(lc)) {
@@ -210,7 +227,7 @@ export function extractBrainPeriod(q: string, now = new Date()): Period {
         `FY ${a}-${String((a + 1) % 100).padStart(2, "0")}`);
     }
   }
-  return monthSpan(y, m); // default: current month
+  return monthSpan(y, m, false); // default: current month (NOT user-asked)
 }
 
 /* ---------- Indian money formatting (display) ---------- */
@@ -297,6 +314,10 @@ interface PlanArgs {
    *  "who might churn" question must never answer "who's biggest" and tell
    *  the founder to double down on the very accounts they fear losing. */
   churn?: boolean;
+  /** True for a helper tool attached to a main tool (set by enrichPlan). Lets
+   *  derivePeriod ignore companions when labelling the answer's period, and the
+   *  run loop tag the run so cross-tool insights know which is the main total. */
+  isCompanion?: boolean;
 }
 
 interface ToolDef {
@@ -310,6 +331,17 @@ interface ToolDef {
    *  them. Auto-attached for every tool whose fn is a manual tool. */
   inputSchema?: ToolParamSchema;
   needsParty?: boolean;
+  /** Colocated enrichment registration — the ONLY place the companion wiring
+   *  lives. A tool declares which MAIN tools it can break down (`primaryFor`)
+   *  and its analytical shape (`lens`). The engine reads these — never tool
+   *  names — so adding/changing a companion is a local edit on the tool itself.
+   *  `lens:"trend"` is suppressed for single-month asks and ranked last so a
+   *  breakdown is preferred as the lone companion. */
+  enrich?: { primaryFor?: string[]; lens?: "trend" | "ranking" | "breakdown" | "aging" | "total" };
+  /** This tool ignores the asked period and always scans full history. The
+   *  engine reads this (not a hardcoded name set) to give it a wide window as a
+   *  companion and to skip it when labelling the answer's period. */
+  allTime?: boolean;
   args: (cid: number, a: PlanArgs) => Record<string, unknown>;
   /** Turn raw rows into canonicals + optionally override the table,
    *  plus code-computed insights and grounded chart specs. */
@@ -322,8 +354,13 @@ interface ToolDef {
   };
 }
 
-const cur = (label: string, source: string, value: number): CanonicalValue =>
-  ({ label, source, value, formatted: fmtINR(value), kind: "currency" });
+const cur = (
+  label: string,
+  source: string,
+  value: number,
+  extra?: { role?: CanonicalValue["role"]; entity?: string; hidden?: boolean },
+): CanonicalValue =>
+  ({ label, source, value, formatted: fmtINR(value), kind: "currency", ...extra });
 const cnt = (label: string, source: string, value: number): CanonicalValue =>
   ({ label, source, value, formatted: value.toLocaleString("en-IN"), kind: "count" });
 const pct = (label: string, source: string, value: number): CanonicalValue =>
@@ -364,7 +401,7 @@ function shortMonth(s: string): string {
  *  Soap ends Apr 2025), so a year-from-now window returns ZERO rows.
  *  Pull all months; the monthly digest keeps the last 12 WITH data. */
 function wideWindow(): Period {
-  return { from: "2000-01-01", to: iso(new Date()), label: "recent months" };
+  return { from: "2000-01-01", to: iso(new Date()), label: "recent months", explicit: false };
 }
 
 /** An empty near-today window on a historical book widens to all-time (see the
@@ -374,6 +411,20 @@ function endsNearToday(p?: Period): boolean {
   if (!p) return false;
   const to = Date.parse(p.to);
   return !isNaN(to) && to >= Date.now() - 45 * 864e5;
+}
+
+/** True when rows carry NO real data — empty, or every numeric field is 0
+ *  (e.g. get_sales_total returns a single ₹0 row for an empty/future month).
+ *  Used to widen such windows to where the data actually is, so a bare query
+ *  never shows a misleading ₹0 + an alarmist "audit this" synthesis. */
+function allRowsZero(rows: Record<string, unknown>[]): boolean {
+  if (!rows.length) return true;
+  return rows.every((r) =>
+    Object.values(r).every((v) => {
+      const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && !isNaN(Number(v)) ? Number(v) : null;
+      return n === null || n === 0; // non-numeric (names/dates) ignored; numeric must be 0
+    }),
+  );
 }
 
 /** Sortable month key from a month_year string ("2025-04", "April 2025",
@@ -396,14 +447,18 @@ function monthKey(v: unknown): number {
  *  the primary can't produce alone (a single scalar has no trend; a
  *  party-total list has no aging). window:"all" overrides the asked
  *  period with a wide window so a single-month ask still gets a trend. */
-interface CompanionSpec { tool: string; window?: "all"; }
-const COMPANIONS: Record<string, CompanionSpec[]> = {
-  // no window override → the trend follows the ASKED period (FY22-23 → that FY's
-  // months), not a fixed recent-12. expandCompanions drops it for single-month asks.
-  sales_total: [{ tool: "monthly_sales" }],
-  receivables: [{ tool: "overdue_bills" }],
-  cash_position: [{ tool: "monthly_cashflow" }],
-};
+/** The allowed companion tools for a MAIN tool — derived entirely from tools
+ *  that self-declared `enrich.primaryFor` for it (no central map). Trends are
+ *  ordered last so a breakdown/ranking is the preferred single companion. The
+ *  LLM later picks 0–2 from this list; it can never reach a tool that hasn't
+ *  registered for this primary. */
+function candidatesFor(primary: string): string[] {
+  const trendLast = (t: ToolDef) => (t.enrich?.lens === "trend" ? 1 : 0);
+  return BRAIN_TOOLS
+    .filter((t) => t.enrich?.primaryFor?.includes(primary))
+    .sort((a, b) => trendLast(a) - trendLast(b))
+    .map((t) => t.tool);
+}
 
 export const BRAIN_TOOLS: ToolDef[] = [
   {
@@ -415,17 +470,55 @@ export const BRAIN_TOOLS: ToolDef[] = [
     args: (cid, a) => ({ p_company_id: cid, p_start_date: a.period!.from, p_end_date: a.period!.to }),
     digest: (rows, a) => {
       const r = asRows(rows)[0] ?? {};
+      const total = num(r.total_sales);
+      const count = num(r.record_count);
+      const canonicals = [
+        cur(`Total sales (${a.period?.label})`, "get_sales_total.total_sales", total, { role: "total" }),
+        cnt(`Invoice count (${a.period?.label})`, "get_sales_total.record_count", count),
+      ];
+      // Average invoice value — derived from the two proven figures, joins the
+      // provenance pool, and reads as a breakdown rather than a bare total.
+      if (count > 0) {
+        canonicals.push(cur(`Average invoice value (${a.period?.label})`, "get_sales_total.avg_invoice", total / count));
+      }
+      return { canonicals };
+    },
+  },
+  {
+    tool: "tds_summary",
+    fn: "get_tds_summary",
+    title: (a) => `TDS summary (${a.period?.label ?? "period"})`,
+    description: "TDS ledger summary: opening balance, TDS deducted/liability, TDS paid/adjusted, and closing payable for a date range.",
+    match: /\btds\b(?=.*\b(paid|payable|liabilit|summary|ledger|balance|deduct(?:ed|ion)?|monthly|month|report|mis|challan|amount|total)\b)/i,
+    args: (cid, a) => genericArgsFor("get_tds_summary", cid, a),
+    digest: (rows, a) => {
+      const rs = asRows(rows);
+      const paid = rs.reduce((s, r) => s + num(r.total_debit ?? r.debit ?? r.paid), 0);
+      const deducted = rs.reduce((s, r) => s + num(r.total_credit ?? r.credit ?? r.deducted), 0);
+      const closing = rs.reduce((s, r) => s + num(r.closing_balance ?? r.balance), 0);
       return {
         canonicals: [
-          cur(`Total sales (${a.period?.label})`, "get_sales_total.total_sales", num(r.total_sales)),
-          cnt(`Invoice count (${a.period?.label})`, "get_sales_total.record_count", num(r.record_count)),
+          cur(`TDS paid (${a.period?.label})`, "get_tds_summary.total_debit", paid, { role: "total" }),
+          cur(`TDS deducted/liability (${a.period?.label})`, "get_tds_summary.total_credit", deducted),
+          cur(`TDS closing payable (${a.period?.label})`, "get_tds_summary.closing_balance", closing),
         ],
+        rows: rs.map((r) => ({
+          ledger: r.ledger_name ?? r.ledger ?? r.name ?? "TDS",
+          opening_balance: num(r.opening_balance),
+          tds_deducted_or_liability: num(r.total_credit ?? r.credit ?? r.deducted),
+          tds_paid_or_adjusted: num(r.total_debit ?? r.debit ?? r.paid),
+          closing_balance: num(r.closing_balance ?? r.balance),
+        })),
+        insights: paid === 0 && deducted === 0 && closing === 0
+          ? [ins("info", "neutral", `No TDS ledger movement found for ${a.period?.label ?? "this period"}.`)]
+          : [],
       };
     },
   },
   {
     tool: "monthly_sales",
     fn: "get_monthly_sales_breakdown",
+    enrich: { primaryFor: ["sales_total", "profit_loss"], lens: "trend" },
     title: (a) => `Monthly sales trend (${a.period?.label ?? "period"})`,
     description: "Month-by-month sales breakdown (value, invoice count, average invoice) for a date range.",
     match: /\b(trend|month(ly| by month| wise)|growth|compare months)\b/i,
@@ -464,29 +557,53 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "top_customers",
     fn: "get_top_customers_by_sales",
-    title: () => "Top customers (by total sales)",
-    description: "Top customers ranked by total sales (all-time). Use for 'top/biggest/best customers' questions.",
+    enrich: { primaryFor: ["sales_total"], lens: "ranking" },
+    title: (a) => a.period?.explicit
+      ? `Top customers (${a.period.label})`
+      : "Top customers (by total sales)",
+    description: "Top customers ranked by total sales. Defaults to an all-time list for a bare 'top/biggest/best customers' question, but honours an explicitly named period ('top customers in FY22-23', 'best customers last month') by ranking within that window.",
     match: /\b(top|best|biggest|largest)\b.*\b(customers?|clients?|parties|buyers?)\b/i,
-    // All-time ranking — a standing "who are my biggest customers" list, not a
-    // single month. Anchoring to the asked period defaulted to the current
-    // (empty) month on historical books and returned zero customers.
-    args: (cid) => ({ p_company_id: cid, p_limit: 10, p_start_date: "2000-01-01", p_end_date: iso(new Date()) }),
+    // Honour an explicitly-asked period; otherwise rank all-time. A bare ask
+    // must NOT anchor to the default (current, empty) month on historical
+    // books — that returned zero customers, which is why the all-time default
+    // exists. The asked FY/month flows straight to the date-ranged RPC.
+    args: (cid, a) => a.period?.explicit
+      ? { p_company_id: cid, p_limit: 10, p_start_date: a.period.from, p_end_date: a.period.to }
+      : { p_company_id: cid, p_limit: 10, p_start_date: "2000-01-01", p_end_date: iso(new Date()) },
     digest: (rows) => {
       const rs = asRows(rows);
       const total = rs.reduce((s, r) => s + num(r.total_sales), 0);
       const insights: BrainInsight[] = [];
+      const canonicals: CanonicalValue[] = [];
       if (rs.length > 0 && total > 0) {
         const top = rs[0];
-        const share = (num(top.total_sales) / total) * 100;
+        const topVal = num(top.total_sales);
+        const top5Val = rs.slice(0, 5).reduce((s, r) => s + num(r.total_sales), 0);
+        // Role-tagged so the generic cross-tool deriver can divide top1/top5 by a
+        // sales total — safe by construction, never a guessed table cell.
+        canonicals.push(
+          cur("Top customer sales", "get_top_customers_by_sales.top1", topVal, {
+            role: "top1", entity: String(top.party_name ?? ""), hidden: true,
+          }),
+        );
+        if (rs.length > 1) {
+          canonicals.push(
+            cur("Top 5 customer sales", "get_top_customers_by_sales.top5", top5Val, { role: "top5", hidden: true }),
+          );
+        }
+        // Factual only (no "is the biggest"/risk editorial) — the synthesis LLM
+        // interprets; the denominator here is the listed top customers, not the
+        // full period total (that "% of total" comes from the cross-tool derive).
+        const share = (topVal / total) * 100;
         insights.push(ins("concentration", share > 40 ? "warn" : "neutral",
-          `${top.party_name} is the biggest at ${fmtINR(num(top.total_sales))} — ${share.toFixed(0)}% of the top list.`,
-          num(top.total_sales)));
+          `Concentration — ${top.party_name} ${fmtINR(topVal)} (${share.toFixed(0)}% of the top ${rs.length} listed).`,
+          topVal));
       }
       const visuals: BrainVisual[] = rs.length
         ? [{ kind: "bars", title: "Top customers by sales", currency: true,
              series: rs.slice(0, 8).map((r) => ({ label: String(r.party_name ?? "—"), value: num(r.total_sales) })) }]
         : [];
-      return { canonicals: [], rows: rs, insights, visuals };
+      return { canonicals, rows: rs, insights, visuals };
     },
   },
   {
@@ -676,6 +793,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "overdue_bills",
     fn: "get_billwise_receivables",
+    enrich: { primaryFor: ["receivables"], lens: "aging" },
     title: () => "Open bills (bill-wise, by overdue days)",
     description: "Open receivable bills with days overdue per invoice — use for aging/overdue questions.",
     match: /\b(overdue|aging|ageing|oldest|days? (late|overdue)|90 days|bill ?wise)\b/i,
@@ -737,6 +855,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "cash_flow",
     fn: "get_cash_flow_summary",
+    enrich: { primaryFor: ["cash_position"], lens: "total" },
     title: (a) => `Cash flow (${a.period?.label ?? "period"})`,
     description: "Receipts, payments and net cash flow for a date range.",
     match: /\b(cash ?flow|inflow|outflow|receipts? vs payments?)\b/i,
@@ -847,6 +966,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "recent_invoices",
     fn: "get_sales_bills_data_paginated",
+    enrich: { primaryFor: ["sales_total"], lens: "breakdown" },
     title: (a) => `Sales invoices (${a.period?.label ?? "period"})`,
     description: "Individual sales invoices (party, date, number, amount) for a date range.",
     match: /\b(invoices?|bills?|vouchers?) (list|raised|issued|in|for|of)\b|\blist .*invoices?\b/i,
@@ -879,6 +999,8 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "money_flow",
     fn: "get_expense_breakdown_by_ledger",
+    enrich: { primaryFor: ["profit_loss"], lens: "breakdown" },
+    allTime: true,
     title: () => "Where the money goes",
     description: "Expense composition by ledger — where spend goes. Use for money-flow / spend-breakdown / cost-structure questions.",
     match: /\b(money ?flow|where.*(money|cash|spend).*(go|going)|fund ?flow|spend(ing)? breakdown|cost (breakdown|structure)|expense breakdown)\b/i,
@@ -917,6 +1039,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "customer_ltv",
     fn: "get_top_customers_by_sales",
+    allTime: true,
     title: (a) => (a.churn ? "Customers at risk (by order recency)" : "Customer value & recency"),
     description: "Customers ranked by lifetime value (total sales) with last-order recency. Use for LTV / customer-value / who-to-reactivate AND churn / at-risk / who-might-leave questions — the recency signal answers both.",
     match: /\b(ltv|lifetime value|whales|churn\w*|retention|dormant|inactive|reactivat\w*|laps(?:e|ed|ing)|slipping|at[\s-]?risk|going (?:to leave|cold|quiet)|about to (?:leave|churn)|might (?:leave|churn|go|drop)|stopped (?:buying|ordering)|haven'?t ordered|gone (?:quiet|cold)|customer.*(?:value|recency))\b/i,
@@ -999,6 +1122,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     // runway. get_comprehensive_cash_flow returns monthly inflow/outflow.
     tool: "monthly_cashflow",
     fn: "get_comprehensive_cash_flow",
+    enrich: { primaryFor: ["cash_position"], lens: "trend" },
     title: () => "Monthly cash flow",
     description: "Month-by-month inflows, outflows and net cash movement.",
     args: (cid) => ({ p_company_id: cid }),
@@ -1136,6 +1260,7 @@ const BUSINESS_DATA_RE = /\b(show|list|give|get|what('s| is| are)|how (much|many
  *  (customer_ltv) and drops the revenue ranking, so we answer "who's slipping
  *  away" rather than "who's biggest — double down on them". */
 const CHURN_RE = /\b(churn\w*|retention|dormant|inactive|reactivat\w*|laps(?:e|ed|ing)|slipping|at[\s-]?risk|going (?:to leave|cold|quiet)|about to (?:leave|churn)|might (?:leave|churn|go|drop)|stopped (?:buying|ordering)|haven'?t ordered|gone (?:quiet|cold)|los(?:e|ing)|leaving)\b/i;
+const TDS_RE = /\btds\b/i;
 
 interface Plan {
   tools: { def: ToolDef; args: PlanArgs }[];
@@ -1168,6 +1293,12 @@ function patternPlan(question: string): Plan | null {
   // planner can route to party_items with the named party filled in.
   if (PARTY_SCOPED_ITEM_RE.test(question)) {
     hits = hits.filter((t) => t.tool !== "stock_ranking" && t.tool !== "party_sold_stock");
+  }
+  // "monthly" alone is too broad: "TDS tax paid monthly" used to hit the
+  // monthly sales regex, then synthesis mislabeled sales as TDS. Once the
+  // subject is TDS, keep only TDS tools and let schema planning handle gaps.
+  if (TDS_RE.test(question)) {
+    hits = hits.filter((t) => t.tool === "tds_summary");
   }
   // A churn / at-risk / who-might-leave question is answered by last-order
   // recency (customer_ltv). Make sure that tool is in play even when only
@@ -1276,6 +1407,7 @@ RULES:
 - Ranking: "worst/bottom/lowest" → direction=asc; "top/best/highest" → direction=desc. "by quantity/units" → metric=quantity_sold. Put the requested count in limit ("worst 5" → limit:5).
 - Directionality: receivables/overdue_bills = CUSTOMERS who owe US; payables = VENDORS that WE owe. Never swap.
 - A question about ONE named customer/party: set party_name and conceptual=true.
+- When you pick a single total/scalar tool (e.g. sales total, cash position, P&L), also include up to two SAME-SUBJECT support tools so the answer can analyse, not just state: a breakdown/ranking (e.g. top customers), and for a multi-month period a monthly trend. Stay within 3 tools; do not add unrelated subjects.
 ${convo ? `\nCONVERSATION SO FAR (resolve "that / them / the same customer / what about last month" against this; carry the SAME tool/action + party as the previous turn unless the subject clearly changed; apply only the new period/party):\n${convo}\n` : ""}
 Question: ${JSON.stringify(question)}`;
   try {
@@ -1310,7 +1442,7 @@ Question: ${JSON.stringify(question)}`;
         const period: Period = named
           ? extractBrainPeriod(question)
           : ds && de
-            ? { from: ds, to: de, label: rangeLabel(ds, de) }
+            ? { from: ds, to: de, label: rangeLabel(ds, de), explicit: true }
             : wideWindow();
         const party = typeof input.party_name === "string" ? input.party_name : undefined;
         const voucherType = typeof input.voucher_type === "string" ? input.voucher_type : undefined;
@@ -1462,16 +1594,38 @@ async function synthesizeInsight(
     pools.cur.some((v) => v > 0) || pools.cnt.some((v) => v > 0) || pools.pct.some((v) => v > 0 && v !== 100);
   if (!anyPositive) return "";
   const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}".
-The VERIFIED figures below were already pulled from their books. In 2–4 crisp sentences, say what these numbers MEAN — trend direction, concentration, what changed, or the one risk/opportunity a founder might miss — then ONE concrete next action.
-RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. No heading, no table, no restating the question — just the insight and the action.
+The VERIFIED figures below were already pulled from their books. Write a short analytical read in THREE labelled lines, plain prose (no tables, no headings beyond the labels), each 1–2 sentences:
+The picture: what the numbers actually say (level, mix, what stands out).
+What to watch: the one risk or shift a founder might miss (concentration, trend direction, what changed).
+The move: one concrete next action.
+RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. Don't restate the question. If a line has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it.
 
 VERIFIED FIGURES:
 ${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}`;
   try {
-    const r = await bedrockChat(prompt, 400);
+    // DeepSeek-R1 is a REASONING model — it spends tokens thinking before the
+    // answer, so a low cap truncates the answer mid-sentence. Give it room
+    // (the MIS commentary uses 2400 for the same reason).
+    const r = await bedrockChat(prompt, 1800);
     const text = r.text.trim();
     if (!text) return "";
-    return validateFigures(text, pools).length === 0 ? text : "";
+    // REPAIR, don't nuke: a rich narrative often restates one number in a form
+    // the guard can't trace, which used to drop the WHOLE analysis. Keep the
+    // model's labelled parts (one per line) as paragraphs; if a part has an
+    // untraceable figure, salvage its clean sentences instead of dropping it.
+    // (Empty → caller falls back to the code-computed bullets, so exact data is
+    // never at risk.)
+    const cleanSentences = (line: string): string =>
+      line
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0 && validateFigures(s, pools).length === 0)
+        .join(" ");
+    const kept = text
+      .split(/\n+/)
+      .map((line) => (validateFigures(line, pools).length === 0 ? line.trim() : cleanSentences(line)))
+      .filter((line) => line.length > 0);
+    return kept.join("\n\n").trim();
   } catch {
     return "";
   }
@@ -1479,30 +1633,162 @@ ${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insig
 
 /* ---------- the orchestrator ---------- */
 
-/** Add companion tools (context the primary can't produce alone) to a
- *  resolved plan, deduped, capped at 4 total. */
-function expandCompanions(plan: Plan): Plan {
-  const have = new Set(plan.tools.map((t) => t.def.tool));
-  const extra: { def: ToolDef; args: PlanArgs }[] = [];
-  for (const t of plan.tools) {
-    // Single-month asks ("sales in May 2020") get no trend/context companion —
-    // a one-point trend is noise. Multi-month / FY / quarter / all-time keep it.
-    const p = t.args.period;
-    const spanDays = p?.from && p?.to
-      ? Math.round((new Date(p.to).getTime() - new Date(p.from).getTime()) / 86_400_000)
-      : Infinity;
-    if (spanDays <= 45) continue;
-    for (const c of COMPANIONS[t.def.tool] ?? []) {
-      if (have.has(c.tool) || extra.some((e) => e.def.tool === c.tool)) continue;
-      const def = BRAIN_TOOLS.find((d) => d.tool === c.tool);
-      if (!def) continue;
-      const args: PlanArgs = c.window === "all"
-        ? { ...t.args, period: wideWindow() }
-        : { ...t.args };
-      extra.push({ def, args });
+/* ---------- companion enrichment helpers ---------- */
+
+const toolDef = (name: string): ToolDef | undefined => BRAIN_TOOLS.find((t) => t.tool === name);
+const isTrendTool = (name: string): boolean => toolDef(name)?.enrich?.lens === "trend";
+const isAllTimeTool = (name: string): boolean => toolDef(name)?.allTime === true;
+/** A main tool is enrichable iff some tool registered to break it down. */
+const isEnrichablePrimary = (tool: string): boolean => candidatesFor(tool).length > 0;
+
+function spanDays(p?: Period): number {
+  return p?.from && p?.to
+    ? Math.round((new Date(p.to).getTime() - new Date(p.from).getTime()) / 86_400_000)
+    : Infinity;
+}
+
+function dedupePlanTools(plan: Plan): Plan {
+  const seen = new Set<string>();
+  const tools = plan.tools.filter((t) => (seen.has(t.def.tool) ? false : (seen.add(t.def.tool), true)));
+  return { ...plan, tools };
+}
+
+/** Build the companion plan-entry for a chosen tool name, scoped to the main
+ *  tool's resolved period/party and flagged as a companion. */
+function companionEntry(name: string, main: { args: PlanArgs }): { def: ToolDef; args: PlanArgs } | null {
+  const def = BRAIN_TOOLS.find((d) => d.tool === name);
+  if (!def) return null;
+  // all-time helpers keep a wide window; others inherit the asked period.
+  const period = isAllTimeTool(name) ? wideWindow() : main.args.period;
+  return { def, args: { ...main.args, period, isCompanion: true } };
+}
+
+/** Pre-filter a main tool's candidate list to the helpers that are usable for
+ *  THIS ask: drop trend tools on a single-month window, and party-scoped tools
+ *  when no party is resolved. */
+function eligibleCandidates(primary: string, args: PlanArgs): string[] {
+  const single = spanDays(args.period) <= 45;
+  return candidatesFor(primary).filter((name) => {
+    if (single && isTrendTool(name)) return false;
+    const def = BRAIN_TOOLS.find((d) => d.tool === name);
+    if (!def) return false;
+    if (def.needsParty && !args.party) return false;
+    return true;
+  });
+}
+
+/* The LLM only ever PICKS from this tiny pre-approved list (never the full
+   catalog), and the result is strictly post-filtered + cached. Keyed by the
+   primary + a normalized intent (period/party/numbers stripped) so "sales in
+   April" and "sales in May" share one entry → steady state ≈ 0 picks. */
+const COMPANION_PICK_CACHE = new Map<string, string[]>();
+
+function normalizedIntent(q: string): string {
+  return q
+    .toLowerCase()
+    .replace(/\bfy\s*'?\d{2,4}(\s*[-/]\s*'?\d{2,4})?\b/g, " ")
+    .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z.]*\b/g, " ")
+    .replace(/\bq[1-4]\b/g, " ")
+    .replace(/\b(last|this|current|next|previous)\s+(month|year|fy|quarter|week)\b/g, " ")
+    .replace(/\b\d[\d,./-]*\b/g, " ")
+    .replace(/[^a-z ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Choose 0–2 companions from a primary's tiny candidate list. 0/1 candidates
+ *  skip the LLM; otherwise a cached, ~1.2s-bounded R1 pick, then a STRICT
+ *  post-filter so anything off-list is rejected even on a garbage response. */
+async function companionsFor(primary: string, question: string, candidates: string[]): Promise<string[]> {
+  if (candidates.length === 0) return [];
+  if (candidates.length === 1) return candidates;
+  const key = `${primary}:${normalizedIntent(question)}`;
+  const cached = COMPANION_PICK_CACHE.get(key);
+  if (cached) return cached;
+
+  const lines = candidates
+    .map((name) => `- ${name}: ${(BRAIN_TOOLS.find((t) => t.tool === name)?.description ?? "").split(".")[0].slice(0, 80)}`)
+    .join("\n");
+  const prompt = `Primary tool: ${primary}\nQuestion: ${JSON.stringify(question)}\n\nCandidate companion tools:\n${lines}\n\nPick the 0-2 MOST useful companions that break down or add key context for this question. Return JSON only: {"tools":["..."]}`;
+
+  // Deterministic floor: if the LLM is slow/errors we still enrich (a thin total
+  // should never come back bare). candidatesFor() already orders the best
+  // breakdown first, so the floor is just the top candidate. A SUCCESSFUL empty
+  // pick is respected.
+  const floor = [candidates[0]];
+  let picked: string[];
+  try {
+    const res = await Promise.race([
+      bedrockChat(prompt, 64),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
+    ]);
+    if (!res) {
+      picked = floor; // timeout
+    } else {
+      const parsed = JSON.parse(res.text.match(/\{[\s\S]*\}/)?.[0] ?? "{}") as { tools?: unknown };
+      const names = Array.isArray(parsed.tools) ? parsed.tools.map(String) : [];
+      // strict post-filter: only names actually on the candidate list, deduped, ≤2.
+      const allow = new Set(candidates);
+      picked = [...new Set(names.filter((n) => allow.has(n)))].slice(0, 2);
     }
+  } catch {
+    picked = floor;
   }
-  return { ...plan, tools: [...plan.tools, ...extra].slice(0, 4) };
+  COMPANION_PICK_CACHE.set(key, picked);
+  return picked;
+}
+
+/** Add useful supporting tools to a resolved plan. The MAIN tool is always
+ *  plan.tools[0]; the LLM picks 0–2 companions from its tiny candidate list,
+ *  appended, deduped, capped at 4. */
+async function enrichPlan(plan: Plan, question: string, _convo: string): Promise<Plan> {
+  if (plan.planner === "llm" || plan.tools.length === 0) return plan;
+  const main = plan.tools[0];
+  if (!isEnrichablePrimary(main.def.tool)) return plan;
+
+  const eligible = eligibleCandidates(main.def.tool, main.args)
+    .filter((name) => !plan.tools.some((t) => t.def.tool === name));
+  if (eligible.length === 0) return plan;
+
+  const picks = await companionsFor(main.def.tool, question, eligible);
+  const entries = picks
+    .map((name) => companionEntry(name, main))
+    .filter((e): e is { def: ToolDef; args: PlanArgs } => e !== null);
+  return dedupePlanTools({ ...plan, tools: [...plan.tools, ...entries].slice(0, 4) });
+}
+
+/* Generic cross-tool concentration flag. When a MAIN total ran (a canonical
+   tagged role:"total") alongside a companion RANKING (role:"top1"/"top5"), the
+   top entity's share of that total is the flag a human would raise — half the
+   revenue from one account. Reads ROLES, not tool names, so it covers
+   sales+customers, receivables+top-debtor, payables+top-creditor, etc. with no
+   per-domain code. Both values are already proven tool canonicals; we only
+   divide. Returns the new insight plus the intra-tool insight text(s) it
+   supersedes (so the answer carries ONE concentration number). */
+function deriveCrossToolInsights(okRuns: ToolRun[]): { insights: BrainInsight[]; drop: Set<string> } {
+  const drop = new Set<string>();
+  const totalRun = okRuns.find((r) => !r.isCompanion && r.canonicals.some((c) => c.role === "total"));
+  const total = totalRun?.canonicals.find((c) => c.role === "total")?.value ?? 0;
+  const rankRun = okRuns.find((r) => r.isCompanion && r.canonicals.some((c) => c.role === "top1"));
+  const top1 = rankRun?.canonicals.find((c) => c.role === "top1");
+  const top5 = rankRun?.canonicals.find((c) => c.role === "top5");
+  if (!totalRun || !rankRun || !top1 || total <= 0 || top1.value <= 0 || top1.value > total * 1.02) {
+    return { insights: [], drop };
+  }
+  // Compute the facts only — the share and (if present) the top-5 share. The
+  // wording / "is this a risk" interpretation is the synthesis LLM's job
+  // (grounded by these figures via the provenance guard), NOT a code template.
+  const share = (top1.value / total) * 100;
+  const name = top1.entity || "Top entity";
+  const parts = [`${name} ${fmtINR(top1.value)} of ${fmtINR(total)} (${share.toFixed(1)}% of total)`];
+  if (top5 && top5.value > 0 && top5.value <= total * 1.02) {
+    parts.push(`top 5 ${fmtINR(top5.value)} (${((top5.value / total) * 100).toFixed(0)}%)`);
+  }
+  // Tone is a data-driven signal (used for colour), not prose.
+  const tone = share > 40 ? "warn" : "neutral";
+  // Supersede the companion's "% of the top list" line with this "% of total".
+  for (const i of rankRun.insights ?? []) if (i.icon === "concentration") drop.add(i.text);
+  return { insights: [ins("concentration", tone, `Concentration — ${parts.join("; ")}.`, top1.value)], drop };
 }
 
 /* ---------- conversation memory (multi-turn) ----------
@@ -1580,8 +1866,6 @@ function firstSentence(s: string): string {
    guessed. */
 
 // Tools that always scan the full book history regardless of the asked period.
-const ALL_TIME_TOOLS = new Set(["money_flow", "customer_ltv"]);
-
 function fmtNiceDate(isoStr?: string): string {
   const m = isoStr?.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return isoStr ?? "";
@@ -1592,10 +1876,14 @@ function fmtNiceDate(isoStr?: string): string {
 /** What window did this plan actually cover? All-time tools win; else the
  *  first dated tool's resolved period. */
 function derivePeriod(plan: Plan): TurnPeriod | undefined {
-  if (plan.tools.some((t) => ALL_TIME_TOOLS.has(t.def.tool))) {
+  // Companions (a helper may use a wide/all-time window) must not define the
+  // answer's period — only the MAIN tools do. So "sales in April 2024" stays
+  // "Apr 2024" even when a top-customers helper ran all-time.
+  const mains = plan.tools.filter((t) => !t.args.isCompanion);
+  if (mains.some((t) => isAllTimeTool(t.def.tool))) {
     return { label: "all-time", allTime: true };
   }
-  const p = plan.tools.map((t) => t.args.period).find(Boolean);
+  const p = mains.map((t) => t.args.period).find(Boolean);
   if (!p) return undefined;
   return { label: p.label, from: p.from, to: p.to };
 }
@@ -1696,7 +1984,7 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     };
   }
 
-  plan = expandCompanions(plan);
+  plan = await enrichPlan(plan, question, convo);
   const answerPeriod = derivePeriod(plan);
 
   /* 2. execute tools in parallel (20s per tool) */
@@ -1706,7 +1994,7 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
       const started = Date.now();
       const base: Omit<ToolRun, "ok" | "rowCount"> = {
         tool: def.tool, fn: def.fn, args: fnArgs, ms: 0,
-        title: def.title(args), canonicals: [],
+        title: def.title(args), canonicals: [], isCompanion: args.isCompanion,
       };
       try {
         let rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
@@ -1717,7 +2005,11 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         // Fires for ANY date-ranged tool (it sent a start-date arg); explicit
         // historical asks (window ends in the past) and already-wide windows skip.
         const isDated = START_ARGS.some((k) => k in fnArgs);
-        if (rows.length === 0 && isDated && endsNearToday(args.period) && args.period?.from !== "2000-01-01") {
+        // Widen an empty OR all-zero near-today window (e.g. the current/future
+        // month a bare query defaulted to) to all-time, so we never show a
+        // misleading ₹0. Explicit historical asks (window ends in the past) keep
+        // their own data; already-wide windows skip.
+        if (allRowsZero(rows) && isDated && endsNearToday(args.period) && args.period?.from !== "2000-01-01") {
           const wide = wideWindow();
           const wideArgs: PlanArgs = {
             ...args,
@@ -1725,7 +2017,7 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
             input: { ...(args.input ?? {}), start_date: wide.from, end_date: wide.to },
           };
           const wideRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, wideArgs), 20000);
-          if (wideRows.length > 0) {
+          if (wideRows.length > 0 && !allRowsZero(wideRows)) {
             rows = wideRows;
             effArgs = { ...wideArgs, period: { ...wide, label: "all-time" } };
             widenedNote = `No records for ${args.period?.label ?? "the current period"} — showing all-time results instead.`;
@@ -1840,7 +2132,14 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     }
   }
 
-  /* the runway derive may have unshifted a new insight after the first
+  /* Generic cross-tool concentration flag (role-driven; any total + ranking). */
+  const cross = deriveCrossToolInsights(okRuns);
+  if (cross.insights.length) {
+    for (let i = insights.length - 1; i >= 0; i--) if (cross.drop.has(insights[i].text)) insights.splice(i, 1);
+    insights.unshift(...cross.insights);
+  }
+
+  /* the runway/cross derive may have unshifted a new insight after the first
      harvest — pool every insight sentence's figures so a synthesis
      restatement of them stays proven. (Dupes are harmless.) */
   for (const i of insights) harvestInto(pools, i.text);
@@ -1853,8 +2152,9 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
   /* 4. deterministic bypass — pure data ask, all tools rendered/canonical */
   const deterministicBlocks = okRuns.map((r) => {
     const head = `**${r.title}**`;
-    const canon = r.canonicals.length
-      ? r.canonicals.map((c) => `- **${c.label}:** ${c.formatted}`).join("\n")
+    const shownCanon = r.canonicals.filter((c) => !c.hidden);
+    const canon = shownCanon.length
+      ? shownCanon.map((c) => `- **${c.label}:** ${c.formatted}`).join("\n")
       : "";
     const table = r.renderedTable ?? "";
     return [head, canon, table].filter(Boolean).join("\n\n");
