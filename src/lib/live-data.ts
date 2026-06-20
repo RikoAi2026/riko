@@ -17,6 +17,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { IS_CLIENT_MODE } from "./feature-flags";
+import { getValidIdToken } from "./auth-context";
 
 /* ---------- live-mode detection (module-cached, one probe per load) ---------- */
 
@@ -161,12 +162,21 @@ export function useRpc<T = Record<string, unknown>>(
     }
     let mounted = true;
     setState({ data: null, loading: true, error: null });
-    fetch(`/api/riko/rpc/${fn}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: argsKey,
-    })
-      .then(async (r) => {
+    void (async () => {
+      // Per-user identity: attach the real Cognito token (x-riko-token); the proxy
+      // translates it to Authorization: Bearer so the gateway scopes the query to
+      // THIS user. The old shared-dev (x-dev-user-id) fallback is disabled in prod,
+      // so without this the live screens come back empty for every signed-in user.
+      const token = await getValidIdToken().catch(() => null);
+      try {
+        const r = await fetch(`/api/riko/rpc/${fn}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(token ? { "x-riko-token": token } : {}),
+          },
+          body: argsKey,
+        });
         const j = (await r.json()) as Envelope;
         if (!mounted) return;
         if (!r.ok || j.success === false) {
@@ -174,10 +184,10 @@ export function useRpc<T = Record<string, unknown>>(
         } else {
           setState({ data: (j.data as T[]) ?? [], loading: false, error: null });
         }
-      })
-      .catch((e) => {
+      } catch (e) {
         if (mounted) setState({ data: null, loading: false, error: e instanceof Error ? e.message : "fetch failed" });
-      });
+      }
+    })();
     return () => {
       mounted = false;
     };
@@ -203,8 +213,14 @@ export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
     }
     let mounted = true;
     setState({ data: null, loading: true, error: null });
-    fetch(`/api/riko/finance/${path}`)
-      .then(async (r) => {
+    void (async () => {
+      // Per-user identity (see useRpc): attach the real Cognito token so finance
+      // figures are scoped to THIS user, not the disabled shared-dev fallback.
+      const token = await getValidIdToken().catch(() => null);
+      try {
+        const r = await fetch(`/api/riko/finance/${path}`, {
+          headers: token ? { "x-riko-token": token } : undefined,
+        });
         const j = (await r.json()) as Envelope;
         if (!mounted) return;
         if (!r.ok || j.success === false) {
@@ -212,10 +228,10 @@ export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
         } else {
           setState({ data: j.data as T, loading: false, error: null });
         }
-      })
-      .catch((e) => {
+      } catch (e) {
         if (mounted) setState({ data: null, loading: false, error: e instanceof Error ? e.message : "fetch failed" });
-      });
+      }
+    })();
     return () => {
       mounted = false;
     };
