@@ -18,6 +18,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useState } from "react";
+import { getValidIdToken } from "./auth-context";
 
 interface Envelope {
   success?: boolean;
@@ -29,9 +30,10 @@ async function callRpc<T = Record<string, unknown>>(
   fn: string,
   args: Record<string, unknown>,
 ): Promise<T[]> {
+  const token = await getValidIdToken().catch(() => null);
   const r = await fetch(`/api/riko/rpc/${fn}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(token ? { "x-riko-token": token } : {}) },
     body: JSON.stringify(args),
   });
   const j = (await r.json()) as Envelope;
