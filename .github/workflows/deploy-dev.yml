@@ -70,5 +70,5 @@ jobs:
           sleep 3
           code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://13.204.168.132/ || echo 000)
           echo "dev box returned HTTP $code"
-          # 200 or 401 (nginx basic-auth gate) both mean the app is up.
-          [ "$code" = "200" ] || [ "$code" = "401" ]
+          # App is up if it answers: 200, 401 (basic-auth gate), or a 30x http->https redirect.
+          case "$code" in 200|301|302|307|308|401) echo "serving OK" ;; *) echo "unexpected"; exit 1 ;; esac
