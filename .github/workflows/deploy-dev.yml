@@ -30,6 +30,10 @@ jobs:
 
       - name: Build (dev mode — NOT client)
         # The dev box runs in default/dev mode, so NEXT_PUBLIC_RIKO_MODE stays unset.
+        # Dev uses its OWN Cognito pool (riko-dev, ap-south-1_8d7QjPvpQ) — separate
+        # from prod (riko-prod). Prod build omits this and defaults to the prod client.
+        env:
+          NEXT_PUBLIC_COGNITO_CLIENT_ID: 2rlfiqa2vubejifcqho9oufcer
         run: npm run build
 
       - name: Package standalone bundle
