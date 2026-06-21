@@ -40,10 +40,11 @@ import { useCompany } from "@/lib/company-context";
 import { useAuth } from "@/lib/auth-context";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { ConnectorModal, ConnectorBanner, DashboardEmpty } from "@/components/auth/connector-onboarding";
+import { ProfileMenu } from "@/components/auth/profile-menu";
 import { useOnboardingGate } from "@/lib/onboarding";
 import { CreditsScreen as Credits } from "@/components/screens/credits";
 import { CreditBadge } from "@/components/credits/credit-badge";
-import { ArrowLeft, LogOut } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 export default function Home() {
   const { user, loading: authLoading, signOut } = useAuth();
@@ -293,23 +294,8 @@ export default function Home() {
             <div className="md:hidden">
               <ThemeToggle />
             </div>
-            {/* Sign out — the old app's session control. Demo accounts
-                included; clears the localStorage session + wallet key. */}
-            <button
-              onClick={signOut}
-              className="flex items-center justify-center rounded-md cursor-pointer transition-colors"
-              style={{
-                width: 30,
-                height: 30,
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                color: "var(--text-3)",
-              }}
-              title={user?.email ? `Sign out (${user.email})` : "Sign out"}
-              aria-label="Sign out"
-            >
-              <LogOut size={14} />
-            </button>
+            {/* Profile — edit name/phone (email read-only) + sign out. */}
+            <ProfileMenu />
           </div>
         </header>
 
