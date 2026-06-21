@@ -294,12 +294,6 @@ export function AuthScreen() {
               The demo opens a shared sample account so you can explore everything instantly. Real sign-ups get their own private books and credits.
             </p>
           )}
-          {/* Build/deploy stamp — confirms which branch + build is live on this
-              box (the dev box tracks dev-ip-migration). Handy for verifying a
-              deploy landed at a glance. */}
-          <p className="text-[10px] mt-1 tabular-nums" style={{ color: "var(--text-4)", fontFamily: "var(--font-mono), 'JetBrains Mono', monospace" }}>
-            dev-ip-migration · deployed 17 Jun 2026
-          </p>
         </div>
       </div>
     </div>
