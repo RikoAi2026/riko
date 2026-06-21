@@ -22,7 +22,6 @@
 import { useEffect, useState } from "react";
 import { getValidIdToken } from "./auth-context";
 import { checkLiveMode, setClientConnected } from "./live-data";
-import { IS_CLIENT_MODE } from "./feature-flags";
 
 export interface OnboardingState {
   loading: boolean;
@@ -31,17 +30,19 @@ export interface OnboardingState {
 
 export function useOnboardingGate(authed: boolean): OnboardingState {
   const [state, setState] = useState<OnboardingState>({
-    loading: IS_CLIENT_MODE && authed,
+    loading: authed,
     showOnboarding: false,
   });
 
   useEffect(() => {
-    if (!IS_CLIENT_MODE || !authed) {
-      // Dev box / not signed in → never gate, never suppress the data layer.
+    if (!authed) {
+      // Not signed in → never gate, never suppress the data layer.
       setClientConnected(true);
       setState({ loading: false, showOnboarding: false });
       return;
     }
+    // Gate runs for any signed-in user now (dev + client) — both have their own
+    // per-user Cognito pool, so we always resolve THIS user's real companies.
     let mounted = true;
     setState({ loading: true, showOnboarding: false });
     (async () => {
