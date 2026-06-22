@@ -286,7 +286,7 @@ function intentForUploadKind(kind: UploadKind): Intent {
    ═══════════════════════════════════════════════════════════════ */
 
 const IMPERATIVE_RX =
-  /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare|draft|send|escalate)\b/i;
+  /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare|draft|send|escalate|give|show|get|make|pull|compile|fetch|produce)\b/i;
 
 const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   // Build slice 1 — five validated skills (checked early; specific phrases).
@@ -421,7 +421,11 @@ function classifyProcedureIntent(
   // Require either an imperative verb at the start OR a trailing "for <period>"
   const hasImperative = IMPERATIVE_RX.test(q);
  const hasForPeriod = /\bfor\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next|fy|f\.?y\.?|financial\s+year|\d{2,4}\s*[-/]\s*\d{2,4})/i.test(q);
-  if (!hasImperative && !hasForPeriod) return null;
+  // Request phrasings where the verb isn't at the start ("i want an MIS report",
+  // "can you make …", "please prepare …"). A procedure PATTERN must still match,
+  // so analytical questions are unaffected.
+  const hasRequest = /\b(i\s+(?:want|need|would\s+like)|can\s+you|could\s+you|please)\b/i.test(q);
+  if (!hasImperative && !hasForPeriod && !hasRequest) return null;
   for (const p of PROCEDURE_PATTERNS) {
     if (p.rx.test(q)) {
       // Drawing Power is a point-in-time snapshot, not a monthly statement —
@@ -5488,6 +5492,9 @@ export function ChatScreen({
         period: procedureMatch.period,
         company: liveCompanyName ?? COMPANY.shortName,
         party: extractProcedureParty(text),
+        // The full typed command — monthly-mis decomposes this into a tailored
+        // section spec ("MIS with month-on-month revenue and top customers each month").
+        prompt: text,
       };
       const uId = nextId("u");
       const aId = nextId("a");

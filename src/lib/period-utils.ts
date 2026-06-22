@@ -143,3 +143,36 @@ export function parseReportPeriod(period?: string | null): ReportPeriodRange | n
 
   return null;
 }
+
+const shortMon = (d: Date): string => d.toLocaleString("en-IN", { month: "short" });
+
+/** Slice a period into consecutive month (or quarter) sub-windows. The generic
+ *  time-fan-out engine calls a metric's period RPC once per sub-window (flow) or
+ *  reads its as-of balance at each sub-window end (snapshot). Bounded for safety. */
+export function slicePeriod(period: ReportPeriodRange, by: "month" | "quarter" = "month"): ReportPeriodRange[] {
+  const step = by === "quarter" ? 3 : 1;
+  const out: ReportPeriodRange[] = [];
+  let y = period.start.getFullYear();
+  let m = period.start.getMonth();
+  while (out.length < 48) {
+    const start = new Date(y, m, 1);
+    if (start > period.end) break;
+    const lastDay = new Date(y, m + step, 0);
+    const end = lastDay > period.end ? period.end : lastDay;
+    const label =
+      by === "quarter"
+        ? `${shortMon(start)}–${shortMon(new Date(y, m + step - 1, 1))} ${start.getFullYear()}`
+        : `${shortMon(start)} ${start.getFullYear()}`;
+    out.push({ label, start, end, kind: by === "quarter" ? "quarter" : "month" });
+    m += step;
+    while (m > 11) { m -= 12; y += 1; }
+  }
+  return out;
+}
+
+/** Same period one year earlier — for YoY comparison columns. */
+export function yoyRange(period: ReportPeriodRange): ReportPeriodRange {
+  const start = new Date(period.start.getFullYear() - 1, period.start.getMonth(), period.start.getDate());
+  const end = new Date(period.end.getFullYear() - 1, period.end.getMonth(), period.end.getDate());
+  return { label: `${period.label} (prior yr)`, start, end, kind: period.kind };
+}

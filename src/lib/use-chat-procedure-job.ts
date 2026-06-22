@@ -84,6 +84,16 @@ import {
   liveProcedureSummary,
   type LiveProcedureResult,
 } from "./live-procedure";
+import {
+  runMisSpec,
+  registerLiveMisReport,
+  liveMisReportAssumptions,
+  liveMisReportKeyResults,
+  liveMisReportSummary,
+} from "./mis-engine";
+import { decomposeMisRequest } from "./mis-decompose";
+import { parseReportPeriod, type ReportPeriodRange } from "./period-utils";
+import type { LiveMisReport } from "./mis-spec";
 
 /* ─── Live data hook-in (Daily Founder Briefing + Monthly MIS) ───
    When live mode is configured (EC2), these runs fetch REAL figures
@@ -96,10 +106,25 @@ import {
 type LiveRun =
   | { kind: "briefing"; data: LiveBriefing }
   | { kind: "mis"; data: LiveMis }
+  | { kind: "mis-report"; data: LiveMisReport }
   | { kind: "runway"; data: CashRunwayLive }
   | { kind: "gstr1"; data: LiveGstr1 }
   | { kind: "gstr2b"; data: LiveGstr2b }
   | { kind: "generic"; data: LiveProcedureResult };
+
+/** Fallback report period (current Indian FY) when the launch names none. */
+function currentFyPeriod(): ReportPeriodRange {
+  const now = new Date();
+  const y = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  return (
+    parseReportPeriod(`FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`) ?? {
+      label: `FY ${y}`,
+      start: new Date(y, 3, 1),
+      end: new Date(y + 1, 2, 31),
+      kind: "fy" as const,
+    }
+  );
+}
 
 /** Turn the cash-runway intake choices into the lever overrides the
  *  computation accepts. Absent answers fall back to the defaults inside
@@ -214,6 +239,7 @@ function startLiveRunFetch(
   slug: string,
   period?: string,
   answers?: Record<string, string | string[]>,
+  prompt?: string,
 ): Promise<LiveRun | null> | null {
   if (slug === "daily-founder-briefing") {
     return fetchLiveBriefing()
@@ -221,9 +247,18 @@ function startLiveRunFetch(
       .catch(() => null);
   }
   if (slug === "monthly-mis") {
-    return fetchLiveMis(period)
-      .then((d): LiveRun | null => (d ? { kind: "mis", data: d } : null))
-      .catch(() => null);
+    // Prompt-tailored MIS: decompose the launch text into a spec (constrained to
+    // the capability map), run it, and carry any unbacked cuts honestly. The
+    // period is parsed deterministically; falls back to the current FY.
+    return (async (): Promise<LiveRun | null> => {
+      const company = await resolveLiveCompany();
+      if (!company) return null;
+      const fallback = parseReportPeriod(period ?? "") ?? currentFyPeriod();
+      const { spec, unsupported } = await decomposeMisRequest(prompt || period || "MIS", fallback);
+      const report = await runMisSpec(spec, company);
+      report.unsupported = [...unsupported, ...report.unsupported];
+      return { kind: "mis-report", data: report };
+    })().catch(() => null);
   }
   if (slug === "cash-runway-scenarios") {
     return computeCashRunwayLive(parseRunwayLevers(answers))
@@ -368,6 +403,18 @@ function applyLiveRun(job: Job, run: LiveRun | null): Job {
       assumptions: liveProcedureAssumptions(run.data),
     };
   }
+  if (run.kind === "mis-report") {
+    registerLiveMisReport(job.id, run.data);
+    return {
+      ...job,
+      client_name: run.data.companyName,
+      period: run.data.spec.period.label,
+      deliverables: liveFilenames(job, run.data.companyName, run.data.spec.period.label),
+      summary_paragraph: liveMisReportSummary(run.data),
+      key_results: liveMisReportKeyResults(run.data),
+      assumptions: liveMisReportAssumptions(run.data),
+    };
+  }
   registerLiveMis(job.id, run.data);
   return {
     ...job,
@@ -389,6 +436,10 @@ export interface ChatProcedureSpec {
    *  overrides the procedure's static party slot in the intake wizard so
    *  the clicked/typed party flows through instead of a hardcoded default. */
   party?: string;
+  /** The raw launch command — for monthly-mis this is decomposed into a
+   *  tailored MisSpec (e.g. "MIS with month-on-month revenue and top customers
+   *  each month"). Absent → the default MIS preset. */
+  prompt?: string;
 }
 
 /* ─── Module-level shared store of chat-spawned jobs ────────────
@@ -497,7 +548,7 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
     steps,
   };
   upsertChatJob(base);
-  const livePromise = startLiveRunFetch(procedure.slug, spec.period);
+  const livePromise = startLiveRunFetch(procedure.slug, spec.period, undefined, spec.prompt);
 
   // If a step_plan is missing (some procedures declare none), still
   // finalise so the job reaches output rather than hanging.
@@ -954,7 +1005,7 @@ export function useChatProcedureJob(
     const job = { ...buildInitialJob(procedure), intake: answers };
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
-    liveRunRef.current = startLiveRunFetch(procedure.slug, spec.period, answers);
+    liveRunRef.current = startLiveRunFetch(procedure.slug, spec.period, answers, spec.prompt);
     setState("working");
     emitProcState({
       state: "working",
