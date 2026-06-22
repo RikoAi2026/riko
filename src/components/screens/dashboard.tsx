@@ -106,6 +106,23 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
     window.dispatchEvent(
       new CustomEvent("riko:drill", { detail: { metric, label, windowFrom: data?.windowFrom, windowTo: data?.windowTo } }),
     );
+  // YoY deltas vs the same window one year earlier (data.prev). Shown under
+  // each flow tile in place of the function name. goodUp = is "up" favourable.
+  const pctDelta = (cur: number | null, prev: number | null | undefined, goodUp: boolean) => {
+    if (cur == null || prev == null || prev === 0) return undefined;
+    const up = cur >= prev;
+    return { text: `${Math.abs(((cur - prev) / prev) * 100).toFixed(0)}% vs PY`, favorable: up === goodUp, up };
+  };
+  const ppDelta = (cur: number | null | undefined, prev: number | null | undefined) => {
+    if (cur == null || prev == null) return undefined;
+    const up = cur >= prev;
+    return { text: `${Math.abs(cur - prev).toFixed(1)}pp vs PY`, favorable: up, up };
+  };
+  const valDelta = (cur: number | null | undefined, prev: number | null | undefined, goodUp: boolean) => {
+    if (cur == null || prev == null) return undefined;
+    const up = cur >= prev;
+    return { text: `₹${fL(Math.abs(cur - prev))}L vs PY`, favorable: up === goodUp, up };
+  };
   const scrollToChart = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -197,13 +214,14 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               voucher (BizAnalyst-style). Receivables/Payables keep their deep
               Outstanding screen. */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Sale (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
-            <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fL(data.purchasesTotal)}L` : "NA"} color="var(--orange)" sub="Purchase − Debit Note" onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
+            <Kpi label="Sale (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub="Net sales this window" delta={pctDelta(data.salesTotal, data.prev?.salesTotal, true)} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
+            <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fL(data.purchasesTotal)}L` : "NA"} color="var(--orange)" sub="Purchase − Debit Note" delta={pctDelta(data.purchasesTotal, data.prev?.purchasesTotal, false)} onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
             <Kpi
               label="Gross margin"
               value={data.pnl ? `${data.pnl.gross_margin_percent.toFixed(1)}%` : "NA"}
               color="var(--blue)"
-              sub="P&L stmt · voucher-gross revenue"
+              sub="Gross profit ÷ revenue"
+              delta={ppDelta(data.pnl?.gross_margin_percent ?? null, data.prev?.grossMarginPct)}
               onClick={() => drill("gross_margin", "Gross margin")}
               drillLabel="Drill: P&L bridge · sales vouchers"
             />
@@ -212,16 +230,17 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               value={data.pnl ? inrSigned(data.pnl.net_profit) : "NA"}
               color={data.pnl && data.pnl.net_profit < 0 ? "var(--red)" : "var(--green)"}
               sub={data.pnl ? `${data.pnl.net_margin_percent.toFixed(1)}% net` : clientSafe("get_profit_and_loss_statement", "")}
+              delta={valDelta(data.pnl?.net_profit ?? null, data.prev?.netProfit, true)}
               onClick={() => drill("net_pl", "Net P&L")}
               drillLabel="Drill: P&L bridge · expense ledgers"
             />
-            <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fL(data.receiptsTotal)}L` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
-            <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fL(data.paymentsTotal)}L` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
+            <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fL(data.receiptsTotal)}L` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" delta={pctDelta(data.receiptsTotal, data.prev?.receiptsTotal, true)} onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
+            <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fL(data.paymentsTotal)}L` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" delta={pctDelta(data.paymentsTotal, data.prev?.paymentsTotal, false)} onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
             <Kpi
               label="Cash + bank"
               value={data.cash ? inr(data.cash.total) : "NA"}
               color="var(--purple)"
-              sub="fn uses ABS — overdrafts read positive"
+              sub="Cash in hand + bank"
               onClick={() => drill("cash_bank", "Cash + bank")}
               drillLabel="Drill: accounts · ledger entries"
             />
@@ -229,7 +248,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               label="Receivables"
               value={data.receivablesTotal !== null ? inr(data.receivablesTotal) : "NA"}
               color="var(--orange)"
-              sub={data.receivableParties ? `Σ ledger rows · ${data.receivableParties} parties` : "summary fn NULL at source"}
+              sub={data.receivableParties ? `${data.receivableParties} parties owe you` : "No open receivables"}
               onClick={() => goOutstanding("receivables")}
               drillLabel="Open Outstanding · who owes you"
             />
@@ -237,7 +256,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               label="Payables"
               value={data.payablesTotal !== null ? inr(data.payablesTotal) : "NA"}
               color="var(--red)"
-              sub={data.payableParties ? `Σ ledger rows · ${data.payableParties} parties` : "summary fn NULL at source"}
+              sub={data.payableParties ? `${data.payableParties} parties you owe` : "No open payables"}
               onClick={() => goOutstanding("payables")}
               drillLabel="Open Outstanding · who you owe"
             />
@@ -579,6 +598,7 @@ function Kpi({
   value,
   color,
   sub,
+  delta,
   onClick,
   drillLabel,
 }: {
@@ -586,6 +606,8 @@ function Kpi({
   value: string;
   color: string;
   sub?: string;
+  /** Year-over-year change badge — replaces the sub line when present. */
+  delta?: { text: string; favorable: boolean; up: boolean };
   /** When set, the tile becomes a keyboard-accessible drill-in button. */
   onClick?: () => void;
   /** Hover hint for where the drill goes (e.g. "Open Sales"). */
@@ -625,7 +647,13 @@ function Kpi({
       <p className="text-lg font-semibold tabular-nums" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif", letterSpacing: "-0.02em" }}>
         {value}
       </p>
-      {sub && <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>{sub}</p>}
+      {delta ? (
+        <p className="text-[12px] mt-0.5 font-medium tabular-nums truncate" style={{ color: delta.favorable ? "var(--green)" : "var(--red)" }} title={`${delta.up ? "Up" : "Down"} ${delta.text}`}>
+          {delta.up ? "▲" : "▼"} {delta.text}
+        </p>
+      ) : sub ? (
+        <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>{sub}</p>
+      ) : null}
     </div>
   );
 }

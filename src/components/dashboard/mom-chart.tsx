@@ -24,7 +24,7 @@ export function MoMChart({ data, color = "var(--green)" }: { data: MoMPoint[]; c
         Month on month
       </p>
       <div
-        className="flex items-end gap-1 h-24 rounded-md p-2"
+        className="flex items-stretch gap-1 h-24 rounded-md p-2"
         style={{ border: "1px solid var(--border)", background: "var(--bg-primary)" }}
       >
         {data.map((d, i) => {
@@ -35,7 +35,7 @@ export function MoMChart({ data, color = "var(--green)" }: { data: MoMPoint[]; c
               onClick={d.onTap}
               disabled={!d.onTap}
               title={`${d.label}: ${fmt(d.value)}`}
-              className="flex-1 flex flex-col items-stretch justify-end"
+              className="flex-1 flex flex-col items-stretch justify-end h-full touch-manipulation"
               style={{ cursor: d.onTap ? "pointer" : "default" }}
             >
               <span className="w-full rounded-t-sm transition-opacity hover:opacity-100" style={{ height: h, background: color, opacity: 0.8 }} />

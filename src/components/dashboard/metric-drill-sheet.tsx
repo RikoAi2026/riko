@@ -26,6 +26,8 @@ import {
 } from "@/lib/drilldown-live";
 import { VoucherDetailSheet } from "@/components/ui/voucher-detail-sheet";
 import { MoMChart } from "@/components/dashboard/mom-chart";
+import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
+import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 
 type MetricKey =
   | "revenue" | "purchases" | "receipts" | "payments"
@@ -61,6 +63,8 @@ interface Section { title: string; rows: Row[]; footer?: { label: string; onTap:
 interface MoMPoint { label: string; value: number; onTap?: () => void }
 interface Overview {
   headline: { label: string; value: number; sub?: string } | null;
+  /** credit/debit-note line shown directly under the headline total. */
+  note?: { label: string; value: number; onTap?: () => void } | null;
   sections: Section[];
   mom?: MoMPoint[];
   momColor?: string;
@@ -75,12 +79,15 @@ export function MetricDrillSheet() {
   const [detail, setDetail] = useState<DrillDetail | null>(null);
   const [stack, setStack] = useState<Frame[]>([{ kind: "overview" }]);
   const [voucherTallyId, setVoucherTallyId] = useState<number | null>(null);
+  const [periods, setPeriods] = useState<DashboardPeriod[]>([]);
+  const [win, setWin] = useState<{ from: string | null; to: string | null }>({ from: null, to: null });
 
   useEffect(() => {
     const onDrill = (e: Event) => {
       const d = (e as CustomEvent).detail as DrillDetail;
       if (!d?.metric) return;
       setDetail(d);
+      setWin({ from: d.windowFrom ?? null, to: d.windowTo ?? null });
       setStack([{ kind: "overview" }]);
       setVoucherTallyId(null);
       setOpen(true);
@@ -88,6 +95,11 @@ export function MetricDrillSheet() {
     window.addEventListener("riko:drill", onDrill as EventListener);
     return () => window.removeEventListener("riko:drill", onDrill as EventListener);
   }, []);
+
+  // FY options for the in-drill window control (same source the dashboard uses).
+  useEffect(() => {
+    fetchDashboardPeriods().then((r) => setPeriods(r?.periods ?? [])).catch(() => setPeriods([]));
+  }, [cid]);
 
   const close = useCallback(() => setOpen(false), []);
   const push = useCallback((f: Frame) => setStack((s) => [...s, f]), []);
@@ -99,8 +111,8 @@ export function MetricDrillSheet() {
   }
 
   const top = stack[stack.length - 1];
-  const from = detail.windowFrom ?? null;
-  const to = detail.windowTo ?? null;
+  const from = win.from;
+  const to = win.to;
 
   return (
     <AnimatePresence>
@@ -145,6 +157,17 @@ export function MetricDrillSheet() {
               </button>
             </div>
 
+            {/* In-drill reporting window — change the date without leaving the drill */}
+            <div className="px-4 py-2 flex items-center justify-between gap-2" style={{ borderBottom: "1px solid var(--border)" }}>
+              <span className="text-[12px] font-semibold uppercase tracking-wider flex-shrink-0" style={{ color: "var(--text-4)" }}>Window</span>
+              <DashboardDateRange
+                key={detail.metric + (detail.windowFrom ?? "")}
+                periods={periods}
+                seed={{ label: detail.label, from: detail.windowFrom ?? "", to: detail.windowTo ?? "" }}
+                onPick={(p) => { setWin({ from: p.from, to: p.to }); setStack([{ kind: "overview" }]); }}
+              />
+            </div>
+
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-4 py-4">
               {top.kind === "overview" ? (
@@ -180,6 +203,7 @@ function OverviewView({
 }: { metric: MetricKey; cid: number; from: string | null; to: string | null; onPush: (f: Frame) => void }) {
   const [ov, setOv] = useState<Overview | null>(null);
   const [showNet, setShowNet] = useState(false);
+  const [activeSec, setActiveSec] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -189,7 +213,7 @@ function OverviewView({
     (async () => {
       try {
         const res = await buildOverview(metric, cid, from, to, onPush);
-        if (alive) { setOv(res); setLoading(false); }
+        if (alive) { setOv(res); setActiveSec(0); setLoading(false); }
       } catch (e) {
         if (alive) { setError(e instanceof Error ? e.message : "Could not load"); setLoading(false); }
       }
@@ -203,6 +227,7 @@ function OverviewView({
 
   const headline = ov ? (showNet && ov.net ? ov.net : ov.headline) : null;
   const sections = ov?.sections ?? [];
+  const active = sections[activeSec] ?? sections[0];
 
   return (
     <div className="flex flex-col gap-4">
@@ -227,14 +252,45 @@ function OverviewView({
           </div>
           <p className="text-2xl font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "var(--font-display, inherit)" }}>{signed(headline.value)}</p>
           {headline.sub ? <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>{headline.sub}</p> : null}
+          {ov?.note ? (
+            <button
+              onClick={ov.note.onTap} disabled={!ov.note.onTap}
+              className="mt-2 inline-flex items-center gap-1.5 text-[12px] rounded-md px-2 py-1"
+              style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", cursor: ov.note.onTap ? "pointer" : "default" }}
+            >
+              <span style={{ color: "var(--text-3)" }}>{ov.note.label}</span>
+              <span className="font-semibold tabular-nums" style={{ color: ov.note.value < 0 ? "var(--red)" : "var(--text-1)" }}>{signed(ov.note.value)}</span>
+              {ov.note.onTap ? <ChevronRight size={12} style={{ color: "var(--text-4)" }} /> : null}
+            </button>
+          ) : null}
         </div>
       )}
       {ov?.mom && ov.mom.length > 0 ? <MoMChart data={ov.mom} color={ov.momColor ?? "var(--green)"} /> : null}
-      {sections.map((sec, si) => (
-        <div key={si}>
-          <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>{sec.title}</p>
+      {sections.length > 1 ? (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {sections.map((sec, si) => (
+            <button
+              key={si}
+              onClick={() => setActiveSec(si)}
+              className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer"
+              style={{
+                background: si === activeSec ? "var(--green)" : "var(--bg-primary)",
+                color: si === activeSec ? "#052E16" : "var(--text-3)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              {sec.title}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {active ? (
+        <div>
+          {sections.length <= 1 ? (
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>{active.title}</p>
+          ) : null}
           <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-            {sec.rows.map((r, ri) => (
+            {active.rows.map((r, ri) => (
               <button
                 key={ri}
                 onClick={r.onTap}
@@ -257,13 +313,13 @@ function OverviewView({
               </button>
             ))}
           </div>
-          {sec.footer ? (
-            <button onClick={sec.footer.onTap} className="mt-1.5 flex items-center gap-1 text-[12px] font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
-              {sec.footer.label} <ArrowRight size={12} />
+          {active.footer ? (
+            <button onClick={active.footer.onTap} className="mt-1.5 flex items-center gap-1 text-[12px] font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
+              {active.footer.label} <ArrowRight size={12} />
             </button>
           ) : null}
         </div>
-      ))}
+      ) : null}
     </div>
   );
 }
@@ -304,12 +360,6 @@ async function buildOverview(
       title: "Top customers", rows: parties.map((p) => ({ label: p.party_name, value: p.amount, onTap: txns(p.party_name, { k: "sales", search: p.party_name, from, to }) })),
       footer: { label: "All sales vouchers", onTap: () => onPush({ kind: "txns", title: "All sales vouchers", source: { k: "sales", from, to } }) },
     });
-    if (metric === "revenue" && cnTotal > 0) {
-      sections.push({
-        title: "Credit notes (sales returns)",
-        rows: [{ label: "Credit notes in this window", sub: "reduce net sales", value: -cnTotal, onTap: txns("Credit notes", { k: "type", voucherType: "Credit Note", from, to }) }],
-      });
-    }
     const mom: MoMPoint[] = metric === "revenue"
       ? months.slice(-12).map((m) => {
           const r = monthRange(m.month_year);
@@ -322,6 +372,9 @@ async function buildOverview(
         value: revenue,
         sub: metric === "gross_margin" && pnl ? `${num(pnl.gross_margin_percent).toFixed(1)}% of revenue` : (metric === "revenue" ? "Gross sales · before returns" : undefined),
       },
+      note: metric === "revenue" && cnTotal > 0
+        ? { label: "− Credit notes (returns)", value: -cnTotal, onTap: txns("Credit notes", { k: "type", voucherType: "Credit Note", from, to }) }
+        : null,
       sections,
       mom,
       momColor: "var(--green)",
@@ -344,18 +397,15 @@ async function buildOverview(
       }),
       footer: { label: "All purchase vouchers", onTap: () => onPush({ kind: "txns", title: "All purchase vouchers", source: { k: "type", voucherType: "Purchase", from, to } }) },
     }];
-    if (dnTotal > 0) {
-      sections.push({
-        title: "Debit notes (purchase returns)",
-        rows: [{ label: "Debit notes in this window", sub: "reduce net purchases", value: -dnTotal, onTap: txns("Debit notes", { k: "type", voucherType: "Debit Note", from, to }) }],
-      });
-    }
     const mom: MoMPoint[] = months.slice(-12).map((m) => {
       const r = monthRange(m.month_year);
       return { label: m.month_year, value: m.amount, onTap: r ? txns(`Purchases · ${m.month_year}`, { k: "type", voucherType: "Purchase", from: r.from, to: r.to }) : undefined };
     });
     return {
       headline: { label: "Purchases (window)", value: grossTotal || netTotal, sub: "Gross · before debit notes" },
+      note: dnTotal > 0
+        ? { label: "− Debit notes (returns)", value: -dnTotal, onTap: txns("Debit notes", { k: "type", voucherType: "Debit Note", from, to }) }
+        : null,
       sections,
       mom,
       momColor: "var(--orange)",
@@ -376,7 +426,7 @@ async function buildOverview(
       return { label: f.month_year, value: val, onTap: r ? txns(`${vt}s · ${f.month_year}`, { k: "type", voucherType: vt, from: r.from, to: r.to }) : undefined };
     });
     const sections: Section[] = [{
-      title: " ", rows: [{ label: `View all ${vt.toLowerCase()} vouchers`, value: total, onTap: txns(`${vt} vouchers`, { k: "type", voucherType: vt, from, to }) }],
+      title: "Vouchers", rows: [{ label: `View all ${vt.toLowerCase()} vouchers`, value: total, onTap: txns(`${vt} vouchers`, { k: "type", voucherType: vt, from, to }) }],
     }];
     if (accts.length) {
       sections.push({

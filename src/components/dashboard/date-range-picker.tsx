@@ -60,9 +60,12 @@ function periodFor(mode: Mode, ref: Date, custom: { from: string; to: string }):
 interface Props {
   periods: DashboardPeriod[]; // FY options present in the books (newest first)
   onPick: (p: DashboardPeriod) => void;
+  /** Seed the control to a specific window (used by the drill sheet so it
+      opens on the same window the tile was scoped to). Starts in custom mode. */
+  seed?: DashboardPeriod;
 }
 
-export function DashboardDateRange({ periods, onPick }: Props) {
+export function DashboardDateRange({ periods, onPick, seed }: Props) {
   // FY years present in the books, newest first; default = the latest (the
   // "current" FY for this company's data, so the default window has data).
   const fyYears = useMemo(
@@ -75,9 +78,9 @@ export function DashboardDateRange({ periods, onPick }: Props) {
   );
   const defaultFy = fyYears[0] ?? fyStartOf(new Date());
 
-  const [mode, setMode] = useState<Mode>("fy");
+  const [mode, setMode] = useState<Mode>(seed ? "custom" : "fy");
   const [ref, setRef] = useState<Date>(() => new Date(defaultFy, 6, 1)); // mid-FY anchor
-  const [custom, setCustom] = useState({ from: `${defaultFy}-04-01`, to: `${defaultFy + 1}-03-31` });
+  const [custom, setCustom] = useState(seed ? { from: seed.from, to: seed.to } : { from: `${defaultFy}-04-01`, to: `${defaultFy + 1}-03-31` });
   const [openMenu, setOpenMenu] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 

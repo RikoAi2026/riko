@@ -49,7 +49,7 @@ const navGroups: NavItem[][] = [
   // Operations
   [
     { id: "entries", label: "Entries", icon: FileSpreadsheet },
-    { id: "outstanding", label: "Outstanding", icon: ArrowDownToLine },
+    { id: "outstanding", label: "AR/AP", icon: ArrowDownToLine },
     { id: "inventory", label: "Inventory", icon: Package },
     { id: "daybook", label: "Day Book", icon: BookOpen },
   ],
