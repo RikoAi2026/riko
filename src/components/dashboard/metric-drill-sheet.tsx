@@ -21,10 +21,11 @@ import { rpc, num } from "@/lib/founder-briefing-live";
 import {
   fetchMonthlySales, fetchPartyWiseSales, fetchSalesBills, fetchPurchaseTotal,
   fetchMonthlyPurchase, fetchVoucherTypeTotal, fetchVouchersByType,
-  fetchLedgerTransactions, fetchCashBankAccounts, fetchExpenseLedgers,
+  fetchLedgerTransactions, fetchCashBankAccounts, fetchExpenseLedgers, fetchMonthlyCashFlow,
   type VoucherRow, type LedgerTxnRow,
 } from "@/lib/drilldown-live";
 import { VoucherDetailSheet } from "@/components/ui/voucher-detail-sheet";
+import { MoMChart } from "@/components/dashboard/mom-chart";
 
 type MetricKey =
   | "revenue" | "purchases" | "receipts" | "payments"
@@ -57,6 +58,15 @@ function monthRange(label: string): { from: string; to: string } | null {
 /* A breakdown row in an overview section. */
 interface Row { label: string; sub?: string; value: number; onTap?: () => void }
 interface Section { title: string; rows: Row[]; footer?: { label: string; onTap: () => void } }
+interface MoMPoint { label: string; value: number; onTap?: () => void }
+interface Overview {
+  headline: { label: string; value: number; sub?: string } | null;
+  sections: Section[];
+  mom?: MoMPoint[];
+  momColor?: string;
+  /** net-of-returns alternative headline (Sale − Credit Notes / Purchase − Debit Notes). */
+  net?: { label: string; value: number; sub?: string } | null;
+}
 
 export function MetricDrillSheet() {
   const live = useLiveMode();
@@ -168,18 +178,18 @@ export function MetricDrillSheet() {
 function OverviewView({
   metric, cid, from, to, onPush,
 }: { metric: MetricKey; cid: number; from: string | null; to: string | null; onPush: (f: Frame) => void }) {
-  const [headline, setHeadline] = useState<{ label: string; value: number; sub?: string } | null>(null);
-  const [sections, setSections] = useState<Section[]>([]);
+  const [ov, setOv] = useState<Overview | null>(null);
+  const [showNet, setShowNet] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    setLoading(true); setError(null); setHeadline(null); setSections([]);
+    setLoading(true); setError(null); setOv(null); setShowNet(false);
     (async () => {
       try {
         const res = await buildOverview(metric, cid, from, to, onPush);
-        if (alive) { setHeadline(res.headline); setSections(res.sections); setLoading(false); }
+        if (alive) { setOv(res); setLoading(false); }
       } catch (e) {
         if (alive) { setError(e instanceof Error ? e.message : "Could not load"); setLoading(false); }
       }
@@ -191,15 +201,35 @@ function OverviewView({
   if (loading) return <Centered><Loader2 size={14} className="animate-spin" /> Reading the books…</Centered>;
   if (error) return <ErrorBox msg={error} />;
 
+  const headline = ov ? (showNet && ov.net ? ov.net : ov.headline) : null;
+  const sections = ov?.sections ?? [];
+
   return (
     <div className="flex flex-col gap-4">
       {headline && (
         <div className="rounded-md p-3" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
-          <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{headline.label}</p>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{headline.label}</p>
+            {ov?.net ? (
+              <div className="flex rounded-md overflow-hidden flex-shrink-0" style={{ border: "1px solid var(--border)" }}>
+                {([["Gross", false], ["Net", true]] as const).map(([lbl, v]) => (
+                  <button
+                    key={lbl}
+                    onClick={() => setShowNet(v)}
+                    className="text-[12px] font-semibold px-2 py-0.5 cursor-pointer"
+                    style={{ background: showNet === v ? "var(--green)" : "transparent", color: showNet === v ? "#052E16" : "var(--text-3)" }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <p className="text-2xl font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "var(--font-display, inherit)" }}>{signed(headline.value)}</p>
           {headline.sub ? <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>{headline.sub}</p> : null}
         </div>
       )}
+      {ov?.mom && ov.mom.length > 0 ? <MoMChart data={ov.mom} color={ov.momColor ?? "var(--green)"} /> : null}
       {sections.map((sec, si) => (
         <div key={si}>
           <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-4)" }}>{sec.title}</p>
@@ -241,14 +271,15 @@ function OverviewView({
 /* Build the per-metric headline + sections. Each tappable row pushes a txns frame. */
 async function buildOverview(
   metric: MetricKey, cid: number, from: string | null, to: string | null, onPush: (f: Frame) => void,
-): Promise<{ headline: { label: string; value: number; sub?: string } | null; sections: Section[] }> {
+): Promise<Overview> {
   const txns = (title: string, source: Source) => () => onPush({ kind: "txns", title, source });
 
   if (metric === "revenue" || metric === "gross_margin") {
-    const [months, parties, pnlRows] = await Promise.all([
+    const [months, parties, pnlRows, cnTotal] = await Promise.all([
       fetchMonthlySales(cid, from, to),
       fetchPartyWiseSales(cid, 12),
       rpc<Record<string, unknown>>("get_profit_and_loss_statement", { start_date: from, end_date: to, p_company_id: cid }).catch(() => []),
+      fetchVoucherTypeTotal(cid, "Credit Note", from, to).catch(() => 0),
     ]);
     const pnl = pnlRows[0];
     const revenue = months.reduce((s, m) => s + m.amount, 0) || num(pnl?.total_revenue);
@@ -273,32 +304,91 @@ async function buildOverview(
       title: "Top customers", rows: parties.map((p) => ({ label: p.party_name, value: p.amount, onTap: txns(p.party_name, { k: "sales", search: p.party_name, from, to }) })),
       footer: { label: "All sales vouchers", onTap: () => onPush({ kind: "txns", title: "All sales vouchers", source: { k: "sales", from, to } }) },
     });
-    return { headline: { label: metric === "gross_margin" ? "Gross margin" : "Sales (window)", value: revenue, sub: metric === "gross_margin" && pnl ? `${num(pnl.gross_margin_percent).toFixed(1)}% of revenue` : undefined }, sections };
+    if (metric === "revenue" && cnTotal > 0) {
+      sections.push({
+        title: "Credit notes (sales returns)",
+        rows: [{ label: "Credit notes in this window", sub: "reduce net sales", value: -cnTotal, onTap: txns("Credit notes", { k: "type", voucherType: "Credit Note", from, to }) }],
+      });
+    }
+    const mom: MoMPoint[] = metric === "revenue"
+      ? months.slice(-12).map((m) => {
+          const r = monthRange(m.month_year);
+          return { label: m.month_year, value: m.amount, onTap: r ? txns(`Sales · ${m.month_year}`, { k: "sales", from: r.from, to: r.to }) : undefined };
+        })
+      : [];
+    return {
+      headline: {
+        label: metric === "gross_margin" ? "Gross margin" : "Sales (window)",
+        value: revenue,
+        sub: metric === "gross_margin" && pnl ? `${num(pnl.gross_margin_percent).toFixed(1)}% of revenue` : (metric === "revenue" ? "Gross sales · before returns" : undefined),
+      },
+      sections,
+      mom,
+      momColor: "var(--green)",
+      net: metric === "revenue" ? { label: "Net sales (window)", value: revenue - cnTotal, sub: "Sales − Credit Notes" } : null,
+    };
   }
 
   if (metric === "purchases") {
-    const [total, months] = await Promise.all([fetchPurchaseTotal(cid, from, to), fetchMonthlyPurchase(cid, from, to)]);
+    const [netTotal, months, grossTotal, dnTotal] = await Promise.all([
+      fetchPurchaseTotal(cid, from, to),
+      fetchMonthlyPurchase(cid, from, to),
+      fetchVoucherTypeTotal(cid, "Purchase", from, to).catch(() => 0),
+      fetchVoucherTypeTotal(cid, "Debit Note", from, to).catch(() => 0),
+    ]);
+    const sections: Section[] = [{
+      title: "By month",
+      rows: months.slice(-12).map((m) => {
+        const r = monthRange(m.month_year);
+        return { label: m.month_year, sub: `${m.count} bills`, value: m.amount, onTap: r ? txns(`Purchases · ${m.month_year}`, { k: "type", voucherType: "Purchase", from: r.from, to: r.to }) : undefined };
+      }),
+      footer: { label: "All purchase vouchers", onTap: () => onPush({ kind: "txns", title: "All purchase vouchers", source: { k: "type", voucherType: "Purchase", from, to } }) },
+    }];
+    if (dnTotal > 0) {
+      sections.push({
+        title: "Debit notes (purchase returns)",
+        rows: [{ label: "Debit notes in this window", sub: "reduce net purchases", value: -dnTotal, onTap: txns("Debit notes", { k: "type", voucherType: "Debit Note", from, to }) }],
+      });
+    }
+    const mom: MoMPoint[] = months.slice(-12).map((m) => {
+      const r = monthRange(m.month_year);
+      return { label: m.month_year, value: m.amount, onTap: r ? txns(`Purchases · ${m.month_year}`, { k: "type", voucherType: "Purchase", from: r.from, to: r.to }) : undefined };
+    });
     return {
-      headline: { label: "Purchases (window)", value: total, sub: "Purchase − Debit Note" },
-      sections: [{
-        title: "By month",
-        rows: months.slice(-12).map((m) => {
-          const r = monthRange(m.month_year);
-          return { label: m.month_year, sub: `${m.count} bills`, value: m.amount, onTap: r ? txns(`Purchases · ${m.month_year}`, { k: "type", voucherType: "Purchase", from: r.from, to: r.to }) : undefined };
-        }),
-        footer: { label: "All purchase vouchers", onTap: () => onPush({ kind: "txns", title: "All purchase vouchers", source: { k: "type", voucherType: "Purchase", from, to } }) },
-      }],
+      headline: { label: "Purchases (window)", value: grossTotal || netTotal, sub: "Gross · before debit notes" },
+      sections,
+      mom,
+      momColor: "var(--orange)",
+      net: { label: "Net purchases (window)", value: netTotal, sub: "Purchase − Debit Note" },
     };
   }
 
   if (metric === "receipts" || metric === "payments") {
     const vt = metric === "receipts" ? "Receipt" : "Payment";
-    const total = await fetchVoucherTypeTotal(cid, vt, from, to);
+    const [total, flow, accts] = await Promise.all([
+      fetchVoucherTypeTotal(cid, vt, from, to),
+      fetchMonthlyCashFlow(cid, from, to).catch(() => []),
+      fetchCashBankAccounts(cid).catch(() => []),
+    ]);
+    const mom: MoMPoint[] = flow.map((f) => {
+      const r = monthRange(f.month_year);
+      const val = metric === "receipts" ? f.inflow : f.outflow;
+      return { label: f.month_year, value: val, onTap: r ? txns(`${vt}s · ${f.month_year}`, { k: "type", voucherType: vt, from: r.from, to: r.to }) : undefined };
+    });
+    const sections: Section[] = [{
+      title: " ", rows: [{ label: `View all ${vt.toLowerCase()} vouchers`, value: total, onTap: txns(`${vt} vouchers`, { k: "type", voucherType: vt, from, to }) }],
+    }];
+    if (accts.length) {
+      sections.push({
+        title: "By bank / cash ledger",
+        rows: accts.slice(0, 12).map((a) => ({ label: a.ledger_name, sub: `${a.entry_count} entries`, value: a.balance, onTap: () => onPush({ kind: "txns", title: a.ledger_name, source: { k: "ledger", ledger: a.ledger_name } }) })),
+      });
+    }
     return {
       headline: { label: `${vt}s (window)`, value: total, sub: `Money ${metric === "receipts" ? "received" : "paid"} · ${vt} vouchers` },
-      sections: [{
-        title: " ", rows: [{ label: `View all ${vt.toLowerCase()} vouchers`, value: total, onTap: txns(`${vt} vouchers`, { k: "type", voucherType: vt, from, to }) }],
-      }],
+      sections,
+      mom,
+      momColor: metric === "receipts" ? "var(--green)" : "var(--red)",
     };
   }
 

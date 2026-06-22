@@ -167,6 +167,23 @@ export async function fetchVoucherTypeTotal(cid: number, voucherType: string, fr
   return num(rows[0]);
 }
 
+/* ---------- Receipts/Payments MoM: monthly cash in/out (get_comprehensive_cash_flow) ---------- */
+const MONTHS_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function periodToMonthLabel(s: string): string {
+  const m = s.match(/^(\d{4})-(\d{2})/);
+  if (m) return `${MONTHS_ABBR[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
+  return s;
+}
+export interface MonthFlowRow { month_year: string; inflow: number; outflow: number }
+export async function fetchMonthlyCashFlow(cid: number, from?: string | null, to?: string | null): Promise<MonthFlowRow[]> {
+  const rows = await rpc<Record<string, unknown>>("get_comprehensive_cash_flow", {
+    p_company_id: cid, start_date: from ?? null, end_date: to ?? null, p_period: "month",
+  });
+  return rows
+    .map((r) => ({ month_year: periodToMonthLabel(String(r.period ?? "")), inflow: num(r.total_inflows), outflow: num(r.total_outflows) }))
+    .filter((r) => r.month_year);
+}
+
 /* ---------- Revenue L2: monthly sales + party-wise (existing RPCs) ---------- */
 export async function fetchMonthlySales(cid: number, from?: string | null, to?: string | null): Promise<MonthAmountRow[]> {
   const rows = await rpc<Record<string, unknown>>("get_monthly_sales_breakdown", {
