@@ -20,7 +20,7 @@ import { useLiveMode, useLiveCompany } from "@/lib/live-data";
 import { rpc, num } from "@/lib/founder-briefing-live";
 import {
   fetchMonthlySales, fetchPartyWiseSales, fetchSalesBills, fetchPurchaseTotal,
-  fetchMonthlyPurchase, fetchVoucherTypeTotal, fetchVouchersByType,
+  fetchMonthlyPurchase, fetchSupplierPurchases, fetchVoucherTypeTotal, fetchVouchersByType,
   fetchLedgerTransactions, fetchCashBankAccounts, fetchExpenseLedgers, fetchMonthlyCashFlow,
   type VoucherRow, type LedgerTxnRow,
 } from "@/lib/drilldown-live";
@@ -37,7 +37,7 @@ interface DrillDetail { metric: MetricKey; label: string; windowFrom?: string; w
 
 /* A transaction-list source (L3). */
 type Source =
-  | { k: "type"; voucherType: string; from?: string | null; to?: string | null }
+  | { k: "type"; voucherType: string; from?: string | null; to?: string | null; search?: string | null }
   | { k: "ledger"; ledger: string }
   | { k: "sales"; search?: string; from?: string | null; to?: string | null };
 
@@ -383,11 +383,12 @@ async function buildOverview(
   }
 
   if (metric === "purchases") {
-    const [netTotal, months, grossTotal, dnTotal] = await Promise.all([
+    const [netTotal, months, grossTotal, dnTotal, suppliers] = await Promise.all([
       fetchPurchaseTotal(cid, from, to),
       fetchMonthlyPurchase(cid, from, to),
       fetchVoucherTypeTotal(cid, "Purchase", from, to).catch(() => 0),
       fetchVoucherTypeTotal(cid, "Debit Note", from, to).catch(() => 0),
+      fetchSupplierPurchases(cid, from, to, 12).catch(() => []),
     ]);
     const sections: Section[] = [{
       title: "By month",
@@ -397,6 +398,12 @@ async function buildOverview(
       }),
       footer: { label: "All purchase vouchers", onTap: () => onPush({ kind: "txns", title: "All purchase vouchers", source: { k: "type", voucherType: "Purchase", from, to } }) },
     }];
+    if (suppliers.length) {
+      sections.push({
+        title: "Top suppliers",
+        rows: suppliers.map((s) => ({ label: s.party_name, value: s.amount, onTap: txns(s.party_name, { k: "type", voucherType: "Purchase", from, to, search: s.party_name }) })),
+      });
+    }
     const mom: MoMPoint[] = months.slice(-12).map((m) => {
       const r = monthRange(m.month_year);
       return { label: m.month_year, value: m.amount, onTap: r ? txns(`Purchases · ${m.month_year}`, { k: "type", voucherType: "Purchase", from: r.from, to: r.to }) : undefined };
@@ -509,7 +516,7 @@ function TxnsView({
     const offset = reset ? 0 : offsetRef.current;
     try {
       let res: { rows: Array<VoucherRow | LedgerTxnRow>; total: number };
-      if (source.k === "type") res = await fetchVouchersByType(cid, source.voucherType, source.from ?? from, source.to ?? to, null, 50, offset);
+      if (source.k === "type") res = await fetchVouchersByType(cid, source.voucherType, source.from ?? from, source.to ?? to, source.search ?? null, 50, offset);
       else if (source.k === "ledger") res = await fetchLedgerTransactions(cid, source.ledger, from, to, 50, offset);
       else res = await fetchSalesBills(cid, source.from ?? from, source.to ?? to, source.search ?? null, 50, offset);
       offsetRef.current = offset + res.rows.length;

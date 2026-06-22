@@ -83,6 +83,7 @@ const RPC_ALLOWLIST = new Set([
   "get_monthly_sales_breakdown",
   "get_sales_total",
   "get_party_wise_sales",
+  "get_supplier_purchase_summary",
   "get_customer_sales_metrics",
   "get_total_customers",
   "get_average_customer_value",

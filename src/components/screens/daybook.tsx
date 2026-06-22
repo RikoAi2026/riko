@@ -13,7 +13,7 @@
    timezone arithmetic). No mock fallback.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
   Plus,
@@ -33,8 +33,11 @@ import {
   useDaybookData,
   fetchRange,
   retryLiveDaybook,
+  setDaybookCustomRange,
   type DaybookRangeKey,
 } from "@/lib/daybook-live";
+import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
+import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 
 const TYPE_COLORS: Record<string, string> = {
   Sales: "var(--green)",
@@ -53,6 +56,10 @@ const RANGE_ORDER: DaybookRangeKey[] = ["anchor-month", "prev-month", "quarter",
 export function DaybookScreen() {
   const { data, loading, error, isLive, cid } = useDaybookData();
   const [activeRange, setActiveRange] = useState<DaybookRangeKey>("anchor-month");
+  const [periods, setPeriods] = useState<DashboardPeriod[]>([]);
+  // Ignore the date-range control's fire-on-mount so the default stays the
+  // anchor month; only a real user pick switches to the custom window.
+  const calFirst = useRef(true);
   // Search filters the loaded voucher rows (party / invoice / type /
   // date) — display filtering only; window totals stay untouched.
   const [query, setQuery] = useState("");
@@ -61,6 +68,11 @@ export function DaybookScreen() {
   useEffect(() => {
     if (data) void fetchRange(cid, activeRange);
   }, [data, cid, activeRange]);
+
+  useEffect(() => {
+    calFirst.current = true;
+    fetchDashboardPeriods().then((r) => setPeriods(r?.periods ?? [])).catch(() => setPeriods([]));
+  }, [cid]);
 
   // Draft/pending callout — the write-side queue (session store + the
   // hand-authored samples); this is workflow state, not book data.
@@ -176,6 +188,16 @@ export function DaybookScreen() {
               dates compared to invoice_date inside the fns (no TZ math
               anywhere); search filters the loaded voucher rows. */}
           <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+            <DashboardDateRange
+              key={cid}
+              periods={periods}
+              seed={{ label: data.ranges["anchor-month"].label, from: data.ranges["anchor-month"].from, to: data.ranges["anchor-month"].to }}
+              onPick={(p) => {
+                if (calFirst.current) { calFirst.current = false; return; }
+                setDaybookCustomRange(cid, p.from, p.to, p.label);
+                setActiveRange("custom");
+              }}
+            />
             {RANGE_ORDER.map((key) => {
               const r = data.ranges[key];
               const active = activeRange === key;

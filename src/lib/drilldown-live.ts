@@ -202,6 +202,21 @@ export async function fetchPartyWiseSales(cid: number, limit = 20): Promise<Part
     .slice(0, limit);
 }
 
+/* ---------- Purchases L2: supplier-wise (get_supplier_purchase_summary) ---- */
+export async function fetchSupplierPurchases(cid: number, from?: string | null, to?: string | null, limit = 12): Promise<PartyAmountRow[]> {
+  const rows = await rpc<Record<string, unknown>>("get_supplier_purchase_summary", {
+    p_company_id: cid, start_date: from ?? null, end_date: to ?? null, p_limit: limit,
+  });
+  return rows
+    .map((r) => ({
+      party_name: String(r.supplier_name ?? r.party_name ?? r.ledger_name ?? r.name ?? ""),
+      amount: Math.abs(num(r.total_purchase ?? r.purchase_amount ?? r.total_purchase_amount ?? r.total_amount ?? r.net_amount ?? r.amount)),
+    }))
+    .filter((r) => r.party_name && r.amount !== 0)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, limit);
+}
+
 /* ---------- Revenue L3: sales bills (existing paginated RPC) ---------- */
 export async function fetchSalesBills(
   cid: number, from?: string | null, to?: string | null, search?: string | null, limit = 50, offset = 0,
