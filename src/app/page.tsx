@@ -40,10 +40,11 @@ import { useCompany } from "@/lib/company-context";
 import { useAuth } from "@/lib/auth-context";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { ConnectorModal, ConnectorBanner, DashboardEmpty } from "@/components/auth/connector-onboarding";
+import { ProfileMenu } from "@/components/auth/profile-menu";
 import { useOnboardingGate } from "@/lib/onboarding";
 import { CreditsScreen as Credits } from "@/components/screens/credits";
 import { CreditBadge } from "@/components/credits/credit-badge";
-import { ArrowLeft, LogOut } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 export default function Home() {
   const { user, loading: authLoading, signOut } = useAuth();
@@ -58,8 +59,12 @@ export default function Home() {
   // Example: clicking a Causal Chain node on Dashboard opens Chat with
   // "Why am I losing money?" already sent.
   const [pendingChatQuestion, setPendingChatQuestion] = useState<string | null>(null);
-  const askRiko = (q: string) => {
+  // When an insight card (or any caller) asks in "brain" mode, force the live
+  // brain path so the question can never be hijacked into a canned procedure.
+  const [pendingChatForceLive, setPendingChatForceLive] = useState(false);
+  const askRiko = (q: string, opts?: { forceLive?: boolean }) => {
     setPendingChatQuestion(q);
+    setPendingChatForceLive(opts?.forceLive ?? false);
     setTab("chat");
   };
 
@@ -132,9 +137,13 @@ export default function Home() {
      callback wired through props (e.g. JobDetail's Re-run button). */
   useEffect(() => {
     const handler = (e: Event) => {
-      const q = (e as CustomEvent<string>).detail;
-      if (typeof q === "string") {
-        askRiko(q);
+      // Back-compat: most callers fire a bare question string. Insight cards
+      // fire { ask, mode } so a data card forces the brain (mode === "brain").
+      const d = (e as CustomEvent<string | { ask: string; mode?: "brain" | "procedure" }>).detail;
+      if (typeof d === "string") {
+        askRiko(d);
+      } else if (d && typeof d.ask === "string") {
+        askRiko(d.ask, { forceLive: d.mode === "brain" });
       }
     };
     window.addEventListener("riko:ask-riko", handler as EventListener);
@@ -285,23 +294,8 @@ export default function Home() {
             <div className="md:hidden">
               <ThemeToggle />
             </div>
-            {/* Sign out — the old app's session control. Demo accounts
-                included; clears the localStorage session + wallet key. */}
-            <button
-              onClick={signOut}
-              className="flex items-center justify-center rounded-md cursor-pointer transition-colors"
-              style={{
-                width: 30,
-                height: 30,
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                color: "var(--text-3)",
-              }}
-              title={user?.email ? `Sign out (${user.email})` : "Sign out"}
-              aria-label="Sign out"
-            >
-              <LogOut size={14} />
-            </button>
+            {/* Profile — edit name/phone (email read-only) + sign out. */}
+            <ProfileMenu />
           </div>
         </header>
 
@@ -320,7 +314,11 @@ export default function Home() {
           <div className="flex flex-1 min-h-0">
             <Chat
               initialQuestion={pendingChatQuestion}
-              onQuestionConsumed={() => setPendingChatQuestion(null)}
+              initialForceLive={pendingChatForceLive}
+              onQuestionConsumed={() => {
+                setPendingChatQuestion(null);
+                setPendingChatForceLive(false);
+              }}
               onOpenTab={(id) => setTab(id as TabId)}
             />
           </div>

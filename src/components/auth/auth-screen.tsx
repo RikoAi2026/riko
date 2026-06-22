@@ -70,11 +70,28 @@ export function AuthScreen() {
     const res = isSignup ? await signUp(email, password, fullName, phone) : await signIn(email, password);
     setBusy(false);
     if (res.needsConfirm) {
+      setBusy(false);
       setMode("confirm");
       setNotice(`We emailed a verification code to ${email}.`);
       return;
     }
-    if (!res.ok) setError(res.error ?? "Something went wrong.");
+    if (!res.ok) {
+      setBusy(false);
+      setError(res.error ?? "Something went wrong.");
+      return;
+    }
+    if (isSignup) {
+      // Account was auto-confirmed at signup → establish the session now so the
+      // user lands straight in the app (no separate sign-in step needed).
+      const signedIn = await signIn(email, password);
+      setBusy(false);
+      if (!signedIn.ok) {
+        setMode("signin");
+        setNotice("Account created — please sign in.");
+      }
+      return;
+    }
+    setBusy(false);
     // on success the AuthProvider sets the session → this screen unmounts
   };
 
@@ -277,12 +294,6 @@ export function AuthScreen() {
               The demo opens a shared sample account so you can explore everything instantly. Real sign-ups get their own private books and credits.
             </p>
           )}
-          {/* Build/deploy stamp — confirms which branch + build is live on this
-              box (the dev box tracks dev-ip-migration). Handy for verifying a
-              deploy landed at a glance. */}
-          <p className="text-[12px] mt-1 tabular-nums" style={{ color: "var(--text-4)", fontFamily: "var(--font-mono), 'JetBrains Mono', monospace" }}>
-            dev-ip-migration · deployed 17 Jun 2026
-          </p>
         </div>
       </div>
     </div>

@@ -38,7 +38,7 @@ import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-car
 import BrainResultPanel from "@/components/ui/brain-result-panel";
 import { BRAIN_RESULT_EVENT, getLastBrainResult } from "@/components/ui/brain-visuals";
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
-import { useLiveMode } from "@/lib/live-data";
+import { useLiveMode, useLiveCompanyName } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
 import { useCredits, CREDIT_COSTS } from "@/lib/credits";
 import {
@@ -148,7 +148,7 @@ import {
   classifyUpload,
   type UploadKind,
 } from "@/lib/data";
-
+import type { BrainAnswer } from "@/lib/riko-brain";
 /* ═══════════════════════════════════════════════════════════════
    Intents — what a message can be about
    ═══════════════════════════════════════════════════════════════ */
@@ -251,6 +251,7 @@ export type ChatMessage =
       /** "make a spreadsheet/document of this" → a real .xls/.doc was
        *  generated from the prior live answer; render a confirmation. */
       exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string; previewHtml: string };
+      brainResult?: BrainAnswer;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -285,7 +286,7 @@ function intentForUploadKind(kind: UploadKind): Intent {
    ═══════════════════════════════════════════════════════════════ */
 
 const IMPERATIVE_RX =
-  /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare|draft|send|escalate)\b/i;
+  /^(run|start|kick.?off|kickoff|do|fire|launch|generate|build|create|prep|prepare|draft|send|escalate|give|show|get|make|pull|compile|fetch|produce)\b/i;
 
 const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
   // Build slice 1 — five validated skills (checked early; specific phrases).
@@ -353,29 +354,64 @@ const PROCEDURE_PATTERNS: { slug: string; rx: RegExp }[] = [
 ];
 
 function extractPeriod(text: string): string {
-  // "May 2026" / "May" / "for May"
+  const q=text.trim();
+  const lc=q.toLowerCase();
+  const fyLabel = (startYear: number) =>
+  `FY ${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+  const explicitRange =
+    q.match(/\b(?:from|between)\s+(\d{4}-\d{2}-\d{2})\s+(?:to|and)\s+(\d{4}-\d{2}-\d{2})\b/i) ||
+    q.match(/\b(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\s+(?:to|and|-)\s+(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4})\b/i);
+  if (explicitRange) return `${explicitRange[1]} to ${explicitRange[2]}`;
+  const fyPair = lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\s*[-/]\s*'?(\d{4}|\d{2})\b/) ||
+    lc.match(/\b(20\d{2})\s*[-/]\s*(\d{4}|\d{2})\b/) ||
+    lc.match(/\b(\d{2})\s*-\s*(\d{2})\b/);
+  if(fyPair){
+      const norm=(v:number)=> (v<100?v+2000:v);
+      const startYear=norm(parseInt(fyPair[1]));
+      const endYear=norm(parseInt(fyPair[2]));
+      if(endYear=== startYear+1 && startYear>=2000) return fyLabel(startYear);
+    }
+  const fySingle = lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\b/);
+  if (fySingle) {
+    let startYear = Number(fySingle[1]);
+    if (startYear < 100) startYear += 2000;
+    return fyLabel(startYear);
+  }
+
+  const demoToday = new Date(2026, 4, 26);
+  const currentFyStart =
+    demoToday.getMonth() >= 3 ? demoToday.getFullYear() : demoToday.getFullYear() - 1;
+
+  if (/\b(last|previous)\s+(fy|financial\s+year)\b/.test(lc)) {
+    return fyLabel(currentFyStart - 1);
+  }
+
+  if (/\b(this|current)\s+(fy|financial\s+year)\b/.test(lc)) {
+    return fyLabel(currentFyStart);
+  }
+
   const monthRx =
     /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?:\s+(\d{4}))?/i;
+
   const m = text.match(monthRx);
   if (m) {
     const monthShort = m[1].slice(0, 3).toLowerCase();
     const fullMonth =
       ({ jan: "January", feb: "February", mar: "March", apr: "April", may: "May", jun: "June",
          jul: "July", aug: "August", sep: "September", oct: "October", nov: "November", dec: "December" } as Record<string, string>)[monthShort];
-    const year = m[2] ?? "2026"; // Demo's "today" = 2026-05-26
+    const year = m[2] ?? "2026";
     return `${fullMonth} ${year}`;
   }
+
   if (/last\s+month/i.test(text)) return "April 2026";
   if (/this\s+month/i.test(text)) return "May 2026";
-  // Quarter
+
   const qm = text.match(/\bQ([1-4])(?:\s+(\d{4}))?/i);
-  if (qm) {
-    const y = qm[2] ?? "2026";
-    return `Q${qm[1]} ${y}`;
-  }
-  // Default: this month
+  if (qm) return `Q${qm[1]} ${qm[2] ?? "2026"}`;
+
   return "May 2026";
 }
+
 
 function classifyProcedureIntent(
   text: string,
@@ -384,8 +420,12 @@ function classifyProcedureIntent(
   if (!q) return null;
   // Require either an imperative verb at the start OR a trailing "for <period>"
   const hasImperative = IMPERATIVE_RX.test(q);
-  const hasForPeriod = /\bfor\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next)/i.test(q);
-  if (!hasImperative && !hasForPeriod) return null;
+ const hasForPeriod = /\bfor\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|this|last|next|fy|f\.?y\.?|financial\s+year|\d{2,4}\s*[-/]\s*\d{2,4})/i.test(q);
+  // Request phrasings where the verb isn't at the start ("i want an MIS report",
+  // "can you make …", "please prepare …"). A procedure PATTERN must still match,
+  // so analytical questions are unaffected.
+  const hasRequest = /\b(i\s+(?:want|need|would\s+like)|can\s+you|could\s+you|please)\b/i.test(q);
+  if (!hasImperative && !hasForPeriod && !hasRequest) return null;
   for (const p of PROCEDURE_PATTERNS) {
     if (p.rx.test(q)) {
       // Drawing Power is a point-in-time snapshot, not a monthly statement —
@@ -510,8 +550,10 @@ function classifyIntent(text: string): Intent {
   // Banking/lending intent — checked EARLY so a financing query that also
   // mentions "receivable"/"invoice"/"cash" (e.g. "financing against my
   // Amazon receivable") routes here, not to the receivables/cash intents
-  // below. \b on loan/lend so "downLOAD" (load) and "caLENDar" don't match.
-  if (/financ|\bloan|\blend|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q))
+  // below. Match the LENDING sense (financing/finance/loan/lend/…) but NOT
+  // "financial" — "financial year 2025-26" is a period, not a loan request.
+  // \b on loan/lend so "downLOAD" (load) and "caLENDar" don't match.
+  if (/financing|\bfinance\b|\bloan|\blend|working.?capital|cash.?gap|bill.?discount|discount.*(bill|invoice)|unlock.*cash/.test(q))
     return "financing";
 
   // GST API parity intents checked before the more generic ones
@@ -5231,6 +5273,10 @@ interface ChatScreenProps {
    *  Causal Chain click). Auto-dispatches on mount if set, then calls
    *  onQuestionConsumed so the parent can clear it. */
   initialQuestion?: string | null;
+  /** When the pre-seeded question must answer from the live brain (e.g. a
+   *  "Riko noticed" data card), forces the live route + bypasses procedure
+   *  matching so it can't land in a canned workflow. */
+  initialForceLive?: boolean;
   onQuestionConsumed?: () => void;
   /** Optional: chips like "Open in Entries" navigate cross-tab via this. */
   onOpenTab?: (tabId: string) => void;
@@ -5238,6 +5284,7 @@ interface ChatScreenProps {
 
 export function ChatScreen({
   initialQuestion,
+  initialForceLive,
   onQuestionConsumed,
   onOpenTab,
 }: ChatScreenProps = {}) {
@@ -5269,6 +5316,9 @@ export function ChatScreen({
   // "I didn't quite catch that" dead end, and the + menu offers a live
   // document scan. When false (Vercel), the pure mock is untouched.
   const liveMode = useLiveMode();
+  // The selected live company's real name (undefined in mock mode) — so a
+  // procedure/job names the SAME company as the header, not the mock default.
+  const liveCompanyName = useLiveCompanyName();
   // Credit wallet, keyed to the signed-in account (old-app parity).
   // Every AI question spends 1 AI_CHAT credit; at zero the send is
   // blocked and the user is bounced to the Credits page to top up.
@@ -5342,6 +5392,20 @@ export function ChatScreen({
     }
   };
 
+  /* Append the assistant message that launches a procedure (the
+     ChatProcedureLaunch widget). Used by the LLM router's action hand-off from
+     RikoBrainCard so a typo'd/rephrased report request still reaches the real
+     pipeline (e.g. monthly-mis → fetchLiveMis). */
+  const launchProcedure = (slug: string, period: string) => {
+    const procedureSpec: ChatProcedureSpec = { slug, period, company: liveCompanyName ?? COMPANY.shortName };
+    // Append the procedure card immediately — the brain card already showed its
+    // "thinking" + "Starting …" hand-off, so no extra delay/timer is needed here.
+    setMessages((prev) => [
+      ...prev,
+      { id: nextId("a"), role: "assistant", intent: "run-procedure", procedureSpec },
+    ]);
+  };
+
   const handleSend = (raw?: string, opts?: { forceLive?: boolean }) => {
     const text = (raw ?? input).trim();
     if (!text) return;
@@ -5368,7 +5432,7 @@ export function ChatScreen({
     // classifier and go straight to the live brain so the demo's
     // flagship questions return REAL Tally data, not canned mock. When
     // live mode is off (Vercel), fall through to the normal mock path.
-    if (opts?.forceLive && liveMode === true) {
+    if (opts?.forceLive && liveMode !== false) {
       const uId = nextId("u");
       const aId = nextId("a");
       setMessages((prev) => [
@@ -5426,8 +5490,11 @@ export function ChatScreen({
       const procedureSpec: ChatProcedureSpec = {
         slug: procedureMatch.slug,
         period: procedureMatch.period,
-        company: COMPANY.shortName,
+        company: liveCompanyName ?? COMPANY.shortName,
         party: extractProcedureParty(text),
+        // The full typed command — monthly-mis decomposes this into a tailored
+        // section spec ("MIS with month-on-month revenue and top customers each month").
+        prompt: text,
       };
       const uId = nextId("u");
       const aId = nextId("a");
@@ -5561,8 +5628,16 @@ export function ChatScreen({
        RPC exists and an honest "not available from your data" otherwise.
        The card runs the pipeline itself, so the assistant message lands
        immediately (no fake thinking delay). Action/flow intents (handled
-       earlier in this function) never reach here. */
-    if ((intent === "unknown" || BRAIN_DATA_INTENTS.has(intent)) && liveMode === true) {
+       earlier in this function) never reach here.
+
+       Guard is `liveMode !== false` (NOT `=== true`): in the live build the
+       health probe is briefly `null` on load, and gating on `=== true` let a
+       data question slip through to the hardcoded mock renderers during that
+       window (the "Cash flow forecast" fiction). Treating null/pending as
+       live means the live build NEVER shows canned data — the legacy mock
+       only renders when live mode is CONFIRMED off (the env-less demo build),
+       where the brain RPCs would 404 anyway. */
+    if ((intent === "unknown" || BRAIN_DATA_INTENTS.has(intent)) && liveMode !== false) {
       setMessages((prev) => [
         ...prev,
         { id: uId, role: "user", text, intent: "riko-brain" },
@@ -5673,7 +5748,7 @@ export function ChatScreen({
       initialQuestion !== consumedQuestionRef.current
     ) {
       consumedQuestionRef.current = initialQuestion;
-      handleSend(initialQuestion);
+      handleSend(initialQuestion, { forceLive: initialForceLive });
       onQuestionConsumed?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6109,11 +6184,29 @@ export function ChatScreen({
                   </RikoMsg>
                 );
               }
-              // Live brain answer — real Tally data + KB, runs itself.
+              // Live brain answer — real Tally data + KB. Runs once; the finished
+              // result is cached on the message (brainResult) so reopening/refresh
+              // re-renders it instead of re-running the brain.
               if (m.intent === "riko-brain" && m.brainQuestion) {
+                const q = m.brainQuestion;
                 return (
                   <RikoMsg key={m.id}>
-                    <RikoBrainCard question={m.brainQuestion} />
+                    <RikoBrainCard
+                      question={q}
+                      initialResult={m.brainResult ?? null}
+                      onResult={(result) => {
+                        setMessages((prev) =>
+                          prev.map((msg) =>
+                            msg.id === m.id ? { ...msg, brainResult: result } : msg,
+                          ),
+                        );
+                      }}
+                      onAction={(a) => {
+                        // LLM router recognised a report/workflow → launch the real
+                        // procedure (typo/phrasing-proof routing). Fresh runs only.
+                        if (a.type === "procedure") launchProcedure(a.slug, a.period || extractPeriod(q));
+                      }}
+                    />
                   </RikoMsg>
                 );
               }

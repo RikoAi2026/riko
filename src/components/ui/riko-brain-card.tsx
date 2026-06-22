@@ -12,7 +12,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight } from "lucide-react";
-import { askRikoBrain, type BrainAnswer } from "@/lib/riko-brain";
+import { askRikoBrain, type BrainAnswer, type BrainAction } from "@/lib/riko-brain";
 import { getActiveId } from "@/lib/use-chat-history";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visuals";
@@ -200,22 +200,66 @@ const DEFAULT_FOLLOWUPS = [
   "What's my cash runway?",
 ];
 
-export default function RikoBrainCard({ question }: { question: string }) {
-  const [result, setResult] = useState<BrainAnswer | null>(null);
+export default function RikoBrainCard({
+  question,
+  initialResult = null,
+  onResult,
+  onAction,
+}: {
+  question: string;
+  /** cached answer from a restored conversation — when present the card renders
+   *  it and does NOT re-run the brain (no repeat LLM/RPC calls or credit spend) */
+  initialResult?: BrainAnswer | null;
+  /** fired once when a fresh run finishes, so chat can cache the result on the message */
+  onResult?: (r: BrainAnswer) => void;
+  /** when the router recognises a report/workflow request, the card hands it
+   *  back so chat can launch the real procedure instead of showing a data answer */
+  onAction?: (a: BrainAction) => void;
+}) {
+  const [result, setResult] = useState<BrainAnswer | null>(initialResult);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [showTrace, setShowTrace] = useState(false);
   const ran = useRef(false);
+  // keep the latest callbacks without re-running the one-shot effect
+  const onActionRef = useRef(onAction);
+  const onResultRef = useRef(onResult);
+  useEffect(() => {
+    onActionRef.current = onAction;
+    onResultRef.current = onResult;
+  });
 
   useEffect(() => {
     if (ran.current) return;
     ran.current = true;
+    // Restored from a cached conversation → render the saved answer; never re-run
+    // the brain (that would repeat LLM/RPC calls + credit spend). Re-publish to the
+    // canvas, but do NOT replay an action (it would relaunch a procedure on reopen).
+    if (initialResult) {
+      if (!initialResult.action) {
+        publishBrainResult({
+          question,
+          answer: initialResult.answer,
+          insights: initialResult.insights,
+          visuals: initialResult.visuals,
+          deterministic: initialResult.deterministic,
+        });
+      }
+      return;
+    }
     const tick = setInterval(() => setStep((s) => Math.min(s + 1, PROGRESS_STEPS.length - 1)), 1700);
     // conversationId lets the brain see this thread's prior turns, so
     // follow-ups ("and last month?") resolve against earlier questions.
     askRikoBrain(question, { conversationId: getActiveId() ?? undefined })
       .then((r) => {
         setResult(r);
+        onResultRef.current?.(r); // cache on the chat message so reopening doesn't re-run
+        // Router action (e.g. "create an MIS report") → hand off to chat, which
+        // launches the real procedure. No data answer to publish.
+        if (r.action) {
+          onActionRef.current?.(r.action);
+          return;
+        }
         // Publish to the desktop canvas (BrainResultPanel) + canvas-gating
         // in chat.tsx. Caches the result so the panel — which mounts only
         // after this fires — can seed from it. hasVisuals opens the canvas.
@@ -248,6 +292,19 @@ export default function RikoBrainCard({ question }: { question: string }) {
         <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--green)", borderTopColor: "transparent" }} />
         <p className="text-[12px] font-medium" style={{ color: "var(--text-2)" }}>
           {PROGRESS_STEPS[step]}
+        </p>
+      </div>
+    );
+  }
+
+  // Router handed off to a procedure — chat appends the procedure card below;
+  // this is just the brief "starting…" acknowledgement.
+  if (result.action) {
+    return (
+      <div className="rounded-xl px-4 py-3 flex items-center gap-2.5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+        <Sparkles size={13} style={{ color: "var(--green)" }} />
+        <p className="text-[12px] font-medium" style={{ color: "var(--text-2)" }}>
+          Starting {result.action.slug.replace(/-/g, " ")}…
         </p>
       </div>
     );

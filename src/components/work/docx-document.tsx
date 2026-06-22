@@ -21,6 +21,9 @@ import type { Job } from "@/lib/procedures";
 import { getProcedure } from "@/lib/procedures";
 import { getLiveBriefing, type LiveBriefing } from "@/lib/founder-briefing-live";
 import { getLiveMis, type LiveMis } from "@/lib/mis-live";
+import { getLiveMisReport, liveMisReportAssumptions } from "@/lib/mis-engine";
+import type { LiveMisReport } from "@/lib/mis-spec";
+import { getLiveProcedure, type LiveProcedureResult } from "@/lib/live-procedure";
 import { formatINR } from "@/lib/data";
 import { clientSafe } from "@/lib/feature-flags";
 
@@ -328,6 +331,81 @@ function liveMisDoc(m: LiveMis): Section[] {
   return sections;
 }
 
+function liveMisReportDoc(r: LiveMisReport): Section[] {
+  const tone = (t?: "good" | "warn" | "bad" | "neutral"): Tone =>
+    t === "good" ? "green" : t === "warn" ? "amber" : t === "bad" ? "red" : "neutral";
+  const sections: Section[] = [
+    {
+      kind: "para",
+      text: `MIS for ${r.companyName}, ${r.spec.period.label}, built from the confirmed report spec. Each section below is rendered from live RPC-backed data; unsupported cuts are listed instead of estimated.`,
+    },
+  ];
+
+  const kpis = r.sections.flatMap((s) => s.kpis ?? []).slice(0, 4);
+  if (kpis.length) {
+    sections.push({
+      kind: "kpis",
+      items: kpis.map((k) => ({ label: k.label, value: k.value, accent: tone(k.tone) })),
+    });
+  }
+
+  if (r.commentary) {
+    sections.push({ kind: "heading", text: `Executive commentary - ${r.commentary.model}` });
+    for (const para of r.commentary.text.split(/\n{1,}/).filter((x) => x.trim())) {
+      sections.push({ kind: "para", text: para.trim() });
+    }
+  }
+
+  for (const s of r.sections) {
+    sections.push({ kind: "heading", text: s.title });
+    if (s.kpis?.length) {
+      sections.push({
+        kind: "kpis",
+        items: s.kpis.map((k) => ({ label: k.label, value: k.value, accent: tone(k.tone) })),
+      });
+    }
+    if (s.rows.length && s.columns.length) {
+      sections.push({
+        kind: "table",
+        title: `${s.metric.replace(/_/g, " ")} / ${s.dimension.replace(/_/g, " ")}`,
+        columns: s.columns,
+        rows: s.rows.slice(0, 30).map((row) => row.map((cell) => String(cell))),
+        numericFrom: 1,
+      });
+    } else {
+      sections.push({
+        kind: "callout",
+        tone: s.error ? "red" : "amber",
+        title: s.error ? "Section failed" : "No rows returned",
+        lines: [s.error ?? s.note ?? "No data was returned for this section."],
+      });
+    }
+    if (s.flags.length) sections.push({ kind: "bullets", title: "Computed flags", items: s.flags });
+    if (s.asOfLabel) sections.push({ kind: "para", text: `Snapshot section: ${s.asOfLabel}.` });
+  }
+
+  if (r.unsupported.length) {
+    sections.push({
+      kind: "callout",
+      tone: "amber",
+      title: "Unsupported requests",
+      lines: r.unsupported.map((u) => `${u.request}: ${u.reason}${u.alternative ? ` Alternative: ${u.alternative}.` : ""}`),
+    });
+  }
+
+  sections.push(
+    { kind: "bullets", title: "Here's what I assumed", items: liveMisReportAssumptions(r) },
+    {
+      kind: "signoff",
+      text: clientSafe(
+        `Prepared by Riko at ${r.generatedAt} from the live read-only AWS copy of ${r.companyName}'s Tally data. Reviewer required before this goes to the partners.`,
+        `Prepared by Riko at ${r.generatedAt} live from ${r.companyName}'s Tally data (read-only). Reviewer required before this goes to the partners.`,
+      ),
+    },
+  );
+  return sections;
+}
+
 /* Live-only skills carry NO simulated fallback. When the run produced
    no live data (Vercel deployment, fetch failure), the document says
    so plainly instead of rendering sample figures. */
@@ -354,6 +432,39 @@ function liveOnlyNotice(skillName: string): Section[] {
   ];
 }
 
+function liveProcedureDocSections(live: LiveProcedureResult): Section[] {
+  const firstTable = live.tables.find((t) => t.rows.length > 0);
+  const sections: Section[] = [
+    { kind: "para", text: live.summary },
+    {
+      kind: "kpis",
+      items: live.keyResults.slice(0, 4).map((k) => ({ label: k.label, value: k.value })),
+    },
+  ];
+
+  if (firstTable) {
+    sections.push({
+      kind: "table",
+      title: firstTable.name,
+      columns: firstTable.columns,
+      rows: firstTable.rows.slice(0, 20).map((r) => r.map((c) => String(c))),
+      numericFrom: 1,
+    });
+  }
+
+  sections.push(
+    { kind: "bullets", title: "Here's what I assumed", items: live.assumptions },
+    {
+      kind: "signoff",
+      text: clientSafe(
+        `Prepared by Riko at ${live.generatedAt} from the live read-only AWS copy of ${live.companyName}'s Tally data.`,
+        `Prepared by Riko at ${live.generatedAt} live from ${live.companyName}'s Tally data (read-only).`,
+      ),
+    },
+  );
+  return sections;
+}
+
 /* ── Bespoke documents for the high-traffic docx outputs ───────── */
 const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
   "daily-founder-briefing": (job) => {
@@ -363,9 +474,29 @@ const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
   },
 
   "monthly-mis": (job) => {
+    const report = getLiveMisReport(job.id);
+    if (report) return liveMisReportDoc(report);
     const live = getLiveMis(job.id);
     if (live) return liveMisDoc(live);
     return liveOnlyNotice("Monthly MIS Pack");
+  },
+
+  "monthly-receivables-dunning": (job) => {
+    const live = getLiveProcedure(job.id);
+    if (live) return liveProcedureDocSections(live);
+    return DOCX_DOCS_STATIC["monthly-receivables-dunning"](job);
+  },
+
+  "top-customer-health-scan": (job) => {
+    const live = getLiveProcedure(job.id);
+    if (live) return liveProcedureDocSections(live);
+    return DOCX_DOCS_STATIC["top-customer-health-scan"](job);
+  },
+
+  "gstr-3b-summary-prep": (job) => {
+    const live = getLiveProcedure(job.id);
+    if (live) return liveProcedureDocSections(live);
+    return DOCX_DOCS_STATIC["gstr-3b-summary-prep"]?.(job) ?? genericSections(job);
   },
 };
 

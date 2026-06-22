@@ -66,6 +66,8 @@ export interface ChatProcedureSpec {
    *  overrides the procedure's static party slot in the intake wizard so
    *  the clicked/typed party flows through instead of a hardcoded default. */
   party?: string;
+  /** Raw launch command — monthly-mis decomposes it into a tailored MisSpec. */
+  prompt?: string;
 }
 
 interface ChatProcedureLaunchProps {
@@ -149,6 +151,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
               key="confirm"
               inline
               procedure={procedure}
+              resolvedOverrides={{ period: spec.period, company: spec.company }}
               partyOverride={spec.party}
               onConfirm={start}
               summaryExtras={
@@ -180,7 +183,7 @@ export function ChatProcedureLaunch({ spec }: ChatProcedureLaunchProps) {
               slug={spec.slug}
               procedureName={procedure.name}
               period={spec.period}
-              company={spec.company}
+              company={job.client_name ?? spec.company}
               deliverables={job.deliverables}
               assumptions={job.assumptions ?? []}
             />

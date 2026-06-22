@@ -1,0 +1,74 @@
+name: Deploy dev → dev box (13.204.168.132)
+
+# Any push to the dev branch builds the app and ships it to the dev EC2 box.
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch: {}
+
+# Never let two deploys race; a newer push supersedes an in-flight one.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (dev mode — NOT client)
+        # The dev box runs in default/dev mode, so NEXT_PUBLIC_RIKO_MODE stays unset.
+        # Dev uses its OWN Cognito pool (riko-dev, ap-south-1_8d7QjPvpQ) — separate
+        # from prod (riko-prod). Prod build omits this and defaults to the prod client.
+        env:
+          NEXT_PUBLIC_COGNITO_CLIENT_ID: 2rlfiqa2vubejifcqho9oufcer
+        run: npm run build
+
+      - name: Package standalone bundle
+        # Next.js output:"standalone" puts server.js at .next/standalone/ (or under
+        # a package subdir if a workspace root is detected). Locate it, fold in the
+        # static assets + public/, then tar from that root.
+        run: |
+          set -e
+          APP=$(dirname "$(find .next/standalone -maxdepth 2 -name server.js | head -1)")
+          echo "standalone app root: $APP"
+          test -n "$APP" && test -f "$APP/server.js"
+          cp -r .next/static "$APP/.next/static"
+          cp -r public "$APP/public"
+          tar -czf riko-bundle.tar.gz -C "$APP" .
+
+      - name: Deploy to dev box over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+          DEV_HOST: 13.204.168.132
+          DEV_USER: ec2-user
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev
+          chmod 600 ~/.ssh/id_dev
+          ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHOPTS="-i ~/.ssh/id_dev -o StrictHostKeyChecking=no -o ConnectTimeout=20"
+          scp $SSHOPTS riko-bundle.tar.gz "$DEV_USER@$DEV_HOST:/tmp/riko-bundle.tar.gz"
+          scp $SSHOPTS deploy/remote-deploy.sh "$DEV_USER@$DEV_HOST:/tmp/remote-deploy.sh"
+          ssh $SSHOPTS "$DEV_USER@$DEV_HOST" "bash /tmp/remote-deploy.sh && rm -f /tmp/remote-deploy.sh"
+
+      - name: Verify it's serving
+        run: |
+          sleep 3
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://13.204.168.132/ || echo 000)
+          echo "dev box returned HTTP $code"
+          # App is up if it answers: 200, 401 (basic-auth gate), or a 30x http->https redirect.
+          case "$code" in 200|301|302|307|308|401) echo "serving OK" ;; *) echo "unexpected"; exit 1 ;; esac

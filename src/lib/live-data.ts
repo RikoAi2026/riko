@@ -17,6 +17,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { IS_CLIENT_MODE } from "./feature-flags";
+import { getValidIdToken } from "./auth-context";
 
 /* ---------- live-mode detection (module-cached, one probe per load) ---------- */
 
@@ -80,7 +81,9 @@ function subscribeCompany(cb: () => void): () => void {
 }
 
 export function useLiveCompany(): number {
-  return useSyncExternalStore(subscribeCompany, () => currentCompany, () => 3);
+  // Server snapshot is 0 (unset) — never a hardcoded company id, so a user with
+  // no company is never shown someone else's books even for a render frame.
+  return useSyncExternalStore(subscribeCompany, () => currentCompany, () => 0);
 }
 
 /** Non-hook read of the selected live company (0 = unset). */
@@ -139,6 +142,43 @@ function envelopeError(j: Envelope, status: number): string {
  * (e.g. while live mode is still unresolved). Rows come back as the
  * SQL function's to_jsonb(row) objects.
  */
+/* In-flight + short-TTL dedup. Many components each ask for the same data (every
+   screen calls get_user_companies), which otherwise fires a STORM of identical
+   network requests. Collapse identical (fn,args) calls within the window to ONE
+   request whose result is shared. Reads only; failures are never cached so a
+   retry can recover. The real per-user token (x-riko-token) is attached here —
+   the proxy turns it into Authorization: Bearer; the old shared-dev fallback is
+   disabled in prod, so without it the live screens 401 for every signed-in user. */
+const RPC_DEDUP_MS = 8000;
+const rpcShared = new Map<string, { ts: number; promise: Promise<{ data?: unknown[]; error?: string }> }>();
+
+function sharedRpc(fn: string, argsKey: string): Promise<{ data?: unknown[]; error?: string }> {
+  const key = `${fn}:${argsKey}`;
+  const hit = rpcShared.get(key);
+  if (hit && Date.now() - hit.ts < RPC_DEDUP_MS) return hit.promise;
+  const promise = (async () => {
+    const token = await getValidIdToken().catch(() => null);
+    try {
+      const r = await fetch(`/api/riko/rpc/${fn}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(token ? { "x-riko-token": token } : {}) },
+        body: argsKey,
+      });
+      const j = (await r.json()) as Envelope;
+      if (!r.ok || j.success === false) {
+        rpcShared.delete(key); // never cache a failure
+        return { error: envelopeError(j, r.status) };
+      }
+      return { data: (j.data as unknown[]) ?? [] };
+    } catch (e) {
+      rpcShared.delete(key);
+      return { error: e instanceof Error ? e.message : "fetch failed" };
+    }
+  })();
+  rpcShared.set(key, { ts: Date.now(), promise });
+  return promise;
+}
+
 export function useRpc<T = Record<string, unknown>>(
   fn: string,
   args: Record<string, unknown> | null,
@@ -161,23 +201,11 @@ export function useRpc<T = Record<string, unknown>>(
     }
     let mounted = true;
     setState({ data: null, loading: true, error: null });
-    fetch(`/api/riko/rpc/${fn}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: argsKey,
-    })
-      .then(async (r) => {
-        const j = (await r.json()) as Envelope;
-        if (!mounted) return;
-        if (!r.ok || j.success === false) {
-          setState({ data: null, loading: false, error: envelopeError(j, r.status) });
-        } else {
-          setState({ data: (j.data as T[]) ?? [], loading: false, error: null });
-        }
-      })
-      .catch((e) => {
-        if (mounted) setState({ data: null, loading: false, error: e instanceof Error ? e.message : "fetch failed" });
-      });
+    void sharedRpc(fn, argsKey).then(({ data, error }) => {
+      if (!mounted) return;
+      if (error) setState({ data: null, loading: false, error });
+      else setState({ data: (data as T[]) ?? [], loading: false, error: null });
+    });
     return () => {
       mounted = false;
     };
@@ -203,8 +231,14 @@ export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
     }
     let mounted = true;
     setState({ data: null, loading: true, error: null });
-    fetch(`/api/riko/finance/${path}`)
-      .then(async (r) => {
+    void (async () => {
+      // Per-user identity (see useRpc): attach the real Cognito token so finance
+      // figures are scoped to THIS user, not the disabled shared-dev fallback.
+      const token = await getValidIdToken().catch(() => null);
+      try {
+        const r = await fetch(`/api/riko/finance/${path}`, {
+          headers: token ? { "x-riko-token": token } : undefined,
+        });
         const j = (await r.json()) as Envelope;
         if (!mounted) return;
         if (!r.ok || j.success === false) {
@@ -212,10 +246,10 @@ export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
         } else {
           setState({ data: j.data as T, loading: false, error: null });
         }
-      })
-      .catch((e) => {
+      } catch (e) {
         if (mounted) setState({ data: null, loading: false, error: e instanceof Error ? e.message : "fetch failed" });
-      });
+      }
+    })();
     return () => {
       mounted = false;
     };
@@ -229,6 +263,20 @@ export function useFinance<T = unknown>(path: string | null): LiveResult<T> {
 export interface LiveCompanyRow {
   id: number;
   name: string;
+}
+
+/** The selected live company's real name, or undefined when live mode is
+ *  off / still resolving. Mirrors the chat header's resolution so the
+ *  header, chat, procedures and spawned jobs all name the SAME company —
+ *  never the hardcoded mock default. Callers fall back to the mock
+ *  context (COMPANY.shortName) only when this is undefined (mock build). */
+export function useLiveCompanyName(): string | undefined {
+  const live = useLiveMode() === true;
+  const cid = useLiveCompany();
+  const companies = useRpc<LiveCompanyRow>("get_user_companies", live ? {} : null);
+  return live && companies.data
+    ? companies.data.find((c) => c.id === cid)?.name
+    : undefined;
 }
 
 export interface LedgerReceivableRow {

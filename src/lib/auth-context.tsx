@@ -58,6 +58,8 @@ interface AuthContextValue {
   resendCode: (email: string) => Promise<AuthResult>;
   signInDemo: () => Promise<AuthResult>;
   signOut: () => void;
+  /** Update the signed-in user's name / phone in Cognito (email is immutable). */
+  updateProfile: (fullName: string, phone: string) => Promise<AuthResult>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -250,7 +252,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : "";
       if (!/^\+\d{10,15}$/.test(e164)) return { ok: false, error: "Enter a valid mobile number (10 digits)." };
       try {
-        await cognito("SignUp", {
+        const res = await cognito("SignUp", {
           ClientId: CLIENT_ID,
           Username: email,
           Password: password,
@@ -260,8 +262,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             { Name: "phone_number", Value: e164 },
           ],
         });
-        // Email verification required → the screen shows the code step.
-        return { ok: true, needsConfirm: true };
+        // A PreSignUp trigger may auto-confirm the user (UserConfirmed=true) —
+        // then skip the email-code step. Otherwise show the code step.
+        return { ok: true, needsConfirm: res.UserConfirmed !== true };
       } catch (err) {
         return { ok: false, error: friendly(err) };
       }
@@ -329,8 +332,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  // Edit name / phone. Email is intentionally NOT updatable (it's the login id).
+  // Writes to Cognito, then refreshes the session so the new values show up
+  // everywhere they're read from the id token.
+  const updateProfile = useCallback(async (fullName: string, phone: string): Promise<AuthResult> => {
+    const t = readTokens();
+    if (!t?.accessToken) return { ok: false, error: "You're signed out — please sign in again." };
+    const name = fullName.trim();
+    if (!name) return { ok: false, error: "Name can't be empty." };
+
+    // Cognito requires phone_number in E.164. Normalize common Indian inputs.
+    let phoneAttr: string | null = null;
+    const raw = phone.replace(/[\s\-()]/g, "");
+    if (raw) {
+      if (raw.startsWith("+")) phoneAttr = raw;
+      else if (/^\d{10}$/.test(raw)) phoneAttr = `+91${raw}`;
+      else if (/^91\d{10}$/.test(raw)) phoneAttr = `+${raw}`;
+      else if (/^\d{6,15}$/.test(raw)) phoneAttr = `+${raw}`;
+      else return { ok: false, error: "Enter a valid phone number." };
+    }
+
+    try {
+      const attrs: { Name: string; Value: string }[] = [{ Name: "name", Value: name }];
+      if (phoneAttr) attrs.push({ Name: "phone_number", Value: phoneAttr });
+      await cognito("UpdateUserAttributes", { AccessToken: t.accessToken, UserAttributes: attrs });
+      // Refresh so the id token carries the new name/phone.
+      try {
+        const res = await cognito("InitiateAuth", {
+          ClientId: CLIENT_ID,
+          AuthFlow: "REFRESH_TOKEN_AUTH",
+          AuthParameters: { REFRESH_TOKEN: t.refreshToken },
+        });
+        const ar = res.AuthenticationResult as Record<string, unknown> | undefined;
+        if (ar) {
+          const next = storeAuthResult(ar, t.email, t.refreshToken);
+          setUser(userFromIdToken(next.idToken));
+          return { ok: true };
+        }
+      } catch {
+        /* refresh failed — fall back to a local update below */
+      }
+      setUser((u) => (u ? { ...u, fullName: name, phone: phoneAttr ?? u.phone } : u));
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error && err.message ? err.message : "Couldn't update your profile.",
+      };
+    }
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signInDemo, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signInDemo, signOut, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

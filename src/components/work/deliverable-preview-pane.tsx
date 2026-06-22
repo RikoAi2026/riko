@@ -76,6 +76,13 @@ import {
   type LiveMis,
 } from "@/lib/mis-live";
 import {
+  getLiveMisReport,
+  downloadMisReport as downloadMisSpecReport,
+  downloadMisWorkbook as downloadMisSpecWorkbook,
+  liveMisReportAssumptions,
+} from "@/lib/mis-engine";
+import type { LiveMisReport, SectionResult as MisSectionResult } from "@/lib/mis-spec";
+import {
   getLiveGstr1,
   liveGstr1Assumptions,
   type LiveGstr1,
@@ -91,6 +98,12 @@ import {
   downloadRunwayMemo,
   type CashRunwayLive,
 } from "@/lib/cash-runway-live";
+import {
+  getLiveProcedure,
+  downloadLiveProcedureWorkbook,
+  downloadLiveProcedureMemo,
+  type LiveProcedureResult,
+} from "@/lib/live-procedure";
 import { formatINR } from "@/lib/data";
 import { STOCK_STATEMENT, ICICI_FACILITY, CREDIT_PACK, fmtINR } from "@/lib/banking-demo";
 import { clientSafe } from "@/lib/feature-flags";
@@ -869,9 +882,25 @@ function PreviewActionBar({
   const isPdf = deliverable.type === "pdf";
   // Live MIS runs produce a REAL downloadable report (.doc built from the
   // fetched figures + Bedrock commentary). Everything else stays a mock.
+  const liveProcedure = job ? getLiveProcedure(job.id) : undefined;
+  const liveMisReport = job ? getLiveMisReport(job.id) : undefined;
   const liveMis = job ? getLiveMis(job.id) : undefined;
   const liveRunway = job ? getLiveRunway(job.id) : undefined;
   const handleDownload = () => {
+    if (liveMisReport) {
+      const filename =
+        deliverable.type === "xlsx" ? downloadMisSpecWorkbook(liveMisReport) : downloadMisSpecReport(liveMisReport);
+      paneToast(`Downloaded ${filename} - real figures from the MIS spec`);
+      return;
+    }
+    if (liveProcedure) {
+      const filename =
+        deliverable.type === "xlsx"
+          ? downloadLiveProcedureWorkbook(liveProcedure)
+          : downloadLiveProcedureMemo(liveProcedure);
+      paneToast(`Downloaded ${filename} - real figures from your live books`);
+      return;
+    }
     if (liveMis) {
       const filename =
         deliverable.type === "xlsx" ? downloadMisWorkbook(liveMis) : downloadMisReport(liveMis);
@@ -1087,6 +1116,281 @@ const MIS_LIVE_TABS: ProcedureXlsxTab[] = [
   { name: "TOP CUSTOMERS", color_group: "green", order: 6, sheet_purpose: "supporting" },
   { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
 ];
+
+function misReportTabName(section: MisSectionResult, index: number): string {
+  const base = section.title
+    .replace(/[\\/*?:[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+  const prefix = `${index + 1} `;
+  const name = base || "SECTION";
+  return `${prefix}${name.slice(0, 28 - prefix.length).trim()}`;
+}
+
+function tabsForMisReport(report: LiveMisReport): ProcedureXlsxTab[] {
+  return [
+    { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+    { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+    ...report.sections.map((s, i): ProcedureXlsxTab => ({
+      name: misReportTabName(s, i),
+      color_group: s.dimension === "total" ? "green" : s.pivot ? "purple" : "teal",
+      order: i + 3,
+      sheet_purpose: i === 0 ? "primary_statement" : "supporting",
+    })),
+    {
+      name: "ASSUMPTIONS",
+      color_group: "amber",
+      order: report.sections.length + 3,
+      sheet_purpose: "review_only",
+    },
+  ];
+}
+
+function toneVar(tone?: "good" | "warn" | "bad" | "neutral"): string {
+  if (tone === "good") return "var(--green)";
+  if (tone === "warn") return "var(--orange)";
+  if (tone === "bad") return "var(--red)";
+  return "var(--text-4)";
+}
+
+function looksNumeric(v: string | number): boolean {
+  return typeof v === "number" || /^[()\-+\s₹\d,.]+(?:L|Cr|K|%)?$/i.test(String(v));
+}
+
+function amountForChart(v: string | number): number | null {
+  if (typeof v === "number") return v;
+  const s = String(v);
+  const m = s.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const mult = /\bcr\b/i.test(s) ? 1e7 : /\bl\b/i.test(s) ? 1e5 : /\bk\b/i.test(s) ? 1e3 : 1;
+  return Number(m[0]) * mult;
+}
+
+function PivotTable({ headers, rows }: { headers: string[]; rows: (string | number)[][] }) {
+  // Right-align a data column only when its cells are numeric (revenue-by-month);
+  // text columns (e.g. "Name · ₹X" rank cells in top-customers-per-month) stay left.
+  const right = new Set(
+    headers
+      .map((_, i) => i)
+      .filter(
+        (i) =>
+          i > 0 &&
+          rows.some((r) => looksNumeric(r[i] ?? "")) &&
+          rows.every((r) => {
+            const c = r[i];
+            return c === "—" || c === "" || c == null || looksNumeric(c);
+          }),
+      ),
+  );
+  return (
+    <div className="rounded-md overflow-x-auto" style={{ border: "1px solid var(--border)" }}>
+      <table className="w-full min-w-max text-[11px]">
+        <thead>
+          <tr style={{ background: "var(--bg-primary)" }}>
+            {headers.map((h, i) => (
+              <th key={`${h}-${i}`} className={`px-3 py-2 font-semibold ${right.has(i) ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, ri) => (
+            <tr key={ri} style={{ borderTop: "1px solid var(--border)", background: ri % 2 === 0 ? "transparent" : "var(--bg-primary)" }}>
+              {row.map((cell, ci) => (
+                <td key={ci} className={`px-3 py-2 ${right.has(ci) ? "text-right tabular-nums" : ""}`} style={{ color: ci === 0 ? "var(--text-1)" : "var(--text-2)" }}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function MiniTrendBars({ section }: { section: MisSectionResult }) {
+  if (!section.pivot || section.rows.length !== 1 || section.columns.length < 3) return null;
+  const values = section.rows[0].slice(1).map(amountForChart);
+  if (values.some((v) => v === null)) return null;
+  const nums = values as number[];
+  const max = Math.max(...nums.map((v) => Math.abs(v)), 1);
+  return (
+    <div className="mt-3 rounded-md p-3" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
+      <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>Trend</p>
+      <div className="flex items-end gap-1.5 h-24">
+        {nums.map((v, i) => (
+          <div key={section.columns[i + 1]} className="flex-1 min-w-8 flex flex-col justify-end gap-1">
+            <div
+              className="rounded-sm"
+              style={{
+                height: `${Math.max(4, (Math.abs(v) / max) * 80)}px`,
+                background: v < 0 ? "var(--red)" : "var(--green)",
+              }}
+              title={`${section.columns[i + 1]}: ${section.rows[0][i + 1]}`}
+            />
+            <span className="text-[9px] truncate text-center" style={{ color: "var(--text-4)" }}>{section.columns[i + 1]}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MisReportSectionView({ section }: { section: MisSectionResult }) {
+  const rightAlign = section.columns
+    .map((_, i) => i)
+    .filter((i) => i > 0 && section.rows.some((row) => looksNumeric(row[i] ?? "")));
+
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title={section.title}
+        subtitle={[
+          `${section.metric.replace(/_/g, " ")} / ${section.dimension.replace(/_/g, " ")}`,
+          section.asOfLabel ? `snapshot: ${section.asOfLabel}` : null,
+        ].filter(Boolean).join(" - ")}
+      />
+      {section.error && (
+        <p className="text-[11px] rounded-md px-3 py-2 mb-3" style={{ color: "var(--orange)", background: "color-mix(in srgb, var(--orange) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--orange) 30%, transparent)" }}>
+          {section.error}
+        </p>
+      )}
+      {section.kpis?.length ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+          {section.kpis.map((k) => (
+            <div key={k.label} className="rounded-md p-2.5" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${toneVar(k.tone)}` }}>
+              <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+              <p className="text-[16px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {section.rows.length && section.columns.length ? (
+        section.pivot ? <PivotTable headers={section.columns} rows={section.rows} /> : <DataTable headers={section.columns} rows={section.rows} rightAlign={rightAlign} />
+      ) : (
+        <p className="text-[11.5px] rounded-md px-3 py-2" style={{ color: "var(--text-3)", background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
+          {section.note ?? "No rows returned for this section."}
+        </p>
+      )}
+      <MiniTrendBars section={section} />
+      {section.flags.length ? (
+        <ul className="text-[11.5px] leading-relaxed pl-4 mt-3 flex flex-col gap-1" style={{ color: "var(--text-2)" }}>
+          {section.flags.map((f, i) => (
+            <li key={i} style={{ listStyle: "disc" }}>{f}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function MisReportSheet({
+  tabName,
+  report,
+  onJumpTab,
+}: {
+  tabName: string;
+  report: LiveMisReport;
+  onJumpTab: (name: string) => void;
+}) {
+  const key = tabKey(tabName);
+  const sub = `${report.companyName} - ${report.spec.period.label} - generated ${report.generatedAt}`;
+
+  if (key === "INDEX") {
+    return (
+      <div>
+        <SheetHeader title="Workbook index" subtitle={sub} />
+        <DataTable
+          headers={["Sheet", "What it carries", "Status"]}
+          rows={[
+            ["SUMMARY", "Overall commentary and section list", report.commentary ? "Commentary available" : "No commentary"],
+            ...report.sections.map((s, i) => [
+              misReportTabName(s, i),
+              `${s.metric.replace(/_/g, " ")} / ${s.dimension.replace(/_/g, " ")}`,
+              s.error ? "Error" : s.note ? "Empty" : "Built",
+            ]),
+            ["ASSUMPTIONS", "Data source, period, and limitations", "Review"],
+          ]}
+        />
+        {report.sections.length ? (
+          <button onClick={() => onJumpTab(misReportTabName(report.sections[0], 0))} className="text-[11px] font-semibold mt-3 cursor-pointer" style={{ color: "var(--green)" }}>
+            Open first data sheet
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (key === "SUMMARY") {
+    const kpis = report.sections.flatMap((s) => s.kpis ?? []).slice(0, 4);
+    return (
+      <div className="max-w-4xl">
+        <SheetHeader title={`Summary - ${report.companyName}`} subtitle={sub} />
+        {kpis.length ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+            {kpis.map((k) => (
+              <div key={`${k.label}-${k.value}`} className="rounded-md p-2.5" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${toneVar(k.tone)}` }}>
+                <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+                <p className="text-[16px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {report.commentary ? (
+          <div className="mb-4">
+            {report.commentary.text.split(/\n+/).filter(Boolean).map((para, i) => (
+              <p key={i} className="text-[11.5px] leading-relaxed mb-1.5" style={{ color: "var(--text-2)" }}>{para}</p>
+            ))}
+            <p className="text-[9.5px]" style={{ color: "var(--text-4)" }}>Commentary by {report.commentary.model}</p>
+          </div>
+        ) : (
+          <p className="text-[11.5px] mb-4" style={{ color: "var(--text-3)" }}>No whole-report commentary was generated for this run.</p>
+        )}
+        <DataTable
+          headers={["Section", "Cut", "Rows", "Status"]}
+          rightAlign={[2]}
+          rows={report.sections.map((s, i) => [
+            misReportTabName(s, i),
+            `${s.metric.replace(/_/g, " ")} / ${s.dimension.replace(/_/g, " ")}`,
+            s.rows.length,
+            s.error ? "Error" : s.note ? "Empty" : "Built",
+          ])}
+        />
+        {report.unsupported.length ? (
+          <div className="mt-4">
+            <SheetHeader title="Unsupported requests" subtitle="Shown honestly instead of estimated." />
+            <DataTable headers={["Request", "Reason", "Alternative"]} rows={report.unsupported.map((u) => [u.request, u.reason, u.alternative ?? ""])} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (key === "ASSUMPTIONS") {
+    return (
+      <div>
+        <SheetHeader title="Here's what I assumed" subtitle={sub} />
+        <ul className="text-[11.5px] leading-relaxed pl-4 flex flex-col gap-1.5" style={{ color: "var(--text-2)" }}>
+          {liveMisReportAssumptions(report).map((a, i) => (
+            <li key={i} style={{ listStyle: "disc" }}>{a}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const section = report.sections.find((s, i) => tabKey(misReportTabName(s, i)) === key);
+  return section ? (
+    <MisReportSectionView section={section} />
+  ) : (
+    <div className="max-w-2xl">
+      <SheetHeader title={tabName} subtitle="No MIS section was registered for this sheet." />
+    </div>
+  );
+}
 
 function MisLiveSheet({
   tabName,
@@ -1389,6 +1693,128 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
   );
 }
 
+function tabsForLiveProcedure(live: LiveProcedureResult): ProcedureXlsxTab[] {
+  const colors: ProcedureXlsxTab["color_group"][] = ["teal", "green", "purple", "amber"];
+  return [
+    { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+    { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+    ...live.tables.map((t, i) => ({
+      name: t.name,
+      color_group: colors[i % colors.length],
+      order: i + 3,
+      sheet_purpose: "supporting" as const,
+    })),
+    {
+      name: "ASSUMPTIONS",
+      color_group: "amber",
+      order: live.tables.length + 3,
+      sheet_purpose: "review_only",
+    },
+  ];
+}
+
+function GenericLiveSheet({
+  tabName,
+  tabs,
+  live,
+  onJumpTab,
+}: {
+  tabName: string;
+  tabs: ProcedureXlsxTab[];
+  live: LiveProcedureResult;
+  onJumpTab: (name: string) => void;
+}) {
+  const key = tabKey(tabName);
+  const sub = `${live.companyName} · ${live.anchorLabel ?? "live run"} · read live at ${live.generatedAt}`;
+
+  if (key === "INDEX") {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title="Workbook index" subtitle={sub} />
+        <DataTable
+          headers={["Sheet", "What it carries"]}
+          rows={[
+            ["SUMMARY", live.summary],
+            ...live.tables.map((t) => [t.name, t.note ?? `${t.rows.length} rows`]),
+            ["ASSUMPTIONS", "Data source and limitations"],
+          ]}
+        />
+      </div>
+    );
+  }
+
+  if (key === "SUMMARY") {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title={`Summary - ${live.companyName}`} subtitle={`${live.procedureName} · ${live.anchorLabel ?? "live run"}`} />
+        <SummaryKpiGrid items={live.keyResults} />
+        <p className="text-[11.5px] leading-relaxed mb-4" style={{ color: "var(--text-2)" }}>
+          {live.summary}
+        </p>
+        <div className="flex flex-col gap-1">
+          {tabs
+            .filter((t) => !["INDEX", "SUMMARY", "ASSUMPTIONS"].includes(tabKey(t.name)))
+            .map((t) => (
+              <button
+                key={t.name}
+                onClick={() => onJumpTab(t.name)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded text-[11.5px] cursor-pointer hover:opacity-80"
+                style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+              >
+                <span style={{ color: "var(--text-2)" }}>{t.name}</span>
+                <span className="text-[9px] uppercase tracking-wider font-semibold" style={{ color: COLOR_BY_GROUP[t.color_group] }}>
+                  Open
+                </span>
+              </button>
+            ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (key === "ASSUMPTIONS") {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title="Assumptions" subtitle={sub} />
+        <ul className="flex flex-col gap-2 text-[11.5px] leading-relaxed">
+          {live.assumptions.map((a, i) => (
+            <li
+              key={i}
+              className="flex items-start gap-2 px-3 py-2 rounded"
+              style={{
+                background: "color-mix(in srgb, var(--blue) 5%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+              }}
+            >
+              <span style={{ color: "var(--blue)" }}>•</span>
+              <span style={{ color: "var(--text-2)" }}>{a}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const table = live.tables.find((t) => tabKey(t.name) === key);
+  if (!table) {
+    return (
+      <div className="max-w-2xl">
+        <SheetHeader title={tabName} subtitle="No live table was registered for this sheet." />
+      </div>
+    );
+  }
+  const rightAlign = table.columns
+    .map((_, i) => i)
+    .filter((i) => i > 0 && table.rows.some((r) => typeof r[i] === "number" || /^[₹\d,().\-\s]+$/.test(String(r[i] ?? ""))));
+
+  return (
+    <div className="max-w-3xl">
+      <SheetHeader title={table.name} subtitle={table.note ?? sub} />
+      <DataTable headers={table.columns} rows={table.rows} rightAlign={rightAlign} />
+    </div>
+  );
+}
+
 function XlsxWorkbookPreview({
   job,
   deliverable,
@@ -1397,10 +1823,16 @@ function XlsxWorkbookPreview({
   deliverable: JobDeliverable;
 }) {
   const procedure = getProcedure(job.procedure_slug) ?? null;
+  const liveProcedure = getLiveProcedure(job.id);
+  const liveMisReport = job.procedure_slug === "monthly-mis" ? getLiveMisReport(job.id) : undefined;
   const liveMis = job.procedure_slug === "monthly-mis" ? getLiveMis(job.id) : undefined;
   const liveGstr1 = job.procedure_slug === "gstr-1-outward-prep" ? getLiveGstr1(job.id) : undefined;
   const liveGstr2b = job.procedure_slug === "gstr-2b-recon" ? getLiveGstr2b(job.id) : undefined;
-  const tabs = liveMis
+  const tabs = liveMisReport
+    ? tabsForMisReport(liveMisReport)
+    : liveProcedure
+    ? tabsForLiveProcedure(liveProcedure)
+    : liveMis
     ? MIS_LIVE_TABS
     : liveGstr1
     ? GSTR1_LIVE_TABS
@@ -1417,16 +1849,13 @@ function XlsxWorkbookPreview({
     const nonIndex = tabs.find((t) => tabKey(t.name) !== "INDEX");
     return (nonIndex ?? tabs[0]).name;
   })();
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
-  useEffect(() => {
-    setActiveTab(initialTab);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deliverable.key, job.id]);
+  const [chosenTab, setChosenTab] = useState<string | null>(null);
+  const activeTab = tabs.some((t) => t.name === chosenTab) ? chosenTab! : initialTab;
 
   return (
     <div className="flex flex-col h-full">
       {/* Workbook header strip (mimics Excel cell-meta band) */}
-      <WorkbookHeaderStrip job={job} live={liveMis} liveG={liveGstr1} liveB2b={liveGstr2b} />
+      <WorkbookHeaderStrip job={job} liveMisReport={liveMisReport} live={liveMis} liveG={liveGstr1} liveB2b={liveGstr2b} />
 
       {/* Sheet body — becomes a single editable region in edit mode so
           any cell, label, or number can be corrected in place. Works
@@ -1439,23 +1868,36 @@ function XlsxWorkbookPreview({
           : {})}
         style={editing ? EDITABLE_RING : undefined}
       >
-        {liveMis ? (
+        {liveMisReport ? (
+          <MisReportSheet
+            tabName={activeTab}
+            report={liveMisReport}
+            onJumpTab={(name) => setChosenTab(name)}
+          />
+        ) : liveProcedure ? (
+          <GenericLiveSheet
+            tabName={activeTab}
+            tabs={tabs}
+            live={liveProcedure}
+            onJumpTab={(name) => setChosenTab(name)}
+          />
+        ) : liveMis ? (
           <MisLiveSheet
             tabName={activeTab}
             live={liveMis}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         ) : liveGstr1 ? (
           <Gstr1LiveSheet
             tabName={activeTab}
             live={liveGstr1}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         ) : liveGstr2b ? (
           <Gstr2bLiveSheet
             tabName={activeTab}
             live={liveGstr2b}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         ) : (
           <SheetRouter
@@ -1463,7 +1905,7 @@ function XlsxWorkbookPreview({
             tabs={tabs}
             job={job}
             deliverable={deliverable}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         )}
       </div>
@@ -1482,7 +1924,7 @@ function XlsxWorkbookPreview({
           return (
             <button
               key={t.name}
-              onClick={() => setActiveTab(t.name)}
+              onClick={() => setChosenTab(t.name)}
               className="text-[12px] font-medium px-3 py-2 whitespace-nowrap cursor-pointer flex items-center gap-1.5"
               style={{
                 background: isActive ? "var(--bg-surface)" : "transparent",
@@ -1506,11 +1948,13 @@ function XlsxWorkbookPreview({
 
 function WorkbookHeaderStrip({
   job,
+  liveMisReport,
   live,
   liveG,
   liveB2b,
 }: {
   job: Job;
+  liveMisReport?: LiveMisReport;
   live?: LiveMis;
   liveG?: LiveGstr1;
   liveB2b?: LiveGstr2b;
@@ -1539,6 +1983,18 @@ function WorkbookHeaderStrip({
         { h: "Status", v: job.status.replace(/_/g, " ") },
         { h: "Read at", v: liveG.generatedAt },
         { h: "Source", v: "RDS · live" },
+      ]
+    : liveMisReport
+    ? [
+        { h: "Company", v: liveMisReport.companyName },
+        { h: "GSTIN", v: "not in extract" },
+        { h: "Period", v: liveMisReport.spec.period.label },
+        { h: "Preparer", v: "Riko agent" },
+        { h: "Reviewer", v: "Required" },
+        { h: "Type", v: "MIS" },
+        { h: "Status", v: job.status.replace(/_/g, " ") },
+        { h: "Read at", v: liveMisReport.generatedAt },
+        { h: "Source", v: "RDS live" },
       ]
     : live
     ? [

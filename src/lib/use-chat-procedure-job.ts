@@ -37,6 +37,7 @@ import {
   liveBriefingAssumptions,
   liveBriefingKeyResults,
   liveBriefingSummary,
+  resolveLiveCompany,
   type LiveBriefing,
 } from "./founder-briefing-live";
 import {
@@ -73,6 +74,26 @@ import {
   getGstr2bPickedPeriod,
   type LiveGstr2b,
 } from "./gstr2b-live";
+import { fetchLiveTopCustomerHealth } from "./top-customer-health-live";
+import { fetchLiveReceivablesDunning } from "./receivables-dunning-live";
+import { fetchLiveGstr3b } from "./gstr3b-live";
+import {
+  registerLiveProcedure,
+  liveProcedureAssumptions,
+  liveProcedureKeyResults,
+  liveProcedureSummary,
+  type LiveProcedureResult,
+} from "./live-procedure";
+import {
+  runMisSpec,
+  registerLiveMisReport,
+  liveMisReportAssumptions,
+  liveMisReportKeyResults,
+  liveMisReportSummary,
+} from "./mis-engine";
+import { decomposeMisRequest } from "./mis-decompose";
+import { parseReportPeriod, type ReportPeriodRange } from "./period-utils";
+import type { LiveMisReport } from "./mis-spec";
 
 /* ─── Live data hook-in (Daily Founder Briefing + Monthly MIS) ───
    When live mode is configured (EC2), these runs fetch REAL figures
@@ -85,9 +106,25 @@ import {
 type LiveRun =
   | { kind: "briefing"; data: LiveBriefing }
   | { kind: "mis"; data: LiveMis }
+  | { kind: "mis-report"; data: LiveMisReport }
   | { kind: "runway"; data: CashRunwayLive }
   | { kind: "gstr1"; data: LiveGstr1 }
-  | { kind: "gstr2b"; data: LiveGstr2b };
+  | { kind: "gstr2b"; data: LiveGstr2b }
+  | { kind: "generic"; data: LiveProcedureResult };
+
+/** Fallback report period (current Indian FY) when the launch names none. */
+function currentFyPeriod(): ReportPeriodRange {
+  const now = new Date();
+  const y = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  return (
+    parseReportPeriod(`FY ${y}-${String((y + 1) % 100).padStart(2, "0")}`) ?? {
+      label: `FY ${y}`,
+      start: new Date(y, 3, 1),
+      end: new Date(y + 1, 2, 31),
+      kind: "fy" as const,
+    }
+  );
+}
 
 /** Turn the cash-runway intake choices into the lever overrides the
  *  computation accepts. Absent answers fall back to the defaults inside
@@ -200,7 +237,9 @@ function intakeAssumptions(
 
 function startLiveRunFetch(
   slug: string,
+  period?: string,
   answers?: Record<string, string | string[]>,
+  prompt?: string,
 ): Promise<LiveRun | null> | null {
   if (slug === "daily-founder-briefing") {
     return fetchLiveBriefing()
@@ -208,9 +247,18 @@ function startLiveRunFetch(
       .catch(() => null);
   }
   if (slug === "monthly-mis") {
-    return fetchLiveMis()
-      .then((d): LiveRun | null => (d ? { kind: "mis", data: d } : null))
-      .catch(() => null);
+    // Prompt-tailored MIS: decompose the launch text into a spec (constrained to
+    // the capability map), run it, and carry any unbacked cuts honestly. The
+    // period is parsed deterministically; falls back to the current FY.
+    return (async (): Promise<LiveRun | null> => {
+      const company = await resolveLiveCompany();
+      if (!company) return null;
+      const fallback = parseReportPeriod(period ?? "") ?? currentFyPeriod();
+      const { spec, unsupported } = await decomposeMisRequest(prompt || period || "MIS", fallback);
+      const report = await runMisSpec(spec, company);
+      report.unsupported = [...unsupported, ...report.unsupported];
+      return { kind: "mis-report", data: report };
+    })().catch(() => null);
   }
   if (slug === "cash-runway-scenarios") {
     return computeCashRunwayLive(parseRunwayLevers(answers))
@@ -230,6 +278,21 @@ function startLiveRunFetch(
       .then((d): LiveRun | null => (d ? { kind: "gstr2b", data: d } : null))
       .catch(() => null);
   }
+  if (slug === "top-customer-health-scan") {
+    return fetchLiveTopCustomerHealth(period)
+      .then((d): LiveRun | null => (d ? { kind: "generic", data: d } : null))
+      .catch(() => null);
+  }
+  if (slug === "monthly-receivables-dunning") {
+    return fetchLiveReceivablesDunning(period)
+      .then((d): LiveRun | null => (d ? { kind: "generic", data: d } : null))
+      .catch(() => null);
+  }
+  if (slug === "gstr-3b-summary-prep") {
+    return fetchLiveGstr3b(period)
+      .then((d): LiveRun | null => (d ? { kind: "generic", data: d } : null))
+      .catch(() => null);
+  }
   return null;
 }
 
@@ -245,6 +308,23 @@ function liveFilenames(job: Job, companyName: string, anchorLabel: string | null
     ...d,
     filename: `${safeName(companyName)}-${job.procedure_slug}-${period}.${d.type}`,
   }));
+}
+
+/** Stamp the REAL selected live company onto a finished job that has no
+ *  live-data run of its own (top-customer-health-scan, month-end-close,
+ *  the draft/send skills, …). The live-data slugs already carry the
+ *  right company via run.data.companyName; this covers everything else
+ *  so the Done card text and deliverable filenames never show the
+ *  procedure's static mock company ("Bandra Soap") while the user is
+ *  actually viewing a different company. Resolves to null when live mode
+ *  is off (pure Vercel demo) — then the static spec company is kept. */
+function stampLiveCompany(job: Job, companyName: string | null): Job {
+  if (!companyName || companyName === job.client_name) return job;
+  return {
+    ...job,
+    client_name: companyName,
+    deliverables: liveFilenames(job, companyName, null),
+  };
 }
 
 function applyLiveRun(job: Job, run: LiveRun | null): Job {
@@ -311,6 +391,30 @@ function applyLiveRun(job: Job, run: LiveRun | null): Job {
       assumptions: liveGstr2bAssumptions(run.data),
     };
   }
+  if (run.kind === "generic") {
+    registerLiveProcedure(job.id, run.data);
+    return {
+      ...job,
+      client_name: run.data.companyName,
+      period: run.data.anchorLabel ?? job.period,
+      deliverables: liveFilenames(job, run.data.companyName, run.data.anchorLabel),
+      summary_paragraph: liveProcedureSummary(run.data),
+      key_results: liveProcedureKeyResults(run.data),
+      assumptions: liveProcedureAssumptions(run.data),
+    };
+  }
+  if (run.kind === "mis-report") {
+    registerLiveMisReport(job.id, run.data);
+    return {
+      ...job,
+      client_name: run.data.companyName,
+      period: run.data.spec.period.label,
+      deliverables: liveFilenames(job, run.data.companyName, run.data.spec.period.label),
+      summary_paragraph: liveMisReportSummary(run.data),
+      key_results: liveMisReportKeyResults(run.data),
+      assumptions: liveMisReportAssumptions(run.data),
+    };
+  }
   registerLiveMis(job.id, run.data);
   return {
     ...job,
@@ -332,6 +436,10 @@ export interface ChatProcedureSpec {
    *  overrides the procedure's static party slot in the intake wizard so
    *  the clicked/typed party flows through instead of a hardcoded default. */
   party?: string;
+  /** The raw launch command — for monthly-mis this is decomposed into a
+   *  tailored MisSpec (e.g. "MIS with month-on-month revenue and top customers
+   *  each month"). Absent → the default MIS preset. */
+  prompt?: string;
 }
 
 /* ─── Module-level shared store of chat-spawned jobs ────────────
@@ -440,7 +548,7 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
     steps,
   };
   upsertChatJob(base);
-  const livePromise = startLiveRunFetch(procedure.slug);
+  const livePromise = startLiveRunFetch(procedure.slug, spec.period, undefined, spec.prompt);
 
   // If a step_plan is missing (some procedures declare none), still
   // finalise so the job reaches output rather than hanging.
@@ -455,10 +563,17 @@ export function spawnProcedureJob(spec: ChatProcedureSpec): string {
         assumptions: buildAssumptionsForSlug(procedure.slug),
         preview: `Delivered ${procedure.name} · ${period}.`,
       };
+      const stampThenUpsert = () =>
+        resolveLiveCompany()
+          .then((c) => upsertChatJob(stampLiveCompany(done, c?.name ?? null)))
+          .catch(() => upsertChatJob(done));
       if (livePromise) {
-        livePromise.then((live) => upsertChatJob(applyLiveRun(done, live)));
+        livePromise.then((live) => {
+          if (live) upsertChatJob(applyLiveRun(done, live));
+          else stampThenUpsert();
+        });
       } else {
-        upsertChatJob(done);
+        stampThenUpsert();
       }
       return;
     }
@@ -890,7 +1005,7 @@ export function useChatProcedureJob(
     const job = { ...buildInitialJob(procedure), intake: answers };
     stepsRef.current = [...job.steps];
     upsertChatJob(job);
-    liveRunRef.current = startLiveRunFetch(procedure.slug, answers);
+    liveRunRef.current = startLiveRunFetch(procedure.slug, spec.period, answers, spec.prompt);
     setState("working");
     emitProcState({
       state: "working",
@@ -918,9 +1033,9 @@ export function useChatProcedureJob(
         // Rillet pattern (Assumptions block at top). If a live-data
         // fetch is in flight (founder briefing), wait for it so the
         // done card + document carry real figures.
-        const finalize = (live: LiveRun | null) => {
+        const finalize = (live: LiveRun | null, liveCompanyName: string | null) => {
           if (cancelledRef.current) return;
-          const liveJob: Job = applyLiveRun(
+          let liveJob: Job = applyLiveRun(
             {
               ...jobAtStart,
               status: "ready_for_review",
@@ -931,6 +1046,10 @@ export function useChatProcedureJob(
             },
             live,
           );
+          // Procedures with no live-data run still carry the static spec
+          // company — stamp the real selected company so the Done card and
+          // filenames match what the user is viewing.
+          if (!live) liveJob = stampLiveCompany(liveJob, liveCompanyName);
           // Append the founder's intake decisions as honest first-person
           // lines so the "here's what I assumed" block reflects exactly
           // what they picked — every procedure's wizard now changes the
@@ -954,11 +1073,23 @@ export function useChatProcedureJob(
             jobId: jobIdRef.current,
           });
         };
+        // For live-data runs the company comes from the run itself; for
+        // everything else, resolve the real selected company before
+        // finalising so the Done card never shows the mock default.
+        const finishWith = (live: LiveRun | null) => {
+          if (live) {
+            finalize(live, null);
+            return;
+          }
+          resolveLiveCompany()
+            .then((c) => finalize(null, c?.name ?? null))
+            .catch(() => finalize(null, null));
+        };
         const pending = liveRunRef.current;
         if (pending) {
-          pending.then(finalize, () => finalize(null));
+          pending.then(finishWith, () => finishWith(null));
         } else {
-          finalize(null);
+          finishWith(null);
         }
       }, 900);
       return;

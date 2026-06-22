@@ -23,13 +23,11 @@ import {
   Puzzle,
   Key,
   Bell,
-  UserCircle,
   Upload,
   Download,
   EyeOff,
   Copy,
   RefreshCw,
-  Camera,
   Shield,
   Check,
   AlertCircle,
@@ -105,7 +103,6 @@ import { useRbac } from "@/lib/rbac-context";
 /* ------------------------------------------------------------------ */
 type SettingsTab =
   | "team"
-  | "profile"
   | "billing"
   | "integrations"
   | "api"
@@ -117,7 +114,6 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ElementType }
   { id: "team", label: "Team", icon: Users },
   { id: "approvals", label: "Approvals", icon: ShieldCheck },
   { id: "reminders", label: "Reminders", icon: MessageCircle },
-  { id: "profile", label: "Profile", icon: UserCircle },
   { id: "billing", label: "Billing", icon: CreditCard },
   { id: "integrations", label: "Integrations", icon: Puzzle },
   { id: "api", label: "API Keys", icon: Key },
@@ -136,8 +132,8 @@ const CLIENT_HIDDEN_SETTINGS_TABS = new Set<SettingsTab>([
 const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter(
   (t) => !IS_CLIENT_MODE || !CLIENT_HIDDEN_SETTINGS_TABS.has(t.id),
 );
-/* Client lands on Profile (Team is hidden there); dev keeps Team. */
-const DEFAULT_SETTINGS_TAB: SettingsTab = IS_CLIENT_MODE ? "profile" : "team";
+/* Client lands on Billing (Team + Profile are hidden/removed there); dev keeps Team. */
+const DEFAULT_SETTINGS_TAB: SettingsTab = IS_CLIENT_MODE ? "billing" : "team";
 
 /* ------------------------------------------------------------------ */
 /*  Status pill color map                                             */
@@ -163,7 +159,7 @@ export function SettingsScreen() {
       const detail = (e as CustomEvent<string>).detail;
       if (typeof detail === "string") {
         const valid: SettingsTab[] = [
-          "team", "profile", "billing", "integrations",
+          "team", "billing", "integrations",
           "api", "notifications", "approvals", "reminders",
         ];
         if (valid.includes(detail as SettingsTab)) {
@@ -249,7 +245,6 @@ export function SettingsScreen() {
         {activeTab === "team" && <TeamTab />}
         {activeTab === "approvals" && <ApprovalsTab />}
         {activeTab === "reminders" && <RemindersTab />}
-        {activeTab === "profile" && <ProfileTab />}
         {activeTab === "billing" && <BillingTab />}
         {activeTab === "integrations" && <IntegrationsTab />}
         {activeTab === "api" && <ApiKeysTab />}
@@ -303,195 +298,6 @@ function SectionCard({
       </div>
       <div className="p-5">{children}</div>
     </motion.div>
-  );
-}
-
-/* ================================================================== */
-/*  ProfileTab                                                        */
-/* ================================================================== */
-function ProfileTab() {
-  const [twoFA, setTwoFA] = useState(true);
-  const [saved, setSaved] = useState(false);
-  const [form, setForm] = useState({
-    fullName: "Yogesh Patel",
-    email: "yogesh@bandrasoap.in",
-    phone: "+91 98765 43210",
-    role: "Admin / Owner",
-    language: "English",
-    timezone: "Asia/Kolkata (IST)",
-  });
-
-  const update = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((p) => ({ ...p, [k]: e.target.value }));
-
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2200);
-  };
-
-  return (
-    <div className="flex flex-col gap-5">
-      <SectionCard title="Profile" subtitle="Personal information and preferences">
-        <div className="flex flex-col md:flex-row gap-6">
-          {/* Avatar */}
-          <div className="flex flex-col items-center gap-2 md:w-40 flex-shrink-0">
-            <div
-              className="rounded-full flex items-center justify-center text-2xl font-bold"
-              style={{
-                width: 96,
-                height: 96,
-                background:
-                  "linear-gradient(135deg, color-mix(in srgb, var(--purple) 40%, transparent), color-mix(in srgb, var(--purple) 70%, transparent))",
-                color: "#fff",
-              }}
-            >
-              {form.fullName.charAt(0)}
-            </div>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors"
-              style={{
-                background: "var(--bg-secondary)",
-                border: "1px solid var(--border)",
-                color: "var(--text-2)",
-              }}
-            >
-              <Camera size={12} />
-              Upload photo
-            </button>
-            <p className="text-[12px] text-center" style={{ color: "var(--text-4)" }}>
-              JPG or PNG, max 2MB
-            </p>
-          </div>
-
-          {/* Form */}
-          <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Field label="Full name">
-              <TextInput value={form.fullName} onChange={update("fullName")} />
-            </Field>
-            <Field label="Email">
-              <TextInput value={form.email} onChange={update("email")} type="email" />
-            </Field>
-            <Field label="Phone">
-              <TextInput value={form.phone} onChange={update("phone")} />
-            </Field>
-            <Field label="Role">
-              <TextInput value={form.role} readOnly />
-            </Field>
-            <Field label="Language preference">
-              <SelectInput value={form.language} onChange={update("language")}>
-                <option>English</option>
-                <option>हिंदी</option>
-                <option>ગુજરાતી</option>
-                <option>मराठी</option>
-              </SelectInput>
-            </Field>
-            <Field label="Timezone">
-              <SelectInput value={form.timezone} onChange={update("timezone")}>
-                <option>Asia/Kolkata (IST)</option>
-                <option>UTC</option>
-                <option>America/New_York (EST)</option>
-                <option>Europe/London (GMT)</option>
-              </SelectInput>
-            </Field>
-          </div>
-        </div>
-      </SectionCard>
-
-      <SectionCard title="Security" subtitle="Account and authentication">
-        <div className="flex items-center justify-between py-2">
-          <div className="flex items-center gap-3">
-            <span
-              className="flex items-center justify-center rounded-lg flex-shrink-0"
-              style={{
-                width: 32,
-                height: 32,
-                background: "var(--bg-hover)",
-                color: "var(--green)",
-              }}
-            >
-              <Shield size={16} />
-            </span>
-            <div>
-              <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
-                Two-factor authentication
-              </p>
-              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                SMS or authenticator app codes on sign-in
-              </p>
-            </div>
-          </div>
-          <Toggle checked={twoFA} onChange={setTwoFA} />
-        </div>
-
-        <div
-          className="flex items-center justify-between py-2 mt-2"
-          style={{ borderTop: "1px solid var(--border)" }}
-        >
-          <div className="flex items-center gap-3 pt-3">
-            <span
-              className="flex items-center justify-center rounded-lg flex-shrink-0"
-              style={{
-                width: 32,
-                height: 32,
-                background: "color-mix(in srgb, var(--blue) 15%, transparent)",
-                color: "var(--blue)",
-              }}
-            >
-              <Key size={16} />
-            </span>
-            <div>
-              <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
-                Password
-              </p>
-              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                Last updated 4 months ago
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="text-xs font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors mt-3"
-            style={{
-              background: "var(--bg-secondary)",
-              border: "1px solid var(--border)",
-              color: "var(--text-2)",
-            }}
-          >
-            Change password
-          </button>
-        </div>
-      </SectionCard>
-
-      {/* Save bar */}
-      <div className="flex items-center justify-end gap-2">
-        <AnimatePresence>
-          {saved && (
-            <motion.span
-              initial={{ opacity: 0, x: 6 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -6 }}
-              className="inline-flex items-center gap-1 text-xs font-semibold"
-              style={{ color: "var(--green)" }}
-            >
-              <Check size={13} /> Saved
-            </motion.span>
-          )}
-        </AnimatePresence>
-        <button
-          type="button"
-          onClick={handleSave}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
-          style={{
-            background: "var(--green)",
-            color: "#052E16",
-          }}
-        >
-          <Check size={13} />
-          Save changes
-        </button>
-      </div>
-    </div>
   );
 }
 

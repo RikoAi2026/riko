@@ -26,6 +26,7 @@
 import { checkLiveMode, getLiveCompany, setLiveCompany } from "./live-data";
 import { formatINR } from "./data";
 import { clientSafe } from "./feature-flags";
+import { getValidIdToken } from "./auth-context";
 
 /* ---------- row shapes (subset of rpc-catalog OUT columns we read) ---------- */
 
@@ -171,9 +172,10 @@ export async function rpc<T>(
   const ctrl = new AbortController();
   const t = window.setTimeout(() => ctrl.abort(), timeoutMs);
   try {
+    const token = await getValidIdToken().catch(() => null);
     const res = await fetch(`/api/riko/rpc/${fn}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(token ? { "x-riko-token": token } : {}) },
       body: JSON.stringify(args),
       signal: ctrl.signal,
     });

@@ -6,11 +6,12 @@
    Mirrors the runtime-job store pattern (use-chat-procedure-job.ts):
    a module-level array + a tiny pub/sub, so the chat survives a
    tab-switch (the module outlives the component) and a "history"
-   list can read the same source. It resets to the curated SEEDS on a
-   full page reload (in-memory only — same mock-state model as the rest
-   of the prototype; flip to localStorage if real persistence is wanted).
+   list can read the same source. It is ALSO persisted to localStorage,
+   so conversations + the active chat survive a full page reload /
+   navigation. The curated SEEDS are written once on first run, then
+   treated as real data (they age naturally and are never overwritten).
 
-   Honesty: this is simulated chat history on sample data.
+   Honesty: seeded with sample conversations on first run; real chats persist.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
@@ -90,6 +91,50 @@ function buildSeeds(now: number): Conversation[] {
   ];
 }
 
+/* ── Persistence (localStorage; degrades to in-memory) ──────────── */
+const STORAGE_KEY = "riko_chat_history_v1";
+const ACTIVE_KEY = "riko_chat_active_v1";
+
+/** Read + shape-guard the stored conversations. null = nothing valid stored. */
+function loadConversationsFromStorage(): Conversation[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter(
+      (c): c is Conversation =>
+        !!c &&
+        typeof c.id === "string" &&
+        Array.isArray(c.messages) &&
+        typeof c.createdAt === "number" &&
+        typeof c.lastActive === "number",
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Write the current store to localStorage (best-effort). */
+function persist(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(_conversations));
+  } catch {
+    /* quota exceeded / private mode → keep working in-memory only */
+  }
+}
+
+function loadActiveIdFromStorage(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(ACTIVE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /* ── The store ────────────────────────────────────────────────── */
 let _now = 0;
 try {
@@ -97,8 +142,10 @@ try {
 } catch {
   _now = 1_749_400_000_000; // stable fallback (~Jun 2026) if Date.now is unavailable
 }
-let _conversations: Conversation[] = buildSeeds(_now);
-let _activeId: string | null = null; // survives tab-switch, null on fresh load
+const _loaded = loadConversationsFromStorage();
+let _conversations: Conversation[] = _loaded ?? buildSeeds(_now);
+if (!_loaded) persist(); // first run → write the seeds once, then they're real data
+let _activeId: string | null = loadActiveIdFromStorage(); // survives reload now
 let _seq = 0;
 
 const _subs = new Set<() => void>();
@@ -147,6 +194,13 @@ export function getActiveId(): string | null {
 }
 export function setActiveId(id: string | null): void {
   _activeId = id;
+  if (typeof window === "undefined") return;
+  try {
+    if (id) window.localStorage.setItem(ACTIVE_KEY, id);
+    else window.localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 /** Derive a title from the first user message (truncated). */
@@ -191,11 +245,13 @@ export function saveConversation(
       lastActive: stamp,
     });
   }
+  persist();
   notify();
 }
 
 export function deleteConversation(id: string): void {
   _conversations = _conversations.filter((c) => c.id !== id);
+  persist();
   notify();
 }
 
@@ -204,6 +260,7 @@ export function renameConversation(id: string, title: string): void {
   if (c) {
     c.title = title.trim() || c.title;
     c.pinnedTitle = c.title; // manual title — auto-derive won't overwrite
+    persist();
     notify();
   }
 }
@@ -212,6 +269,7 @@ export function togglePin(id: string): void {
   const c = _conversations.find((x) => x.id === id);
   if (c) {
     c.pinned = !c.pinned;
+    persist();
     notify();
   }
 }
@@ -225,14 +283,15 @@ export function clearChatHistory(): void {
     /* keep _now */
   }
   _conversations = buildSeeds(stamp);
-  _activeId = null;
+  setActiveId(null);
+  persist();
   resetBrainConversation(); // clear the brain's multi-turn memory too
   notify();
 }
 
 /* ── Display helpers (shared with the history panel) ──────────── */
 export function relativeTime(ts: number): string {
-  let now = ts;
+  let now: number;
   try {
     now = Date.now();
   } catch {
