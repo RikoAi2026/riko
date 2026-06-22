@@ -23,7 +23,6 @@ import {
   RefreshCw,
   ArrowRight,
   ArrowUpRight,
-  CalendarClock,
 } from "lucide-react";
 import { fL } from "@/lib/data";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
@@ -35,13 +34,13 @@ import { InsightStrip } from "@/components/dashboard/insight-strip";
 import { FirstRunReveal } from "@/components/dashboard/first-run-reveal";
 import { OnboardingWelcome } from "@/components/dashboard/onboarding-welcome";
 import { MetricDrillSheet } from "@/components/dashboard/metric-drill-sheet";
+import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { useCompany } from "@/lib/company-context";
 import {
   useDashboardData,
   retryLiveDashboard,
   fetchDashboardPeriods,
   setDashboardPeriod,
-  getDashboardPeriod,
   type DashboardPeriod,
   type LiveDashboard,
   type ExpenseLedger,
@@ -63,15 +62,11 @@ const inrSigned = (v: number) => (v < 0 ? `−${inr(Math.abs(v))}` : inr(v));
 function DashboardPeriodPicker() {
   const { current } = useCompany();
   const [periods, setPeriods] = useState<DashboardPeriod[] | null>(null);
-  const [selected, setSelected] = useState<string>(getDashboardPeriod()?.label ?? "Latest 12 months");
-  // Re-resolve the available financial years whenever the company changes —
-  // each company's books span different years, so the window options (and the
-  // active window) must follow the selection. A prior company's FY choice
-  // wouldn't apply to the new books, so reset to the default trailing-12
-  // window to keep the picker and the data coherent.
+  // Re-resolve the FY options whenever the company changes. While they reload,
+  // reset to the default window; once loaded, DashboardDateRange (keyed by
+  // company so it remounts) defaults to that company's CURRENT financial year.
   useEffect(() => {
     let alive = true;
-    setSelected("Latest 12 months");
     setDashboardPeriod(null);
     setPeriods(null);
     fetchDashboardPeriods()
@@ -86,31 +81,7 @@ function DashboardPeriodPicker() {
     };
   }, [current.id]);
   if (!periods || periods.length === 0) return null;
-  return (
-    <div className="flex items-center gap-1.5 flex-shrink-0">
-      <CalendarClock size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
-      <select
-        value={selected}
-        onChange={(e) => {
-          const label = e.target.value;
-          setSelected(label);
-          const p = periods.find((x) => x.label === label);
-          // "Latest 12 months" is the default window → clear the override.
-          setDashboardPeriod(p && p.label !== "Latest 12 months" ? p : null);
-        }}
-        className="text-[12px] px-2 py-1 rounded-md cursor-pointer outline-none"
-        style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
-        aria-label="Dashboard reporting window"
-        title="Re-scope revenue, P&L and the charts to this window"
-      >
-        {periods.map((p) => (
-          <option key={p.label} value={p.label}>
-            {p.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
+  return <DashboardDateRange key={current.id} periods={periods} onPick={setDashboardPeriod} />;
 }
 
 export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}) {
@@ -226,7 +197,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               voucher (BizAnalyst-style). Receivables/Payables keep their deep
               Outstanding screen. */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Revenue (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} onClick={() => drill("revenue", "Revenue")} drillLabel="Drill: months · customers · invoices" />
+            <Kpi label="Sale (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub={fnCite("get_sales_total")} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
             <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fL(data.purchasesTotal)}L` : "NA"} color="var(--orange)" sub="Purchase − Debit Note" onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
             <Kpi
               label="Gross margin"

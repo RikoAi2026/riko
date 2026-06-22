@@ -106,7 +106,7 @@ export function MetricDrillSheet() {
           <motion.aside
             initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }}
             transition={{ type: "spring", stiffness: 320, damping: 32 }}
-            className="fixed right-0 top-0 bottom-0 z-[89] w-full sm:max-w-md flex flex-col"
+            className="fixed right-0 top-0 bottom-0 z-[89] w-full sm:max-w-lg lg:max-w-2xl xl:max-w-3xl flex flex-col"
             style={{ background: "var(--bg-surface)", borderLeft: "1px solid var(--border)", boxShadow: "-12px 0 40px rgba(0,0,0,0.4)" }}
           >
             {/* Header + breadcrumb */}
@@ -273,7 +273,7 @@ async function buildOverview(
       title: "Top customers", rows: parties.map((p) => ({ label: p.party_name, value: p.amount, onTap: txns(p.party_name, { k: "sales", search: p.party_name, from, to }) })),
       footer: { label: "All sales vouchers", onTap: () => onPush({ kind: "txns", title: "All sales vouchers", source: { k: "sales", from, to } }) },
     });
-    return { headline: { label: metric === "gross_margin" ? "Gross margin" : "Revenue (window)", value: revenue, sub: metric === "gross_margin" && pnl ? `${num(pnl.gross_margin_percent).toFixed(1)}% of revenue` : undefined }, sections };
+    return { headline: { label: metric === "gross_margin" ? "Gross margin" : "Sales (window)", value: revenue, sub: metric === "gross_margin" && pnl ? `${num(pnl.gross_margin_percent).toFixed(1)}% of revenue` : undefined }, sections };
   }
 
   if (metric === "purchases") {
