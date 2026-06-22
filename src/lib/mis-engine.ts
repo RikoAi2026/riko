@@ -100,18 +100,42 @@ async function buildSection(cid: number, section: Section, reportPeriod: ReportP
       const by = section.dimension === "by_quarter" ? "quarter" : "month";
       if (h.rank) return { result: await rankingByTime(h, section, cid, win, by) };
       const windows = slicePeriod(win, by);
-      const cells = await Promise.all(
-        windows.map(async (w) => ({ w, v: h.scalar(await h.fetchWindow(cid, w, section.filter).catch(() => [])) })),
-      );
+
+      // Prefer a dedicated one-call monthly RPC when the handler has one (known-good,
+      // and it sidesteps per-window failures); else fan out fetchWindow per window.
+      // A FAILED window renders as "—", never a fabricated ₹0 (which a swallowed
+      // error used to produce, then the commentary cried "zero revenue!").
+      let cells: { w: ReportPeriodRange; v: number | null; failed: boolean }[];
+      const series =
+        by === "month" && h.monthlyRpc && !section.filter
+          ? await h.monthlyRpc(cid, win, section.filter).catch(() => null)
+          : undefined;
+      if (series !== undefined) {
+        cells = series
+          ? windows.map((w) => ({ w, v: series.get(iso(w.start).slice(0, 7)) ?? 0, failed: false }))
+          : windows.map((w) => ({ w, v: null, failed: true }));
+      } else {
+        cells = await Promise.all(
+          windows.map(async (w) => {
+            try {
+              return { w, v: h.scalar(await h.fetchWindow(cid, w, section.filter)), failed: false };
+            } catch {
+              return { w, v: null as number | null, failed: true };
+            }
+          }),
+        );
+      }
+      const okPts = cells.filter((c) => !c.failed).map((c) => ({ label: c.w.label, value: c.v ?? 0 }));
       return {
         result: {
           id: section.id, title: section.title, metric: section.metric, dimension: section.dimension,
           viz: viz === "kpi" ? "line" : viz,
           columns: [section.title, ...cells.map((c) => c.w.label)],
-          rows: [[section.title, ...cells.map((c) => F(c.v))]],
+          rows: [[section.title, ...cells.map((c) => (c.failed ? "—" : F(c.v ?? 0)))]],
           pivot: true,
-          flags: trendFlag(cells.map((c) => ({ label: c.w.label, value: c.v }))),
+          flags: trendFlag(okPts),
           asOfLabel: h.kind === "snapshot" ? `month-end balances` : undefined,
+          note: cells.some((c) => c.failed) ? `Some ${by === "quarter" ? "quarters" : "months"} couldn't be fetched (shown as —).` : undefined,
         },
       };
     }

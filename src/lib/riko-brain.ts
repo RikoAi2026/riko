@@ -199,10 +199,11 @@ export function extractBrainPeriod(q: string, now = new Date()): Period {
     return span(fyStart, new Date(fyStart.getFullYear() + 1, 2, 31),
       `FY ${fyStart.getFullYear()}-${String((fyStart.getFullYear() + 1) % 100).padStart(2, "0")}`);
   }
-  const named = lc.match(new RegExp(`\\b(${MONTHS.join("|")})\\b(?:\\s+(\\d{4}))?`));
+  const named = lc.match(new RegExp(`\\b(${MONTHS.join("|")})\\b(?:\\s+'?(\\d{4}|\\d{2}))?`));
   if (named) {
     const mm = MONTHS.indexOf(named[1]);
-    const yy = named[2] ? Number(named[2]) : (mm > m ? y - 1 : y);
+    // accept a 2- OR 4-digit year ("march 23" / "march 2023"); 2-digit → 20xx.
+    const yy = named[2] ? (Number(named[2]) < 100 ? 2000 + Number(named[2]) : Number(named[2])) : (mm > m ? y - 1 : y);
     return monthSpan(yy, mm);
   }
   const q4 = lc.match(/\bq([1-4])\b(?:\s*(?:fy)?\s*(\d{4}))?/);
@@ -1233,10 +1234,14 @@ function genericArgsFor(fn: string, cid: number, a: PlanArgs): Record<string, un
 
 type GenericNumberKind = CanonicalValue["kind"];
 
-const GENERIC_CURRENCY_COL = /(total_(?:amount|value)|sales_value|revenue|amount|balance|outstanding|profit|gross_margin|cogs|value|sales|payable|receivable)/i;
+const GENERIC_CURRENCY_COL = /(total_(?:amount|value)|sales_value|revenue|amount|balance|outstanding|profit|gross_margin|cogs|value|sales|payable|receivable|income|turnover|inflow|outflow|spend)/i;
 const GENERIC_PERCENT_COL = /(margin_percent|percent|pct|rate)/i;
 const GENERIC_COUNT_COL = /(count|quantity|qty|units|invoices?|txns?|transactions?|vouchers?)/i;
 const GENERIC_NAME_COL = /(party|customer|client|vendor|supplier|ledger|item|product|stock.*name|name|account)/i;
+// A time/period dimension. When such a column VARIES across rows the table is a
+// series — summing across it (esp. a percent) is meaningless, so the digest
+// surfaces the latest period's row instead of a fabricated total.
+const GENERIC_PERIOD_COL = /^(year|month|quarter|period|fy|week|month_year|year_month)$/i;
 
 function labelizeColumn(key: string): string {
   return key
@@ -1306,36 +1311,51 @@ function genericDigest(fn: string): ToolDef["digest"] {
       return { canonicals, rows: rs };
     }
 
-    const primary = numeric.find((c) => c.kind === "currency") ?? numeric[0];
-    const total = rs.reduce((s, r) => s + (numericCell(r[primary.key]) ?? 0), 0);
-    const role = primary.kind === "currency" ? { role: "total" as const } : undefined;
-    canonicals.push(genericCanonical(`Total ${labelizeColumn(primary.key)}`, `${fn}.${primary.key}.sum`, total, primary.kind, role));
+    // A varying period column ⇒ a time series. Summing across periods (a percent
+    // especially) is meaningless — surface the LATEST period's row as the KPIs.
+    const periodKey = keys.find((k) => GENERIC_PERIOD_COL.test(k));
+    if (periodKey && new Set(rs.map((r) => String(r[periodKey] ?? ""))).size > 1) {
+      const latest = [...rs].sort((a, b) => monthKey(b[periodKey]) - monthKey(a[periodKey]))[0];
+      for (const col of numeric.filter((c) => c.headline && c.key !== periodKey)) {
+        canonicals.push(genericCanonical(labelizeColumn(col.key), `${fn}.${col.key}.latest`, numericCell(latest[col.key]) ?? 0, col.kind));
+      }
+      return { canonicals, rows: rs };
+    }
 
-    if (primary.kind === "currency") {
-      const nameKey = keys.find((k) => GENERIC_NAME_COL.test(k) && rs.some((r) => typeof r[k] === "string" && String(r[k]).trim()));
-      if (nameKey) {
-        // Sort by the primary value before taking the leader / top-5 — a generic
-        // tool may return rows in ledger/date order, not ranked, so rs[0] is not
-        // necessarily the largest.
-        const ranked = [...rs].sort((a, b) => (numericCell(b[primary.key]) ?? 0) - (numericCell(a[primary.key]) ?? 0));
-        const leader = ranked[0];
-        const top1 = numericCell(leader[primary.key]) ?? 0;
-        if (top1 !== 0) {
-          canonicals.push(
-            genericCanonical(labelizeColumn(primary.key), `${fn}.${primary.key}.top1`, top1, primary.kind, {
-              role: "top1",
-              entity: String(leader[nameKey] ?? ""),
-              hidden: true,
-            }),
-          );
-          const top5 = ranked.slice(0, 5).reduce((s, r) => s + (numericCell(r[primary.key]) ?? 0), 0);
-          canonicals.push(genericCanonical(`Top 5 ${labelizeColumn(primary.key)}`, `${fn}.${primary.key}.top5`, top5, primary.kind, { role: "top5", hidden: true }));
+    // Otherwise a summable headline becomes the Total — currency preferred, then a
+    // named count. NEVER a percent (summing/averaging percentages is meaningless).
+    const primary = numeric.find((c) => c.kind === "currency") ?? numeric.find((c) => c.kind === "count" && c.headline) ?? null;
+    if (primary) {
+      const total = rs.reduce((s, r) => s + (numericCell(r[primary.key]) ?? 0), 0);
+      const role = primary.kind === "currency" ? { role: "total" as const } : undefined;
+      canonicals.push(genericCanonical(`Total ${labelizeColumn(primary.key)}`, `${fn}.${primary.key}.sum`, total, primary.kind, role));
+
+      if (primary.kind === "currency") {
+        const nameKey = keys.find((k) => GENERIC_NAME_COL.test(k) && rs.some((r) => typeof r[k] === "string" && String(r[k]).trim()));
+        if (nameKey) {
+          // Sort by the primary value before taking the leader / top-5 — a generic
+          // tool may return rows in ledger/date order, not ranked.
+          const ranked = [...rs].sort((a, b) => (numericCell(b[primary.key]) ?? 0) - (numericCell(a[primary.key]) ?? 0));
+          const leader = ranked[0];
+          const top1 = numericCell(leader[primary.key]) ?? 0;
+          if (top1 !== 0) {
+            canonicals.push(
+              genericCanonical(labelizeColumn(primary.key), `${fn}.${primary.key}.top1`, top1, primary.kind, {
+                role: "top1",
+                entity: String(leader[nameKey] ?? ""),
+                hidden: true,
+              }),
+            );
+            const top5 = ranked.slice(0, 5).reduce((s, r) => s + (numericCell(r[primary.key]) ?? 0), 0);
+            canonicals.push(genericCanonical(`Top 5 ${labelizeColumn(primary.key)}`, `${fn}.${primary.key}.top5`, top5, primary.kind, { role: "top5", hidden: true }));
+          }
         }
       }
     }
     return { canonicals, rows: rs };
   };
 }
+
 
 for (const t of MANUAL_CHAT_TOOLS) {
   if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
@@ -1440,7 +1460,7 @@ async function bedrockChat(
  *  the user actually NAMED a period; if not (and the model gave no dates), we
  *  default to ALL-TIME rather than the current month, so a no-period ask still
  *  returns real data on historical books. */
-const EXPLICIT_PERIOD_RE = /\b(today|aaj|yesterday|last\s+month|pichh?la\s+mah?ina|this\s+month|current\s+month|is\s+mah?ine|last\s+\d{1,3}\s+days?|this\s+(?:fy|financial\s+year|year)|current\s+fy|last\s+(?:fy|financial\s+year|year)|q[1-4]\b|(?:fy|f\.?y\.?|financial\s+year)\s*'?\d|\b\d{4}\s*[-/]\s*(?:\d{4}|\d{2})\b|\b\d{2}\s*-\s*\d{2}\b|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+const EXPLICIT_PERIOD_RE = /\b(today|aaj|yesterday|last\s+month|pichh?la\s+mah?ina|this\s+month|current\s+month|is\s+mah?ine|last\s+\d{1,3}\s+days?|this\s+(?:fy|financial\s+year|year)|current\s+fy|last\s+(?:fy|financial\s+year|year)|q[1-4]\b|(?:fy|f\.?y\.?|financial\s+year)\s*'?\d{2,4}(?:\s*[-/]\s*'?\d{2,4})?|\b\d{4}\s*[-/]\s*(?:\d{4}|\d{2})\b|\b\d{2}\s*-\s*\d{2}\b|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
 
 interface PlanToolSpec {
   name?: string;
@@ -1641,7 +1661,7 @@ RULES:
 - TDS paid / payable / deduction / ledger / challan / MIS questions must use tds_summary, never a sales or revenue tool.
 - A question about ONE named customer/party: set party_name and conceptual=true.
 - Pick ONLY the tool(s) the user explicitly asked about, up to 3. Do NOT add breakdown/trend/support companions just to be helpful; the system attaches those after planning.
-${convo ? `\nCONVERSATION SO FAR (resolve "that / them / the same customer / what about last month" against this; carry the SAME tool/action + party as the previous turn unless the subject clearly changed; apply only the new period/party):\n${convo}\n` : ""}
+${convo ? `\nCONVERSATION SO FAR (context):\n${convo}\nUse it ONLY to resolve an ELLIPTICAL follow-up — a message that refers back with "that / them / the same / what about … / and … / now by month". For such a follow-up, carry the previous turn's tool/action + party and apply only the new period/party. If THIS message is a COMPLETE question that names its own subject (e.g. "revenue in fy23-24", "break down revenue", "top customers"), plan it FRESH from the tool list — do NOT inherit the previous turn's tool.\n` : ""}
 Question: ${JSON.stringify(question)}`;
   try {
     const { text: raw } = await bedrockChat(prompt, 700);
