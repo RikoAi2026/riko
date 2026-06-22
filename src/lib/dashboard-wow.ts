@@ -511,7 +511,12 @@ export function useDashboardWow(): DashboardWow {
   const d = dash.data;
   const s = sales.data;
   const skus = inv.data?.totalSkus ?? null;
-  const companyName = liveCompanyName ?? current.shortName;
+  // In live mode the company name MUST come from the live books — never the mock
+  // context default ("Bandra Soap"). If the live name hasn't resolved yet (or
+  // resolves empty), show a neutral label, not a hardcoded third-party company.
+  // The mock fallback (current.shortName) is correct ONLY for the offline demo
+  // build (Vercel, live off), where that context IS the company being shown.
+  const companyName = liveCompanyName ?? (dash.isLive ? "your company" : current.shortName);
   const loading = dash.loading || sales.loading || inv.loading;
   const isLive = dash.isLive;
   const anchorLabel = d ? fmtMonth(d.windowTo) : null;
