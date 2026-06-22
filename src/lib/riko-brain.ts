@@ -11,7 +11,7 @@
    byte-for-byte from a tool result (or from deterministic code in this
    file — sums and tables are computed HERE, never by the model). The
    model only formats. A provenance validator scans the final text and
-   repairs or replaces anything it cannot trace to a tool value.
+   flags or replaces anything it cannot trace to a tool value.
 
    Knowledge is two SEPARATE layers, combined only at answer time:
    - static KB  (Indian accounting / GST / TDS / Tally canon, Bedrock
@@ -81,6 +81,10 @@ export interface BrainTrace {
   companyName: string;
   planner: "pattern" | "llm" | "none";
   plannedTools: string[];
+  /** True when the LLM tool selection came from the in-memory plan cache. */
+  planCacheHit?: boolean;
+  /** Deterministic post-plan corrections applied by repairPlan (e.g. churn→customer_ltv). */
+  repairs?: string[];
   conceptual: boolean;
   toolRuns: ToolRun[];
   kbStatic: KbHit[];
@@ -1159,9 +1163,9 @@ export const BRAIN_TOOLS: ToolDef[] = [
    The generic arg builder only emits arg names that exist in the function's
    richest overload (matching the gateway's resolveOverload), mapping the
    planner's period/party onto whatever spelling that function uses. Unmapped
-   args fall to the SQL function's own defaults. Generic digest just renders
-   the rows as a table (renderRows), which is enough to answer; provenance is
-   harvested from the table the same way as curated tools. */
+   args fall to the SQL function's own defaults. Generic digest renders rows
+   and extracts obvious numeric totals/top values so synthesis and the guard
+   have provenance even for newly imported RPCs. */
 
 const CURATED_FNS = new Set(BRAIN_TOOLS.map((t) => t.fn));
 
@@ -1183,9 +1187,6 @@ const END_ARGS = ["p_end_date", "end_date", "p_to_date", "p_current_end"];
  *  the pattern fast-path and companions) fill any gaps. */
 function planArgsToInput(a: PlanArgs): Record<string, unknown> {
   const inp: Record<string, unknown> = { ...(a.input ?? {}) };
-  // The resolved period (deterministic — see llmPlan) WINS over any dates the
-  // model put in input; the LLM mis-parses things like "fy 22-23" into an empty
-  // year, which silently returns zero rows.
   if (a.period?.from != null) inp.start_date = a.period.from;
   if (a.period?.to != null) inp.end_date = a.period.to;
   if (a.party != null && inp.party_name == null) inp.party_name = a.party;
@@ -1230,6 +1231,112 @@ function genericArgsFor(fn: string, cid: number, a: PlanArgs): Record<string, un
   return buildRpcArgs(inArgs, cid, planArgsToInput(a));
 }
 
+type GenericNumberKind = CanonicalValue["kind"];
+
+const GENERIC_CURRENCY_COL = /(total_(?:amount|value)|sales_value|revenue|amount|balance|outstanding|profit|gross_margin|cogs|value|sales|payable|receivable)/i;
+const GENERIC_PERCENT_COL = /(margin_percent|percent|pct|rate)/i;
+const GENERIC_COUNT_COL = /(count|quantity|qty|units|invoices?|txns?|transactions?|vouchers?)/i;
+const GENERIC_NAME_COL = /(party|customer|client|vendor|supplier|ledger|item|product|stock.*name|name|account)/i;
+
+function labelizeColumn(key: string): string {
+  return key
+    .replace(/^p_/, "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
+function numericCell(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v !== "string") return null;
+  const s = v.trim().replace(/,/g, "");
+  if (!s || /^\d{4}-\d{1,2}(-\d{1,2})?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function genericKind(key: string): { kind: GenericNumberKind; priority: number; headline: boolean } {
+  // Percent is tested BEFORE currency: "gross_margin_percentage" contains the
+  // currency token "gross_margin" but is a ratio — classifying it as currency
+  // would sum 91 per-row percentages into a nonsensical "₹6,470" total. Currency
+  // still keeps priority 0 so a real money column is the headline / summed total.
+  if (GENERIC_PERCENT_COL.test(key)) return { kind: "percent", priority: 1, headline: true };
+  if (GENERIC_CURRENCY_COL.test(key)) return { kind: "currency", priority: 0, headline: true };
+  if (GENERIC_COUNT_COL.test(key)) return { kind: "count", priority: 2, headline: true };
+  return { kind: "count", priority: 3, headline: false };
+}
+
+function genericCanonical(
+  label: string,
+  source: string,
+  value: number,
+  kind: GenericNumberKind,
+  extra?: { role?: CanonicalValue["role"]; entity?: string; hidden?: boolean },
+): CanonicalValue {
+  if (kind === "currency") return cur(label, source, value, extra);
+  if (kind === "percent") return { ...pct(label, source, value), ...extra };
+  return { ...cnt(label, source, value), ...extra };
+}
+
+function genericDigest(fn: string): ToolDef["digest"] {
+  return (rows) => {
+    const rs = asRows(rows);
+    if (!rs.length) return { canonicals: [], rows: rs };
+    const keys = [...new Set(rs.flatMap((r) => Object.keys(r)))];
+    const numeric = keys
+      .map((key) => {
+        const values = rs.map((r) => numericCell(r[key])).filter((v): v is number => v !== null);
+        if (!values.length) return null;
+        const meta = genericKind(key);
+        return { key, values, ...meta };
+      })
+      .filter((x): x is { key: string; values: number[]; kind: GenericNumberKind; priority: number; headline: boolean } => x !== null)
+      .sort((a, b) => a.priority - b.priority || a.key.localeCompare(b.key));
+    if (!numeric.length) return { canonicals: [], rows: rs };
+
+    const canonicals: CanonicalValue[] = [];
+    if (rs.length === 1) {
+      // Only surface columns that classified as a real metric (currency/percent/
+      // count by name). Unclassified numerics (year, *_id, serials) are noise, not
+      // KPIs — fall back to the first numeric only if nothing classified at all.
+      const headlineCols = numeric.filter((c) => c.headline);
+      for (const col of headlineCols.length ? headlineCols : [numeric[0]]) {
+        const value = numericCell(rs[0][col.key]) ?? 0;
+        canonicals.push(genericCanonical(labelizeColumn(col.key), `${fn}.${col.key}`, value, col.kind));
+      }
+      return { canonicals, rows: rs };
+    }
+
+    const primary = numeric.find((c) => c.kind === "currency") ?? numeric[0];
+    const total = rs.reduce((s, r) => s + (numericCell(r[primary.key]) ?? 0), 0);
+    const role = primary.kind === "currency" ? { role: "total" as const } : undefined;
+    canonicals.push(genericCanonical(`Total ${labelizeColumn(primary.key)}`, `${fn}.${primary.key}.sum`, total, primary.kind, role));
+
+    if (primary.kind === "currency") {
+      const nameKey = keys.find((k) => GENERIC_NAME_COL.test(k) && rs.some((r) => typeof r[k] === "string" && String(r[k]).trim()));
+      if (nameKey) {
+        // Sort by the primary value before taking the leader / top-5 — a generic
+        // tool may return rows in ledger/date order, not ranked, so rs[0] is not
+        // necessarily the largest.
+        const ranked = [...rs].sort((a, b) => (numericCell(b[primary.key]) ?? 0) - (numericCell(a[primary.key]) ?? 0));
+        const leader = ranked[0];
+        const top1 = numericCell(leader[primary.key]) ?? 0;
+        if (top1 !== 0) {
+          canonicals.push(
+            genericCanonical(labelizeColumn(primary.key), `${fn}.${primary.key}.top1`, top1, primary.kind, {
+              role: "top1",
+              entity: String(leader[nameKey] ?? ""),
+              hidden: true,
+            }),
+          );
+          const top5 = ranked.slice(0, 5).reduce((s, r) => s + (numericCell(r[primary.key]) ?? 0), 0);
+          canonicals.push(genericCanonical(`Top 5 ${labelizeColumn(primary.key)}`, `${fn}.${primary.key}.top5`, top5, primary.kind, { role: "top5", hidden: true }));
+        }
+      }
+    }
+    return { canonicals, rows: rs };
+  };
+}
+
 for (const t of MANUAL_CHAT_TOOLS) {
   if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
   BRAIN_TOOLS.push({
@@ -1239,7 +1346,7 @@ for (const t of MANUAL_CHAT_TOOLS) {
     description: t.description,
     inputSchema: t.inputSchema,
     args: (cid, a) => buildRpcArgs(t.inArgs, cid, planArgsToInput(a)),
-    digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+    digest: genericDigest(t.fn),
   });
   CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
 }
@@ -1256,16 +1363,13 @@ for (const def of BRAIN_TOOLS) {
 const CONCEPT_RE = /\b(what is|what's the rule|how (do|does|should|to)|why|explain|rule|deadline|due date|last date|section \d|act\b|gst rate|itc|input credit|tds rate|msme|45 ?day|playbook|process for|when (is|are|should|do)|penalt|interest rate|compliance|eligib)\b/i;
 const BUSINESS_DATA_RE = /\b(show|list|give|get|what('s| is| are)|how (much|many)|total|compare|top|summar|kitn[ae])\b.*\b(sales|revenue|profit|loss|margin|expense|cash|bank|receivab|payab|outstanding|due|overdue|invoice|bill|voucher|stock|inventory|customer|party|vendor|credit note|payment|receipt)\b/i;
 
-/** Churn / at-risk / who-might-leave intent. Routes to last-order recency
- *  (customer_ltv) and drops the revenue ranking, so we answer "who's slipping
- *  away" rather than "who's biggest — double down on them". */
-const CHURN_RE = /\b(churn\w*|retention|dormant|inactive|reactivat\w*|laps(?:e|ed|ing)|slipping|at[\s-]?risk|going (?:to leave|cold|quiet)|about to (?:leave|churn)|might (?:leave|churn|go|drop)|stopped (?:buying|ordering)|haven'?t ordered|gone (?:quiet|cold)|los(?:e|ing)|leaving)\b/i;
-const TDS_RE = /\btds\b/i;
-
 interface Plan {
   tools: { def: ToolDef; args: PlanArgs }[];
   conceptual: boolean;
   planner: "pattern" | "llm" | "none";
+  planCacheHit?: boolean;
+  /** deterministic post-plan corrections applied by repairPlan */
+  repairs?: string[];
   /** set when the LLM router recognised a procedure/report request */
   action?: BrainAction;
 }
@@ -1280,46 +1384,24 @@ const ACTION_CATALOG = PROCEDURES.map(
   (p) => `- ${p.slug}: ${p.description.replace(/\s+/g, " ").trim().slice(0, 110)}`,
 ).join("\n");
 
-/** An item/product question scoped to a NAMED party ("items sold to X",
- *  "what did X buy"). The pattern planner can't extract the party, so these
- *  must fall through to the LLM planner (which fills party → party_items). */
+const FAST_PATH_TOOLS = new Set(["cash_position", "receivables", "payables", "tds_summary", "credit_notes"]);
+const FAST_PATH_COMPLEXITY_RE = /\b(by|per|which|who|drove|vs|versus|compare|trend|month(?:ly)?|product|items?|top|best|worst|bottom|breakdown|why|growth|each|and)\b/i;
+
+/* Intent regexes for the post-plan deterministic validator (repairPlan). These are
+ * the SAME signals the old patternPlan band-aids used — relocated from ROUTING to
+ * VALIDATION: the LLM proposes the tools, these correct known-dangerous mismatches. */
+const CHURN_RE = /\b(churn\w*|retention|dormant|inactive|reactivat\w*|laps(?:e|ed|ing)|slipping|at[\s-]?risk|going (?:to leave|cold|quiet)|about to (?:leave|churn)|might (?:leave|churn|go|drop)|stopped (?:buying|ordering)|haven'?t ordered|gone (?:quiet|cold)|los(?:e|ing)|leaving)\b/i;
+const TDS_RE = /\btds\b/i;
 const PARTY_SCOPED_ITEM_RE = /\b(sold|supplied|delivered|invoiced)\s+to\b|\bbought\s+by\b|\bwhat\s+did\s+.+\bbuy\b|\bwhich\s+(?:items?|products?|skus?)\s+did\b/i;
 
 function patternPlan(question: string): Plan | null {
+  if (FAST_PATH_COMPLEXITY_RE.test(question)) return null;
   const period = extractBrainPeriod(question);
-  const churn = CHURN_RE.test(question);
-  let hits = BRAIN_TOOLS.filter((t) => t.match && t.match.test(question));
-  // Party-scoped item asks: drop the party-less product ranking so the LLM
-  // planner can route to party_items with the named party filled in.
-  if (PARTY_SCOPED_ITEM_RE.test(question)) {
-    hits = hits.filter((t) => t.tool !== "stock_ranking" && t.tool !== "party_sold_stock");
-  }
-  // "monthly" alone is too broad: "TDS tax paid monthly" used to hit the
-  // monthly sales regex, then synthesis mislabeled sales as TDS. Once the
-  // subject is TDS, keep only TDS tools and let schema planning handle gaps.
-  if (TDS_RE.test(question)) {
-    hits = hits.filter((t) => t.tool === "tds_summary");
-  }
-  // A churn / at-risk / who-might-leave question is answered by last-order
-  // recency (customer_ltv). Make sure that tool is in play even when only
-  // churn words were used (e.g. "who might churn" with no "customer" noun).
-  if (churn && !hits.some((t) => t.tool === "customer_ltv")) {
-    const ltv = BRAIN_TOOLS.find((t) => t.tool === "customer_ltv");
-    if (ltv) hits = [ltv, ...hits];
-  }
-  // A "top/biggest customers" or LTV question is a ranking, not period sales —
-  // drop the generic sales_total (+ its trend companion) so it doesn't lead
-  // with an empty current-month ₹0 on historical books.
-  if (hits.some((t) => t.tool === "top_customers" || t.tool === "customer_ltv")) {
-    hits = hits.filter((t) => t.tool !== "sales_total" && t.tool !== "monthly_sales");
-  }
-  // For churn, drop the revenue ranking entirely so the answer leads with who
-  // has gone quiet — not "who's biggest" with a "double down" recommendation.
-  if (churn) hits = hits.filter((t) => t.tool !== "top_customers");
+  const hits = BRAIN_TOOLS.filter((t) => FAST_PATH_TOOLS.has(t.tool) && t.match && t.match.test(question));
   if (!hits.length) return null;
-  // Pattern routing is deliberately narrow: take the 2 most specific hits.
-  // Specificity proxy: later regex hits (party/aging) before broad "sales".
-  const picked = hits.slice(0, 3).map((def) => ({ def, args: { period, churn } as PlanArgs }));
+  // Regex stays as a thin fast path for simple scalar asks; complex questions
+  // go through the LLM planner.
+  const picked = hits.slice(0, 1).map((def) => ({ def, args: { period } as PlanArgs }));
   return { tools: picked, conceptual: CONCEPT_RE.test(question), planner: "pattern" };
 }
 
@@ -1360,6 +1442,144 @@ async function bedrockChat(
  *  returns real data on historical books. */
 const EXPLICIT_PERIOD_RE = /\b(today|aaj|yesterday|last\s+month|pichh?la\s+mah?ina|this\s+month|current\s+month|is\s+mah?ine|last\s+\d{1,3}\s+days?|this\s+(?:fy|financial\s+year|year)|current\s+fy|last\s+(?:fy|financial\s+year|year)|q[1-4]\b|(?:fy|f\.?y\.?|financial\s+year)\s*'?\d|\b\d{4}\s*[-/]\s*(?:\d{4}|\d{2})\b|\b\d{2}\s*-\s*\d{2}\b|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
 
+interface PlanToolSpec {
+  name?: string;
+  input?: Record<string, unknown>;
+}
+
+interface CachedPlan {
+  tools: PlanToolSpec[];
+  conceptual: boolean;
+}
+
+const PLAN_CACHE = new Map<string, CachedPlan>();
+const VOLATILE_PLAN_INPUTS = new Set([
+  "start_date", "end_date", "p_start_date", "p_end_date",
+  "from_date", "to_date", "p_from_date", "p_to_date",
+  "party_name", "p_party_name", "party", "p_party", "search", "p_search",
+]);
+
+function planCacheKey(question: string): string {
+  const rank = question.toLowerCase().match(/\b(?:top|bottom|worst|best|highest|lowest)\s+(\d{1,3})\b/)?.[0] ?? "";
+  return `${normalizedIntent(question)}|${rank.replace(/\s+/g, "-")}`;
+}
+
+function hasPartyInput(specs: PlanToolSpec[]): boolean {
+  return specs.some((s) => Object.keys(s.input ?? {}).some((k) => /party|customer|client|vendor|supplier|search/i.test(k)));
+}
+
+function cacheableToolSpecs(specs: PlanToolSpec[]): PlanToolSpec[] {
+  return specs.map((s) => ({
+    name: s.name,
+    input: Object.fromEntries(Object.entries(s.input ?? {}).filter(([k]) => !VOLATILE_PLAN_INPUTS.has(k))),
+  }));
+}
+
+function buildPlanEntries(question: string, specs: PlanToolSpec[]): { def: ToolDef; args: PlanArgs }[] {
+  const named = EXPLICIT_PERIOD_RE.test(question);
+  return specs
+    .map((t): { def: ToolDef; args: PlanArgs } | null => {
+      const def = BRAIN_TOOLS.find((d) => d.tool === t.name);
+      if (!def) return null;
+      const input = (t.input && typeof t.input === "object") ? { ...t.input } : {};
+      const ds = typeof input.start_date === "string" ? input.start_date : null;
+      const de = typeof input.end_date === "string" ? input.end_date : null;
+      const period: Period = named
+        ? extractBrainPeriod(question)
+        : ds && de
+          ? { from: ds, to: de, label: rangeLabel(ds, de), explicit: true }
+          : wideWindow();
+      const party = typeof input.party_name === "string" ? input.party_name : undefined;
+      const voucherType = typeof input.voucher_type === "string" ? input.voucher_type : undefined;
+      return { def, args: { input, period, party, voucherType } };
+    })
+    .filter((x): x is { def: ToolDef; args: PlanArgs } => x !== null)
+    .slice(0, 3);
+}
+
+function extractPartyName(question: string): string | undefined {
+  const patterns = [
+    /\bwhat\s+did\s+(.+?)\s+buy\b/i,
+    /\b(?:sold|supplied|delivered|invoiced)\s+to\s+(.+?)(?:\s+(?:fy|f\.?y\.?|financial\s+year|in|for|during|last|this|by\s+month|monthly)\b|$)/i,
+    /\b(?:items?|products?|skus?)\s+(?:sold\s+)?to\s+(.+?)(?:\s+(?:fy|f\.?y\.?|financial\s+year|in|for|during|last|this)\b|$)/i,
+    /\bbought\s+by\s+(.+?)(?:\s+(?:fy|f\.?y\.?|financial\s+year|in|for|during|last|this)\b|$)/i,
+  ];
+  for (const re of patterns) {
+    const hit = question.match(re)?.[1]?.trim();
+    if (hit) return hit.replace(/[?.!,]+$/g, "").trim();
+  }
+  return undefined;
+}
+
+/** Merge extra params onto a plan entry's input (mirroring party_name → args.party). */
+function withInput(entry: { def: ToolDef; args: PlanArgs }, patch: Record<string, unknown>): { def: ToolDef; args: PlanArgs } {
+  const input = { ...(entry.args.input ?? {}), ...patch };
+  const party = typeof input.party_name === "string" ? input.party_name : entry.args.party;
+  return { def: entry.def, args: { ...entry.args, input, party } };
+}
+
+/** Build a single plan entry for a tool by name (period resolved deterministically). */
+function makeEntry(name: string, question: string, input: Record<string, unknown> = {}): { def: ToolDef; args: PlanArgs } | null {
+  return buildPlanEntries(question, [{ name, input }])[0] ?? null;
+}
+
+/* Post-plan deterministic validator — the safety net behind the llmPlan prompt
+ * rules. The LLM PROPOSES tools; this corrects known-dangerous mismatches using the
+ * same intent regexes the old patternPlan band-aids used (relocated routing→validation).
+ * Every correction is logged to plan.repairs so testing can SEE which rule fired.
+ * Runs after planning, before companion enrichment. */
+function repairPlan(plan: Plan, question: string): Plan {
+  if (plan.action) return plan;
+  const repairs = [...(plan.repairs ?? [])];
+  let tools = [...plan.tools];
+  const has = (name: string) => tools.some((t) => t.def.tool === name);
+
+  // Churn / "haven't ordered" → last-order recency (customer_ltv), never the
+  // revenue ranking ("who's biggest" is the opposite of "who's slipping away").
+  if (CHURN_RE.test(question) && has("top_customers") && !has("customer_ltv")) {
+    const replacement = makeEntry("customer_ltv", question);
+    if (replacement) {
+      tools = tools.map((t) => (t.def.tool === "top_customers"
+        ? { ...replacement, args: { ...replacement.args, churn: true } }
+        : t));
+      repairs.push("churn_intent: top_customers -> customer_ltv");
+    }
+  }
+
+  // A TDS question answers from tds_summary only — never a sales/revenue tool
+  // (prevents the "TDS → sales mislabel" failure).
+  if (TDS_RE.test(question)) {
+    const tds = tools.find((t) => t.def.tool === "tds_summary") ?? makeEntry("tds_summary", question);
+    if (tds && (tools.length !== 1 || !has("tds_summary"))) {
+      tools = [tds];
+      repairs.push("tds_subject: forced tds_summary only");
+    }
+  }
+
+  // Party-scoped item asks ("what did X buy" / "items sold to X") need the party set;
+  // an UNRANKED ask should use party_items, not the party-less product ranking.
+  if (PARTY_SCOPED_ITEM_RE.test(question)) {
+    const party = extractPartyName(question);
+    if (party) {
+      const ranked = /\b(top|best|worst|bottom|highest|lowest)\b/i.test(question);
+      tools = tools.map((t) => {
+        if (!ranked && (t.def.tool === "stock_ranking" || t.def.tool === "party_sold_stock")) {
+          const replacement = makeEntry("party_items", question, { party_name: party });
+          if (replacement) { repairs.push(`party_item_scope: ${t.def.tool} -> party_items`); return replacement; }
+        }
+        if ((t.def.needsParty || t.def.tool === "party_items" || t.def.tool === "stock_ranking")
+            && !t.args.party && t.args.input?.party_name == null) {
+          repairs.push(`party_item_scope: set party_name=${party} on ${t.def.tool}`);
+          return withInput(t, { party_name: party });
+        }
+        return t;
+      });
+    }
+  }
+
+  return { ...plan, tools: dedupePlanTools({ ...plan, tools }).tools, repairs };
+}
+
 /** Compact per-tool parameter hint for the planner: schema property names with
  *  their enum values or type, and a * for required ones. This is what lets the
  *  LLM fill direction / metric / limit / stock_group / … for ANY rpc. */
@@ -1383,6 +1603,17 @@ function rangeLabel(from: string, to: string): string {
 }
 
 async function llmPlan(question: string, convo = ""): Promise<Plan> {
+  const cacheKey = planCacheKey(question);
+  const cached = extractPartyName(question) ? undefined : PLAN_CACHE.get(cacheKey);
+  if (cached) {
+    return {
+      tools: buildPlanEntries(question, cached.tools),
+      conceptual: cached.conceptual || CONCEPT_RE.test(question),
+      planner: "llm",
+      planCacheHit: true,
+    };
+  }
+
   const catalog = BRAIN_TOOLS.map(
     (t) => `- ${t.tool}: ${t.description}${t.needsParty ? " (requires party_name)" : ""}${paramHint(t)}`,
   ).join("\n");
@@ -1406,8 +1637,10 @@ RULES:
 - Dates: YYYY-MM-DD. Indian financial year = 1 Apr → 31 Mar (FY 2024-25 = 2024-04-01 to 2025-03-31). If the user names NO period, OMIT start_date/end_date (the tool defaults to all-time) — do NOT invent a recent date.
 - Ranking: "worst/bottom/lowest" → direction=asc; "top/best/highest" → direction=desc. "by quantity/units" → metric=quantity_sold. Put the requested count in limit ("worst 5" → limit:5).
 - Directionality: receivables/overdue_bills = CUSTOMERS who owe US; payables = VENDORS that WE owe. Never swap.
+- Churn / dormant / inactive / at-risk / "hasn't ordered" questions must use customer_ltv (last-order recency), NOT top_customers.
+- TDS paid / payable / deduction / ledger / challan / MIS questions must use tds_summary, never a sales or revenue tool.
 - A question about ONE named customer/party: set party_name and conceptual=true.
-- When you pick a single total/scalar tool (e.g. sales total, cash position, P&L), also include up to two SAME-SUBJECT support tools so the answer can analyse, not just state: a breakdown/ranking (e.g. top customers), and for a multi-month period a monthly trend. Stay within 3 tools; do not add unrelated subjects.
+- Pick ONLY the tool(s) the user explicitly asked about, up to 3. Do NOT add breakdown/trend/support companions just to be helpful; the system attaches those after planning.
 ${convo ? `\nCONVERSATION SO FAR (resolve "that / them / the same customer / what about last month" against this; carry the SAME tool/action + party as the previous turn unless the subject clearly changed; apply only the new period/party):\n${convo}\n` : ""}
 Question: ${JSON.stringify(question)}`;
   try {
@@ -1427,29 +1660,11 @@ Question: ${JSON.stringify(question)}`;
         : undefined;
       return { tools: [], conceptual: false, planner: "llm", action: { type: "procedure", slug: parsed.action.slug, period } };
     }
-    const named = EXPLICIT_PERIOD_RE.test(question);
-    const tools = (parsed.tools ?? [])
-      .map((t): { def: ToolDef; args: PlanArgs } | null => {
-        const def = BRAIN_TOOLS.find((d) => d.tool === t.name);
-        if (!def) return null;
-        const input = (t.input && typeof t.input === "object") ? (t.input as Record<string, unknown>) : {};
-        const ds = typeof input.start_date === "string" ? input.start_date : null;
-        const de = typeof input.end_date === "string" ? input.end_date : null;
-        // Period parsing is DETERMINISTIC: if the user named a period, our parser
-        // owns it (the LLM mis-parses e.g. "fy 22-23" → an empty FY → zero rows /
-        // "no sales"). Fall back to the model's dates only for phrasings the parser
-        // doesn't recognise; otherwise all-time.
-        const period: Period = named
-          ? extractBrainPeriod(question)
-          : ds && de
-            ? { from: ds, to: de, label: rangeLabel(ds, de), explicit: true }
-            : wideWindow();
-        const party = typeof input.party_name === "string" ? input.party_name : undefined;
-        const voucherType = typeof input.voucher_type === "string" ? input.voucher_type : undefined;
-        return { def, args: { input, period, party, voucherType } };
-      })
-      .filter((x): x is { def: ToolDef; args: PlanArgs } => x !== null)
-      .slice(0, 3);
+    const specs = parsed.tools ?? [];
+    const tools = buildPlanEntries(question, specs);
+    if (tools.length && !hasPartyInput(specs)) {
+      PLAN_CACHE.set(cacheKey, { tools: cacheableToolSpecs(specs), conceptual: Boolean(parsed.conceptual) });
+    }
     return { tools, conceptual: Boolean(parsed.conceptual) || CONCEPT_RE.test(question), planner: "llm" };
   } catch {
     return { tools: [], conceptual: true, planner: "none" };
@@ -1742,7 +1957,7 @@ async function companionsFor(primary: string, question: string, candidates: stri
  *  plan.tools[0]; the LLM picks 0–2 companions from its tiny candidate list,
  *  appended, deduped, capped at 4. */
 async function enrichPlan(plan: Plan, question: string, _convo: string): Promise<Plan> {
-  if (plan.planner === "llm" || plan.tools.length === 0) return plan;
+  if (plan.tools.length === 0) return plan;
   const main = plan.tools[0];
   if (!isEnrichablePrimary(main.def.tool)) return plan;
 
@@ -1965,8 +2180,10 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     };
   }
 
-  /* 1. plan — pattern fast-path first, LLM planner as fallback. Then
-        attach companion tools that add trend/aging context + visuals. */
+  /* 1. plan: a narrow regex fast-path answers trivial scalar asks WITHOUT an LLM
+        call (patternPlan returns null on any complexity/multi-subject marker);
+        everything else goes to the LLM-central planner. Deterministic enrichment
+        then keeps companion tools out of the prompt. */
   let plan = patternPlan(question);
   if (!plan) plan = await llmPlan(question, convo);
 
@@ -1980,10 +2197,19 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
       insights: [],
       visuals: [],
       action: plan.action,
-      trace: { ...emptyTrace(question, company.id, company.name, t0), planner: plan.planner, totalMs: Date.now() - t0 },
+      trace: {
+        ...emptyTrace(question, company.id, company.name, t0),
+        planner: plan.planner,
+        planCacheHit: plan.planCacheHit,
+        repairs: plan.repairs,
+        totalMs: Date.now() - t0,
+      },
     };
   }
 
+  // Deterministic safety net: correct known-dangerous LLM mis-picks (churn→ltv,
+  // TDS≠sales, party-scoped items) BEFORE companions are attached.
+  plan = repairPlan(plan, question);
   plan = await enrichPlan(plan, question, convo);
   const answerPeriod = derivePeriod(plan);
 
@@ -1997,7 +2223,33 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         title: def.title(args), canonicals: [], isCompanion: args.isCompanion,
       };
       try {
-        let rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
+        let rows: Record<string, unknown>[];
+        try {
+          rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
+        } catch (err) {
+          // Overloaded Postgres function: a partial arg set matches >1 overload
+          // ("function … is not unique"). Re-issue naming the FULL richest-overload
+          // signature — the gateway forwards null args, so naming every param
+          // resolves to exactly one overload. Fires ONLY on that error, so normal
+          // single-overload calls are untouched and defaults elsewhere are intact.
+          const manual = MANUAL_BY_FN.get(def.fn);
+          if (manual && /is not unique/i.test(err instanceof Error ? err.message : String(err))) {
+            // Name every param of the richest overload to resolve the ambiguity,
+            // but use each param's SCHEMA DEFAULT where it has one — so e.g.
+            // p_limit keeps its default instead of LIMIT NULL (which returns every
+            // row); null only for params with no declared default.
+            const props = manual.inputSchema?.properties;
+            const full: Record<string, unknown> = { ...fnArgs };
+            for (const p of manual.inArgs) {
+              if (p in full) continue;
+              const dflt = props?.[p.replace(/^p_/, "")]?.default;
+              full[p] = dflt !== undefined ? dflt : null;
+            }
+            rows = await rpc<Record<string, unknown>>(def.fn, full, 20000);
+          } else {
+            throw err;
+          }
+        }
         let effArgs = args;
         let widenedNote: string | null = null;
         // Empty near-today window on a historical book → widen to all-time so the
@@ -2184,6 +2436,8 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        planCacheHit: plan.planCacheHit,
+        repairs: plan.repairs,
         conceptual: plan.conceptual,
         toolRuns: runs,
         kbMs,
@@ -2209,6 +2463,8 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        planCacheHit: plan.planCacheHit,
+        repairs: plan.repairs,
         conceptual: plan.conceptual,
         toolRuns: runs,
         kbMs,
@@ -2306,6 +2562,8 @@ USER QUESTION: ${question}`;
       companyName: company.name,
       planner: plan.planner,
       plannedTools: plan.tools.map((t) => t.def.tool),
+      planCacheHit: plan.planCacheHit,
+      repairs: plan.repairs,
       conceptual: plan.conceptual,
       toolRuns: runs,
       kbStatic: kb.static,
@@ -2331,6 +2589,8 @@ function emptyTrace(question: string, companyId: number, companyName: string, t0
     companyName,
     planner: "none",
     plannedTools: [],
+    planCacheHit: false,
+    repairs: [],
     conceptual: false,
     toolRuns: [],
     kbStatic: [],
