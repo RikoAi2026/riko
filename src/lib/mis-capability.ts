@@ -44,6 +44,10 @@ export interface MetricHandler {
    *  here. When set, the engine renders by_month as a top-N-per-window table
    *  (months down, #1..#N across) — one code path for any ranking. */
   rank?: (rows: Rec[]) => { name: string; value: number }[];
+  /** OPTIONAL dedicated by-month series in ONE call — preferred over fanning out
+   *  fetchWindow per month (faster, and uses a known-good monthly RPC). Returns a
+   *  "YYYY-MM" → value map; the engine fills each month window from it. */
+  monthlyRpc?: (cid: number, win: ReportPeriodRange, filter?: Filter) => Promise<Map<string, number>>;
   /** Build the `total` (and entity-dim) display from one window's rows. */
   digestTotal: (rows: Rec[], win: ReportPeriodRange, dim: Dimension) => Pick<SectionResult, "kpis" | "columns" | "rows" | "flags">;
 }
@@ -61,6 +65,14 @@ const concentration = (rows: { name: string; value: number }[]): string[] => {
 // get_stock_item_ranking column names vary by overload — read defensively.
 const productName = (r: Rec): string => String(r.stock_item_name ?? r.item_name ?? r.name ?? "—");
 const productVal = (r: Rec): number => num(r.sales_value ?? r.amount ?? r.total_value ?? r.value);
+/** Normalize a month cell ("2023-04-01" / "2023-4" / "April 2023") to "YYYY-MM". */
+const ym = (v: unknown): string => {
+  const s = String(v ?? "");
+  const m = s.match(/(\d{4})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}`;
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? s : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
 
 /* ---------- the map ---------- */
 
@@ -73,6 +85,14 @@ export const CAPABILITIES: Partial<Record<Metric, MetricHandler>> = {
     fetchWindow: (cid, w) =>
       rpc<Rec>("get_sales_total", { p_company_id: cid, p_start_date: iso(w.start), p_end_date: iso(w.end) }),
     scalar: (rows) => num(rows[0]?.total_sales),
+    // by_month uses the dedicated monthly RPC (one call, known-good) rather than
+    // fanning out get_sales_total per month.
+    monthlyRpc: async (cid, w) => {
+      const mrows = await rpc<Rec>("get_monthly_sales_breakdown", { p_company_id: cid, p_start_date: iso(w.start), p_end_date: iso(w.end) });
+      const m = new Map<string, number>();
+      for (const r of mrows) m.set(ym(r.month_start ?? r.month_year), num(r.total_sales));
+      return m;
+    },
     digestTotal: (rows, w) => {
       const r = rows[0] ?? {};
       const total = num(r.total_sales);
