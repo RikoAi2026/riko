@@ -8,10 +8,9 @@
    Sits in the app header in place of the static company name when
    live mode is on. ALSO owns the auto-select side effect every live
    lib depends on: if the stored riko_live_company id isn't one of the
-   user's real companies (ids changed wholesale with the Riko Dev
-   source switch), prefer the Bandra Soap books — the mock chrome
-   narrates Bandra, and the first membership is a junk test company
-   with garbage balances. Falls back to the static mock identity when
+   user's real companies, select the user's OWN first company. NEVER a
+   hardcoded company — only companies returned by get_user_companies for
+   THIS user are ever shown. Falls back to the static mock identity when
    live mode is off (Vercel behaviour).
    ═══════════════════════════════════════════════════════════════ */
 
@@ -31,14 +30,34 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
 
   useEffect(() => {
     const list = companies.data;
+    // Stored id isn't one of THIS user's companies → select their own first
+    // company. No hardcoded preference: a user only ever sees companies that
+    // get_user_companies returned for them (none if they own none).
     if (list && list.length > 0 && !list.some((c) => c.id === cid)) {
-      const bandra = list.find((c) => /bandra/i.test(c.name));
-      setLiveCompany((bandra ?? list[0]).id);
+      setLiveCompany(list[0].id);
     }
   }, [companies.data, cid]);
 
-  if (live !== true || !companies.data || companies.data.length === 0) {
-    return <>{fallback}</>;
+  // Mock build (live off) → the static demo identity is fine.
+  if (live !== true) return <>{fallback}</>;
+
+  // Live, but this user owns NO company → show a neutral header, NEVER a
+  // hardcoded/third-party company. (The onboarding gate normally routes these
+  // users to Connect-your-Tally; this is the belt-and-suspenders for the header.)
+  if (!companies.data || companies.data.length === 0) {
+    return (
+      <div className="min-w-0">
+        <h1
+          className="text-base md:text-lg font-bold leading-tight tracking-tight"
+          style={{ color: "var(--text-1)" }}
+        >
+          Your workspace
+        </h1>
+        <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          No company connected
+        </p>
+      </div>
+    );
   }
 
   return (

@@ -81,7 +81,9 @@ function subscribeCompany(cb: () => void): () => void {
 }
 
 export function useLiveCompany(): number {
-  return useSyncExternalStore(subscribeCompany, () => currentCompany, () => 3);
+  // Server snapshot is 0 (unset) — never a hardcoded company id, so a user with
+  // no company is never shown someone else's books even for a render frame.
+  return useSyncExternalStore(subscribeCompany, () => currentCompany, () => 0);
 }
 
 /** Non-hook read of the selected live company (0 = unset). */
