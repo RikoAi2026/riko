@@ -41,7 +41,7 @@ import {
 } from "@/lib/sales-live";
 import {
   fetchPartyMonthlySales,
-  fetchPartyBills,
+  getPartyBills,
   type PartyMonthlyRow,
   type BillRow,
 } from "@/lib/outstanding-live";
@@ -74,7 +74,6 @@ export function PartySalesDrawer({
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [invoiceFor, setInvoiceFor] = useState<SalesInvoiceRow | null>(null);
-  const [openBills, setOpenBills] = useState<BillRow[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -82,10 +81,6 @@ export function PartySalesDrawer({
     setTrail(null);
     setMonthly(null);
     setExpanded(null);
-    setOpenBills([]);
-    void fetchPartyBills(cid, party).then((b) => {
-      if (alive) setOpenBills(b);
-    });
     void Promise.all([fetchPartyTrail(cid, party), fetchPartyMonthlySales(cid, party)]).then(
       ([t, m]) => {
         if (!alive) return;
@@ -99,7 +94,8 @@ export function PartySalesDrawer({
     };
   }, [cid, party]);
 
-  /* Open-bill overlay — fetched per party (lazy), not from a full sweep. */
+  /* Open-bill overlay — rows the Outstanding sweep already holds. */
+  const openBills: BillRow[] = getPartyBills(cid, party);
   const openByInvoice = new Map<string, BillRow>();
   for (const b of openBills) {
     const k = (b.invoice_number || b.bill_name || "").trim();

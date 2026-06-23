@@ -467,10 +467,10 @@ async function buildOverview(
     const accts = await fetchCashBankAccounts(cid);
     const total = accts.reduce((s, a) => s + a.balance, 0);
     return {
-      headline: { label: "Final net (Assets − Liabilities)", value: total, sub: `${accts.length} ledger${accts.length === 1 ? "" : "s"} · opening + entries · assets +, liabilities −` },
+      headline: { label: "Cash + bank", value: total, sub: `${accts.length} accounts · movement = debit − credit` },
       sections: [{
-        title: "By ledger — Assets + / Liabilities −",
-        rows: accts.map((a) => ({ label: a.ledger_name, sub: `${a.ledger_group ?? "—"} · ${a.entry_count} entries${a.account_number ? ` · A/c ${a.account_number}` : ""}`, value: a.balance, onTap: () => onPush({ kind: "txns", title: a.ledger_name, source: { k: "ledger", ledger: a.ledger_name } }) })),
+        title: "Accounts",
+        rows: accts.map((a) => ({ label: a.ledger_name, sub: `${a.entry_count} entries${a.account_number ? ` · A/c ${a.account_number}` : ""}`, value: a.balance, onTap: () => onPush({ kind: "txns", title: a.ledger_name, source: { k: "ledger", ledger: a.ledger_name } }) })),
       }],
     };
   }
