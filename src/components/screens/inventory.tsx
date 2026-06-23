@@ -105,9 +105,11 @@ export function InventoryScreen() {
   return (
     <>
       <motion.div
+        // The screen is already on-screen when you switch to the Inventory tab, so
+        // animate it in on MOUNT. whileInView's IntersectionObserver could miss the
+        // initial intersection here, leaving the page blank until a scroll re-fired it.
         initial={{ opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.1 }}
+        animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
         className="px-4 py-4 max-w-6xl w-full"
       >
