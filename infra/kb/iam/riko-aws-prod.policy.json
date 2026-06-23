@@ -1,0 +1,73 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListKnowledgeBasesAccount",
+      "Effect": "Allow",
+      "Action": ["bedrock:ListKnowledgeBases"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RetrieveProd",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:Retrieve",
+        "bedrock:RetrieveAndGenerate",
+        "bedrock:GetKnowledgeBase",
+        "bedrock:ListKnowledgeBaseDocuments"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW/data-source/*",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4/data-source/*",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EALJ1YJTHQ",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EALJ1YJTHQ/data-source/*"
+      ]
+    },
+    {
+      "Sid": "InvokeSynthesisModel",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel"],
+      "Resource": [
+        "arn:aws:bedrock:ap-south-1:033462815176:inference-profile/apac.amazon.nova-pro-v1:0",
+        "arn:aws:bedrock:*::foundation-model/amazon.nova-pro-v1:0"
+      ]
+    },
+    {
+      "Sid": "ProdPromoteTargetWrites",
+      "Effect": "Allow",
+      "Action": ["bedrock:StartIngestionJob"],
+      "Resource": [
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW/data-source/*",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4/data-source/*"
+      ]
+    },
+    {
+      "Sid": "ProdS3PromoteTarget",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::riko-kb-033462815176",
+        "arn:aws:s3:::riko-kb-033462815176/prod/*"
+      ]
+    },
+    {
+      "Sid": "EmitKbTelemetry",
+      "Effect": "Allow",
+      "Action": ["cloudwatch:PutMetricData"],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": { "cloudwatch:namespace": "Riko/KB" }
+      }
+    },
+    {
+      "Sid": "WritePromoteAuditLog",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:ap-south-1:033462815176:log-group:/riko/kb/promote-audit:*"
+    }
+  ]
+}

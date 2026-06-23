@@ -267,11 +267,10 @@ select:focus-visible {
   }
 }
 
-/* Find-in-document highlight (deliverable preview pane) */
-::highlight(riko-find) {
-  background: #fde68a;
-  color: #111827;
-}
+/* Find-in-document highlight (deliverable preview pane) lives in JS —
+   see ensureFindHighlightStyle() in deliverable-preview-pane.tsx. It's
+   injected at runtime to avoid a Lightning CSS warning about the
+   ::highlight() pseudo-element (CSS Custom Highlight API). */
 
 /* ── Brand polish — patterns from the marketing design system ────
    (Riko Homepage v2 / Brand Manual: green focus ring on the

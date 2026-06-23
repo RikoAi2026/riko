@@ -402,6 +402,20 @@ const POSTABLE_SLUGS = new Set<string>([
   "bulk-invoice-extraction",
 ]);
 
+// Inject the find-in-document highlight style once, on demand. Lives here
+// rather than globals.css because the `::highlight()` pseudo-element (CSS
+// Custom Highlight API) isn't recognised by Lightning CSS yet (Tailwind v4's
+// optimiser), which prints a build warning for it. The highlight is entirely
+// JS-driven anyway, so colocating the style avoids the warning cleanly.
+function ensureFindHighlightStyle() {
+  if (typeof document === "undefined") return;
+  if (document.getElementById("riko-find-highlight-style")) return;
+  const style = document.createElement("style");
+  style.id = "riko-find-highlight-style";
+  style.textContent = "::highlight(riko-find){background:#fde68a;color:#111827;}";
+  document.head.appendChild(style);
+}
+
 export function DeliverablePreviewPane({
   jobId,
   deliverableKey,
@@ -469,6 +483,7 @@ export function DeliverablePreviewPane({
     }
     setMatchCount(ranges.length);
     if (ranges.length) {
+      ensureFindHighlightStyle();
       const HL = (globalThis as unknown as { Highlight: new (...r: Range[]) => unknown }).Highlight;
       highlights.set("riko-find", new HL(...ranges));
       first?.startContainer.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" });

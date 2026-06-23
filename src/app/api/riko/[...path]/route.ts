@@ -17,6 +17,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { NextRequest, NextResponse } from "next/server";
+import { resolvePlatformAdmin } from "@/lib/server/platform-admin";
 import { MANUAL_CHAT_RPC_NAMES } from "@/lib/chat-tools.generated";
 
 export const dynamic = "force-dynamic";
@@ -164,36 +165,8 @@ const PLATFORM_ADMIN_RPCS = new Set([
    deliberately NOT here — too destructive on the shared dev RDS. */
 const ADMIN_ACTION_ROUTES = new Set(["email/welcome", "admin/reset-user-password"]);
 
-/* Resolve platform-admin identity from the request. Decodes the Cognito id
-   token (x-riko-token) for its email and checks the RIKO_PLATFORM_ADMINS
-   allowlist (comma-separated emails). Dev-box convenience: with NO allowlist
-   set and not in client mode, any signed-in user qualifies (already behind
-   nginx basic-auth). The client box (new.rikoai.in) never qualifies. */
-function resolvePlatformAdmin(req: NextRequest): { is: boolean; email: string | null; sub: string | null } {
-  const token = req.headers.get("x-riko-token");
-  let email: string | null = null;
-  let sub: string | null = null;
-  if (token) {
-    try {
-      const payload = JSON.parse(
-        Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
-      ) as { email?: string; sub?: string };
-      email = payload.email ?? null;
-      sub = payload.sub ?? null;
-    } catch {
-      /* malformed token → not an admin */
-    }
-  }
-  const allow = (process.env.RIKO_PLATFORM_ADMINS ?? "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  let is = !!email && allow.includes(email.toLowerCase());
-  if (allow.length === 0 && process.env.NEXT_PUBLIC_RIKO_MODE !== "client") {
-    is = true; // dev box / local — open until an allowlist is set
-  }
-  return { is, email, sub };
-}
+/* Platform-admin identity resolution now lives in @/lib/server/platform-admin
+   (shared with the admin KB routes) — imported above. */
 
 async function proxy(
   req: NextRequest,

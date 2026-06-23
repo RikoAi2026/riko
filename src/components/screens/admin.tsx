@@ -14,16 +14,18 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState } from "react";
-import { ShieldCheck, Gauge, BookOpen, Users, ScrollText, Lock } from "lucide-react";
+import { ShieldCheck, Gauge, BookOpen, Users, ScrollText, Lock, ScanLine } from "lucide-react";
 import { SimulatedDataBanner } from "@/components/ui/simulated-data-banner";
 import { usePlatformAdmin } from "@/lib/platform-admin";
 import { KnowledgeRag } from "@/components/admin/knowledge-rag";
+import { OcrIntake } from "@/components/admin/ocr-intake";
 import { PlatformOverview, UsersOrgs } from "@/components/admin/platform-sections";
 
-type Tab = "overview" | "knowledge" | "users" | "activity";
+type Tab = "overview" | "knowledge" | "ocr" | "users" | "activity";
 const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "knowledge", label: "Knowledge & RAG", icon: BookOpen },
+  { id: "ocr", label: "Document OCR", icon: ScanLine },
   { id: "users", label: "Users & Orgs", icon: Users },
   { id: "activity", label: "Activity", icon: ScrollText },
 ];
@@ -89,6 +91,7 @@ export function AdminScreen() {
 
       {tab === "overview" && <PlatformOverview />}
       {tab === "knowledge" && <KnowledgeRag />}
+      {tab === "ocr" && <OcrIntake />}
       {tab === "users" && <UsersOrgs />}
       {tab === "activity" && <ActivityTab />}
     </div>
