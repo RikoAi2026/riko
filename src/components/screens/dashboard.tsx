@@ -204,8 +204,8 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               Revenue   → get_sales_total.total_sales (window)
               Gross %   → get_profit_and_loss_statement.gross_margin_percent
               Net P&L   → get_profit_and_loss_statement.net_profit (signed)
-              Cash+bank → get_cash_bank_breakdown.total_cash_bank (fn uses
-                          ABS — an overdrawn account reads positive; caveat)
+              Cash+bank → Σ get_drill_cash_bank_accounts.balance (signed net:
+                          opening by type + VLE + VAA; assets +, liabilities −)
               Receivable→ Σ get_receivables_from_ledger.outstanding_amount
               Payable   → Σ get_payables_from_ledger.outstanding_amount
                           (the one-call get_total_*_summary fns return
@@ -237,12 +237,12 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fL(data.receiptsTotal)}L` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" delta={pctDelta(data.receiptsTotal, data.prev?.receiptsTotal, true)} onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
             <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fL(data.paymentsTotal)}L` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" delta={pctDelta(data.paymentsTotal, data.prev?.paymentsTotal, false)} onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
             <Kpi
-              label="Cash + bank"
-              value={data.cash ? inr(data.cash.total) : "NA"}
-              color="var(--purple)"
-              sub="Cash in hand + bank"
-              onClick={() => drill("cash_bank", "Cash + bank")}
-              drillLabel="Drill: accounts · ledger entries"
+              label="Cash + bank (net)"
+              value={data.cashBankNet !== null ? inr(data.cashBankNet) : "NA"}
+              color={(data.cashBankNet ?? 0) < 0 ? "var(--red)" : "var(--green)"}
+              sub="Final net (Assets − Liabilities)"
+              onClick={() => drill("cash_bank", "Cash + bank (net)")}
+              drillLabel="Drill: ledgers · Assets + / Liabilities −"
             />
             <Kpi
               label="Receivables"
