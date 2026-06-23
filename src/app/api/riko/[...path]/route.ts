@@ -52,6 +52,11 @@ const RPC_ALLOWLIST = new Set([
   // Outstanding screen (live AR/AP aging + DSO)
   "get_billwise_receivables",
   "get_billwise_payables",
+  // SQL-computed per-party ageing summary (list) + lazy per-party bills (drill-in)
+  "get_billwise_receivables_summary",
+  "get_billwise_payables_summary",
+  "get_billwise_receivables_for_party",
+  "get_billwise_payables_for_party",
   "get_party_average_payment_days",
   // Follow-up log: bulk last-reminded state, per-party history, and the
   // ONE write the screen performs (logging a follow-up note to RDS dev).
