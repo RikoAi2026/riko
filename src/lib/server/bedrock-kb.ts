@@ -32,8 +32,6 @@ import { collectAllPages } from "@/lib/kb-paginate";
    credentials (default provider chain — instance role on EC2, ~/.aws
    locally; NEVER static keys), the platform-admin gate, the Customer
    view-only guard, the metadata envelope, and typed SDK wrappers.
-
-   Implements P1 of docs/ADMIN-KB-BUILD-WORKFLOW.md.
    ═══════════════════════════════════════════════════════════════ */
 
 // ── Types ──────────────────────────────────────────────────────

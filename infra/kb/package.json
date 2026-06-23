@@ -2,7 +2,7 @@
   "name": "riko-kb-infra",
   "version": "0.1.0",
   "private": true,
-  "description": "CDK app provisioning the managed Bedrock Knowledge Base stack (Aurora + pgvector) for the Riko admin KB console. See docs/ADMIN-KB-INTEGRATION-PLAN.md P0.",
+  "description": "CDK app provisioning the managed Bedrock Knowledge Base stack (Aurora + pgvector) for the Riko admin KB console.",
   "bin": {
     "kb": "bin/kb.js"
   },

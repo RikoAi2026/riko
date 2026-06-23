@@ -1,9 +1,7 @@
 # Riko KB Infrastructure (P0)
 
 CDK app that provisions the managed **AWS Bedrock Knowledge Base** stack backing the
-admin KB content console. Implements **P0** of
-[`docs/ADMIN-KB-BUILD-WORKFLOW.md`](../../docs/ADMIN-KB-BUILD-WORKFLOW.md) /
-[`docs/ADMIN-KB-INTEGRATION-PLAN.md`](../../docs/ADMIN-KB-INTEGRATION-PLAN.md) §4.1.
+admin KB content console — the P0 provisioning layer for the managed-KB work.
 
 > Run from the **provisioning machine** via `riko-deploy` (AdministratorAccess).
 > Account `033462815176`, region `ap-south-1`.
@@ -48,9 +46,13 @@ Cross-stack refs mean the env stacks depend on `KbShared`; `--all` orders them.
 After `deploy:shared` + `deploy:dev`, capture the stack outputs (KB IDs, data-source
 IDs, bucket) — these feed the app's `.env` in P1.
 
+> The original in-repo seed (`seed/static/riko-canon.md`) was a one-time pipeline-
+> verification doc; it has been removed now that ingestion goes through the admin
+> Sources tab. For a quick CLI smoke test, copy any markdown file in its place.
+
 ```bash
-# Upload the seed canon to the STATIC dev S3 prefix
-aws s3 cp seed/static/riko-canon.md s3://riko-kb-033462815176/dev/static/ --region ap-south-1
+# Add a document to the STATIC dev S3 prefix (normally done via the admin Sources tab)
+aws s3 cp <your-doc>.md s3://riko-kb-033462815176/dev/static/ --region ap-south-1
 
 # Kick the S3 data source ingestion (IDs from `KbEnv-dev` outputs)
 aws bedrock-agent start-ingestion-job \
@@ -66,7 +68,7 @@ aws bedrock-agent-runtime retrieve \
   --retrieval-query '{"text":"What is Riko?"}'
 ```
 
-**🚦 Gate P0 passes when that `retrieve` returns hits from the seed set.** Do not start
+**🚦 Gate P0 passes when that `retrieve` returns hits.** Do not start
 P1 until it does.
 
 ## Notes / known follow-ups

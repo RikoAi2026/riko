@@ -11,7 +11,7 @@ import type { KbEnv, KbScope } from "./bedrock-kb";
    queries. By design this NEVER emits for the dev environment: dev
    playground / impact-test traffic produces no metrics, so the
    CloudWatch namespace reflects prod queries on prod data only
-   (P3 of docs/ADMIN-KB-BUILD-WORKFLOW.md, per the prod-only directive).
+   (per the prod-only directive).
 
    Emission is fire-and-forget: a metrics failure must never break or
    slow a retrieval, so we don't await it in the request path and we

@@ -3,7 +3,7 @@
 /* ═══════════════════════════════════════════════════════════════
    Knowledge & RAG — operator console over the managed Bedrock KB.
 
-   Four tabs (plan docs/ADMIN-KB-UI-REWORK-PLAN.md):
+   Four tabs:
      Summary          state of the KB (counts, by-bucket, telemetry)
      Documents        bucket-first CRUD; dev authors, prod serves
      Query playground single-env test + prod-vs-dev before/after
