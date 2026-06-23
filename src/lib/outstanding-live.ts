@@ -695,54 +695,53 @@ const pending = new Set<number>();
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 
-const PAGE = 5000;
-const MAX_PAGES = 5;
-
 type BillAgg = { maxDays: number; count: number; oldestBill?: BillEvidence };
 
-/** Per-party OPEN bill rows kept from the billwise sweep — powers the
- *  Party 360 Bills tab (the rikoai.in drill-in) without a refetch. */
-const receivableBillRows = new Map<number, Map<string, BillRow[]>>();
+/* Per-party OPEN bill rows, fetched LAZILY on drill-in (Party 360 Bills tab)
+   and cached so re-opening a party doesn't refetch. The list no longer sweeps
+   every bill upfront — ageing now comes from the SQL summary RPC below
+   (fetchBillSummary), which is one fast call instead of paging ~19k bills. */
+const partyBillsCache = new Map<string, BillRow[]>();
+const partyBillKey = (cid: number, party: string) => `${cid}::${party}`;
 
-export function getPartyBills(cid: number, party: string): BillRow[] {
-  return receivableBillRows.get(cid)?.get(party) ?? [];
+/** Fetch ONE party's open receivable bills on demand (drill-in click). Cached
+ *  per (company, party) so re-opening the drawer doesn't refetch. */
+export async function fetchPartyBills(cid: number, party: string): Promise<BillRow[]> {
+  const key = partyBillKey(cid, party);
+  const hit = partyBillsCache.get(key);
+  if (hit) return hit;
+  try {
+    const rows = await rpc<BillRow>("get_billwise_receivables_for_party", {
+      p_company_id: cid,
+      p_party_name: party,
+    });
+    partyBillsCache.set(key, rows);
+    return rows;
+  } catch {
+    return [];
+  }
 }
 
-async function fetchBillAgg(fn: string, cid: number): Promise<Map<string, BillAgg>> {
+/** Sync read of any already-fetched party bills (empty until fetchPartyBills runs). */
+export function getPartyBills(cid: number, party: string): BillRow[] {
+  return partyBillsCache.get(partyBillKey(cid, party)) ?? [];
+}
+
+/** Per-party ageing for the list — computed in SQL by get_billwise_*_summary
+ *  (one fast call, one row per ledger) instead of sweeping every bill
+ *  client-side. Returns max days overdue + open-bill count per party. */
+async function fetchBillSummary(summaryFn: string, cid: number): Promise<Map<string, BillAgg>> {
   const agg = new Map<string, BillAgg>();
-  const byParty = fn === "get_billwise_receivables" ? new Map<string, BillRow[]>() : null;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const rows = await rpc<BillRow>(fn, {
-      p_company_id: cid,
-      p_only_open: true,
-      _limit: PAGE,
-      _offset: page * PAGE,
+  const rows = await rpc<{ party_name: string; open_bills: number; max_days_overdue: number; total_open: number }>(
+    summaryFn,
+    { p_company_id: cid },
+  );
+  for (const r of rows) {
+    agg.set(r.party_name ?? "", {
+      maxDays: Math.max(0, num(r.max_days_overdue)),
+      count: num(r.open_bills),
     });
-    for (const b of rows) {
-      const k = b.party_name ?? "";
-      if (byParty) {
-        const list = byParty.get(k) ?? [];
-        list.push(b);
-        byParty.set(k, list);
-      }
-      const cur = agg.get(k) ?? { maxDays: 0, count: 0 };
-      cur.count += 1;
-      const days = Math.max(0, num(b.days_overdue));
-      if (days >= cur.maxDays) {
-        cur.maxDays = days;
-        // keep the actual record behind the party's ageing for citation
-        cur.oldestBill = {
-          invoice: b.invoice_number || b.bill_name || "(unnamed bill)",
-          due: b.due_date || "?",
-          days,
-          open: num(b.outstanding_amount),
-        };
-      }
-      agg.set(k, cur);
-    }
-    if (rows.length < PAGE) break;
   }
-  if (byParty) receivableBillRows.set(cid, byParty);
   return agg;
 }
 
@@ -797,8 +796,8 @@ async function fetchLiveOutstanding(): Promise<void> {
       safe(rpc<LedgerPartyRow>("get_payables_from_ledger", { p_company_id: cid })),
       safe(rpc<AvgRow>("get_party_average_payment_days", { p_company_id: cid })),
       safe(rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: cid })),
-      fetchBillAgg("get_billwise_receivables", cid).catch(() => new Map<string, BillAgg>()),
-      fetchBillAgg("get_billwise_payables", cid).catch(() => new Map<string, BillAgg>()),
+      fetchBillSummary("get_billwise_receivables_summary", cid).catch(() => new Map<string, BillAgg>()),
+      fetchBillSummary("get_billwise_payables_summary", cid).catch(() => new Map<string, BillAgg>()),
       safe(rpc<SmartFollowupRow>("get_smart_followups", { p_company_id: cid, p_limit: 500 })),
     ]);
     if (!recvRows.length && !payRows.length) return;

@@ -138,6 +138,11 @@ export interface LiveDashboard {
   pnl: PnlRow | null;
   salesTotal: number | null;
   cash: { total: number; inHand: number; bank: number } | null;
+  /** Final net (Assets − Liabilities) across the bank/cash ledgers: opening
+   *  balance (applied by its Dr/Cr type) + voucher_ledger_entries +
+   *  voucher_accounting_allocations, signed so assets are positive and
+   *  liabilities (e.g. bank OD) negative. Σ of get_drill_cash_bank_accounts.balance. */
+  cashBankNet: number | null;
   /** Σ get_receivables_from_ledger.outstanding_amount + party count
    *  (the summary fn is NULL at source — see header). */
   receivablesTotal: number | null;
@@ -335,7 +340,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
     };
 
     const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast, purchTot, rcptTot, payTot,
-           prevSales, prevPurch, prevRcpt, prevPay, prevPnl] =
+           prevSales, prevPurch, prevRcpt, prevPay, prevPnl, cashBankAccts] =
       await Promise.all([
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: windowFrom, end_date: windowTo, p_company_id: cid })),
         safe(rpc<{ total_sales: number; record_count: number }>("get_sales_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
@@ -356,6 +361,9 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Receipt", p_start_date: prevFrom, p_end_date: prevTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Payment", p_start_date: prevFrom, p_end_date: prevTo })),
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: prevFrom, end_date: prevTo, p_company_id: cid })),
+        // Final net (Assets − Liabilities) across bank/cash ledgers — the drill
+        // RPC now returns signed per-ledger balances; we sum them for the headline.
+        safe(rpc<{ balance: number }>("get_drill_cash_bank_accounts", { p_company_id: cid })),
       ]);
 
     // Window filter on the per-year profit rows (fn is calendar-year).
@@ -410,6 +418,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       cash: cashRows[0]
         ? { total: num(cashRows[0].total_cash_bank), inHand: num(cashRows[0].cash_in_hand), bank: num(cashRows[0].bank_accounts) }
         : null,
+      cashBankNet: cashBankAccts.length ? cashBankAccts.reduce((s, a) => s + num(a.balance), 0) : null,
       // Σ of the per-party fn rows (documented fallback — summary fns
       // NULL at source). Same numbers the Outstanding screen shows.
       receivablesTotal: recvSum.length ? recvSum.reduce((s, r) => s + num(r.outstanding_amount ?? 0), 0) : null,

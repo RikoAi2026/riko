@@ -34,7 +34,7 @@ import {
   type ReminderStatus,
 } from "@/lib/data";
 import {
-  getPartyBills,
+  fetchPartyBills,
   fetchPartyMonthlySales,
   type BillRow,
   type PartyMonthlyRow,
@@ -85,10 +85,10 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
      sales history is fetched per party from get_party_sales_by_month
      when the drawer opens. Mock mode (cid unset) keeps the original
      demo behaviour. */
-  const liveBills: BillRow[] = useMemo(
-    () => (isLive && open ? getPartyBills(cid as number, partyName) : []),
-    [isLive, open, cid, partyName],
-  );
+  /* Bills load lazily when the drawer opens (one per-party RPC), not from a
+     full upfront sweep — that's what keeps the Outstanding list fast. */
+  const [liveBills, setLiveBills] = useState<BillRow[]>([]);
+  const [billsLoading, setBillsLoading] = useState(false);
   const [monthly, setMonthly] = useState<PartyMonthlyRow[] | null>(null);
   /* Exact ledger row — get_party_wise_sales_paginated, matched by the
      EXACT party name. Needed because get_party_sales_by_month pattern-
@@ -100,9 +100,18 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
     if (!open || !isLive) {
       setMonthly(null);
       setExactLedger(null);
+      setLiveBills([]);
       return;
     }
     let mounted = true;
+    setBillsLoading(true);
+    fetchPartyBills(cid as number, partyName)
+      .then((rows) => {
+        if (mounted) setLiveBills(rows);
+      })
+      .finally(() => {
+        if (mounted) setBillsLoading(false);
+      });
     fetchPartyMonthlySales(cid as number, partyName).then((rows) => {
       if (mounted) setMonthly(rows);
     });
@@ -452,13 +461,17 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                       party (the rikoai.in Bills tab). Status derives from
                       the fn's own adjusted_amount column. */}
                   <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
-                    {liveBills.length} open bill{liveBills.length === 1 ? "" : "s"}{fnCite(" · get_billwise_receivables")}
+                    {billsLoading ? "Loading bills…" : `${liveBills.length} open bill${liveBills.length === 1 ? "" : "s"}`}{fnCite(" · get_billwise_receivables_for_party")}
                   </p>
                   <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                     Open receivable bills only. The full Dr/Cr ledger statement (sales, receipts,
                     credit notes in one trail) needs the voucher_ledger_entries RPC — flagged, not improvised.
                   </p>
-                  {liveBills.length === 0 ? (
+                  {billsLoading ? (
+                    <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
+                      Loading this party&apos;s bills…
+                    </p>
+                  ) : liveBills.length === 0 ? (
                     <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                       No open bills on the books for this party.
                     </p>
