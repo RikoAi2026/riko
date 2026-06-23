@@ -74,7 +74,7 @@ export function HealthScore({ score, breakdown }: HealthScoreProps) {
         {breakdown.map((item) => (
           <div key={item.label} className="flex items-center gap-2">
             <span
-              className="text-[10px] w-20 flex-shrink-0 truncate"
+              className="text-[12px] w-20 flex-shrink-0 truncate"
               style={{ color: "var(--text-3)" }}
             >
               {item.label}
@@ -92,7 +92,7 @@ export function HealthScore({ score, breakdown }: HealthScoreProps) {
               />
             </div>
             <span
-              className="text-[10px] font-semibold w-6 text-right flex-shrink-0"
+              className="text-[12px] font-semibold w-6 text-right flex-shrink-0"
               style={{ color: item.color }}
             >
               {item.score}

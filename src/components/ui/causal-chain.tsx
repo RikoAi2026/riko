@@ -267,7 +267,7 @@ function CausalChainDesktop({ onAsk }: { onAsk?: (q: string) => void }) {
           >
             <div className="flex items-start justify-between gap-1">
               <p
-                className="text-[11px] font-medium truncate flex-1"
+                className="text-[12px] font-medium truncate flex-1"
                 style={{ color: "var(--text-3)" }}
               >
                 {n.label}
@@ -290,7 +290,7 @@ function CausalChainDesktop({ onAsk }: { onAsk?: (q: string) => void }) {
             </p>
             {n.sub && (
               <p
-                className="text-[10px] truncate"
+                className="text-[12px] truncate"
                 style={{ color: "var(--text-4)" }}
               >
                 {n.sub}
@@ -335,7 +335,7 @@ function MobileStage({
         }}
       >
         <p
-          className="text-[10px] font-medium truncate"
+          className="text-[12px] font-medium truncate"
           style={{ color: "var(--text-3)" }}
         >
           {n.label}
@@ -351,7 +351,7 @@ function MobileStage({
         </p>
         {n.sub && (
           <p
-            className="text-[10px] truncate mt-0.5"
+            className="text-[12px] truncate mt-0.5"
             style={{ color: "var(--text-4)" }}
           >
             {n.sub}
@@ -417,7 +417,7 @@ function CausalChainMobile({ onAsk }: { onAsk?: (q: string) => void }) {
               }}
             >
               <p
-                className="text-[9px] font-medium truncate"
+                className="text-[12px] font-medium truncate"
                 style={{ color: "var(--text-3)" }}
               >
                 {n.label}
@@ -486,7 +486,7 @@ export function CausalChain({ onAsk }: { onAsk?: (q: string) => void }) {
           </p>
         </div>
         <span
-          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+          className="text-[12px] font-semibold px-2 py-0.5 rounded-full"
           style={{
             background: "color-mix(in srgb, var(--purple) 12%, transparent)",
             color: "var(--purple)",

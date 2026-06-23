@@ -53,7 +53,7 @@ export function ActionQueue() {
           </p>
         </div>
         <span
-          className="text-[10px] uppercase tracking-wider font-medium tabular-nums flex-shrink-0"
+          className="text-[12px] uppercase tracking-wider font-medium tabular-nums flex-shrink-0"
           style={{ color: "var(--text-4)" }}
         >
           {THIS_WEEK_ACTIONS.length} actions
@@ -101,7 +101,7 @@ export function ActionQueue() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
-                    className="text-[10px] font-bold uppercase tracking-wider tabular-nums"
+                    className="text-[12px] font-bold uppercase tracking-wider tabular-nums"
                     style={{ color: pColor }}
                   >
                     {priorityLabelMap[action.priority]}
@@ -120,7 +120,7 @@ export function ActionQueue() {
                   {action.context}
                 </p>
                 <p
-                  className="text-[11px] mt-1 tabular-nums font-medium"
+                  className="text-[12px] mt-1 tabular-nums font-medium"
                   style={{ color: "var(--green)" }}
                 >
                   {action.impact}

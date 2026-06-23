@@ -108,7 +108,7 @@ export function InsightTicker({
       aria-label="Riko insights"
     >
       <span
-        className="text-[9px] uppercase tracking-wider font-bold flex-shrink-0 hidden sm:inline"
+        className="text-[12px] uppercase tracking-wider font-bold flex-shrink-0 hidden sm:inline"
         style={{ color: "var(--text-4)" }}
       >
         Riko
@@ -158,7 +158,7 @@ export function InsightTicker({
           </div>
         ) : (
           <span
-            className="flex-shrink-0 text-[9px] font-semibold tabular-nums"
+            className="flex-shrink-0 text-[12px] font-semibold tabular-nums"
             style={{ color: "var(--text-4)" }}
             aria-label={`Insight ${Math.min(idx, len - 1) + 1} of ${len}`}
           >

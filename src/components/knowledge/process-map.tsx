@@ -61,7 +61,7 @@ function NodeCard({ node }: { node: FlowNode }) {
           {node.label}
         </p>
         {node.sub && (
-          <p className="text-[10.5px] leading-snug mt-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] leading-snug mt-0.5" style={{ color: "var(--text-4)" }}>
             {node.sub}
           </p>
         )}
@@ -75,7 +75,7 @@ function Connector({ label }: { label?: string }) {
     <div className="flex items-center gap-1.5 my-1" style={{ marginLeft: 10 }}>
       <span style={{ width: 2, height: 12, background: "var(--border)", flexShrink: 0 }} />
       {label && (
-        <span className="text-[10px] italic" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px] italic" style={{ color: "var(--text-4)" }}>
           if {label}
         </span>
       )}
@@ -86,7 +86,7 @@ function Connector({ label }: { label?: string }) {
 function RejoinLine({ to }: { to: string }) {
   return (
     <span
-      className="inline-flex items-center gap-1 text-[10.5px] italic mt-0.5"
+      className="inline-flex items-center gap-1 text-[12px] italic mt-0.5"
       style={{ color: "var(--text-4)" }}
     >
       <CornerDownRight size={11} style={{ flexShrink: 0 }} /> rejoins at {to}
@@ -103,7 +103,7 @@ function Offshoots({ branches }: { branches: FlowBranch[] }) {
       {branches.map((b, i) => (
         <div key={i} className="flex flex-col gap-1.5">
           <span
-            className="self-start text-[10px] font-semibold rounded-full px-2 py-0.5"
+            className="self-start text-[12px] font-semibold rounded-full px-2 py-0.5"
             style={{
               background: `color-mix(in srgb, ${GATE_AMBER} 12%, transparent)`,
               color: "#B45309",
@@ -144,7 +144,7 @@ function Legend() {
         return (
           <span
             key={k}
-            className="inline-flex items-center gap-1.5 text-[10px]"
+            className="inline-flex items-center gap-1.5 text-[12px]"
             style={{ color: "var(--text-3)" }}
           >
             <span

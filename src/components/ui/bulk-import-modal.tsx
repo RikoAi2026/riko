@@ -116,7 +116,7 @@ export function BulkImportModal({ open, onClose }: { open: boolean; onClose: () 
                   <h3 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                     Import contacts
                   </h3>
-                  <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     CSV upload · matches against Riko party master · multi-contact
                   </p>
                 </div>
@@ -188,7 +188,7 @@ function StepDot({ label, active, done }: { label: string; active: boolean; done
   return (
     <div className="flex items-center gap-1.5">
       <div
-        className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold"
+        className="w-5 h-5 rounded-full flex items-center justify-center text-[12px] font-bold"
         style={{
           background: done
             ? "var(--green)"
@@ -202,7 +202,7 @@ function StepDot({ label, active, done }: { label: string; active: boolean; done
         {done ? "✓" : ""}
       </div>
       <span
-        className="text-[10px] font-semibold hidden sm:inline"
+        className="text-[12px] font-semibold hidden sm:inline"
         style={{ color: active ? "var(--text-1)" : "var(--text-4)" }}
       >
         {label}
@@ -219,7 +219,7 @@ function StepTemplate({ onContinue }: { onContinue: () => void }) {
         <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
           Step 1 · Download the pre-filled template
         </p>
-        <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
           We&apos;ll generate a CSV with your <strong>{stats.totalParties} Riko parties</strong>.
           Existing contacts pre-fill — one row per contact — and parties without
           contact info get a blank row to fill in. Add more rows for the same
@@ -240,13 +240,13 @@ function StepTemplate({ onContinue }: { onContinue: () => void }) {
           <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
             riko-contacts-template.csv
           </p>
-          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
             ~{stats.totalRows} rows · 8 columns
           </p>
-          <p className="text-[10px] mt-2" style={{ color: "var(--text-4)", fontFamily: "monospace" }}>
+          <p className="text-[12px] mt-2" style={{ color: "var(--text-4)", fontFamily: "monospace" }}>
             party_name · contact_name · phone · email · designation · role · is_primary · receives_reminders
           </p>
-          <p className="text-[10px] mt-2 leading-relaxed" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-2 leading-relaxed" style={{ color: "var(--text-3)" }}>
             <strong>{stats.totalContacts}</strong> existing contacts pre-fill across{" "}
             <strong>{stats.partiesWithContact}</strong> parties · <strong>{stats.blankRows}</strong> parties
             still need their first contact.
@@ -255,7 +255,7 @@ function StepTemplate({ onContinue }: { onContinue: () => void }) {
       </div>
 
       <div
-        className="rounded-md p-3 text-[10px] leading-relaxed"
+        className="rounded-md p-3 text-[12px] leading-relaxed"
         style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
       >
         <strong style={{ color: "var(--text-2)" }}>Format tips</strong>
@@ -299,7 +299,7 @@ function StepUpload({
         <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
           Step 2 · Upload your filled CSV
         </p>
-        <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
           Drag the file here or click to browse. CSV, XLS, or XLSX accepted.
         </p>
       </div>
@@ -327,7 +327,7 @@ function StepUpload({
         <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
           {dragOver ? "Release to upload" : "Drop CSV here"}
         </p>
-        <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           or click to browse · .csv / .xls / .xlsx
         </p>
         <input
@@ -353,7 +353,7 @@ function StepUpload({
         </button>
         <button
           onClick={() => onPickFile(new File([""], "riko-contacts-sample.csv"))}
-          className="text-[11px] font-medium px-3 py-2 rounded-lg cursor-pointer"
+          className="text-[12px] font-medium px-3 py-2 rounded-lg cursor-pointer"
           style={{ color: "var(--text-3)", background: "transparent", border: "1px solid var(--border)" }}
           title="Preview with sample data"
         >
@@ -407,7 +407,7 @@ function StepPreview({
         <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
           Step 3 · Review match preview
         </p>
-        <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
           <strong>{fileName}</strong> · {rows.length} rows parsed · {partiesTouched} parties touched
         </p>
       </div>
@@ -480,12 +480,12 @@ function PreviewRow({ row, isFirst }: { row: BulkImportRow; isFirst: boolean }) 
       <div className="flex-1 min-w-0">
         {/* Line 1 — party + role pill + primary star */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          <p className="text-[11px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+          <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
             {row.partyName}
           </p>
           {row.role && (
             <span
-              className="text-[9px] font-semibold px-1.5 py-px rounded"
+              className="text-[12px] font-semibold px-1.5 py-px rounded"
               style={{
                 background: `color-mix(in srgb, ${CONTACT_ROLE_COLORS[row.role]} 14%, transparent)`,
                 color: CONTACT_ROLE_COLORS[row.role],
@@ -509,28 +509,28 @@ function PreviewRow({ row, isFirst }: { row: BulkImportRow; isFirst: boolean }) 
 
         {/* Line 2 — contact + designation */}
         {hasContact ? (
-          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-2)" }}>
             <strong>{row.contactName || "—"}</strong>
             {row.designation && (
               <span style={{ color: "var(--text-4)" }}> · {row.designation}</span>
             )}
           </p>
         ) : (
-          <p className="text-[10px] mt-0.5 italic" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5 italic" style={{ color: "var(--text-4)" }}>
             no contact details
           </p>
         )}
 
         {/* Line 3 — phone + email */}
         {hasContact && (row.phone || row.email) && (
-          <p className="text-[10px] mt-0.5 truncate" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-3)" }}>
             {[row.phone, row.email].filter(Boolean).join(" · ")}
           </p>
         )}
 
         {/* Line 4 — note */}
         {row.note && (
-          <p className="text-[10px] mt-1" style={{ color: noteColor }}>
+          <p className="text-[12px] mt-1" style={{ color: noteColor }}>
             {row.note}
           </p>
         )}
@@ -591,7 +591,7 @@ function SummaryChip({ label, count, color }: { label: string; count: number; co
       className="rounded-lg p-2 text-center"
       style={{ background: `color-mix(in srgb, ${color} 10%, transparent)` }}
     >
-      <p className="text-[9px] uppercase tracking-wider font-semibold leading-tight" style={{ color }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold leading-tight" style={{ color }}>
         {label}
       </p>
       <p

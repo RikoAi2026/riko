@@ -302,7 +302,7 @@ function StatusPill({ status, tone }: { status: string; tone: StatusTone }) {
       : "var(--yellow)";
   return (
     <span
-      className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+      className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-2 py-0.5 rounded-full"
       style={{
         background: `color-mix(in srgb, ${color} 12%, transparent)`,
         color,
@@ -368,7 +368,7 @@ function UserLine({ text }: { text: string }) {
       style={{ borderBottom: "1px solid var(--border)" }}
     >
       <span
-        className="grid place-items-center text-[10px] font-semibold flex-shrink-0"
+        className="grid place-items-center text-[12px] font-semibold flex-shrink-0"
         style={{
           width: 22,
           height: 22,
@@ -414,7 +414,7 @@ function ActionChip({
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+      className="inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-full cursor-pointer transition-colors"
       style={{
         background: "var(--bg-surface)",
         border: "1px solid var(--border)",
@@ -457,7 +457,7 @@ function SourcesRail({
         style={{ borderBottom: "1px solid var(--border)" }}
       >
         <p
-          className="text-[10px] uppercase tracking-wider font-semibold mb-2 font-mono"
+          className="text-[12px] uppercase tracking-wider font-semibold mb-2 font-mono"
           style={{ color: "var(--text-4)" }}
         >
           Sources
@@ -466,7 +466,7 @@ function SourcesRail({
           {["All", "Ledger", "P&L", "GST"].map((t, i) => (
             <span
               key={t}
-              className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full"
+              className="text-[12px] font-semibold px-2 py-0.5 rounded-full"
               style={{
                 background:
                   i === 0
@@ -499,7 +499,7 @@ function SourcesRail({
             >
               <div className="flex items-baseline gap-2 mb-1">
                 <span
-                  className="font-mono text-[10.5px] font-semibold px-1 py-px rounded"
+                  className="font-mono text-[12px] font-semibold px-1 py-px rounded"
                   style={{
                     background: active
                       ? "color-mix(in srgb, var(--green) 16%, transparent)"
@@ -527,7 +527,7 @@ function SourcesRail({
                 </span>
               </div>
               <div
-                className="flex items-center gap-1.5 text-[11px] font-mono pl-7"
+                className="flex items-center gap-1.5 text-[12px] font-mono pl-7"
                 style={{ color: "var(--text-4)" }}
               >
                 {row.tool}
@@ -544,7 +544,7 @@ function SourcesRail({
       </div>
 
       <div
-        className="px-5 py-3 text-[10.5px] font-mono leading-snug"
+        className="px-5 py-3 text-[12px] font-mono leading-snug"
         style={{
           borderTop: "1px solid var(--border)",
           background: "var(--bg-primary)",
@@ -616,14 +616,14 @@ function MobileSourcesSheet({
               style={{ borderBottom: "1px solid var(--border)" }}
             >
               <p
-                className="text-[11px] uppercase tracking-wider font-semibold font-mono"
+                className="text-[12px] uppercase tracking-wider font-semibold font-mono"
                 style={{ color: "var(--text-4)" }}
               >
                 Sources · traced to ledger
               </p>
               <button
                 onClick={onClose}
-                className="text-[11px] cursor-pointer"
+                className="text-[12px] cursor-pointer"
                 style={{ color: "var(--text-3)" }}
               >
                 Done
@@ -644,7 +644,7 @@ function MobileSourcesSheet({
                 >
                   <div className="flex items-baseline gap-2 mb-0.5">
                     <span
-                      className="font-mono text-[10.5px] font-semibold px-1 py-px rounded"
+                      className="font-mono text-[12px] font-semibold px-1 py-px rounded"
                       style={{
                         background:
                           highlightId === row.id
@@ -670,7 +670,7 @@ function MobileSourcesSheet({
                     </span>
                   </div>
                   <p
-                    className="text-[10.5px] font-mono pl-6"
+                    className="text-[12px] font-mono pl-6"
                     style={{ color: "var(--text-4)" }}
                   >
                     {row.tool}
@@ -760,7 +760,7 @@ export function ChatLedger({
                   <button
                     key={t.key}
                     onClick={() => setActiveTopic(t.key)}
-                    className="text-[11px] font-medium px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+                    className="text-[12px] font-medium px-2.5 py-1 rounded-full cursor-pointer transition-colors"
                     style={{
                       background: active
                         ? "color-mix(in srgb, var(--green) 12%, transparent)"
@@ -776,7 +776,7 @@ export function ChatLedger({
               {topic && (
                 <button
                   onClick={() => setShowRail((v) => !v)}
-                  className="hidden lg:inline-flex text-[10.5px] font-medium px-2 py-0.5 rounded-full cursor-pointer ml-auto"
+                  className="hidden lg:inline-flex text-[12px] font-medium px-2 py-0.5 rounded-full cursor-pointer ml-auto"
                   style={{
                     background: "transparent",
                     color: "var(--text-4)",
@@ -795,7 +795,7 @@ export function ChatLedger({
                 <div className="flex items-center gap-2 mb-3">
                   <Sparkles size={16} style={{ color: "var(--green)" }} />
                   <p
-                    className="text-[11px] uppercase tracking-wider font-semibold font-mono"
+                    className="text-[12px] uppercase tracking-wider font-semibold font-mono"
                     style={{ color: "var(--text-4)" }}
                   >
                     Riko · {COMPANY.shortName}
@@ -830,7 +830,7 @@ export function ChatLedger({
                 </p>
 
                 <p
-                  className="text-[10.5px] uppercase tracking-wider font-semibold font-mono mb-3"
+                  className="text-[12px] uppercase tracking-wider font-semibold font-mono mb-3"
                   style={{ color: "var(--text-4)" }}
                 >
                   Try one of these
@@ -901,7 +901,7 @@ export function ChatLedger({
                         tone={topic.statusTone}
                       />
                       <span
-                        className="text-[11px] font-mono"
+                        className="text-[12px] font-mono"
                         style={{ color: "var(--text-4)" }}
                       >
                         {topic.benchmark}
@@ -967,7 +967,7 @@ export function ChatLedger({
                     <button
                       type="button"
                       onClick={() => setMobileSheetOpen(true)}
-                      className="lg:hidden mt-4 flex items-center gap-1.5 text-[11.5px] font-semibold cursor-pointer"
+                      className="lg:hidden mt-4 flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer"
                       style={{ color: "var(--green)" }}
                     >
                       <Database size={12} />
@@ -981,7 +981,7 @@ export function ChatLedger({
                       style={{ borderTop: "1px solid var(--border)" }}
                     >
                       <p
-                        className="text-[10px] uppercase tracking-wider font-mono mb-2"
+                        className="text-[12px] uppercase tracking-wider font-mono mb-2"
                         style={{ color: "var(--text-4)" }}
                       >
                         Follow-ups
@@ -1013,7 +1013,7 @@ export function ChatLedger({
                             </span>
                             <span className="flex-1 text-[13.5px]">{f}</span>
                             <span
-                              className="text-[10.5px] font-mono"
+                              className="text-[12px] font-mono"
                               style={{ color: "var(--text-4)" }}
                             >
                               Ask
@@ -1066,7 +1066,7 @@ export function ChatLedger({
                 style={{ color: "var(--text-1)" }}
               />
               <span
-                className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] font-mono font-semibold"
                 style={{
                   background: "var(--bg-primary)",
                   border: "1px solid var(--border)",

@@ -80,7 +80,7 @@ function ConnectorCardBody({
               style={{ color: "var(--text-2)" }}
             >
               <span
-                className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold mt-0.5"
+                className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[12px] font-bold mt-0.5"
                 style={{
                   background: "color-mix(in srgb, var(--green) 18%, transparent)",
                   color: "var(--green)",
@@ -101,13 +101,13 @@ function ConnectorCardBody({
         >
           <Download size={15} /> Download the connector (Windows)
         </a>
-        <p className="text-[11px] text-center leading-relaxed" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] text-center leading-relaxed" style={{ color: "var(--text-4)" }}>
           Tally runs on a computer — install it there. On your phone? We&apos;ve also emailed you
           this link to forward to your office PC or accountant.
         </p>
 
         <div
-          className="flex items-center gap-2 text-[11.5px] px-3 py-2 rounded-md"
+          className="flex items-center gap-2 text-[12px] px-3 py-2 rounded-md"
           style={{
             background: "var(--bg-primary)",
             border: "1px solid var(--border)",
@@ -141,7 +141,7 @@ function ConnectorCardBody({
         >
           <LogOut size={12} /> Sign out{email ? ` (${email})` : ""}
         </button>
-        <p className="text-[10.5px] leading-relaxed" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-4)" }}>
           Need the step-by-step guide?{" "}
           <a
             href={INSTALL_GUIDE_URL}
@@ -339,7 +339,7 @@ export function DashboardEmpty({
             style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)" }}
           >
             <div
-              className="text-[11px] font-semibold uppercase tracking-wide"
+              className="text-[12px] font-semibold uppercase tracking-wide"
               style={{ color: "var(--text-4)" }}
             >
               {k}
@@ -355,7 +355,7 @@ export function DashboardEmpty({
         ))}
       </div>
 
-      <p className="text-[11.5px] mt-4" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-4" style={{ color: "var(--text-4)" }}>
         Already installed the connector and signed in there?{" "}
         <button
           type="button"

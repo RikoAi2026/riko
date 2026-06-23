@@ -41,12 +41,12 @@ export function JobCard({ job, onClick }: JobCardProps) {
           ) : (
             <Unlock size={10} style={{ color: "var(--text-4)", flexShrink: 0 }} />
           )}
-          <span className="text-[9.5px]" style={{ color: "var(--text-4)" }}>
+          <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
             {job.age}
           </span>
           {job.triggered_by === "schedule" && (
             <span
-              className="text-[8.5px] uppercase tracking-wider font-semibold px-1 py-0.5 rounded inline-flex items-center gap-0.5"
+              className="text-[12px] uppercase tracking-wider font-semibold px-1 py-0.5 rounded inline-flex items-center gap-0.5"
               style={{
                 color: "var(--text-3)",
                 background: "var(--bg-primary)",
@@ -59,7 +59,7 @@ export function JobCard({ job, onClick }: JobCardProps) {
           )}
           {job.triggered_by === "whatsapp" && (
             <span
-              className="text-[8.5px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5"
+              className="text-[12px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5"
               style={{
                 color: "#075E54",
                 background: "color-mix(in srgb, #25D366 18%, transparent)",
@@ -85,12 +85,12 @@ export function JobCard({ job, onClick }: JobCardProps) {
 
       {/* Client + period */}
       <div className="flex items-center gap-1.5 mb-2 min-w-0">
-        <p className="text-[10.5px] truncate" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] truncate" style={{ color: "var(--text-3)" }}>
           {job.client_name}
         </p>
         {period && (
           <span
-            className="text-[8.5px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
+            className="text-[12px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
             style={{
               color: "var(--text-3)",
               background: "var(--bg-primary)",
@@ -105,7 +105,7 @@ export function JobCard({ job, onClick }: JobCardProps) {
 
       {/* 2-line preview */}
       <p
-        className="text-[10.5px] leading-snug mb-2.5"
+        className="text-[12px] leading-snug mb-2.5"
         style={{
           color: "var(--text-2)",
           display: "-webkit-box",
@@ -126,7 +126,7 @@ export function JobCard({ job, onClick }: JobCardProps) {
             return (
               <span
                 key={d.key}
-                className="inline-flex items-center gap-1 text-[9.5px] font-medium px-1.5 py-0.5 rounded"
+                className="inline-flex items-center gap-1 text-[12px] font-medium px-1.5 py-0.5 rounded"
                 style={{
                   background: `color-mix(in srgb, ${DELIVERABLE_COLORS[d.type]} 10%, transparent)`,
                   color: DELIVERABLE_COLORS[d.type],

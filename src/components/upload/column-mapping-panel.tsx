@@ -55,21 +55,21 @@ export function ColumnMappingPanel({
         <div className="flex items-center gap-1.5 min-w-0">
           <Sparkles size={11} style={{ color: "var(--green)", flexShrink: 0 }} />
           <span
-            className="text-[10px] uppercase tracking-wider font-bold"
+            className="text-[12px] uppercase tracking-wider font-bold"
             style={{ color: "var(--green)" }}
           >
             Template matched
           </span>
           <span style={{ color: "var(--text-4)" }}>·</span>
           <span
-            className="text-[11px] font-semibold truncate"
+            className="text-[12px] font-semibold truncate"
             style={{ color: "var(--text-2)" }}
           >
             {template.label}
           </span>
         </div>
         <span
-          className="text-[9.5px] font-bold tabular-nums px-1.5 py-0.5 rounded"
+          className="text-[12px] font-bold tabular-nums px-1.5 py-0.5 rounded"
           style={{
             color: "var(--green)",
             background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -96,19 +96,19 @@ export function ColumnMappingPanel({
           }}
         >
           <span
-            className="text-[9.5px] uppercase tracking-wider font-bold"
+            className="text-[12px] uppercase tracking-wider font-bold"
             style={{ color: "var(--text-4)" }}
           >
             Source column
           </span>
           <span
-            className="text-[9.5px] uppercase tracking-wider font-bold"
+            className="text-[12px] uppercase tracking-wider font-bold"
             style={{ color: "var(--text-4)" }}
           >
             Canonical field
           </span>
           <span
-            className="text-[9.5px] uppercase tracking-wider font-bold"
+            className="text-[12px] uppercase tracking-wider font-bold"
             style={{ color: "var(--text-4)" }}
           >
             Conf
@@ -135,19 +135,19 @@ export function ColumnMappingPanel({
               }}
             >
               <span
-                className="text-[10.5px] font-medium truncate"
+                className="text-[12px] font-medium truncate"
                 style={{ color: "var(--text-2)" }}
                 title={m.source_column}
               >
                 {m.source_column}
               </span>
               <span
-                className="text-[10.5px] truncate"
+                className="text-[12px] truncate"
                 style={{ color: "var(--text-1)" }}
                 title={m.canonical_field}
               >
                 <code
-                  className="text-[10px] px-1 py-0.5 rounded"
+                  className="text-[12px] px-1 py-0.5 rounded"
                   style={{
                     background: "color-mix(in srgb, var(--purple) 10%, transparent)",
                     color: "var(--purple)",
@@ -157,7 +157,7 @@ export function ColumnMappingPanel({
                 </code>
               </span>
               <span
-                className="inline-flex items-center gap-1 text-[9.5px] font-bold tabular-nums"
+                className="inline-flex items-center gap-1 text-[12px] font-bold tabular-nums"
                 style={{ color: tone.color }}
                 title={`${Math.round(conf * 100)}% confidence`}
               >
@@ -169,7 +169,7 @@ export function ColumnMappingPanel({
         })}
         {template.mappings.length > 8 && (
           <div
-            className="px-2.5 py-1.5 text-[10px] italic text-center"
+            className="px-2.5 py-1.5 text-[12px] italic text-center"
             style={{ color: "var(--text-4)" }}
           >
             + {template.mappings.length - 8} more columns mapped (all high-confidence)
@@ -192,13 +192,13 @@ export function ColumnMappingPanel({
             className="cursor-pointer"
           />
           <Save size={10} style={{ color: "var(--text-3)" }} />
-          <span className="text-[10.5px] font-medium" style={{ color: "var(--text-3)" }}>
+          <span className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>
             Update template if I overrode any mapping
           </span>
         </label>
         <button
           type="button"
-          className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+          className="text-[12px] font-semibold cursor-pointer hover:underline"
           style={{ color: "var(--text-3)" }}
           title="Open Upload Templates Library"
           onClick={() =>

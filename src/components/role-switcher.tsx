@@ -57,7 +57,7 @@ export function RoleSwitcher() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-opacity cursor-pointer hover:opacity-90"
+        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold transition-opacity cursor-pointer hover:opacity-90"
         style={{
           background: `color-mix(in srgb, ${current.color} 15%, transparent)`,
           border: `1px solid color-mix(in srgb, ${current.color} 30%, transparent)`,
@@ -106,7 +106,7 @@ export function RoleSwitcher() {
           >
             {/* Header label */}
             <div
-              className="px-3 pt-3 pb-2 text-[10px] uppercase tracking-wider font-bold"
+              className="px-3 pt-3 pb-2 text-[12px] uppercase tracking-wider font-bold"
               style={{ color: "var(--text-4)" }}
             >
               DEV MODE — VIEW AS
@@ -156,7 +156,7 @@ export function RoleSwitcher() {
                         {cfg.name}
                       </p>
                       <p
-                        className="text-[10px] mt-0.5 leading-snug line-clamp-2"
+                        className="text-[12px] mt-0.5 leading-snug line-clamp-2"
                         style={{ color: "var(--text-4)" }}
                       >
                         {cfg.description}
@@ -165,7 +165,7 @@ export function RoleSwitcher() {
 
                     {/* Right indicator */}
                     <span
-                      className="flex-shrink-0 text-[10px] font-semibold"
+                      className="flex-shrink-0 text-[12px] font-semibold"
                       style={{
                         color: active ? cfg.color : "var(--text-4)",
                       }}
@@ -203,13 +203,13 @@ export function RoleSwitcher() {
               onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
             >
               <RotateCcw size={14} style={{ color: "var(--text-3)", flexShrink: 0 }} />
-              <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-2)" }}>Reset demo</span>
-              <span className="text-[10px] ml-auto" style={{ color: "var(--text-4)" }}>clears runs + staged entries</span>
+              <span className="text-[12px] font-semibold" style={{ color: "var(--text-2)" }}>Reset demo</span>
+              <span className="text-[12px] ml-auto" style={{ color: "var(--text-4)" }}>clears runs + staged entries</span>
             </button>
 
             {/* Footer help text */}
             <div
-              className="px-3 py-2.5 text-[10px] leading-snug"
+              className="px-3 py-2.5 text-[12px] leading-snug"
               style={{
                 color: "var(--text-4)",
                 borderTop: "1px solid var(--border)",

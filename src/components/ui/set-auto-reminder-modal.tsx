@@ -242,7 +242,7 @@ function MockAutoReminderModal({
                     {partyName}
                   </h3>
                   <p
-                    className="text-[10px] mt-0.5 tabular-nums"
+                    className="text-[12px] mt-0.5 tabular-nums"
                     style={{ color: "var(--text-4)" }}
                   >
                     Net due {formatINR(party.amount)} · oldest {party.days}d overdue
@@ -271,7 +271,7 @@ function MockAutoReminderModal({
                   <Icon size={14} style={{ color: accent, flexShrink: 0 }} />
                   <div className="min-w-0 flex-1">
                     <p
-                      className="text-[11px] font-bold"
+                      className="text-[12px] font-bold"
                       style={{ color: "var(--text-1)" }}
                     >
                       {verdict === "enabled"
@@ -281,7 +281,7 @@ function MockAutoReminderModal({
                         : "Locked — manual only"}
                     </p>
                     <p
-                      className="text-[10px] mt-0.5"
+                      className="text-[12px] mt-0.5"
                       style={{ color: "var(--text-3)" }}
                     >
                       {eligibility.label}
@@ -295,7 +295,7 @@ function MockAutoReminderModal({
                     multi-contact manager elsewhere. */}
                 <div>
                   <p
-                    className="text-[10px] uppercase tracking-wider font-semibold mb-1.5"
+                    className="text-[12px] uppercase tracking-wider font-semibold mb-1.5"
                     style={{ color: "var(--text-4)" }}
                   >
                     Contact
@@ -311,7 +311,7 @@ function MockAutoReminderModal({
                       <div className="flex items-center gap-2">
                         <Mail size={11} style={{ color: "var(--text-4)" }} />
                         <p
-                          className="text-[11px] truncate"
+                          className="text-[12px] truncate"
                           style={{ color: "var(--text-2)" }}
                         >
                           {contact.email}
@@ -322,13 +322,13 @@ function MockAutoReminderModal({
                       <div className="flex items-center gap-2">
                         <Phone size={11} style={{ color: "var(--text-4)" }} />
                         <p
-                          className="text-[11px] tabular-nums"
+                          className="text-[12px] tabular-nums"
                           style={{ color: "var(--text-2)" }}
                         >
                           {contact.phone}
                         </p>
                         <span
-                          className="text-[9px] font-semibold uppercase tracking-wider px-1 py-px rounded"
+                          className="text-[12px] font-semibold uppercase tracking-wider px-1 py-px rounded"
                           style={{
                             color: "var(--green)",
                             background:
@@ -341,7 +341,7 @@ function MockAutoReminderModal({
                     ) : null}
                     {!contact.email && !contact.phone && (
                       <p
-                        className="text-[11px] italic"
+                        className="text-[12px] italic"
                         style={{ color: "var(--text-4)" }}
                       >
                         No phone or email on file.
@@ -368,7 +368,7 @@ function MockAutoReminderModal({
                       Auto-reminder
                     </p>
                     <p
-                      className="text-[10px] mt-0.5"
+                      className="text-[12px] mt-0.5"
                       style={{ color: "var(--text-4)" }}
                     >
                       {verdict === "locked"
@@ -412,7 +412,7 @@ function MockAutoReminderModal({
                     from the default." */}
                 {hasOverride && verdict !== "locked" && (
                   <p
-                    className="text-[10px] italic"
+                    className="text-[12px] italic"
                     style={{ color: "var(--text-4)" }}
                   >
                     You&apos;ve overridden the default for this party.
@@ -449,12 +449,12 @@ function MockAutoReminderModal({
                         }}
                       />
                       <Settings size={11} style={{ color: "var(--text-3)" }} />
-                      <span className="text-[11.5px] font-semibold" style={{ color: "var(--text-1)" }}>
+                      <span className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
                         Advance settings
                       </span>
                       {hasAdvancedOverrides && (
                         <span
-                          className="text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
+                          className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0"
                           style={{
                             background: "color-mix(in srgb, var(--blue) 14%, transparent)",
                             color: "var(--blue)",
@@ -467,7 +467,7 @@ function MockAutoReminderModal({
                     <button
                       type="button"
                       onClick={onAdvanced}
-                      className="flex items-center gap-1 text-[10px] cursor-pointer hover:underline"
+                      className="flex items-center gap-1 text-[12px] cursor-pointer hover:underline"
                       style={{ color: "var(--text-4)" }}
                       title="Open global Settings → Reminders"
                     >
@@ -496,7 +496,7 @@ function MockAutoReminderModal({
                           <div className="flex flex-col gap-1.5">
                             <div className="flex items-center justify-between gap-2">
                               <label
-                                className="flex items-center gap-1 text-[10.5px] font-medium"
+                                className="flex items-center gap-1 text-[12px] font-medium"
                                 style={{ color: "var(--text-3)" }}
                                 htmlFor="adv-payment-terms"
                               >
@@ -519,7 +519,7 @@ function MockAutoReminderModal({
                                 placeholder={String(party.paymentTermsDays ?? 45)}
                                 value={draftPaymentTerms}
                                 onChange={(e) => setDraftPaymentTerms(e.target.value)}
-                                className="w-20 text-[11.5px] font-semibold px-2 py-1 rounded-md tabular-nums text-right"
+                                className="w-20 text-[12px] font-semibold px-2 py-1 rounded-md tabular-nums text-right"
                                 style={{
                                   background: "var(--bg-surface)",
                                   color: "var(--text-1)",
@@ -537,7 +537,7 @@ function MockAutoReminderModal({
                                   style={{ overflow: "hidden" }}
                                 >
                                   <div
-                                    className="rounded-md p-2.5 text-[10.5px] leading-relaxed"
+                                    className="rounded-md p-2.5 text-[12px] leading-relaxed"
                                     style={{
                                       background: "color-mix(in srgb, var(--blue) 8%, transparent)",
                                       border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
@@ -571,7 +571,7 @@ function MockAutoReminderModal({
                           {/* Frequency override */}
                           <div className="flex items-center justify-between gap-2">
                             <label
-                              className="text-[10.5px] font-medium"
+                              className="text-[12px] font-medium"
                               style={{ color: "var(--text-3)" }}
                               htmlFor="adv-frequency"
                             >
@@ -585,7 +585,7 @@ function MockAutoReminderModal({
                               placeholder={String(REMINDER_AUTOMATION_DEFAULTS.defaultFrequencyDays)}
                               value={draftFrequency}
                               onChange={(e) => setDraftFrequency(e.target.value)}
-                              className="w-20 text-[11.5px] font-semibold px-2 py-1 rounded-md tabular-nums text-right"
+                              className="w-20 text-[12px] font-semibold px-2 py-1 rounded-md tabular-nums text-right"
                               style={{
                                 background: "var(--bg-surface)",
                                 color: "var(--text-1)",
@@ -597,7 +597,7 @@ function MockAutoReminderModal({
                           {/* Channel preferences */}
                           <div>
                             <p
-                              className="text-[10.5px] font-medium mb-1.5"
+                              className="text-[12px] font-medium mb-1.5"
                               style={{ color: "var(--text-3)" }}
                             >
                               Primary channels for this party
@@ -614,7 +614,7 @@ function MockAutoReminderModal({
                                     key={id}
                                     type="button"
                                     onClick={() => toggleChannel(id)}
-                                    className="text-[10.5px] font-medium px-2 py-1 rounded-md cursor-pointer flex items-center gap-1.5"
+                                    className="text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer flex items-center gap-1.5"
                                     style={{
                                       background: active
                                         ? "color-mix(in srgb, var(--green) 12%, transparent)"
@@ -631,7 +631,7 @@ function MockAutoReminderModal({
                             </div>
                             {draftChannels.length === 0 && (
                               <p
-                                className="text-[9.5px] italic mt-1"
+                                className="text-[12px] italic mt-1"
                                 style={{ color: "var(--text-4)" }}
                               >
                                 Empty = use global default channels
@@ -642,7 +642,7 @@ function MockAutoReminderModal({
                           {/* Account Manager */}
                           <div className="flex items-center justify-between gap-2">
                             <label
-                              className="flex items-center gap-1.5 text-[10.5px] font-medium"
+                              className="flex items-center gap-1.5 text-[12px] font-medium"
                               style={{ color: "var(--text-3)" }}
                               htmlFor="adv-account-manager"
                             >
@@ -653,7 +653,7 @@ function MockAutoReminderModal({
                               id="adv-account-manager"
                               value={draftAccountManager}
                               onChange={(e) => setDraftAccountManager(e.target.value)}
-                              className="text-[11.5px] px-2 py-1 rounded-md cursor-pointer max-w-[160px] truncate"
+                              className="text-[12px] px-2 py-1 rounded-md cursor-pointer max-w-[160px] truncate"
                               style={{
                                 background: "var(--bg-surface)",
                                 color: "var(--text-1)",
@@ -672,7 +672,7 @@ function MockAutoReminderModal({
                           <button
                             type="button"
                             onClick={handleSaveAdvanced}
-                            className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer self-end"
+                            className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer self-end"
                             style={{
                               background: "var(--blue)",
                               color: "#fff",
@@ -682,7 +682,7 @@ function MockAutoReminderModal({
                           </button>
 
                           <p
-                            className="text-[9.5px] italic"
+                            className="text-[12px] italic"
                             style={{ color: "var(--text-4)" }}
                           >
                             Empty fields fall back to global defaults at send time.

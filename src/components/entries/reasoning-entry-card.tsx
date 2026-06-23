@@ -97,7 +97,7 @@ export function ReasoningEntryCard({
           </p>
           {why && (
             <p
-              className="text-[10.5px] mt-0.5 leading-snug"
+              className="text-[12px] mt-0.5 leading-snug"
               style={{ color: "var(--text-3)" }}
             >
               {why}
@@ -105,7 +105,7 @@ export function ReasoningEntryCard({
           )}
         </div>
         <span
-          className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full flex-shrink-0"
+          className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full flex-shrink-0"
           style={{
             color: stateColor,
             background: `color-mix(in srgb, ${stateColor} 12%, transparent)`,
@@ -118,7 +118,7 @@ export function ReasoningEntryCard({
       {open && (
         <div className="px-3 pb-3" style={{ borderTop: "1px solid var(--border)" }}>
           <table
-            className="w-full text-[11px] mt-2"
+            className="w-full text-[12px] mt-2"
             style={{ borderCollapse: "collapse" }}
           >
             <thead>
@@ -176,7 +176,7 @@ export function ReasoningEntryCard({
                     }, 700);
                   }}
                   disabled={!canPost || posting}
-                  className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
+                  className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
                   style={{
                     background: canPost ? "var(--green)" : "var(--bg-hover)",
                     color: canPost ? "#fff" : "var(--text-4)",
@@ -199,7 +199,7 @@ export function ReasoningEntryCard({
                 {!posting && (
                   <button
                     onClick={() => toast("Removed from drafts")}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
+                    className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer"
                     style={{ color: "var(--text-3)", border: "1px solid var(--border)" }}
                   >
                     <Trash2 size={11} />
@@ -214,7 +214,7 @@ export function ReasoningEntryCard({
                     setPosted(false);
                     toast("Reversed in Tally");
                   }}
-                  className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
+                  className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer"
                   style={{
                     color: "var(--red)",
                     border: "1px solid color-mix(in srgb, var(--red) 30%, transparent)",
@@ -225,7 +225,7 @@ export function ReasoningEntryCard({
                 </button>
                 <button
                   onClick={() => toast("Opening in Tally…")}
-                  className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
+                  className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer"
                   style={{ color: "var(--text-3)", border: "1px solid var(--border)" }}
                 >
                   View in Tally
@@ -233,7 +233,7 @@ export function ReasoningEntryCard({
                 </button>
                 {voucherNo && (
                   <span
-                    className="text-[10px] tabular-nums ml-auto"
+                    className="text-[12px] tabular-nums ml-auto"
                     style={{ color: "var(--text-4)" }}
                   >
                     {voucherNo}

@@ -39,7 +39,7 @@ const allSections: { id: string; label: string; icon: LucideIcon; description: s
   { id: "clients", label: "Clients", icon: Users, description: "Multi-client portfolio" },
   { id: "icici", label: "ICICI Desk", icon: Banknote, description: "Credit pack · portfolio early-warning" },
   { id: "entries", label: "Entries", icon: FileSpreadsheet, description: "Tally entries · draft, approve, post" },
-  { id: "outstanding", label: "Outstanding", icon: ArrowDownToLine, description: "Receivables & payables" },
+  { id: "outstanding", label: "AR/AP", icon: ArrowDownToLine, description: "Receivables & payables" },
   { id: "gst", label: "GST Agent", icon: Landmark, description: "Reconciliation & filing" },
   { id: "tds", label: "TDS Workings", icon: Receipt, description: "Sections, deductees, due dates" },
   { id: "bankrecon", label: "Bank Recon", icon: Building, description: "Match bank with Tally" },
@@ -109,7 +109,7 @@ export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawer
                 <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>
                   All sections
                 </h3>
-                <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   {visible.length} available as {roleConfig.name}
                 </p>
               </div>
@@ -160,7 +160,7 @@ export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawer
                       {section.label}
                     </span>
                     <span
-                      className="text-[10px] text-left leading-tight"
+                      className="text-[12px] text-left leading-tight"
                       style={{ color: "var(--text-4)" }}
                     >
                       {section.description}
@@ -176,7 +176,7 @@ export function MoreDrawer({ open, onClose, activeTab, onTabChange }: MoreDrawer
               style={{ borderTop: "1px solid var(--border)" }}
             >
               <span
-                className="text-[10px] font-semibold uppercase tracking-wider"
+                className="text-[12px] font-semibold uppercase tracking-wider"
                 style={{ color: "var(--text-4)" }}
               >
                 Viewing as {roleConfig.icon} {role}

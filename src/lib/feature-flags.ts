@@ -66,7 +66,11 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
    still "dev"). To restore dev's full feature surface later, flip this one
    line back to false (then rebuild + redeploy the dev box).
    ───────────────────────────────────────────────────────────────── */
-export const HIDE_WIP_TABS_ON_DEV = true;
+// Per-box, build-time override. Default TRUE keeps the merge-freeze surface on
+// dev.rikoai.in (13.204.168.132). The features/experiment box 3.6.36.123 is built
+// with NEXT_PUBLIC_HIDE_WIP_TABS=false so it shows the FULL WIP surface. (Client
+// box is governed by IS_CLIENT_MODE, not this flag.)
+export const HIDE_WIP_TABS_ON_DEV = process.env.NEXT_PUBLIC_HIDE_WIP_TABS !== "false";
 
 /** Are the CLIENT_HIDDEN_TABS hidden in THIS build right now? Always in
  *  client mode; on the dev box only while the merge freeze above is on.

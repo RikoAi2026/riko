@@ -82,7 +82,7 @@ export function ICICIDeskScreen() {
             ICICI Relationship Desk
           </h1>
         </div>
-        <p className="text-[11.5px] mt-1" style={{ color: "var(--text-2)" }}>
+        <p className="text-[12px] mt-1" style={{ color: "var(--text-2)" }}>
           Credit pack generator + portfolio early-warning. Indicative, subject to ICICI review.
         </p>
       </header>
@@ -93,7 +93,7 @@ export function ICICIDeskScreen() {
           <h2 className="text-[14px] font-bold" style={{ color: "var(--text-1)" }}>
             Credit pack · {CREDIT_PACK.borrower}
           </h2>
-          <span className="text-[10px]" style={{ color: "var(--text-4)" }}>{CREDIT_PACK.basis}</span>
+          <span className="text-[12px]" style={{ color: "var(--text-4)" }}>{CREDIT_PACK.basis}</span>
         </div>
 
         <div className="rounded-xl overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
@@ -105,14 +105,14 @@ export function ICICIDeskScreen() {
                 <span className="text-[22px] font-bold tabular-nums" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
                   {CREDIT_PACK.score.total}<span className="text-[13px]" style={{ color: "var(--text-4)" }}> / 100</span>
                 </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ color: "var(--orange)", background: "var(--yellow-bg)" }}>
+                <span className="text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: "var(--orange)", background: "var(--yellow-bg)" }}>
                   {CREDIT_PACK.score.grade}
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 rounded-full overflow-hidden" style={{ background: "var(--bg-hover)" }}>
                 <div className="h-full rounded-full" style={{ width: `${CREDIT_PACK.score.total}%`, background: "var(--orange)" }} />
               </div>
-              <p className="text-[9.5px] mt-1" style={{ color: "var(--text-4)" }}>Higher = safer. Deterministic weighted model — components in the pack.</p>
+              <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>Higher = safer. Deterministic weighted model — components in the pack.</p>
             </div>
           </div>
 
@@ -121,32 +121,32 @@ export function ICICIDeskScreen() {
             {CREDIT_PACK.ratios.map((r) => (
               <div key={r.label} className="px-3 py-2.5" style={{ background: "var(--bg-surface)" }}>
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[10.5px]" style={{ color: "var(--text-3)" }}>{r.label}</span>
+                  <span className="text-[12px]" style={{ color: "var(--text-3)" }}>{r.label}</span>
                   <span className="text-[13px] font-bold tabular-nums" style={{ color: TONE_COLOR[r.tone], fontFamily: "'Space Grotesk', sans-serif" }}>{r.value}</span>
                 </div>
-                <p className="text-[9.5px] mt-0.5 leading-snug" style={{ color: "var(--text-4)" }}>{r.note}</p>
+                <p className="text-[12px] mt-0.5 leading-snug" style={{ color: "var(--text-4)" }}>{r.note}</p>
               </div>
             ))}
           </div>
 
           {/* Recon + concentration */}
           <div className="px-4 py-3 flex flex-col gap-2" style={{ borderTop: "1px solid var(--border)" }}>
-            <p className="text-[11px]" style={{ color: "var(--text-2)" }}><strong>GST vs books:</strong> {CREDIT_PACK.recon.gstVsBooks}</p>
-            <p className="text-[11px]" style={{ color: "var(--text-2)" }}><strong>Bank vs books:</strong> {CREDIT_PACK.recon.bankVsBooks}</p>
+            <p className="text-[12px]" style={{ color: "var(--text-2)" }}><strong>GST vs books:</strong> {CREDIT_PACK.recon.gstVsBooks}</p>
+            <p className="text-[12px]" style={{ color: "var(--text-2)" }}><strong>Bank vs books:</strong> {CREDIT_PACK.recon.bankVsBooks}</p>
             <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
               {CREDIT_PACK.concentration.rows.map((c) => (
-                <span key={c.name} className="text-[10px] font-medium px-2 py-0.5 rounded-full" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-2)" }}>
+                <span key={c.name} className="text-[12px] font-medium px-2 py-0.5 rounded-full" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-2)" }}>
                   {c.name} · {c.pct}%
                 </span>
               ))}
             </div>
-            <p className="text-[10px] italic" style={{ color: "var(--text-4)" }}>{CREDIT_PACK.concentration.note}</p>
+            <p className="text-[12px] italic" style={{ color: "var(--text-4)" }}>{CREDIT_PACK.concentration.note}</p>
           </div>
 
           {/* Recommendation */}
           <div className="px-4 py-3 flex items-start gap-2" style={{ borderTop: "1px solid var(--border)", background: "color-mix(in srgb, var(--banking) 6%, transparent)" }}>
             <ShieldAlert size={14} style={{ color: accent, flexShrink: 0, marginTop: 1 }} />
-            <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
               <strong>Riko&apos;s read:</strong> {CREDIT_PACK.recommendation}
             </p>
           </div>
@@ -167,7 +167,7 @@ export function ICICIDeskScreen() {
       <section>
         <div className="flex items-center justify-between gap-2 mb-2">
           <h2 className="text-[14px] font-bold" style={{ color: "var(--text-1)" }}>Portfolio early-warning</h2>
-          <span className="flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full" style={{ color: "var(--red)", background: "var(--red-bg)" }}>
+          <span className="flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full" style={{ color: "var(--red)", background: "var(--red-bg)" }}>
             <TriangleAlert size={11} /> {stressCount} of {PORTFOLIO_EARLY_WARNING.length} show early stress
           </span>
         </div>
@@ -180,24 +180,24 @@ export function ICICIDeskScreen() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[13px] font-bold leading-tight" style={{ color: "var(--text-1)" }}>{a.name}</p>
-                    <p className="text-[10px]" style={{ color: "var(--text-4)" }}>{a.sector} · {a.exposure}</p>
+                    <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{a.sector} · {a.exposure}</p>
                   </div>
-                  <span className="flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0" style={{ color: sev.color, background: `color-mix(in srgb, ${sev.color} 12%, transparent)` }}>
+                  <span className="flex items-center gap-1 text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0" style={{ color: sev.color, background: `color-mix(in srgb, ${sev.color} 12%, transparent)` }}>
                     <sev.Icon size={10} /> {sev.label}
                   </span>
                 </div>
-                <p className="text-[11.5px] mt-1.5 leading-relaxed" style={{ color: "var(--text-2)" }}>{a.signal}</p>
+                <p className="text-[12px] mt-1.5 leading-relaxed" style={{ color: "var(--text-2)" }}>{a.signal}</p>
                 <div className="flex items-center justify-between gap-2 mt-1.5">
-                  <span className="flex items-center gap-1 text-[10.5px] font-medium" style={{ color: accent }}>
+                  <span className="flex items-center gap-1 text-[12px] font-medium" style={{ color: accent }}>
                     <ArrowRight size={11} /> {a.action}
                   </span>
-                  <span className="text-[9.5px] tabular-nums" style={{ color: "var(--text-4)" }}>DP {a.utilisation}% used</span>
+                  <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>DP {a.utilisation}% used</span>
                 </div>
               </div>
             );
           })}
         </div>
-        <div className="flex items-center gap-1.5 mt-3 text-[10px]" style={{ color: "var(--text-4)" }}>
+        <div className="flex items-center gap-1.5 mt-3 text-[12px]" style={{ color: "var(--text-4)" }}>
           <Eye size={11} /> Banking-side view · Riko reads the client&apos;s consented Tally + GST. Indicative, subject to ICICI review.
         </div>
       </section>

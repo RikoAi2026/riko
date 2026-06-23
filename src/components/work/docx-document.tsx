@@ -21,6 +21,8 @@ import type { Job } from "@/lib/procedures";
 import { getProcedure } from "@/lib/procedures";
 import { getLiveBriefing, type LiveBriefing } from "@/lib/founder-briefing-live";
 import { getLiveMis, type LiveMis } from "@/lib/mis-live";
+import { getLiveMisReport, liveMisReportAssumptions } from "@/lib/mis-engine";
+import type { LiveMisReport } from "@/lib/mis-spec";
 import { getLiveProcedure, type LiveProcedureResult } from "@/lib/live-procedure";
 import { formatINR } from "@/lib/data";
 import { clientSafe } from "@/lib/feature-flags";
@@ -329,6 +331,81 @@ function liveMisDoc(m: LiveMis): Section[] {
   return sections;
 }
 
+function liveMisReportDoc(r: LiveMisReport): Section[] {
+  const tone = (t?: "good" | "warn" | "bad" | "neutral"): Tone =>
+    t === "good" ? "green" : t === "warn" ? "amber" : t === "bad" ? "red" : "neutral";
+  const sections: Section[] = [
+    {
+      kind: "para",
+      text: `MIS for ${r.companyName}, ${r.spec.period.label}, built from the confirmed report spec. Each section below is rendered from live RPC-backed data; unsupported cuts are listed instead of estimated.`,
+    },
+  ];
+
+  const kpis = r.sections.flatMap((s) => s.kpis ?? []).slice(0, 4);
+  if (kpis.length) {
+    sections.push({
+      kind: "kpis",
+      items: kpis.map((k) => ({ label: k.label, value: k.value, accent: tone(k.tone) })),
+    });
+  }
+
+  if (r.commentary) {
+    sections.push({ kind: "heading", text: `Executive commentary - ${r.commentary.model}` });
+    for (const para of r.commentary.text.split(/\n{1,}/).filter((x) => x.trim())) {
+      sections.push({ kind: "para", text: para.trim() });
+    }
+  }
+
+  for (const s of r.sections) {
+    sections.push({ kind: "heading", text: s.title });
+    if (s.kpis?.length) {
+      sections.push({
+        kind: "kpis",
+        items: s.kpis.map((k) => ({ label: k.label, value: k.value, accent: tone(k.tone) })),
+      });
+    }
+    if (s.rows.length && s.columns.length) {
+      sections.push({
+        kind: "table",
+        title: `${s.metric.replace(/_/g, " ")} / ${s.dimension.replace(/_/g, " ")}`,
+        columns: s.columns,
+        rows: s.rows.slice(0, 30).map((row) => row.map((cell) => String(cell))),
+        numericFrom: 1,
+      });
+    } else {
+      sections.push({
+        kind: "callout",
+        tone: s.error ? "red" : "amber",
+        title: s.error ? "Section failed" : "No rows returned",
+        lines: [s.error ?? s.note ?? "No data was returned for this section."],
+      });
+    }
+    if (s.flags.length) sections.push({ kind: "bullets", title: "Computed flags", items: s.flags });
+    if (s.asOfLabel) sections.push({ kind: "para", text: `Snapshot section: ${s.asOfLabel}.` });
+  }
+
+  if (r.unsupported.length) {
+    sections.push({
+      kind: "callout",
+      tone: "amber",
+      title: "Unsupported requests",
+      lines: r.unsupported.map((u) => `${u.request}: ${u.reason}${u.alternative ? ` Alternative: ${u.alternative}.` : ""}`),
+    });
+  }
+
+  sections.push(
+    { kind: "bullets", title: "Here's what I assumed", items: liveMisReportAssumptions(r) },
+    {
+      kind: "signoff",
+      text: clientSafe(
+        `Prepared by Riko at ${r.generatedAt} from the live read-only AWS copy of ${r.companyName}'s Tally data. Reviewer required before this goes to the partners.`,
+        `Prepared by Riko at ${r.generatedAt} live from ${r.companyName}'s Tally data (read-only). Reviewer required before this goes to the partners.`,
+      ),
+    },
+  );
+  return sections;
+}
+
 /* Live-only skills carry NO simulated fallback. When the run produced
    no live data (Vercel deployment, fetch failure), the document says
    so plainly instead of rendering sample figures. */
@@ -397,6 +474,8 @@ const DOCX_DOCS: Record<string, (job: Job) => Section[]> = {
   },
 
   "monthly-mis": (job) => {
+    const report = getLiveMisReport(job.id);
+    if (report) return liveMisReportDoc(report);
     const live = getLiveMis(job.id);
     if (live) return liveMisDoc(live);
     return liveOnlyNotice("Monthly MIS Pack");
@@ -595,9 +674,9 @@ function KpiGrid({ items }: { items: Extract<Section, { kind: "kpis" }>["items"]
           className="rounded-md p-2.5"
           style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${TONE_VAR[k.accent ?? "neutral"]}` }}
         >
-          <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+          <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
           <p className="text-[16px] font-bold tabular-nums leading-tight mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
-          {k.sub && <p className="text-[9.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{k.sub}</p>}
+          {k.sub && <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>{k.sub}</p>}
         </div>
       ))}
     </div>
@@ -616,10 +695,10 @@ function ActionList({ items, title }: Extract<Section, { kind: "actions" }>) {
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>{a.title}</p>
                 {a.impact && (
-                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0 whitespace-nowrap" style={{ color: TONE_VAR[a.urgency ?? "blue"], background: `color-mix(in srgb, ${TONE_VAR[a.urgency ?? "blue"]} 12%, transparent)` }}>{a.impact}</span>
+                  <span className="text-[12px] font-bold px-1.5 py-0.5 rounded-full flex-shrink-0 whitespace-nowrap" style={{ color: TONE_VAR[a.urgency ?? "blue"], background: `color-mix(in srgb, ${TONE_VAR[a.urgency ?? "blue"]} 12%, transparent)` }}>{a.impact}</span>
                 )}
               </div>
-              <p className="text-[11px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>{a.detail}</p>
+              <p className="text-[12px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>{a.detail}</p>
             </div>
           </div>
         ))}
@@ -632,7 +711,7 @@ function DocTable({ columns, rows, title, numericFrom }: Extract<Section, { kind
   return (
     <div className="my-4">
       {title && <h2 className="text-[13px] font-bold mb-2" style={{ color: "var(--text-1)" }}>{title}</h2>}
-      <table className="w-full text-[11px]" style={{ borderCollapse: "collapse" }}>
+      <table className="w-full text-[12px]" style={{ borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}>
             {columns.map((c, i) => (
@@ -658,8 +737,8 @@ function Callout({ tone, title, lines }: Extract<Section, { kind: "callout" }>) 
   const c = TONE_VAR[tone];
   return (
     <div className="rounded-md p-3 my-4" style={{ background: `color-mix(in srgb, ${c} 6%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 26%, transparent)` }}>
-      <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: c }}>{title}</p>
-      <ul className="text-[11.5px] leading-relaxed pl-4 flex flex-col gap-0.5" style={{ color: "var(--text-2)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-bold mb-1.5" style={{ color: c }}>{title}</p>
+      <ul className="text-[12px] leading-relaxed pl-4 flex flex-col gap-0.5" style={{ color: "var(--text-2)" }}>
         {lines.map((l, i) => <li key={i} style={{ listStyle: "disc" }}>{l}</li>)}
       </ul>
     </div>
@@ -681,20 +760,20 @@ export function DocxDocument({ job, editing = false }: { job: Job; editing?: boo
         ...(editing ? { outline: "1.5px dashed color-mix(in srgb, var(--green) 50%, transparent)", outlineOffset: 4, cursor: "text" } : {}),
       }}
     >
-      <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
         Riko Procedures · {job.procedure_name}
       </p>
       <h1 className="text-[20px] font-bold leading-tight mb-1" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
         {job.client_name} · {period(job)}
       </h1>
-      <p className="text-[10.5px] mb-5" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mb-5" style={{ color: "var(--text-3)" }}>
         Prepared by Riko · Reviewer required · {job.age}
       </p>
 
       {job.assumptions && job.assumptions.length > 0 && (
         <div className="rounded p-3 mb-5" style={{ background: "color-mix(in srgb, var(--blue) 6%, transparent)", border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)" }}>
-          <p className="text-[10px] uppercase tracking-wider font-bold mb-1.5" style={{ color: "var(--blue)" }}>Here&apos;s what I assumed</p>
-          <ul className="text-[11px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold mb-1.5" style={{ color: "var(--blue)" }}>Here&apos;s what I assumed</p>
+          <ul className="text-[12px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
             {job.assumptions.map((a, i) => <li key={i} style={{ listStyle: "disc" }}>{a}</li>)}
           </ul>
         </div>
@@ -725,7 +804,7 @@ export function DocxDocument({ job, editing = false }: { job: Job; editing?: boo
             );
           case "signoff":
             return (
-              <p key={i} className="text-[10.5px] italic mt-5 pt-4" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>{s.text}</p>
+              <p key={i} className="text-[12px] italic mt-5 pt-4" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>{s.text}</p>
             );
         }
       })}

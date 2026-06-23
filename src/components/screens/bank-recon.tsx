@@ -250,7 +250,7 @@ export function BankReconScreen() {
                       {acc.bank}
                     </span>
                     <span
-                      className="text-[10px] tabular-nums leading-tight"
+                      className="text-[12px] tabular-nums leading-tight"
                       style={{
                         color: "var(--text-4)",
                         fontFamily: "'Space Grotesk', sans-serif",
@@ -261,7 +261,7 @@ export function BankReconScreen() {
                   </div>
                   {acc.status === "pending" && acc.mismatchCount !== undefined && (
                     <span
-                      className="text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums flex-shrink-0"
+                      className="text-[12px] font-bold px-1.5 py-0.5 rounded-full tabular-nums flex-shrink-0"
                       style={{
                         background: "var(--yellow)",
                         color: "#000",
@@ -305,7 +305,7 @@ export function BankReconScreen() {
                 Reconciliation Entries
               </h3>
               <span
-                className="text-[10px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
+                className="text-[12px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
                 style={{
                   background: "color-mix(in srgb, var(--text-3) 15%, transparent)",
                   color: "var(--text-3)",
@@ -348,7 +348,7 @@ export function BankReconScreen() {
                     <button
                       key={f.id}
                       onClick={() => setStatusFilter(f.id)}
-                      className="text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                      className="text-[12px] font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
                       style={{
                         background: active
                           ? `color-mix(in srgb, ${f.color} 18%, transparent)`
@@ -432,7 +432,7 @@ export function BankReconScreen() {
                       </td>
                       <td className="px-4 py-2.5">
                         <span
-                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+                          className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
                           style={{
                             background: `color-mix(in srgb, ${meta.color} 18%, transparent)`,
                             color: meta.color,
@@ -447,7 +447,7 @@ export function BankReconScreen() {
                           {l.status === "missing_tally" ? (
                             <>
                               <span
-                                className="text-[11px] truncate"
+                                className="text-[12px] truncate"
                                 style={{ color: "var(--text-3)" }}
                                 title={l.suggestion}
                               >
@@ -455,7 +455,7 @@ export function BankReconScreen() {
                               </span>
                               <button
                                 onClick={() => handleCreateMatchingEntry(l.description)}
-                                className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1"
+                                className="text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1"
                                 style={{
                                   background: "var(--bg-hover)",
                                   color: "var(--green)",
@@ -478,14 +478,14 @@ export function BankReconScreen() {
                           ) : l.status === "mismatch" ? (
                             <>
                               <span
-                                className="text-[11px] truncate"
+                                className="text-[12px] truncate"
                                 style={{ color: "var(--yellow)" }}
                                 title={l.suggestion}
                               >
                                 {l.suggestion}
                               </span>
                               <button
-                                className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0"
+                                className="text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap flex-shrink-0"
                                 style={{
                                   background: "color-mix(in srgb, var(--yellow) 15%, transparent)",
                                   color: "var(--yellow)",
@@ -504,7 +504,7 @@ export function BankReconScreen() {
                               </button>
                             </>
                           ) : (
-                            <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                            <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                               Auto-matched
                             </span>
                           )}
@@ -589,14 +589,14 @@ export function BankReconScreen() {
                         {l.description}
                       </p>
                       <p
-                        className="text-[10px] tabular-nums"
+                        className="text-[12px] tabular-nums"
                         style={{ color: "var(--text-4)" }}
                       >
                         {l.date}
                       </p>
                     </div>
                     <span
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
+                      className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
                       style={{
                         background: `color-mix(in srgb, ${meta.color} 18%, transparent)`,
                         color: meta.color,
@@ -608,7 +608,7 @@ export function BankReconScreen() {
                   </div>
                   <div className="grid grid-cols-2 gap-2 mt-2">
                     <div>
-                      <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         Bank
                       </p>
                       <p
@@ -622,7 +622,7 @@ export function BankReconScreen() {
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         Tally
                       </p>
                       <p
@@ -645,7 +645,7 @@ export function BankReconScreen() {
                     <div className="mt-2 flex flex-col gap-1.5">
                       {l.suggestion && (
                         <p
-                          className="text-[11px]"
+                          className="text-[12px]"
                           style={{
                             color: l.status === "mismatch" ? "var(--yellow)" : "var(--text-3)",
                           }}
@@ -654,7 +654,7 @@ export function BankReconScreen() {
                         </p>
                       )}
                       <button
-                        className="text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer self-start"
+                        className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer self-start"
                         style={{
                           background: l.status === "mismatch"
                             ? "color-mix(in srgb, var(--yellow) 15%, transparent)"
@@ -699,7 +699,7 @@ export function BankReconScreen() {
             <h3 className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
               Bring in bank activity
             </h3>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
               A full statement to auto-match every line, or scan a single document with live OCR
             </p>
           </div>
@@ -735,7 +735,7 @@ export function BankReconScreen() {
                 Riko detects the layout and matches every line. Runs as a procedure · HDFC, ICICI, SBI, Kotak.
               </p>
               <button
-                className="mt-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
+                className="mt-1 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
                 style={{ background: "color-mix(in srgb, var(--orange) 15%, transparent)", color: "var(--orange)", border: "1px solid color-mix(in srgb, var(--orange) 35%, transparent)" }}
               >
                 Import statement
@@ -757,7 +757,7 @@ export function BankReconScreen() {
                 Payment advice, deposit slip, cheque or NEFT confirmation → Riko drafts the matching voucher.
               </p>
               <button
-                className="mt-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
+                className="mt-1 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors"
                 style={{ background: "color-mix(in srgb, var(--green) 15%, transparent)", color: "var(--green)", border: "1px solid color-mix(in srgb, var(--green) 35%, transparent)" }}
               >
                 Scan document

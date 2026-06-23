@@ -39,7 +39,7 @@ export function CreditBadge({ compact = false }: { compact?: boolean }) {
         {loading ? "—" : fmtCredits(balance.total)}
       </span>
       {!compact && (
-        <span className="text-[10px] font-medium" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px] font-medium" style={{ color: "var(--text-4)" }}>
           credits
         </span>
       )}

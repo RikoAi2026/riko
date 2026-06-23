@@ -127,7 +127,7 @@ function ModalBody({ onClose, purpose, mobile, onSubmit }: ModalBodyProps) {
               Secure OTP Verification
             </h3>
             <p
-              className="text-[11px] leading-tight truncate"
+              className="text-[12px] leading-tight truncate"
               style={{ color: "var(--text-3)" }}
             >
               {purpose}
@@ -176,7 +176,7 @@ function ModalBody({ onClose, purpose, mobile, onSubmit }: ModalBodyProps) {
                 style={{ color: "var(--yellow)" }}
               />
               <p
-                className="text-[11px] leading-relaxed"
+                className="text-[12px] leading-relaxed"
                 style={{ color: "var(--text-2)" }}
               >
                 OTPs are <span className="font-semibold">NOT stored in chat history</span>. Sent to signatory mobile only.
@@ -231,7 +231,7 @@ function ModalBody({ onClose, purpose, mobile, onSubmit }: ModalBodyProps) {
             {/* Timer + resend row */}
             <div className="flex items-center justify-between mb-5">
               <span
-                className="text-[11px] tabular-nums"
+                className="text-[12px] tabular-nums"
                 style={{ color: "var(--text-4)" }}
               >
                 Valid for <span className="font-semibold" style={{ color: "var(--text-2)" }}>2:43</span>
@@ -239,7 +239,7 @@ function ModalBody({ onClose, purpose, mobile, onSubmit }: ModalBodyProps) {
               <button
                 type="button"
                 onClick={() => console.log("resend otp")}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                className="inline-flex items-center gap-1 text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
                 style={{ color: "var(--green)" }}
               >
                 <RotateCw size={11} />

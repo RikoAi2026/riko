@@ -169,7 +169,7 @@ export function AgentProposalCard({
           {/* Line 1: priority label + title */}
           <div className="flex items-center gap-2 flex-wrap">
             <span
-              className="text-[10px] font-bold uppercase tracking-wider tabular-nums"
+              className="text-[12px] font-bold uppercase tracking-wider tabular-nums"
               style={{ color: pColor }}
             >
               {urgencyLabel[proposal.urgency]}
@@ -196,7 +196,7 @@ export function AgentProposalCard({
           {proposal.expectedValue != null && (
             <div className="relative inline-block mt-1">
               <motion.p
-                className="text-[11px] tabular-nums font-medium relative z-10"
+                className="text-[12px] tabular-nums font-medium relative z-10"
                 animate={
                   valueBloom
                     ? {
@@ -239,7 +239,7 @@ export function AgentProposalCard({
 
           {/* Line 4: meta — agent · state (when not default) · supersedes · confidence (when not high) · evidence link · dismiss */}
           <div
-            className="text-[10.5px] mt-1.5 flex items-center gap-1.5 flex-wrap"
+            className="text-[12px] mt-1.5 flex items-center gap-1.5 flex-wrap"
             style={{ color: "var(--text-4)" }}
           >
             {/* Animated brand mark — present at every Riko-attributed
@@ -408,7 +408,7 @@ export function AgentProposalCard({
 
         {isApproved && (
           <span
-            className="flex items-center gap-1 text-[11px] font-semibold flex-shrink-0 self-start"
+            className="flex items-center gap-1 text-[12px] font-semibold flex-shrink-0 self-start"
             style={{ color: "var(--green)" }}
           >
             Queued…
@@ -434,7 +434,7 @@ export function AgentProposalCard({
               }}
             >
               <p
-                className="text-[9.5px] uppercase tracking-wider font-semibold font-mono mb-1.5"
+                className="text-[12px] uppercase tracking-wider font-semibold font-mono mb-1.5"
                 style={{ color: "var(--text-4)" }}
               >
                 {proposal.evidence.tool}
@@ -443,7 +443,7 @@ export function AgentProposalCard({
                 {proposal.evidence.sampleRows?.map((row, i) => (
                   <div
                     key={i}
-                    className="flex items-center justify-between gap-3 py-1 text-[11px]"
+                    className="flex items-center justify-between gap-3 py-1 text-[12px]"
                     style={{
                       borderTop: i > 0 ? "1px solid var(--border)" : "none",
                     }}
@@ -464,7 +464,7 @@ export function AgentProposalCard({
                 ))}
               </div>
               <p
-                className="text-[9.5px] mt-2 italic"
+                className="text-[12px] mt-2 italic"
                 style={{ color: "var(--text-4)" }}
               >
                 Every number traces to this tool result — the LLM writes

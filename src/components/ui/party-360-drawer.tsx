@@ -211,7 +211,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
             >
               <div className="min-w-0">
                 <p
-                  className="text-[10px] uppercase tracking-wider font-semibold"
+                  className="text-[12px] uppercase tracking-wider font-semibold"
                   style={{ color: "var(--text-4)" }}
                 >
                   Party 360
@@ -328,7 +328,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     />
                   </div>
                   {isLive && (
-                    <p className="text-[9.5px] -mt-2" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px] -mt-2" style={{ color: "var(--text-4)" }}>
                       {clientSafe(
                         "Sources: get_party_wise_sales_paginated (exact ledger) + get_party_sales_by_month + get_billwise_receivables. Avg days to pay has no working function on this dataset, so it shows a dash, never an estimate.",
                         "Read live from your Tally (read-only). Avg days to pay has no source on this dataset, so it shows a dash, never an estimate.",
@@ -358,7 +358,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         className="rounded-md p-4"
                         style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
                       >
-                        <p className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
                           Sales by month{fnCite(" · get_party_sales_by_month")}
                         </p>
                         <div className="flex items-end gap-1 h-16">
@@ -378,11 +378,11 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                             );
                           })}
                         </div>
-                        <p className="text-[9.5px] mt-1.5" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px] mt-1.5" style={{ color: "var(--text-4)" }}>
                           {monthly[Math.max(0, monthly.length - 18)].month_year} → {lastMonth?.month_year} · {lifetimeInvoices} invoices lifetime
                         </p>
                         {hasSiblings && (
-                          <p className="text-[9px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
+                          <p className="text-[12px] mt-1 leading-snug" style={{ color: "var(--orange)" }}>
                             Flag:{fnCite(" get_party_sales_by_month")} this monthly series pattern-matches the name, so it
                             also sweeps sibling ledgers (Σ {formatINR(lifetimeSales ?? 0)} vs this
                             ledger's own {formatINR(lifetimeExact ?? 0)}, Δ {formatINR(Math.abs(siblingDelta))}).
@@ -391,7 +391,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         )}
                       </div>
                     ) : (
-                      <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         {monthly === null ? "Reading sales history…" : "No sales history on the books for this party."}
                       </p>
                     )
@@ -407,7 +407,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         <div className="flex items-center gap-1.5">
                           <ShieldCheck size={13} style={{ color: "var(--green)" }} />
                           <p
-                            className="text-[10px] uppercase tracking-wider font-semibold"
+                            className="text-[12px] uppercase tracking-wider font-semibold"
                             style={{ color: "var(--text-4)" }}
                           >
                             Credit rating
@@ -451,15 +451,15 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                   {/* Open bills — get_billwise_receivables rows for this
                       party (the rikoai.in Bills tab). Status derives from
                       the fn's own adjusted_amount column. */}
-                  <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
                     {liveBills.length} open bill{liveBills.length === 1 ? "" : "s"}{fnCite(" · get_billwise_receivables")}
                   </p>
-                  <p className="text-[9.5px] mb-3" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                     Open receivable bills only. The full Dr/Cr ledger statement (sales, receipts,
                     credit notes in one trail) needs the voucher_ledger_entries RPC — flagged, not improvised.
                   </p>
                   {liveBills.length === 0 ? (
-                    <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                       No open bills on the books for this party.
                     </p>
                   ) : (
@@ -473,7 +473,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                             {["Bill", "Date", "Amount", "Due", "Status", "Open", "Overdue"].map((h) => (
                               <th
                                 key={h}
-                                className={`px-2 py-2 text-[9px] font-semibold uppercase tracking-wider ${["Amount", "Open", "Overdue"].includes(h) ? "text-right" : "text-left"} ${["Date", "Due", "Overdue"].includes(h) ? "hidden sm:table-cell" : ""}`}
+                                className={`px-2 py-2 text-[12px] font-semibold uppercase tracking-wider ${["Amount", "Open", "Overdue"].includes(h) ? "text-right" : "text-left"} ${["Date", "Due", "Overdue"].includes(h) ? "hidden sm:table-cell" : ""}`}
                                 style={{ color: "var(--text-4)" }}
                               >
                                 {h}
@@ -491,25 +491,25 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                               const overdue = Number(b.days_overdue) > 0;
                               return (
                                 <tr key={`${b.invoice_number}-${b.bill_name}-${i}`} style={{ borderTop: i > 0 ? "1px solid var(--border)" : "none" }}>
-                                  <td className="px-2 py-1.5 text-[10.5px] break-words" style={{ color: "var(--text-1)" }}>
+                                  <td className="px-2 py-1.5 text-[12px] break-words" style={{ color: "var(--text-1)" }}>
                                     {b.invoice_number || b.bill_name || "—"}
                                     {/* date folds here below sm */}
-                                    <span className="block sm:hidden text-[9px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                                    <span className="block sm:hidden text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
                                       {b.invoice_date ?? ""}
                                     </span>
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
+                                  <td className="px-2 py-1.5 text-[12px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
                                     {b.invoice_date ?? "—"}
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10.5px] text-right tabular-nums" style={{ color: "var(--text-2)" }}>
+                                  <td className="px-2 py-1.5 text-[12px] text-right tabular-nums" style={{ color: "var(--text-2)" }}>
                                     {b.bill_amount != null ? formatINR(Number(b.bill_amount)) : "—"}
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
+                                  <td className="px-2 py-1.5 text-[12px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
                                     {b.due_date ?? "—"}
                                   </td>
                                   <td className="px-2 py-1.5">
                                     <span
-                                      className="text-[8.5px] font-bold uppercase px-1.5 py-0.5 rounded-full whitespace-nowrap"
+                                      className="text-[12px] font-bold uppercase px-1.5 py-0.5 rounded-full whitespace-nowrap"
                                       style={{
                                         background: partPaid
                                           ? "color-mix(in srgb, var(--yellow) 15%, transparent)"
@@ -520,15 +520,15 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                                       {partPaid ? "Part-paid" : "Unpaid"}
                                     </span>
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10.5px] text-right font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>
+                                  <td className="px-2 py-1.5 text-[12px] text-right font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>
                                     {formatINR(Number(b.outstanding_amount) || 0)}
                                     {/* due + overdue fold here below sm */}
-                                    <span className="block sm:hidden text-[8.5px] font-normal tabular-nums" style={{ color: overdue ? "var(--red)" : "var(--text-4)" }}>
+                                    <span className="block sm:hidden text-[12px] font-normal tabular-nums" style={{ color: overdue ? "var(--red)" : "var(--text-4)" }}>
                                       {overdue ? `${b.days_overdue}d late` : "current"}
                                       {b.due_date ? ` · due ${b.due_date}` : ""}
                                     </span>
                                   </td>
-                                  <td className="px-2 py-1.5 text-[10px] text-right tabular-nums hidden sm:table-cell" style={{ color: overdue ? "var(--red)" : "var(--text-3)" }}>
+                                  <td className="px-2 py-1.5 text-[12px] text-right tabular-nums hidden sm:table-cell" style={{ color: overdue ? "var(--red)" : "var(--text-3)" }}>
                                     {overdue ? `${b.days_overdue}d` : "current"}
                                   </td>
                                 </tr>
@@ -537,7 +537,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         </tbody>
                       </table>
                       {liveBills.length > 50 && (
-                        <p className="px-2 py-1.5 text-[9.5px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
+                        <p className="px-2 py-1.5 text-[12px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
                           Showing 50 of {liveBills.length} bills, newest first.
                         </p>
                       )}
@@ -549,7 +549,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
               {tab === "transactions" && !isLive && (
                 <div className="p-5">
                   <p
-                    className="text-[10px] uppercase tracking-wider font-semibold mb-3"
+                    className="text-[12px] uppercase tracking-wider font-semibold mb-3"
                     style={{ color: "var(--text-4)" }}
                   >
                     Last {partyTransactions.length} transactions
@@ -567,19 +567,19 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                           }}
                         >
                           <th
-                            className="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider"
+                            className="px-3 py-2 text-left text-[12px] font-semibold uppercase tracking-wider"
                             style={{ color: "var(--text-4)" }}
                           >
                             Date
                           </th>
                           <th
-                            className="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider"
+                            className="px-3 py-2 text-left text-[12px] font-semibold uppercase tracking-wider"
                             style={{ color: "var(--text-4)" }}
                           >
                             Type
                           </th>
                           <th
-                            className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider"
+                            className="px-3 py-2 text-right text-[12px] font-semibold uppercase tracking-wider"
                             style={{ color: "var(--text-4)" }}
                           >
                             Amount
@@ -605,7 +605,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                             </td>
                             <td className="px-3 py-2">
                               <span
-                                className="inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                                className="inline-flex items-center text-[12px] font-semibold px-1.5 py-0.5 rounded-full"
                                 style={{
                                   background: `color-mix(in srgb, ${TYPE_COLOR[t.type] ?? "var(--text-3)"} 15%, transparent)`,
                                   color: TYPE_COLOR[t.type] ?? "var(--text-3)",
@@ -639,13 +639,13 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     className="rounded-md p-4"
                     style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
                   >
-                    <p className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
                       Relationship{fnCite(" · get_party_sales_by_month")}
                     </p>
                     {monthly === null ? (
-                      <p className="text-[11px]" style={{ color: "var(--text-4)" }}>Reading sales history…</p>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>Reading sales history…</p>
                     ) : monthly.length === 0 ? (
-                      <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         No sales history on the books — this party may be payables-side or opening-balance only.
                       </p>
                     ) : (
@@ -667,7 +667,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                         <HistoryRow label="Invoices lifetime" value={String(lifetimeInvoices ?? "—")} icon={<Activity size={12} />} />
                         <HistoryRow label="Active months" value={String(monthly.length)} icon={<CalendarDays size={12} />} />
                         {hasSiblings && (
-                          <p className="text-[9px] leading-snug" style={{ color: "var(--orange)" }}>
+                          <p className="text-[12px] leading-snug" style={{ color: "var(--orange)" }}>
                             Flag: the month series (and its invoice/month counts) comes from
                             {" "}{fnCite("get_party_sales_by_month") || "a name-matched lookup"}, which pattern-matches the name and sweeps
                             sibling ledgers too (Δ {formatINR(Math.abs(siblingDelta))} vs this
@@ -677,7 +677,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                       </div>
                     )}
                   </div>
-                  <p className="text-[9.5px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     Reminder history lives on the Overview tab (real follow-up log). Milestone
                     timelines need receipt-level data no function provides yet.
                   </p>
@@ -694,7 +694,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     }}
                   >
                     <p
-                      className="text-[10px] uppercase tracking-wider font-semibold mb-2"
+                      className="text-[12px] uppercase tracking-wider font-semibold mb-2"
                       style={{ color: "var(--text-4)" }}
                     >
                       Relationship
@@ -732,7 +732,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     }}
                   >
                     <p
-                      className="text-[10px] uppercase tracking-wider font-semibold mb-1"
+                      className="text-[12px] uppercase tracking-wider font-semibold mb-1"
                       style={{ color: "var(--green)" }}
                     >
                       Milestones
@@ -777,7 +777,7 @@ function SummaryTile({
       <div className="flex items-center gap-1.5 mb-1">
         <span style={{ color }}>{icon}</span>
         <p
-          className="text-[10px] uppercase tracking-wider font-semibold"
+          className="text-[12px] uppercase tracking-wider font-semibold"
           style={{ color: "var(--text-4)" }}
         >
           {label}
@@ -852,7 +852,7 @@ function ContactInfoRow({ partyName }: { partyName: string }) {
             <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
               No contact info on file
             </p>
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               Add a mobile number or email to enable reminders for this party — manually below
               or via bulk import on the Outstanding page.
             </p>
@@ -860,7 +860,7 @@ function ContactInfoRow({ partyName }: { partyName: string }) {
         </div>
         <button
           onClick={() => setEditing(true)}
-          className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex-shrink-0"
+          className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex-shrink-0"
           style={{
             background: "var(--yellow)",
             color: "#1F1F1F",
@@ -889,14 +889,14 @@ function ContactInfoRow({ partyName }: { partyName: string }) {
     >
       <div className="flex items-center justify-between mb-2">
         <p
-          className="text-[10px] uppercase tracking-wider font-semibold"
+          className="text-[12px] uppercase tracking-wider font-semibold"
           style={{ color: "var(--text-4)" }}
         >
           Contact
         </p>
         <div className="flex items-center gap-1.5">
           <span
-            className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+            className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
             style={{
               background: `color-mix(in srgb, ${sourceMeta.color} 15%, transparent)`,
               color: sourceMeta.color,
@@ -911,7 +911,7 @@ function ContactInfoRow({ partyName }: { partyName: string }) {
           </span>
           <button
             onClick={() => setEditing((v) => !v)}
-            className="text-[10px] font-semibold px-2 py-0.5 rounded-md cursor-pointer"
+            className="text-[12px] font-semibold px-2 py-0.5 rounded-md cursor-pointer"
             style={{
               background: editing ? "var(--green)" : "var(--bg-hover)",
               color: editing ? "#fff" : "var(--text-3)",
@@ -923,7 +923,7 @@ function ContactInfoRow({ partyName }: { partyName: string }) {
       </div>
       {contact.optedOut && (
         <div
-          className="flex items-center gap-1.5 text-[10px] font-semibold mb-2 px-2 py-1 rounded-md"
+          className="flex items-center gap-1.5 text-[12px] font-semibold mb-2 px-2 py-1 rounded-md"
           style={{
             background: "color-mix(in srgb, var(--red) 12%, transparent)",
             color: "var(--red)",
@@ -1064,7 +1064,7 @@ function AiReminderCard({
           <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
             AI payment reminder
           </p>
-          <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
             {reason}
           </p>
         </div>
@@ -1095,7 +1095,7 @@ function AiReminderCard({
               <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
                 AI payment reminder
               </p>
-              <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
                 Send reminders via <strong>{channels.map((c) => c).join(" + ")}</strong> every{" "}
                 <strong>{frequency} days</strong>
               </p>
@@ -1114,7 +1114,7 @@ function AiReminderCard({
               setEnabled(true);
               setExpanded(true);
             }}
-            className="text-[11px] font-semibold mt-3 cursor-pointer"
+            className="text-[12px] font-semibold mt-3 cursor-pointer"
             style={{ color: "var(--green)" }}
           >
             Configure →
@@ -1147,7 +1147,7 @@ function AiReminderCard({
             <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
               AI payment reminder · Active
             </p>
-            <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
               Next send {seed?.nextReminderAt ?? "in 7 days"} · {seed?.sendsSoFar ?? 0}/
               {seed?.maxReminders ?? 5} sends used
             </p>
@@ -1172,7 +1172,7 @@ function AiReminderCard({
                 onChange={(e) =>
                   setFrequency(parseInt(e.target.value, 10) as ReminderSettings["frequencyDays"])
                 }
-                className="text-[11px] font-semibold px-2 py-1 rounded-md cursor-pointer"
+                className="text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                 style={{
                   background: "var(--bg-surface)",
                   color: "var(--text-1)",
@@ -1200,7 +1200,7 @@ function AiReminderCard({
                       key={ch}
                       onClick={() => isEmailEnabled && toggleChannel(ch)}
                       disabled={!isEmailEnabled}
-                      className="flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer disabled:opacity-40"
+                      className="flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer disabled:opacity-40"
                       style={{
                         background: on
                           ? `color-mix(in srgb, ${color} 18%, transparent)`
@@ -1233,7 +1233,7 @@ function AiReminderCard({
                     <button
                       key={t}
                       onClick={() => setTone(t)}
-                      className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer capitalize"
+                      className="text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer capitalize"
                       style={{
                         background: on
                           ? `color-mix(in srgb, ${colorMap[t]} 18%, transparent)`
@@ -1249,7 +1249,7 @@ function AiReminderCard({
               </div>
             </ConfigRow>
             {tone === "auto" && (
-              <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                 Auto picks <strong style={{ color: "var(--text-2)" }}>{effectiveTone}</strong> based on{" "}
                 {daysOverdue}d overdue
               </p>
@@ -1258,7 +1258,7 @@ function AiReminderCard({
             {/* Pause state */}
             {seed?.pauseUntil && (
               <div
-                className="flex items-center gap-2 text-[11px] px-2.5 py-1.5 rounded-md"
+                className="flex items-center gap-2 text-[12px] px-2.5 py-1.5 rounded-md"
                 style={{
                   background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
                   color: "var(--yellow)",
@@ -1273,21 +1273,21 @@ function AiReminderCard({
             <div className="flex items-center gap-2 pt-2">
               <button
                 onClick={() => showToast("Reminder queued to send now")}
-                className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                 style={{ background: "var(--green)", color: "#fff" }}
               >
                 <Send size={11} /> Send now
               </button>
               <button
                 onClick={() => setPauseOpen((v) => !v)}
-                className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                 style={{ background: "var(--bg-hover)", color: "var(--text-2)" }}
               >
                 <Pause size={11} /> Pause until…
               </button>
               <button
                 onClick={() => setPreviewOpen(true)}
-                className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer ml-auto"
+                className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer ml-auto"
                 style={{ background: "var(--bg-hover)", color: "var(--text-2)" }}
               >
                 <Eye size={11} /> Preview
@@ -1305,7 +1305,7 @@ function AiReminderCard({
                 <CalendarDays size={12} style={{ color: "var(--text-4)" }} />
                 <input
                   type="date"
-                  className="flex-1 bg-transparent border-0 text-[11px] outline-none"
+                  className="flex-1 bg-transparent border-0 text-[12px] outline-none"
                   style={{ color: "var(--text-1)" }}
                 />
                 <button
@@ -1313,7 +1313,7 @@ function AiReminderCard({
                     setPauseOpen(false);
                     showToast("Pause applied");
                   }}
-                  className="text-[10px] font-semibold px-2 py-1 rounded-md cursor-pointer"
+                  className="text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer"
                   style={{ background: "var(--green)", color: "#fff" }}
                 >
                   Apply
@@ -1326,7 +1326,7 @@ function AiReminderCard({
         {!expanded && (
           <button
             onClick={() => setExpanded(true)}
-            className="flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+            className="flex items-center gap-1 text-[12px] font-semibold cursor-pointer"
             style={{ color: "var(--green)" }}
           >
             Configure <ChevronDown size={11} />
@@ -1351,7 +1351,7 @@ function ConfigRow({ label, children }: { label: string; children: React.ReactNo
   return (
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <span
-        className="text-[10px] uppercase tracking-wider font-semibold"
+        className="text-[12px] uppercase tracking-wider font-semibold"
         style={{ color: "var(--text-4)" }}
       >
         {label}
@@ -1446,7 +1446,7 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
           border: "1px dashed var(--border)",
         }}
       >
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           No reminders sent yet
         </p>
       </div>
@@ -1464,7 +1464,7 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
       >
         <div className="flex items-center justify-between mb-3">
           <p
-            className="text-[10px] uppercase tracking-wider font-semibold"
+            className="text-[12px] uppercase tracking-wider font-semibold"
             style={{ color: "var(--text-4)" }}
           >
             Reminder history
@@ -1472,7 +1472,7 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
           {history.length > 4 && (
             <button
               onClick={() => setViewAll(true)}
-              className="text-[10px] font-semibold cursor-pointer"
+              className="text-[12px] font-semibold cursor-pointer"
               style={{ color: "var(--green)" }}
             >
               View all {history.length} →
@@ -1502,11 +1502,11 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold capitalize" style={{ color: "var(--text-1)" }}>
+                    <span className="text-[12px] font-semibold capitalize" style={{ color: "var(--text-1)" }}>
                       {h.channel} · {h.tone}
                     </span>
                     <span
-                      className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                      className="inline-flex items-center gap-1 text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                       style={{
                         background: `color-mix(in srgb, ${meta.color} 15%, transparent)`,
                         color: meta.color,
@@ -1516,10 +1516,10 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
                       {meta.label}
                     </span>
                   </div>
-                  <p className="text-[10px] mt-0.5 truncate" style={{ color: "var(--text-3)" }}>
+                  <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-3)" }}>
                     {h.messagePreview}
                   </p>
-                  <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     {new Date(h.sentAt).toLocaleDateString("en-IN", {
                       day: "numeric",
                       month: "short",
@@ -1569,7 +1569,7 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
                     <h3 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                       Full reminder history
                     </h3>
-                    <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                       {partyName} · {history.length} events
                     </p>
                   </div>
@@ -1604,11 +1604,11 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[11px] font-semibold capitalize" style={{ color: "var(--text-1)" }}>
+                            <span className="text-[12px] font-semibold capitalize" style={{ color: "var(--text-1)" }}>
                               {h.channel} · {h.tone}
                             </span>
                             <span
-                              className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                              className="inline-flex items-center gap-1 text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                               style={{
                                 background: `color-mix(in srgb, ${meta.color} 15%, transparent)`,
                                 color: meta.color,
@@ -1616,14 +1616,14 @@ function ReminderHistorySection({ partyName }: { partyName: string }) {
                             >
                               {meta.icon} {meta.label}
                             </span>
-                            <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                            <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                               {h.daysOverdueAtSend}d overdue at send
                             </span>
                           </div>
-                          <p className="text-[11px] mt-1" style={{ color: "var(--text-2)" }}>
+                          <p className="text-[12px] mt-1" style={{ color: "var(--text-2)" }}>
                             {h.messagePreview}
                           </p>
-                          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                             {new Date(h.sentAt).toLocaleString("en-IN", {
                               day: "numeric",
                               month: "short",

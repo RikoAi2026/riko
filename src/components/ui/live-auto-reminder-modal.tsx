@@ -87,7 +87,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                   <h3 className="text-sm font-bold truncate" style={{ color: "var(--text-1)" }}>
                     {partyName}
                   </h3>
-                  <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                     Email payment reminder · {REMINDER_CADENCE_LABEL}
                   </p>
                 </div>
@@ -106,7 +106,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                 {r.loading && !r.ready ? (
                   <div className="flex items-center gap-2 py-4 justify-center" style={{ color: "var(--text-4)" }}>
                     <Loader2 size={14} className="animate-spin" />
-                    <span className="text-[11px]">Loading reminder settings…</span>
+                    <span className="text-[12px]">Loading reminder settings…</span>
                   </div>
                 ) : (
                   <>
@@ -119,14 +119,14 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                         }}
                       >
                         <AlertTriangle size={13} style={{ color: "var(--red)", flexShrink: 0, marginTop: 1 }} />
-                        <p className="text-[10.5px]" style={{ color: "var(--text-2)" }}>{r.error}</p>
+                        <p className="text-[12px]" style={{ color: "var(--text-2)" }}>{r.error}</p>
                       </div>
                     )}
 
                     {/* Contact email */}
                     <div>
                       <p
-                        className="text-[10px] uppercase tracking-wider font-semibold mb-1.5"
+                        className="text-[12px] uppercase tracking-wider font-semibold mb-1.5"
                         style={{ color: "var(--text-4)" }}
                       >
                         Reminder email
@@ -138,7 +138,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <Mail size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
-                            <p className="text-[11.5px] truncate" style={{ color: "var(--text-2)" }}>
+                            <p className="text-[12px] truncate" style={{ color: "var(--text-2)" }}>
                               {r.email}
                             </p>
                           </div>
@@ -147,7 +147,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                               setDraftEmail(r.email ?? "");
                               setEditingEmail(true);
                             }}
-                            className="text-[10px] font-semibold cursor-pointer hover:underline flex-shrink-0"
+                            className="text-[12px] font-semibold cursor-pointer hover:underline flex-shrink-0"
                             style={{ color: "var(--blue)" }}
                           >
                             Change
@@ -166,7 +166,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") void handleSaveEmail();
                               }}
-                              className="flex-1 text-[11.5px] px-2.5 py-1.5 rounded-md"
+                              className="flex-1 text-[12px] px-2.5 py-1.5 rounded-md"
                               style={{
                                 background: "var(--bg-surface)",
                                 color: "var(--text-1)",
@@ -176,14 +176,14 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                             <button
                               onClick={handleSaveEmail}
                               disabled={!draftValid || r.saving}
-                              className="text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                               style={{ background: "var(--blue)", color: "#fff" }}
                             >
                               {r.saving ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
                               Save
                             </button>
                           </div>
-                          <p className="text-[9.5px]" style={{ color: "var(--text-4)" }}>
+                          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                             Riko sends the reminder to this address. Saved to the party&apos;s contact in Tally-linked records.
                           </p>
                         </div>
@@ -203,7 +203,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                           {!hasEmail && <Lock size={11} />}
                           Auto-reminder · Email
                         </p>
-                        <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                           {!hasEmail
                             ? "Add an email above to switch this on"
                             : r.enabled
@@ -240,7 +240,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                     {r.sentCount > 0 && (
                       <div className="flex items-center gap-2" style={{ color: "var(--text-4)" }}>
                         <CheckCircle2 size={12} style={{ color: "var(--green)" }} />
-                        <p className="text-[10px]">
+                        <p className="text-[12px]">
                           {r.sentCount} reminder{r.sentCount === 1 ? "" : "s"} sent
                           {r.lastSentAt ? ` · last ${new Date(r.lastSentAt).toLocaleDateString("en-IN")}` : ""}
                         </p>
@@ -248,7 +248,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                     )}
 
                     <p
-                      className="text-[9.5px] leading-relaxed italic"
+                      className="text-[12px] leading-relaxed italic"
                       style={{ color: "var(--text-4)" }}
                     >
                       Riko emails a polite payment reminder, then again {REMINDER_CADENCE_LABEL} until it&apos;s

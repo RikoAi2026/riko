@@ -68,14 +68,14 @@ function SectionList({ sections, footer }: { sections: MemorySection[]; footer: 
         {sections.map((sec) => (
           <div key={sec.label}>
             <div
-              className="text-[9.5px] font-semibold uppercase tracking-wider mb-1"
+              className="text-[12px] font-semibold uppercase tracking-wider mb-1"
               style={{ color: "var(--text-4)" }}
             >
               {sec.label}
             </div>
             <ul className="flex flex-col gap-0.5">
               {sec.items.map((it, i) => (
-                <li key={i} className="text-[11.5px] leading-snug" style={{ color: "var(--text-2)" }}>
+                <li key={i} className="text-[12px] leading-snug" style={{ color: "var(--text-2)" }}>
                   {it}
                 </li>
               ))}
@@ -83,7 +83,7 @@ function SectionList({ sections, footer }: { sections: MemorySection[]; footer: 
           </div>
         ))}
       </div>
-      <p className="text-[10px] mt-2.5 pt-2" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
+      <p className="text-[12px] mt-2.5 pt-2" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
         {footer}
       </p>
     </>
@@ -155,7 +155,7 @@ function MemoryBody({ companyShort, companyFy }: { companyShort: string; company
           className="inline-block w-3 h-3 rounded-full border-2 border-t-transparent animate-spin"
           style={{ borderColor: "var(--green)", borderTopColor: "transparent" }}
         />
-        <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
           Reading your live books…
         </span>
       </div>
@@ -212,17 +212,17 @@ export function ChatContextStrip({ onOpenHistory }: { onOpenHistory?: () => void
           </button>
         )}
         <Building2 size={13} style={{ color: "var(--green)", flexShrink: 0 }} />
-        <span className="text-[11.5px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+        <span className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
           {displayName}
         </span>
-        <span className="text-[11px] hidden sm:inline truncate" style={{ color: "var(--text-3)" }}>
+        <span className="text-[12px] hidden sm:inline truncate" style={{ color: "var(--text-3)" }}>
           · {COMPANY.fy} · reads your Tally + GST
         </span>
       </div>
 
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-md cursor-pointer flex-shrink-0 transition-opacity hover:opacity-90"
+        className="flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer flex-shrink-0 transition-opacity hover:opacity-90"
         style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}
         aria-expanded={open}
       >

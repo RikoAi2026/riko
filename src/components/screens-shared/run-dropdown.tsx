@@ -81,7 +81,7 @@ export function RunDropdown({
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-md transition-all cursor-pointer"
+        className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md transition-all cursor-pointer"
         style={{
           color: accentColor,
           background: `color-mix(in srgb, ${accentColor} 10%, transparent)`,
@@ -120,7 +120,7 @@ export function RunDropdown({
               }}
             >
               <p
-                className="text-[9.5px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--text-4)" }}
               >
                 {menuTitle ?? `Run for ${entityName}`}
@@ -158,13 +158,13 @@ export function RunDropdown({
                   />
                   <div className="min-w-0 flex-1">
                     <p
-                      className="text-[11.5px] font-semibold leading-tight"
+                      className="text-[12px] font-semibold leading-tight"
                       style={{ color: "var(--text-1)" }}
                     >
                       {o.label}
                     </p>
                     <p
-                      className="text-[10px] mt-0.5"
+                      className="text-[12px] mt-0.5"
                       style={{ color: "var(--text-4)" }}
                     >
                       {o.sub}

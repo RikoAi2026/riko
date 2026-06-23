@@ -31,11 +31,11 @@ function NoticedCard({ p }: { p: LiveStripProposal }) {
       <div className="flex items-center gap-1.5">
         <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />
         <Icon size={12} aria-hidden style={{ color }} />
-        <span className="text-[9.5px] uppercase tracking-wider font-bold" style={{ color }}>
+        <span className="text-[12px] uppercase tracking-wider font-bold" style={{ color }}>
           {p.urgency}
         </span>
         {p.expectedValue != null && (
-          <span className="ml-auto text-[11px] font-bold tabular-nums" style={{ color: "var(--text-2)", fontFamily: "'Space Grotesk', sans-serif" }}>
+          <span className="ml-auto text-[12px] font-bold tabular-nums" style={{ color: "var(--text-2)", fontFamily: "'Space Grotesk', sans-serif" }}>
             {formatINR(p.expectedValue)}
           </span>
         )}
@@ -43,11 +43,11 @@ function NoticedCard({ p }: { p: LiveStripProposal }) {
       <p className="text-[12px] font-bold leading-snug" style={{ color: "var(--text-1)" }}>
         {p.headline}
       </p>
-      <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] leading-snug" style={{ color: "var(--text-4)" }}>
         {p.subtitle}
       </p>
       {!WIP_TABS_HIDDEN && (
-        <span className="text-[10.5px] font-semibold mt-0.5" style={{ color: "var(--green)" }}>
+        <span className="text-[12px] font-semibold mt-0.5" style={{ color: "var(--green)" }}>
           Ask Riko →
         </span>
       )}
@@ -90,7 +90,7 @@ export function InsightStrip({ proposals, max = 3 }: { proposals: LiveStripPropo
         <span className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
           Riko noticed
         </span>
-        <span className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           · from the figures on this page
         </span>
       </div>

@@ -76,6 +76,13 @@ import {
   type LiveMis,
 } from "@/lib/mis-live";
 import {
+  getLiveMisReport,
+  downloadMisReport as downloadMisSpecReport,
+  downloadMisWorkbook as downloadMisSpecWorkbook,
+  liveMisReportAssumptions,
+} from "@/lib/mis-engine";
+import type { LiveMisReport, SectionResult as MisSectionResult } from "@/lib/mis-spec";
+import {
   getLiveGstr1,
   liveGstr1Assumptions,
   type LiveGstr1,
@@ -232,7 +239,7 @@ function ToolMenu({
         onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
         onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
       >
-        <span className="text-[11px] font-medium">{label}</span>
+        <span className="text-[12px] font-medium">{label}</span>
         <ChevronDown size={11} />
       </button>
       {open && (
@@ -527,7 +534,7 @@ export function DeliverablePreviewPane({
                     {deliverable.filename}
                   </p>
                   <p
-                    className="text-[10px]"
+                    className="text-[12px]"
                     style={{ color: "var(--text-4)" }}
                   >
                     {deliverable.label} · {deliverable.size_kb} KB ·{" "}
@@ -553,7 +560,7 @@ export function DeliverablePreviewPane({
                       return next;
                     })
                   }
-                  className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors mr-0.5"
+                  className="flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors mr-0.5"
                   style={
                     editing
                       ? {
@@ -641,7 +648,7 @@ export function DeliverablePreviewPane({
                   className="flex-1 bg-transparent text-[12px] outline-none"
                   style={{ color: "var(--text-1)" }}
                 />
-                <span className="text-[10.5px] tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>
+                <span className="text-[12px] tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>
                   {query.trim().length < 2
                     ? "type 2+ chars"
                     : editing
@@ -772,7 +779,7 @@ function SharePopover({
   }) => (
     <button
       onClick={() => act(onClick)}
-      className="w-full flex items-center gap-2 px-3 py-2 text-[11.5px] text-left cursor-pointer hover:opacity-80"
+      className="w-full flex items-center gap-2 px-3 py-2 text-[12px] text-left cursor-pointer hover:opacity-80"
       style={{ color: "var(--text-2)" }}
     >
       <Icon size={13} style={{ color: "var(--text-3)", flexShrink: 0 }} />
@@ -876,9 +883,16 @@ function PreviewActionBar({
   // Live MIS runs produce a REAL downloadable report (.doc built from the
   // fetched figures + Bedrock commentary). Everything else stays a mock.
   const liveProcedure = job ? getLiveProcedure(job.id) : undefined;
+  const liveMisReport = job ? getLiveMisReport(job.id) : undefined;
   const liveMis = job ? getLiveMis(job.id) : undefined;
   const liveRunway = job ? getLiveRunway(job.id) : undefined;
   const handleDownload = () => {
+    if (liveMisReport) {
+      const filename =
+        deliverable.type === "xlsx" ? downloadMisSpecWorkbook(liveMisReport) : downloadMisSpecReport(liveMisReport);
+      paneToast(`Downloaded ${filename} - real figures from the MIS spec`);
+      return;
+    }
     if (liveProcedure) {
       const filename =
         deliverable.type === "xlsx"
@@ -958,7 +972,7 @@ function PreviewActionBar({
       className="flex items-center justify-between gap-2 px-4 py-2.5 flex-shrink-0"
       style={{ borderTop: "1px solid var(--border)", background: "var(--bg-secondary)" }}
     >
-      <span className="text-[10.5px] flex items-center gap-1.5 min-w-0" style={{ color: "var(--text-4)" }}>
+      <span className="text-[12px] flex items-center gap-1.5 min-w-0" style={{ color: "var(--text-4)" }}>
         {posted ? (
           <>
             <Check size={12} style={{ color: "var(--green)", flexShrink: 0 }} />
@@ -985,7 +999,7 @@ function PreviewActionBar({
                 : `Opening ${deliverable.filename} in Google Sheets`,
             )
           }
-          className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+          className="flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
           style={{ color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
           title={isPdf ? "Open the invoice as a PDF" : "Open the live sheet in Google Sheets"}
         >
@@ -995,7 +1009,7 @@ function PreviewActionBar({
         {/* Save to Google Drive */}
         <button
           onClick={handleSave}
-          className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+          className="flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
           style={{
             color: saved ? "var(--green)" : "var(--text-2)",
             border: `1px solid ${saved ? "color-mix(in srgb, var(--green) 40%, transparent)" : "var(--border)"}`,
@@ -1009,7 +1023,7 @@ function PreviewActionBar({
             Real file for live MIS runs; mock toast otherwise. */}
         <button
           onClick={handleDownload}
-          className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+          className="flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
           style={
             postable
               ? { color: "var(--text-2)", border: "1px solid var(--border)", background: "var(--bg-surface)" }
@@ -1025,7 +1039,7 @@ function PreviewActionBar({
         {postable && (
           <button
             onClick={handlePost}
-            className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+            className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
             style={
               posted
                 ? {
@@ -1103,6 +1117,281 @@ const MIS_LIVE_TABS: ProcedureXlsxTab[] = [
   { name: "ASSUMPTIONS", color_group: "amber", order: 7, sheet_purpose: "review_only" },
 ];
 
+function misReportTabName(section: MisSectionResult, index: number): string {
+  const base = section.title
+    .replace(/[\\/*?:[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+  const prefix = `${index + 1} `;
+  const name = base || "SECTION";
+  return `${prefix}${name.slice(0, 28 - prefix.length).trim()}`;
+}
+
+function tabsForMisReport(report: LiveMisReport): ProcedureXlsxTab[] {
+  return [
+    { name: "INDEX", color_group: "neutral", order: 1, sheet_purpose: "table_of_contents" },
+    { name: "SUMMARY -->", color_group: "teal", order: 2, sheet_purpose: "overview" },
+    ...report.sections.map((s, i): ProcedureXlsxTab => ({
+      name: misReportTabName(s, i),
+      color_group: s.dimension === "total" ? "green" : s.pivot ? "purple" : "teal",
+      order: i + 3,
+      sheet_purpose: i === 0 ? "primary_statement" : "supporting",
+    })),
+    {
+      name: "ASSUMPTIONS",
+      color_group: "amber",
+      order: report.sections.length + 3,
+      sheet_purpose: "review_only",
+    },
+  ];
+}
+
+function toneVar(tone?: "good" | "warn" | "bad" | "neutral"): string {
+  if (tone === "good") return "var(--green)";
+  if (tone === "warn") return "var(--orange)";
+  if (tone === "bad") return "var(--red)";
+  return "var(--text-4)";
+}
+
+function looksNumeric(v: string | number): boolean {
+  return typeof v === "number" || /^[()\-+\s₹\d,.]+(?:L|Cr|K|%)?$/i.test(String(v));
+}
+
+function amountForChart(v: string | number): number | null {
+  if (typeof v === "number") return v;
+  const s = String(v);
+  const m = s.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const mult = /\bcr\b/i.test(s) ? 1e7 : /\bl\b/i.test(s) ? 1e5 : /\bk\b/i.test(s) ? 1e3 : 1;
+  return Number(m[0]) * mult;
+}
+
+function PivotTable({ headers, rows }: { headers: string[]; rows: (string | number)[][] }) {
+  // Right-align a data column only when its cells are numeric (revenue-by-month);
+  // text columns (e.g. "Name · ₹X" rank cells in top-customers-per-month) stay left.
+  const right = new Set(
+    headers
+      .map((_, i) => i)
+      .filter(
+        (i) =>
+          i > 0 &&
+          rows.some((r) => looksNumeric(r[i] ?? "")) &&
+          rows.every((r) => {
+            const c = r[i];
+            return c === "—" || c === "" || c == null || looksNumeric(c);
+          }),
+      ),
+  );
+  return (
+    <div className="rounded-md overflow-x-auto" style={{ border: "1px solid var(--border)" }}>
+      <table className="w-full min-w-max text-[11px]">
+        <thead>
+          <tr style={{ background: "var(--bg-primary)" }}>
+            {headers.map((h, i) => (
+              <th key={`${h}-${i}`} className={`px-3 py-2 font-semibold ${right.has(i) ? "text-right" : "text-left"}`} style={{ color: "var(--text-4)" }}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, ri) => (
+            <tr key={ri} style={{ borderTop: "1px solid var(--border)", background: ri % 2 === 0 ? "transparent" : "var(--bg-primary)" }}>
+              {row.map((cell, ci) => (
+                <td key={ci} className={`px-3 py-2 ${right.has(ci) ? "text-right tabular-nums" : ""}`} style={{ color: ci === 0 ? "var(--text-1)" : "var(--text-2)" }}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function MiniTrendBars({ section }: { section: MisSectionResult }) {
+  if (!section.pivot || section.rows.length !== 1 || section.columns.length < 3) return null;
+  const values = section.rows[0].slice(1).map(amountForChart);
+  if (values.some((v) => v === null)) return null;
+  const nums = values as number[];
+  const max = Math.max(...nums.map((v) => Math.abs(v)), 1);
+  return (
+    <div className="mt-3 rounded-md p-3" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
+      <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>Trend</p>
+      <div className="flex items-end gap-1.5 h-24">
+        {nums.map((v, i) => (
+          <div key={section.columns[i + 1]} className="flex-1 min-w-8 flex flex-col justify-end gap-1">
+            <div
+              className="rounded-sm"
+              style={{
+                height: `${Math.max(4, (Math.abs(v) / max) * 80)}px`,
+                background: v < 0 ? "var(--red)" : "var(--green)",
+              }}
+              title={`${section.columns[i + 1]}: ${section.rows[0][i + 1]}`}
+            />
+            <span className="text-[9px] truncate text-center" style={{ color: "var(--text-4)" }}>{section.columns[i + 1]}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MisReportSectionView({ section }: { section: MisSectionResult }) {
+  const rightAlign = section.columns
+    .map((_, i) => i)
+    .filter((i) => i > 0 && section.rows.some((row) => looksNumeric(row[i] ?? "")));
+
+  return (
+    <div className="max-w-4xl">
+      <SheetHeader
+        title={section.title}
+        subtitle={[
+          `${section.metric.replace(/_/g, " ")} / ${section.dimension.replace(/_/g, " ")}`,
+          section.asOfLabel ? `snapshot: ${section.asOfLabel}` : null,
+        ].filter(Boolean).join(" - ")}
+      />
+      {section.error && (
+        <p className="text-[11px] rounded-md px-3 py-2 mb-3" style={{ color: "var(--orange)", background: "color-mix(in srgb, var(--orange) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--orange) 30%, transparent)" }}>
+          {section.error}
+        </p>
+      )}
+      {section.kpis?.length ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+          {section.kpis.map((k) => (
+            <div key={k.label} className="rounded-md p-2.5" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${toneVar(k.tone)}` }}>
+              <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+              <p className="text-[16px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {section.rows.length && section.columns.length ? (
+        section.pivot ? <PivotTable headers={section.columns} rows={section.rows} /> : <DataTable headers={section.columns} rows={section.rows} rightAlign={rightAlign} />
+      ) : (
+        <p className="text-[11.5px] rounded-md px-3 py-2" style={{ color: "var(--text-3)", background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
+          {section.note ?? "No rows returned for this section."}
+        </p>
+      )}
+      <MiniTrendBars section={section} />
+      {section.flags.length ? (
+        <ul className="text-[11.5px] leading-relaxed pl-4 mt-3 flex flex-col gap-1" style={{ color: "var(--text-2)" }}>
+          {section.flags.map((f, i) => (
+            <li key={i} style={{ listStyle: "disc" }}>{f}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function MisReportSheet({
+  tabName,
+  report,
+  onJumpTab,
+}: {
+  tabName: string;
+  report: LiveMisReport;
+  onJumpTab: (name: string) => void;
+}) {
+  const key = tabKey(tabName);
+  const sub = `${report.companyName} - ${report.spec.period.label} - generated ${report.generatedAt}`;
+
+  if (key === "INDEX") {
+    return (
+      <div>
+        <SheetHeader title="Workbook index" subtitle={sub} />
+        <DataTable
+          headers={["Sheet", "What it carries", "Status"]}
+          rows={[
+            ["SUMMARY", "Overall commentary and section list", report.commentary ? "Commentary available" : "No commentary"],
+            ...report.sections.map((s, i) => [
+              misReportTabName(s, i),
+              `${s.metric.replace(/_/g, " ")} / ${s.dimension.replace(/_/g, " ")}`,
+              s.error ? "Error" : s.note ? "Empty" : "Built",
+            ]),
+            ["ASSUMPTIONS", "Data source, period, and limitations", "Review"],
+          ]}
+        />
+        {report.sections.length ? (
+          <button onClick={() => onJumpTab(misReportTabName(report.sections[0], 0))} className="text-[11px] font-semibold mt-3 cursor-pointer" style={{ color: "var(--green)" }}>
+            Open first data sheet
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (key === "SUMMARY") {
+    const kpis = report.sections.flatMap((s) => s.kpis ?? []).slice(0, 4);
+    return (
+      <div className="max-w-4xl">
+        <SheetHeader title={`Summary - ${report.companyName}`} subtitle={sub} />
+        {kpis.length ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+            {kpis.map((k) => (
+              <div key={`${k.label}-${k.value}`} className="rounded-md p-2.5" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${toneVar(k.tone)}` }}>
+                <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+                <p className="text-[16px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {report.commentary ? (
+          <div className="mb-4">
+            {report.commentary.text.split(/\n+/).filter(Boolean).map((para, i) => (
+              <p key={i} className="text-[11.5px] leading-relaxed mb-1.5" style={{ color: "var(--text-2)" }}>{para}</p>
+            ))}
+            <p className="text-[9.5px]" style={{ color: "var(--text-4)" }}>Commentary by {report.commentary.model}</p>
+          </div>
+        ) : (
+          <p className="text-[11.5px] mb-4" style={{ color: "var(--text-3)" }}>No whole-report commentary was generated for this run.</p>
+        )}
+        <DataTable
+          headers={["Section", "Cut", "Rows", "Status"]}
+          rightAlign={[2]}
+          rows={report.sections.map((s, i) => [
+            misReportTabName(s, i),
+            `${s.metric.replace(/_/g, " ")} / ${s.dimension.replace(/_/g, " ")}`,
+            s.rows.length,
+            s.error ? "Error" : s.note ? "Empty" : "Built",
+          ])}
+        />
+        {report.unsupported.length ? (
+          <div className="mt-4">
+            <SheetHeader title="Unsupported requests" subtitle="Shown honestly instead of estimated." />
+            <DataTable headers={["Request", "Reason", "Alternative"]} rows={report.unsupported.map((u) => [u.request, u.reason, u.alternative ?? ""])} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (key === "ASSUMPTIONS") {
+    return (
+      <div>
+        <SheetHeader title="Here's what I assumed" subtitle={sub} />
+        <ul className="text-[11.5px] leading-relaxed pl-4 flex flex-col gap-1.5" style={{ color: "var(--text-2)" }}>
+          {liveMisReportAssumptions(report).map((a, i) => (
+            <li key={i} style={{ listStyle: "disc" }}>{a}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const section = report.sections.find((s, i) => tabKey(misReportTabName(s, i)) === key);
+  return section ? (
+    <MisReportSectionView section={section} />
+  ) : (
+    <div className="max-w-2xl">
+      <SheetHeader title={tabName} subtitle="No MIS section was registered for this sheet." />
+    </div>
+  );
+}
+
 function MisLiveSheet({
   tabName,
   live,
@@ -1135,7 +1424,7 @@ function MisLiveSheet({
             ["ASSUMPTIONS", "what Riko assumed + data gaps", "—"],
           ]}
         />
-        <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-3" style={{ color: "var(--text-4)" }}>
           CM1/CM2/EBITDA bridges and trial-balance tie-outs are not in this workbook: the
           current Tally extract has no spend-classification or trial-balance function, so
           those sheets would be fabricated. Flagged, not estimated.
@@ -1157,19 +1446,19 @@ function MisLiveSheet({
             { label: "Working capital", value: live.workingCapital !== null ? FS(live.workingCapital) : "—", s: live.cash ? `cash & bank ${F(live.cash.total)}` : undefined, c: live.workingCapital !== null && live.workingCapital < 0 ? "var(--red)" : "var(--green)" },
           ].map((k) => (
             <div key={k.label} className="rounded-md p-2.5" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderTop: `2px solid ${k.c}` }}>
-              <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
+              <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>{k.label}</p>
               <p className="text-[16px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>{k.value}</p>
-              {k.s && <p className="text-[9.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{k.s}</p>}
+              {k.s && <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>{k.s}</p>}
             </div>
           ))}
         </div>
         {live.commentary && (
-          <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
             {live.commentary.text.split(/\n+/)[0]}
             <span style={{ color: "var(--text-4)" }}> — {live.commentary.model} · full commentary in the memo (docx).</span>
           </p>
         )}
-        <button onClick={() => onJumpTab("P&L")} className="text-[11px] font-semibold mt-3 cursor-pointer" style={{ color: "var(--green)" }}>
+        <button onClick={() => onJumpTab("P&L")} className="text-[12px] font-semibold mt-3 cursor-pointer" style={{ color: "var(--green)" }}>
           Open the P&L sheet →
         </button>
       </div>
@@ -1194,7 +1483,7 @@ function MisLiveSheet({
             ["Net margin", p ? `${p.netMarginPct}%` : "—", q ? `${q.netMarginPct}%` : "—", t12 ? `${t12.netMarginPct}%` : "—"],
           ]}
         />
-        <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-3" style={{ color: "var(--text-4)" }}>
           {clientSafe(
             "Source: get_profit_and_loss_statement — revenue/COGS from voucher (voucher_type_name, invoice_date, total_amount); expenses from voucher_ledger_entries (group_name, debit, credit). Revenue is voucher-gross (GST not netted) — faithful to the source system.",
             "Source: Profit & Loss, read live from your Tally (read-only). Revenue is voucher-gross (GST not netted).",
@@ -1233,7 +1522,7 @@ function MisLiveSheet({
           ]}
         />
         {live.flow90 && (
-          <p className="text-[11px] mt-3" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] mt-3" style={{ color: "var(--text-2)" }}>
             Cash flow, 90 days to {live.anchorLabel}: {F(live.flow90.receipts)} in · {F(live.flow90.payments)} out — net {FS(live.flow90.net)} across {live.flow90.txns.toLocaleString("en-IN")} receipt/payment vouchers.
           </p>
         )}
@@ -1250,7 +1539,7 @@ function MisLiveSheet({
           rightAlign={[1, 2]}
           rows={live.topCustomers.map((c) => [c.party_name, F(c.total_sales), String(c.invoice_count)])}
         />
-        <p className="text-[10.5px] mt-3" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-3" style={{ color: "var(--text-4)" }}>
           {clientSafe(
             "Source: get_top_customers_by_sales — includes Sales Order / Delivery Note voucher types, so pre-invoice documents can inflate a customer's total.",
             "Source: Top customers, read live from your Tally. Includes Sales Order / Delivery Note types, so pre-invoice documents can inflate a customer's total.",
@@ -1264,7 +1553,7 @@ function MisLiveSheet({
   return (
     <div>
       <SheetHeader title="Here's what I assumed" subtitle={sub} />
-      <ul className="text-[11.5px] leading-relaxed pl-4 flex flex-col gap-1.5" style={{ color: "var(--text-2)" }}>
+      <ul className="text-[12px] leading-relaxed pl-4 flex flex-col gap-1.5" style={{ color: "var(--text-2)" }}>
         {liveMisAssumptions(live).map((a, i) => (
           <li key={i} style={{ listStyle: "disc" }}>{a}</li>
         ))}
@@ -1291,9 +1580,9 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
   if (memo) {
     return (
       <div className="px-8 py-7 mx-auto" style={{ background: "#ffffff", color: "#1f2937", maxWidth: 720, fontFamily: "Georgia, 'Times New Roman', serif", lineHeight: 1.65 }}>
-        <p className="text-[10px] uppercase tracking-[0.2em] text-gray-400">Founder&rsquo;s Recommendation — Cash Runway</p>
+        <p className="text-[12px] uppercase tracking-[0.2em] text-gray-400">Founder&rsquo;s Recommendation — Cash Runway</p>
         <h1 className="text-[22px] font-bold text-gray-900 mt-1" style={{ fontFamily: "'DM Sans', sans-serif" }}>{live.companyName}</h1>
-        <p className="text-[11px] text-gray-500 mt-1" style={{ fontFamily: "'DM Sans', sans-serif" }}>
+        <p className="text-[12px] text-gray-500 mt-1" style={{ fontFamily: "'DM Sans', sans-serif" }}>
           Live from your Tally · {live.windowFrom} → {live.windowTo}
         </p>
         <hr className="my-4" style={{ borderColor: "#e5e7eb" }} />
@@ -1302,7 +1591,7 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
           <strong>{money(live.baseMonthlyNet)}/month</strong>, which puts your runway at <strong>{runway(live.baseRunwayMonths)}</strong> at the current burn.
         </p>
         <div className="rounded-lg p-3 my-4" style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", fontFamily: "'DM Sans', sans-serif" }}>
-          <p className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: "#065f46" }}>Recommendation</p>
+          <p className="text-[12px] font-bold uppercase tracking-wider mb-1" style={{ color: "#065f46" }}>Recommendation</p>
           <p className="text-[14px]" style={{ color: "#064e3b" }}>{live.recommendation}</p>
         </div>
         <h2 className="text-[12px] font-bold uppercase tracking-wider text-gray-500 mt-5 mb-2" style={{ fontFamily: "'DM Sans', sans-serif" }}>The levers I modelled</h2>
@@ -1317,7 +1606,7 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-[11.5px] text-gray-500" style={{ fontFamily: "'DM Sans', sans-serif" }}>
+        <p className="mt-4 text-[12px] text-gray-500" style={{ fontFamily: "'DM Sans', sans-serif" }}>
           Computed levers use your real recent figures; assumption levers (hires, price elasticity) are flagged above. Read-only on Tally — nothing posts. Download generates a real .doc with these numbers.
         </p>
         <p className="mt-5 text-[14px]">— Riko, for {live.companyName}</p>
@@ -1332,7 +1621,7 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
       <div className="text-center pb-4 mb-4 border-b" style={{ borderColor: "#e5e7eb" }}>
         <p className="text-xs uppercase tracking-widest text-gray-400 mb-1">Cash Runway Scenarios</p>
         <p className="text-lg font-bold text-gray-900">{live.companyName}</p>
-        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full mt-1" style={{ color: "#15803d", background: "#dcfce7" }}>
+        <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full mt-1" style={{ color: "#15803d", background: "#dcfce7" }}>
           Live from your Tally · {live.windowFrom} → {live.windowTo}
         </span>
       </div>
@@ -1340,7 +1629,7 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
       {/* sheet tabs — workbook affordance */}
       <div className="flex items-center gap-1 mb-4">
         {["BASE", "SCENARIOS", "ASSUMPTIONS"].map((t, i) => (
-          <span key={t} className="text-[9px] font-bold px-2 py-1 rounded-t" style={{ background: i === 1 ? "#16a34a" : "#f3f4f6", color: i === 1 ? "#fff" : "#6b7280", border: "1px solid #e5e7eb", borderBottom: "none" }}>
+          <span key={t} className="text-[12px] font-bold px-2 py-1 rounded-t" style={{ background: i === 1 ? "#16a34a" : "#f3f4f6", color: i === 1 ? "#fff" : "#6b7280", border: "1px solid #e5e7eb", borderBottom: "none" }}>
             {t}
           </span>
         ))}
@@ -1354,7 +1643,7 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
           { l: "Runway", v: runway(live.baseRunwayMonths) },
         ].map((c) => (
           <div key={c.l} className="rounded-lg px-3 py-2 bg-gray-50 border border-gray-100 text-center">
-            <p className="text-[10px] text-gray-400 uppercase">{c.l}</p>
+            <p className="text-[12px] text-gray-400 uppercase">{c.l}</p>
             <p className="text-sm font-bold text-gray-900 mt-0.5 tabular-nums">{c.v}</p>
           </div>
         ))}
@@ -1363,7 +1652,7 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
       <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Scenarios</p>
       <table className="w-full text-sm mb-5">
         <thead>
-          <tr className="border-b border-gray-200 text-gray-400 text-[11px]">
+          <tr className="border-b border-gray-200 text-gray-400 text-[12px]">
             <th className="text-left py-1.5 font-medium">Scenario</th>
             <th className="text-left py-1.5 font-medium">Lever</th>
             <th className="text-right py-1.5 font-medium">Net / mo</th>
@@ -1376,14 +1665,14 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
           {live.scenarios.map((s) => (
             <tr key={s.name} className="border-b" style={{ borderColor: "#f3f4f6" }}>
               <td className="py-1.5 text-gray-800 text-xs font-medium">{s.name}</td>
-              <td className="py-1.5 text-gray-500 text-[11px]">{s.lever}</td>
+              <td className="py-1.5 text-gray-500 text-[12px]">{s.lever}</td>
               <td className="py-1.5 text-right font-mono text-gray-900 text-xs tabular-nums">{money(s.monthlyNetAfter)}</td>
               <td className="py-1.5 text-right text-gray-700 text-xs">{runway(s.runwayAfterMonths)}</td>
               <td className="py-1.5 text-right text-xs" style={{ color: (s.deltaVsBaseMonths ?? 0) >= 0 ? "#16a34a" : "#dc2626" }}>
                 {s.deltaVsBaseMonths == null ? "—" : `${s.deltaVsBaseMonths >= 0 ? "+" : ""}${s.deltaVsBaseMonths.toFixed(1)}`}
               </td>
               <td className="py-1.5 text-center">
-                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded" style={{ background: s.basis === "computed" ? "#dcfce7" : "#fef3c7", color: s.basis === "computed" ? "#15803d" : "#92400e" }}>
+                <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded" style={{ background: s.basis === "computed" ? "#dcfce7" : "#fef3c7", color: s.basis === "computed" ? "#15803d" : "#92400e" }}>
                   {s.basis}
                 </span>
               </td>
@@ -1393,11 +1682,11 @@ function RunwayLivePreview({ live, memo }: { live: CashRunwayLive; memo: boolean
       </table>
 
       <div className="rounded-lg p-3 mb-4" style={{ background: "#ecfdf5", border: "1px solid #a7f3d0" }}>
-        <p className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: "#065f46" }}>Recommendation</p>
+        <p className="text-[12px] font-bold uppercase tracking-wider mb-1" style={{ color: "#065f46" }}>Recommendation</p>
         <p className="text-sm" style={{ color: "#064e3b" }}>{live.recommendation}</p>
       </div>
 
-      <p className="text-[10px] text-gray-400">
+      <p className="text-[12px] text-gray-400">
         Computed levers use your real recent figures; assumption levers (hires, price elasticity) are flagged and stated below. Download generates a real .{memo ? "doc" : "xls"} with these numbers.
       </p>
     </div>
@@ -1535,10 +1824,13 @@ function XlsxWorkbookPreview({
 }) {
   const procedure = getProcedure(job.procedure_slug) ?? null;
   const liveProcedure = getLiveProcedure(job.id);
+  const liveMisReport = job.procedure_slug === "monthly-mis" ? getLiveMisReport(job.id) : undefined;
   const liveMis = job.procedure_slug === "monthly-mis" ? getLiveMis(job.id) : undefined;
   const liveGstr1 = job.procedure_slug === "gstr-1-outward-prep" ? getLiveGstr1(job.id) : undefined;
   const liveGstr2b = job.procedure_slug === "gstr-2b-recon" ? getLiveGstr2b(job.id) : undefined;
-  const tabs = liveProcedure
+  const tabs = liveMisReport
+    ? tabsForMisReport(liveMisReport)
+    : liveProcedure
     ? tabsForLiveProcedure(liveProcedure)
     : liveMis
     ? MIS_LIVE_TABS
@@ -1557,16 +1849,13 @@ function XlsxWorkbookPreview({
     const nonIndex = tabs.find((t) => tabKey(t.name) !== "INDEX");
     return (nonIndex ?? tabs[0]).name;
   })();
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
-  useEffect(() => {
-    setActiveTab(initialTab);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deliverable.key, job.id]);
+  const [chosenTab, setChosenTab] = useState<string | null>(null);
+  const activeTab = tabs.some((t) => t.name === chosenTab) ? chosenTab! : initialTab;
 
   return (
     <div className="flex flex-col h-full">
       {/* Workbook header strip (mimics Excel cell-meta band) */}
-      <WorkbookHeaderStrip job={job} live={liveMis} liveG={liveGstr1} liveB2b={liveGstr2b} />
+      <WorkbookHeaderStrip job={job} liveMisReport={liveMisReport} live={liveMis} liveG={liveGstr1} liveB2b={liveGstr2b} />
 
       {/* Sheet body — becomes a single editable region in edit mode so
           any cell, label, or number can be corrected in place. Works
@@ -1579,30 +1868,36 @@ function XlsxWorkbookPreview({
           : {})}
         style={editing ? EDITABLE_RING : undefined}
       >
-        {liveProcedure ? (
+        {liveMisReport ? (
+          <MisReportSheet
+            tabName={activeTab}
+            report={liveMisReport}
+            onJumpTab={(name) => setChosenTab(name)}
+          />
+        ) : liveProcedure ? (
           <GenericLiveSheet
             tabName={activeTab}
             tabs={tabs}
             live={liveProcedure}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         ) : liveMis ? (
           <MisLiveSheet
             tabName={activeTab}
             live={liveMis}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         ) : liveGstr1 ? (
           <Gstr1LiveSheet
             tabName={activeTab}
             live={liveGstr1}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         ) : liveGstr2b ? (
           <Gstr2bLiveSheet
             tabName={activeTab}
             live={liveGstr2b}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         ) : (
           <SheetRouter
@@ -1610,7 +1905,7 @@ function XlsxWorkbookPreview({
             tabs={tabs}
             job={job}
             deliverable={deliverable}
-            onJumpTab={(name) => setActiveTab(name)}
+            onJumpTab={(name) => setChosenTab(name)}
           />
         )}
       </div>
@@ -1629,8 +1924,8 @@ function XlsxWorkbookPreview({
           return (
             <button
               key={t.name}
-              onClick={() => setActiveTab(t.name)}
-              className="text-[10.5px] font-medium px-3 py-2 whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+              onClick={() => setChosenTab(t.name)}
+              className="text-[12px] font-medium px-3 py-2 whitespace-nowrap cursor-pointer flex items-center gap-1.5"
               style={{
                 background: isActive ? "var(--bg-surface)" : "transparent",
                 color: isActive ? "var(--text-1)" : "var(--text-3)",
@@ -1653,11 +1948,13 @@ function XlsxWorkbookPreview({
 
 function WorkbookHeaderStrip({
   job,
+  liveMisReport,
   live,
   liveG,
   liveB2b,
 }: {
   job: Job;
+  liveMisReport?: LiveMisReport;
   live?: LiveMis;
   liveG?: LiveGstr1;
   liveB2b?: LiveGstr2b;
@@ -1687,6 +1984,18 @@ function WorkbookHeaderStrip({
         { h: "Read at", v: liveG.generatedAt },
         { h: "Source", v: "RDS · live" },
       ]
+    : liveMisReport
+    ? [
+        { h: "Company", v: liveMisReport.companyName },
+        { h: "GSTIN", v: "not in extract" },
+        { h: "Period", v: liveMisReport.spec.period.label },
+        { h: "Preparer", v: "Riko agent" },
+        { h: "Reviewer", v: "Required" },
+        { h: "Type", v: "MIS" },
+        { h: "Status", v: job.status.replace(/_/g, " ") },
+        { h: "Read at", v: liveMisReport.generatedAt },
+        { h: "Source", v: "RDS live" },
+      ]
     : live
     ? [
         { h: "Company", v: live.companyName },
@@ -1712,7 +2021,7 @@ function WorkbookHeaderStrip({
       ];
   return (
     <div
-      className="grid text-[10px] font-semibold uppercase tracking-wider"
+      className="grid text-[12px] font-semibold uppercase tracking-wider"
       style={{
         gridTemplateColumns: "repeat(9, minmax(0, 1fr))",
         background: "var(--bg-primary)",
@@ -1852,7 +2161,7 @@ function MpbfSheet() {
         ]}
       />
       <TotalRow label="MPBF · Method II (operative)" value="₹1.71Cr vs ₹2Cr ask" tone="warn" />
-      <p className="text-[10.5px] mt-2 leading-snug" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-2 leading-snug" style={{ color: "var(--text-3)" }}>
         Indicative — every bank applies its own CMA template and margin norms; the sanction letter
         governs. Justify the creditor build-up or trim the ask before submission.
       </p>
@@ -2132,7 +2441,7 @@ function SheetHeader({
       </h3>
       {subtitle && (
         <p
-          className="text-[10.5px] mt-0.5"
+          className="text-[12px] mt-0.5"
           style={{ color: "var(--text-4)" }}
         >
           {subtitle}
@@ -2162,7 +2471,7 @@ function DataTable({
       className="rounded-md overflow-hidden"
       style={{ border: "1px solid var(--border)" }}
     >
-      <table className="w-full text-[11px]">
+      <table className="w-full text-[12px]">
         <thead>
           <tr style={{ background: "var(--bg-primary)" }}>
             {headers.map((h, i) => (
@@ -2286,7 +2595,7 @@ function IndexSheet({ tabs, onJumpTab }: SheetCtx) {
             <li key={t.name}>
               <button
                 onClick={() => onJumpTab(t.name)}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded text-[11.5px] cursor-pointer hover:opacity-80"
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded text-[12px] cursor-pointer hover:opacity-80"
                 style={{
                   background: "var(--bg-primary)",
                   border: "1px solid var(--border)",
@@ -2300,7 +2609,7 @@ function IndexSheet({ tabs, onJumpTab }: SheetCtx) {
                 </span>
                 <span className="flex items-center gap-2">
                   <span
-                    className="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded"
+                    className="text-[12px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded"
                     style={{
                       color,
                       background: `color-mix(in srgb, ${color} 10%, transparent)`,
@@ -2601,7 +2910,7 @@ function SummaryKpiGrid({
           className="rounded-md px-3 py-2.5"
           style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
         >
-          <p className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
             {kr.label}
           </p>
           <p className="text-[15px] font-bold tabular-nums mt-0.5" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
@@ -2635,7 +2944,7 @@ function StockBookDebtSheet() {
           [{ value: "Unused headroom", tone: "good" }, "", "", { value: fmtINR(s.headroom), tone: "good" }],
         ]}
       />
-      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
         Drawing power against the ICICI CC/OD limit. 25% margin on both paid-for stock and eligible (&lt;90-day) book debts. Indicative, subject to ICICI review.
       </p>
     </div>
@@ -2660,7 +2969,7 @@ function DrawingPowerSheet() {
           [{ value: "Projected DP next cycle", tone: "warn" }, { value: fmtINR(f.projectedDP), tone: "warn", trace: "dp-projected" }],
         ]}
       />
-      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
         As ₹38L of book debt ages past 90 days it drops out of eligibility — drawing power falls from ₹1.82Cr to ₹1.54Cr. Submit June&apos;s statement and chase that ₹38L before the cut-off. Indicative, subject to ICICI review.
       </p>
     </div>
@@ -2682,7 +2991,7 @@ function BookDebtAgeingSheet() {
           ["Total book debts", "₹2.40Cr", ""],
         ]}
       />
-      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
         Eligible (&lt;90-day) book debts total ₹1.69Cr today. The ₹38L in the 61–90 bucket is about to cross 90 days; the ₹71L excluded tail is the old Nykaa dispute, the aggregated website ledger and 90+ items. Indicative, subject to ICICI review.
       </p>
     </div>
@@ -2702,7 +3011,7 @@ function CreditRatiosSheet() {
           r.note,
         ])}
       />
-      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
         Honest read on a loss-making borrower — negative EBITDA drives DSCR below 1 and interest cover negative. Indicative, subject to ICICI review.
       </p>
     </div>
@@ -2733,7 +3042,7 @@ function CreditConcentrationSheet() {
         rightAlign={[1]}
         rows={CREDIT_PACK.concentration.rows.map((c) => [c.name, `${c.pct}%`])}
       />
-      <p className="text-[10.5px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>{CREDIT_PACK.concentration.note}</p>
+      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>{CREDIT_PACK.concentration.note}</p>
     </div>
   );
 }
@@ -2751,7 +3060,7 @@ function CreditRiskScoreSheet() {
           [{ value: "Weighted score", tone: "warn" }, "", "", { value: sc.total.toFixed(1), tone: "warn" }],
         ]}
       />
-      <p className="text-[11px] mt-3 leading-relaxed" style={{ color: "var(--text-2)" }}>
+      <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-2)" }}>
         <strong>Recommendation:</strong> {CREDIT_PACK.recommendation}
       </p>
     </div>
@@ -2781,7 +3090,7 @@ function SummarySheet({ job, tabs, onJumpTab }: SheetCtx) {
       {kpis.length > 0 && <SummaryKpiGrid items={kpis} />}
 
       {narrative && (
-        <p className="text-[11.5px] leading-relaxed mb-4" style={{ color: "var(--text-2)" }}>
+        <p className="text-[12px] leading-relaxed mb-4" style={{ color: "var(--text-2)" }}>
           {narrative}
         </p>
       )}
@@ -2791,7 +3100,7 @@ function SummarySheet({ job, tabs, onJumpTab }: SheetCtx) {
           there are no headline KPIs for this run. */}
       {contentTabs.length > 0 && (
         <div className="mb-4">
-          <h4 className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-3)" }}>
+          <h4 className="text-[12px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-3)" }}>
             Inside this workbook
           </h4>
           <div className="flex flex-col gap-1">
@@ -2801,11 +3110,11 @@ function SummarySheet({ job, tabs, onJumpTab }: SheetCtx) {
                 <button
                   key={t.name}
                   onClick={() => onJumpTab(t.name)}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded text-[11.5px] cursor-pointer hover:opacity-80"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded text-[12px] cursor-pointer hover:opacity-80"
                   style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}
                 >
                   <span style={{ color: "var(--text-2)" }}>{t.name.replace(/\s*-->\s*$/, "")}</span>
-                  <span className="text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded" style={{ color, background: `color-mix(in srgb, ${color} 10%, transparent)` }}>
+                  <span className="text-[12px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded" style={{ color, background: `color-mix(in srgb, ${color} 10%, transparent)` }}>
                     {sheetPurposeLabel(t.sheet_purpose)}
                   </span>
                 </button>
@@ -2818,10 +3127,10 @@ function SummarySheet({ job, tabs, onJumpTab }: SheetCtx) {
       {/* What Riko ran — the step plan, so the workpaper shows its work. */}
       {steps.length > 0 && (
         <div>
-          <h4 className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-3)" }}>
+          <h4 className="text-[12px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-3)" }}>
             What Riko ran
           </h4>
-          <ol className="flex flex-col gap-1 text-[11px]" style={{ color: "var(--text-3)" }}>
+          <ol className="flex flex-col gap-1 text-[12px]" style={{ color: "var(--text-3)" }}>
             {steps.map((s, i) => (
               <li key={s.step_key} className="flex items-start gap-2">
                 <span className="tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>{i + 1}.</span>
@@ -2846,7 +3155,7 @@ function AssumptionsSheet({ job }: { job: Job }) {
         title="Assumptions"
         subtitle="What I checked and where the data thinned out · first-person Riko voice"
       />
-      <ul className="flex flex-col gap-2 text-[11.5px] leading-relaxed">
+      <ul className="flex flex-col gap-2 text-[12px] leading-relaxed">
         {list.map((a, i) => (
           <li
             key={i}
@@ -3216,7 +3525,7 @@ function EnhancedPlaceholder({
         />
         <DataTable headers={sample.headers} rows={sample.rows} rightAlign={sample.right ?? [sample.headers.length - 1]} />
         {sample.note && (
-          <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
             {sample.note}
           </p>
         )}
@@ -3239,7 +3548,7 @@ function EnhancedPlaceholder({
         ])}
         rightAlign={[1]}
       />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Mockup placeholder. The real {name} sheet renders live-formula data
         from the procedure run.
       </p>
@@ -3269,7 +3578,7 @@ function PnlSheet() {
         title="Profit & Loss · May 2026"
         subtitle="₹ Indian rupees · live formulas · hover a cell to see the formula"
       />
-      <table className="w-full text-[11.5px]">
+      <table className="w-full text-[12px]">
         <tbody>
           {rows.map((r, i) => (
             <tr
@@ -3359,7 +3668,7 @@ function Cm1BridgeSheet() {
         rightAlign={[1]}
       />
       <TotalRow label="CM1" value="₹25,99,582" tone="good" />
-      <p className="text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-2" style={{ color: "var(--text-4)" }}>
         CM1 margin = 44.0% · Within ±2% of the trailing 3-month band.
       </p>
     </div>
@@ -3386,7 +3695,7 @@ function Cm2BridgeSheet() {
         rightAlign={[1]}
       />
       <TotalRow label="CM2" value="₹9,09,854" tone="warn" />
-      <p className="text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-2" style={{ color: "var(--text-4)" }}>
         CM2 margin = 15.4% · Down 220 bps MoM · See FINDINGS for analysis.
       </p>
     </div>
@@ -3414,7 +3723,7 @@ function EbitdaBridgeSheet() {
         rightAlign={[1]}
       />
       <TotalRow label="EBITDA" value="₹(20,40,212)" tone="bad" />
-      <p className="text-[10px] mt-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-2" style={{ color: "var(--text-4)" }}>
         EBITDA margin = (34.5%) · Heaviest negative month since November 2025.
       </p>
     </div>
@@ -3447,7 +3756,7 @@ function TieOutsSheet() {
         ])}
         rightAlign={[1, 2, 3]}
       />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Conditional formatting in workbook: green fill on OK, red fill on CHECK.
       </p>
     </div>
@@ -3607,14 +3916,14 @@ function DunningDraftsSheet() {
           >
             <div className="flex items-center justify-between gap-2 mb-1">
               <span
-                className="text-[11.5px] font-bold"
+                className="text-[12px] font-bold"
                 style={{ color: "var(--text-1)" }}
               >
                 {d.party}
               </span>
               <div className="flex items-center gap-1.5">
                 <span
-                  className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                  className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                   style={{
                     background:
                       d.tone === "Final"
@@ -3633,7 +3942,7 @@ function DunningDraftsSheet() {
                   {d.tone}
                 </span>
                 <span
-                  className="text-[10.5px] font-bold tabular-nums"
+                  className="text-[12px] font-bold tabular-nums"
                   style={{ color: "var(--text-1)" }}
                 >
                   {d.amt}
@@ -3641,12 +3950,12 @@ function DunningDraftsSheet() {
               </div>
             </div>
             <p
-              className="text-[10.5px] leading-relaxed mb-1.5 italic"
+              className="text-[12px] leading-relaxed mb-1.5 italic"
               style={{ color: "var(--text-2)" }}
             >
               &ldquo;{d.copy}&rdquo;
             </p>
-            <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               Channel: {d.via}
             </p>
           </div>
@@ -3846,7 +4155,7 @@ function GstPartialSheet() {
         ]}
         rows={rows}
       />
-      <p className="text-[10px] mt-3" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-4)" }}>
         TOLERATE = within ₹1,000 / 7-day tolerance auto-suggested.{" "}
         CONFIRM = likely typo, one-click resolve. INVESTIGATE = needs the vendor or your call.
       </p>
@@ -3917,7 +4226,7 @@ function GstFilingDraftSheet() {
       />
 
       <p
-        className="text-[10.5px] font-bold uppercase tracking-wider mb-2 mt-1"
+        className="text-[12px] font-bold uppercase tracking-wider mb-2 mt-1"
         style={{ color: "var(--text-4)" }}
       >
         Outward supplies (Table 3.1)
@@ -3934,7 +4243,7 @@ function GstFilingDraftSheet() {
       />
 
       <p
-        className="text-[10.5px] font-bold uppercase tracking-wider mb-2 mt-4"
+        className="text-[12px] font-bold uppercase tracking-wider mb-2 mt-4"
         style={{ color: "var(--text-4)" }}
       >
         Eligible ITC (Table 4)
@@ -3951,7 +4260,7 @@ function GstFilingDraftSheet() {
       />
 
       <p
-        className="text-[10.5px] font-bold uppercase tracking-wider mb-2 mt-4"
+        className="text-[12px] font-bold uppercase tracking-wider mb-2 mt-4"
         style={{ color: "var(--text-4)" }}
       >
         Net cash position
@@ -4021,7 +4330,7 @@ function BankExceptionsSheet() {
         rows={rows}
         rightAlign={[2]}
       />
-      <p className="text-[10px] mt-3" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-4)" }}>
         AUTO-POST = under ₹500 bank charges, no approval needed.
         AUTO-MATCH PROPOSED = high-confidence match suggestion, one-click confirm.
         NEEDS YOUR CALL = escalated to chat for resolution.
@@ -4175,7 +4484,7 @@ function ProposedVouchersSheet() {
           border: "1px solid color-mix(in srgb, var(--green) 26%, transparent)",
         }}
       >
-        <span className="text-[11px]" style={{ color: "var(--text-2)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-2)" }}>
           {canPostAll
             ? "All 4 vouchers are within your posting rights. Staging posts a labelled preview to Tally."
             : "Some vouchers are above your posting limit — Riko has staged them for your accounts-head/admin to post."}
@@ -4189,7 +4498,7 @@ function ProposedVouchersSheet() {
               `Staged ${vouchers.length} vouchers in Entries · routed to the right approver for review`,
             );
           }}
-          className="text-[11px] font-semibold px-3 py-1.5 rounded cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          className="text-[12px] font-semibold px-3 py-1.5 rounded cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           style={{ background: "var(--green)", color: "white" }}
           title={canPostAll ? "Stage all 4 for Tally" : "Needs a higher approval level"}
         >
@@ -4285,7 +4594,7 @@ function ReorderListSheet() {
         rightAlign={[2, 3, 4, 5, 6, 7]}
       />
       <TotalRow label="Total cash impact (3 SKUs)" value="₹14,82,000" tone="warn" />
-      <p className="text-[10px] mt-2 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-2 italic" style={{ color: "var(--text-4)" }}>
         Velocity = 90-day rolling sell-through. Cover = current stock / velocity. Safety margin = cover − lead time.
         Anything ≤ 7d safety margin gets flagged.
       </p>
@@ -4313,7 +4622,7 @@ function SupplierOptionsSheet() {
         rows={rows}
         rightAlign={[2, 3, 4]}
       />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Rank weights: 40% price, 35% on-time delivery, 25% payment terms. Premium options surface when reliability outweighs the price gap at current cover levels.
       </p>
     </div>
@@ -4474,7 +4783,7 @@ function BundleOpportunitiesSheet() {
         rightAlign={[5]}
       />
       <TotalRow label="Combined bundle recovery" value="₹16,00,000" tone="good" />
-      <p className="text-[10px] mt-2 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-2 italic" style={{ color: "var(--text-4)" }}>
         Bundle recovery assumes 28% sell-through within window (matches your Holi Trio campaign in March).
       </p>
     </div>
@@ -4503,7 +4812,7 @@ function WriteOffQueueSheet() {
         rows={rows}
         rightAlign={[2, 3, 5]}
       />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Requires Stock Journal voucher (Decrease) + write-off ledger debit. Sunil to draft, Yogesh to approve before posting.
       </p>
     </div>
@@ -4745,7 +5054,7 @@ function SuggestedActionsSheet() {
         headers={["Customer", "Action", "Contact", "Why + how", "Owner", "When"]}
         rows={rows}
       />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Owner suggestions are derived from your team's existing party-relationship map in Tally. Override on any row.
       </p>
     </div>
@@ -4806,7 +5115,7 @@ function GstItcClaimedSheet() {
         ]}
       />
       <TotalRow label="Total ITC claimed" value="₹6,79,200" tone="good" />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Partial matches (Sandalwood Suppliers 3 invoices) held back pending vendor confirmation.
       </p>
     </div>
@@ -4830,7 +5139,7 @@ function GstNetPayableSheet() {
         ]}
       />
       <TotalRow label="Net position" value="₹4,60,800 refund" tone="good" />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Refund window: file Form RFD-01 within 2 years of period end. File 3B first, refund claim after.
       </p>
     </div>
@@ -4863,10 +5172,10 @@ function GstRecon2bvs3bSheet() {
           [{ value: "Unmatched (excluded)", tone: "bad" }, "2", "₹4,200", "0%"],
         ]}
       />
-      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
         <strong>Partial matches:</strong> Sandalwood Suppliers GSTIN on portal appears slightly different (typo in supplier's portal entry). Following up before file.
       </p>
-      <p className="text-[10.5px] mt-2" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-2" style={{ color: "var(--text-3)" }}>
         <strong>Unmatched:</strong> 2 invoices ≤₹500 from cash-and-carry vendors who haven't uploaded GSTR-1. Excluded from claim per safety policy.
       </p>
     </div>
@@ -5068,7 +5377,7 @@ function Gstr1LiveSheet({
           />
           <TotalRow label={`Total outward · ${live.periodLabel}`} value={`${F(s.sales_taxable)} taxable · ${F(s.sales_tax)} GST`} />
           {s.dn_count > 0 && (
-            <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
               <strong>Excluded:</strong> {s.dn_count} Debit-Note voucher{s.dn_count === 1 ? "" : "s"} ({F(s.dn_value)}) are
               Tally purchase returns (inward) — not part of GSTR-1 outward.{" "}
               <button onClick={() => onJumpTab("ASSUMPTIONS")} className="underline cursor-pointer" style={{ color: "var(--text-2)" }}>
@@ -5256,7 +5565,7 @@ function Gstr2bLiveSheet({
             label={`ITC claimable · ${live.periodLabel}`}
             value={`${F(s.registered_itc)} (CGST ${F(s.cgst_itc)} · SGST ${F(s.sgst_itc)} · IGST ${F(s.igst_itc)})`}
           />
-          <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
             Total input tax recorded is {F(s.total_itc)}; {F(s.total_itc - s.registered_itc)} of it sits on purchases without a vendor GSTIN, so it isn&apos;t claimable. The match against the portal&apos;s 2B isn&apos;t run —{" "}
             <button onClick={() => onJumpTab("2B RECON")} className="underline cursor-pointer" style={{ color: "var(--text-2)" }}>why</button>.
           </p>
@@ -5520,7 +5829,7 @@ function Form16aCertificatesSheet() {
           ["+ 14 more deductees", "Various", "Mixed", "₹73,200", { value: "Generated", tone: "good" }],
         ]}
       />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Batch ZIP includes 18 individual PDFs. Recommended dispatch: email to deductees with delivery confirmation.
       </p>
     </div>
@@ -5636,7 +5945,7 @@ function TreasuryWeekForecastSheet() {
         ]}
       />
       <TotalRow label="Net week cash flow" value="+₹2,69,600" tone="good" />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Closing balance projection: ₹16,89,600. Subject to actual receipts landing on forecast days.
       </p>
     </div>
@@ -5671,7 +5980,7 @@ function VoucherDuplicatesSheet() {
           ],
         ]}
       />
-      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
         <strong>Likely cause:</strong> Re-entry slip after a save error. Both posted by Sunil within 9 minutes. Recommend keeping RV-2026-05-1842 (earliest), deleting RV-2026-05-1849.
       </p>
     </div>
@@ -5698,7 +6007,7 @@ function VoucherOutliersSheet() {
           ],
         ]}
       />
-      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
         Paytm typically receipts ₹50-80K. This entry is 3.3σ from normal — worth confirming whether it's a real bulk settlement or an accounting error.
       </p>
     </div>
@@ -5754,7 +6063,7 @@ function VoucherGstGapsSheet() {
         ]}
       />
       <TotalRow label="Revenue at risk" value="₹18,40,000" tone="bad" />
-      <p className="text-[10px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Fix before next GSTR-1 filing (10 Jun). Missing tax lines will block ITC for the buyer + create reconciliation pain.
       </p>
     </div>
@@ -5808,7 +6117,7 @@ function ReportFlaggedLinesSheet() {
           ["EBITDA", "₹1,03,60,000", "₹1,08,60,000", "Tied via COGS delta", "MIS"],
         ]}
       />
-      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
         <strong>Root cause:</strong> MIS uses inventory-valuation-at-month-end whereas P&L uses moving average. May's Holi Edition campaign caused significant inventory turnover, which makes these diverge by ₹50K. MIS is the more accurate read for this month.
       </p>
     </div>
@@ -5840,7 +6149,7 @@ function SourcePreviewSheet() {
           ["NYK-2026-05-1846", "23/05/2026", "Sneha Reddy",     "36ABCSR7890S1Z1", "BS-ATTAR-50", "2", "₹1,360"],
         ]}
       />
-      <p className="text-[10.5px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Header row detected on line 1. 126 total data rows · no merged cells · single sheet.
       </p>
     </div>
@@ -5903,7 +6212,7 @@ function MappingSheet() {
           ["Total Amount",      "total_amount",     { value: "1.00 high", tone: "good" }],
         ]}
       />
-      <p className="text-[10.5px] mt-3 italic" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mt-3 italic" style={{ color: "var(--text-4)" }}>
         Template auto-applied · saved on 2026-02-14 · used 4 times · 98% historical accuracy.
       </p>
     </div>
@@ -5955,7 +6264,7 @@ function LayoutDetectedSheet() {
           ["Balance",    "Closing Balance",      "running total"],
         ]}
       />
-      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
         <strong>Match score:</strong> Header signature matched 'HDFC BANK Statement of Account' (regex match). 18 prior detections of this layout in your business — all auto-applied successfully.
       </p>
     </div>
@@ -6037,7 +6346,7 @@ function BankUnmatchedSheet() {
           ["+3 more unknowns", "—",                       "₹1,96,000",  { value: "No party match", tone: "bad" }],
         ]}
       />
-      <p className="text-[10.5px] mt-3" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mt-3" style={{ color: "var(--text-3)" }}>
         <strong>Recommendation:</strong> The ₹12.4L unknown credit on 22-May is the largest — likely a customer not yet in your party master. Add the party and re-run, OR ask in chat for help identifying.
       </p>
     </div>
@@ -6119,7 +6428,7 @@ function DocxMemoPreview({ job }: { job: Job }) {
       }}
     >
       <p
-        className="text-[10px] uppercase tracking-wider font-semibold mb-1"
+        className="text-[12px] uppercase tracking-wider font-semibold mb-1"
         style={{ color: "var(--text-4)" }}
       >
         Riko Procedures · {job.procedure_name}
@@ -6133,7 +6442,7 @@ function DocxMemoPreview({ job }: { job: Job }) {
       >
         {job.client_name} · {extractPeriodFromJob(job)}
       </h1>
-      <p className="text-[10.5px] mb-5" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] mb-5" style={{ color: "var(--text-3)" }}>
         Prepared by Riko · Reviewer required · {job.age}
       </p>
 
@@ -6149,12 +6458,12 @@ function DocxMemoPreview({ job }: { job: Job }) {
           }}
         >
           <p
-            className="text-[10px] uppercase tracking-wider font-bold mb-1.5"
+            className="text-[12px] uppercase tracking-wider font-bold mb-1.5"
             style={{ color: "var(--blue)" }}
           >
             Here&apos;s what I assumed
           </p>
-          <ul className="text-[11px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
+          <ul className="text-[12px] leading-relaxed pl-4" style={{ color: "var(--text-2)" }}>
             {job.assumptions.map((a, i) => (
               <li key={i} style={{ listStyle: "disc" }}>
                 {a}

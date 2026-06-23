@@ -119,7 +119,7 @@ export function InventoryScreen() {
             </h2>
             {/* Window label: anchored to the latest month with sales —
                 get_monthly_sales_data picks the anchor (frozen snapshot). */}
-            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
               {data
                 ? `Books window ${data.windowFrom} → ${data.windowTo} · ${data.totalSkus} SKUs on the item master`
                 : "Live stock from the migrated books"}
@@ -129,7 +129,7 @@ export function InventoryScreen() {
           {!IS_CLIENT_MODE && (
             <button
               onClick={() => setReconOpen(true)}
-              className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+              className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
               style={{ background: "var(--green)", color: "#fff" }}
               title="Download a count sheet of live book qtys → upload your physical count → review variances (read-only)"
             >
@@ -164,7 +164,7 @@ export function InventoryScreen() {
             action={
               <button
                 onClick={retryLiveInventory}
-                className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+                className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
                 style={{ background: "var(--red)", color: "#fff" }}
               >
                 Retry <ArrowRight size={11} />
@@ -185,14 +185,14 @@ export function InventoryScreen() {
               className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0"
               style={{ background: "var(--green)" }}
             >
-              <span className="text-white text-[10px] font-bold">✓</span>
+              <span className="text-white text-[12px] font-bold">✓</span>
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
                 Variance reviewed · {justReconciled.major + justReconciled.minor} variance
                 {justReconciled.major + justReconciled.minor !== 1 ? "s" : ""} across {justReconciled.counted} counted SKUs
               </p>
-              <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
                 Report exported. Read-only — nothing was posted to Tally.
               </p>
             </div>
@@ -215,7 +215,7 @@ export function InventoryScreen() {
                 RPC), so it's hidden from clients (new.rikoai.in). */}
             {!IS_CLIENT_MODE && (
               <div
-                className="mb-4 rounded-lg px-3 py-2 flex items-center gap-2 text-[10.5px]"
+                className="mb-4 rounded-lg px-3 py-2 flex items-center gap-2 text-[12px]"
                 style={{
                   background: "var(--bg-surface)",
                   border: "1px dashed var(--border)",
@@ -342,10 +342,10 @@ export function InventoryScreen() {
                             <td className="px-3 py-2.5 max-w-[280px] truncate" style={{ color: "var(--text-1)" }} title={item.name}>
                               {item.name}
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-[10px]" style={{ color: "var(--text-4)" }}>
+                            <td className="px-3 py-2.5 font-mono text-[12px]" style={{ color: "var(--text-4)" }}>
                               {item.hsn || "—"}
                             </td>
-                            <td className="px-3 py-2.5 text-[10px]" style={{ color: "var(--text-4)" }}>
+                            <td className="px-3 py-2.5 text-[12px]" style={{ color: "var(--text-4)" }}>
                               {item.unit || "—"}
                             </td>
                             <td
@@ -373,7 +373,7 @@ export function InventoryScreen() {
                     </tbody>
                   </table>
                   {filtered.length > 100 && (
-                    <p className="px-3 py-2 text-[10px]" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
+                    <p className="px-3 py-2 text-[12px]" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
                       Showing top 100 of {filtered.length.toLocaleString("en-IN")} by value — search to narrow.
                     </p>
                   )}
@@ -394,13 +394,13 @@ export function InventoryScreen() {
                             <p className="text-xs font-medium truncate" style={{ color: "var(--text-1)" }}>
                               {item.name}
                             </p>
-                            <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                               {item.hsn || "—"} · {item.unit || "—"}
                             </p>
                           </div>
                           <Pill color={st.color}>{st.label}</Pill>
                         </div>
-                        <div className="grid grid-cols-3 gap-2 text-[10px]">
+                        <div className="grid grid-cols-3 gap-2 text-[12px]">
                           <div>
                             <p style={{ color: "var(--text-4)" }}>Qty</p>
                             <p className="font-semibold" style={{ color: item.qty < 0 ? "var(--red)" : "var(--text-1)" }}>
@@ -483,7 +483,7 @@ export function InventoryScreen() {
                         {["Product", "Qty", "Value", "Last sold", "Months of stock"].map((h) => (
                           <th
                             key={h}
-                            className={`px-3 py-2.5 font-medium text-[10px] ${["Qty", "Value"].includes(h) ? "text-right" : "text-left"}`}
+                            className={`px-3 py-2.5 font-medium text-[12px] ${["Qty", "Value"].includes(h) ? "text-right" : "text-left"}`}
                             style={{ color: "var(--text-4)" }}
                           >
                             {h}
@@ -515,10 +515,10 @@ export function InventoryScreen() {
                           <td className="px-3 py-2.5 text-right tabular-nums font-bold" style={{ color: "var(--text-1)" }}>
                             {item.value !== 0 ? formatINR(item.value) : "—"}
                           </td>
-                          <td className="px-3 py-2.5 text-[10px]" style={{ color: "var(--text-4)" }}>
+                          <td className="px-3 py-2.5 text-[12px]" style={{ color: "var(--text-4)" }}>
                             {item.lastSaleDate ?? "never"}
                           </td>
-                          <td className="px-3 py-2.5 text-[10px]" style={{ color: "var(--text-4)" }}>
+                          <td className="px-3 py-2.5 text-[12px]" style={{ color: "var(--text-4)" }}>
                             {item.monthsOfStock !== null
                               ? item.monthsOfStock >= 999
                                 ? "no sell-through"
@@ -530,7 +530,7 @@ export function InventoryScreen() {
                     </tbody>
                   </table>
                   {data.dead.count > 25 && (
-                    <p className="px-3 py-2 text-[10px]" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
+                    <p className="px-3 py-2 text-[12px]" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
                       Top 25 of {data.dead.count} by value shown.
                     </p>
                   )}
@@ -592,7 +592,7 @@ function StateCard({
         <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
           {title}
         </p>
-        <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
           {body}
         </p>
       </div>
@@ -627,7 +627,7 @@ function KpiCard({
             className="inline-block flex-shrink-0"
             style={{ width: 5, height: 5, borderRadius: 999, background: color }}
           />
-          <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
             {label}
           </p>
           {warn && <AlertTriangle size={10} style={{ color: "var(--yellow)" }} />}
@@ -643,7 +643,7 @@ function KpiCard({
           {value}
         </p>
         {sub && (
-          <p className="text-[9.5px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>
+          <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--text-4)" }} title={sub}>
             {sub}
           </p>
         )}

@@ -225,7 +225,7 @@ export function ClientsScreen() {
                   <button
                     key={v}
                     onClick={() => setView(v)}
-                    className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors capitalize"
+                    className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer transition-colors capitalize"
                     style={{
                       background: active ? "var(--bg-hover)" : "transparent",
                       color: active ? "var(--text-1)" : "var(--text-3)",
@@ -239,7 +239,7 @@ export function ClientsScreen() {
             </div>
 
             <div
-              className="inline-flex items-center gap-1.5 text-[11px] px-2 py-1.5 rounded-lg flex-shrink-0"
+              className="inline-flex items-center gap-1.5 text-[12px] px-2 py-1.5 rounded-lg flex-shrink-0"
               style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
             >
               <ArrowUpDown size={11} style={{ color: "var(--text-4)" }} />
@@ -247,7 +247,7 @@ export function ClientsScreen() {
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortKey)}
-                className="bg-transparent outline-none text-[11px] font-semibold cursor-pointer"
+                className="bg-transparent outline-none text-[12px] font-semibold cursor-pointer"
                 style={{ color: "var(--text-1)" }}
               >
                 <option value="status">Status</option>
@@ -266,7 +266,7 @@ export function ClientsScreen() {
             <FilterChip label="Healthy"          count={healthyCount}    active={filter === "healthy"}   onClick={() => setFilter("healthy")} color="var(--green)" />
             {/* Industry filter — uses industryGroup field derived client-side */}
             <div
-              className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-full flex-shrink-0"
+              className="inline-flex items-center gap-1 text-[12px] px-2.5 py-1.5 rounded-full flex-shrink-0"
               style={{
                 background: industryFilter === "all" ? "var(--bg-surface)" : "color-mix(in srgb, var(--blue) 12%, transparent)",
                 border: `1px solid ${industryFilter === "all" ? "var(--border)" : "color-mix(in srgb, var(--blue) 30%, transparent)"}`,
@@ -276,7 +276,7 @@ export function ClientsScreen() {
               <select
                 value={industryFilter}
                 onChange={(e) => setIndustryFilter(e.target.value)}
-                className="bg-transparent outline-none text-[11px] font-semibold cursor-pointer"
+                className="bg-transparent outline-none text-[12px] font-semibold cursor-pointer"
                 style={{ color: industryFilter === "all" ? "var(--text-3)" : "var(--blue)" }}
               >
                 {industries.map((i) => (
@@ -363,7 +363,7 @@ function SummaryTile({
               className="inline-block flex-shrink-0"
               style={{ width: 5, height: 5, borderRadius: 999, background: accent }}
             />
-            <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
               {label}
             </p>
           </div>
@@ -413,7 +413,7 @@ function ComplianceStrip({
           <p className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
             Compliance calendar
           </p>
-          <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
             GST · TDS · MIS · Bank recon — tap a date to filter clients affected
           </p>
         </div>
@@ -439,25 +439,25 @@ function ComplianceStrip({
                 minWidth: 130,
               }}
             >
-              <p className="text-[10px] uppercase tracking-wider font-bold" style={{ color: sevColor }}>
+              <p className="text-[12px] uppercase tracking-wider font-bold" style={{ color: sevColor }}>
                 {day.dayLabel}
               </p>
-              <p className="text-[9px]" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                 {day.monthLabel}
               </p>
               <div className="flex flex-col gap-0.5 mt-2">
                 {day.items.slice(0, 2).map((item, i) => (
-                  <p key={i} className="text-[10px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                  <p key={i} className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
                     {item.filing}
                   </p>
                 ))}
                 {day.items.length > 2 && (
-                  <p className="text-[9px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     +{day.items.length - 2} more
                   </p>
                 )}
               </div>
-              <p className="text-[9px] mt-1.5" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-1.5" style={{ color: "var(--text-3)" }}>
                 {totalClients} {totalClients === 1 ? "client" : "clients"}
               </p>
             </button>
@@ -496,7 +496,7 @@ function IndustryMixCard({ mix }: { mix: ReturnType<typeof computeIndustryMix> }
       className="rounded-md p-4"
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >
-      <p className="text-[10px] uppercase tracking-wider font-bold mb-3" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-bold mb-3" style={{ color: "var(--text-4)" }}>
         Revenue mix by industry
       </p>
       <div className="flex items-center gap-5 flex-wrap">
@@ -520,12 +520,12 @@ function IndustryMixCard({ mix }: { mix: ReturnType<typeof computeIndustryMix> }
             <p className="text-sm font-bold tabular-nums" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
               ₹{(total / 1e7).toFixed(1)}Cr
             </p>
-            <p className="text-[9px]" style={{ color: "var(--text-4)" }}>total</p>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>total</p>
           </div>
         </div>
         <div className="flex-1 min-w-[200px] grid grid-cols-2 gap-x-4 gap-y-1">
           {mix.slice(0, 8).map((m) => (
-            <div key={m.group} className="flex items-center justify-between text-[11px]">
+            <div key={m.group} className="flex items-center justify-between text-[12px]">
               <span className="inline-flex items-center gap-1.5 min-w-0">
                 <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ background: m.color }} />
                 <span className="truncate" style={{ color: "var(--text-2)" }}>{m.group}</span>
@@ -538,7 +538,7 @@ function IndustryMixCard({ mix }: { mix: ReturnType<typeof computeIndustryMix> }
         </div>
       </div>
       {topGroup && (
-        <p className="text-[10px] mt-3 pt-3" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
+        <p className="text-[12px] mt-3 pt-3" style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}>
           Top: <strong style={{ color: topGroup.color }}>{topGroup.group}</strong> — {Math.round(topGroup.pct * 100)}% concentration
         </p>
       )}
@@ -565,7 +565,7 @@ function FilterChip({
   return (
     <button
       onClick={onClick}
-      className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-full cursor-pointer transition-colors"
+      className="flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-full cursor-pointer transition-colors"
       style={{
         background: active ? `color-mix(in srgb, ${color} 15%, transparent)` : "var(--bg-surface)",
         color: active ? color : "var(--text-3)",
@@ -574,7 +574,7 @@ function FilterChip({
     >
       {label}
       <span
-        className="text-[10px] tabular-nums px-1 rounded-md"
+        className="text-[12px] tabular-nums px-1 rounded-md"
         style={{
           background: active ? color : "var(--bg-hover)",
           color: active ? "#fff" : "var(--text-4)",
@@ -678,12 +678,12 @@ function ClientCard({
                     {c.name}
                   </p>
                 </div>
-                <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                   {c.industry}
                 </p>
               </div>
               <span
-                className="text-[9px] font-bold px-1.5 py-0.5 rounded flex-shrink-0"
+                className="text-[12px] font-bold px-1.5 py-0.5 rounded flex-shrink-0"
                 style={{ color: sColor, background: `color-mix(in srgb, ${sColor} 14%, transparent)` }}
               >
                 {statusLabel[c.status]}
@@ -705,7 +705,7 @@ function ClientCard({
               </span>
               {c.revenueYoY !== 0 && (
                 <span
-                  className="text-[9px] font-bold tabular-nums"
+                  className="text-[12px] font-bold tabular-nums"
                   style={{ color: c.revenueYoY > 0 ? "var(--green)" : "var(--red)" }}
                 >
                   {c.revenueYoY > 0 ? "+" : ""}{Math.round(c.revenueYoY * 100)}%
@@ -746,17 +746,17 @@ function ClientCard({
           onClick={onOpen}
         >
           <span
-            className="text-[9px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0 mt-0.5"
+            className="text-[12px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded flex-shrink-0 mt-0.5"
             style={{ background: actionColor, color: "#fff" }}
           >
             {c.nextAction.verb}
           </span>
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+            <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
               {c.nextAction.detail}
             </p>
             {c.nextAction.deadline && (
-              <p className="text-[10px]" style={{ color: actionColor }}>
+              <p className="text-[12px]" style={{ color: actionColor }}>
                 Due {new Date(c.nextAction.deadline).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
               </p>
             )}
@@ -770,7 +770,7 @@ function ClientCard({
         >
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             <span
-              className="text-[9px] font-semibold px-1.5 py-0.5 rounded"
+              className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
               style={{
                 color: misColor[c.misStatus] ?? "var(--text-3)",
                 background: `color-mix(in srgb, ${misColor[c.misStatus] ?? "var(--text-3)"} 12%, transparent)`,
@@ -778,13 +778,13 @@ function ClientCard({
             >
               MIS: {c.misStatus}
             </span>
-            <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
               Sync {c.lastSync}
             </span>
           </div>
           <button
             onClick={(e) => { e.stopPropagation(); onOpen(); }}
-            className="inline-flex items-center gap-0.5 text-[11px] font-semibold cursor-pointer"
+            className="inline-flex items-center gap-0.5 text-[12px] font-semibold cursor-pointer"
             style={{ color: "var(--green)" }}
           >
             Open
@@ -799,7 +799,7 @@ function ClientCard({
 function KpiCell({ label, color, children }: { label: string; color: string; children: React.ReactNode }) {
   return (
     <div className="flex-1 flex flex-col items-start px-1.5 min-w-0">
-      <span className="text-[8px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+      <span className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
         {label}
       </span>
       <span className="mt-0.5" style={{ color }}>
@@ -853,7 +853,7 @@ function ClientTable({
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px]">
+        <table className="w-full text-[12px]">
           <thead>
             <tr style={{ background: "var(--bg-secondary)" }}>
               <th className="px-3 py-2.5 w-8"></th>
@@ -901,7 +901,7 @@ function ClientTable({
                       <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: statusColor[c.status] }} />
                       <div className="min-w-0">
                         <p className="font-semibold truncate" style={{ color: "var(--text-1)" }}>{c.name}</p>
-                        <p className="text-[10px]" style={{ color: "var(--text-4)" }}>{c.industry}</p>
+                        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{c.industry}</p>
                       </div>
                     </div>
                   </td>
@@ -909,7 +909,7 @@ function ClientTable({
                     <span style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>₹{c.revenue}</span>
                     {c.revenueYoY !== 0 && (
                       <span
-                        className="ml-1.5 text-[10px] font-bold"
+                        className="ml-1.5 text-[12px] font-bold"
                         style={{ color: c.revenueYoY > 0 ? "var(--green)" : "var(--red)" }}
                       >
                         {c.revenueYoY > 0 ? "+" : ""}{Math.round(c.revenueYoY * 100)}%
@@ -931,7 +931,7 @@ function ClientTable({
                   <td className="px-3 py-2.5">
                     <div className="flex items-center gap-1.5">
                       <span
-                        className="text-[9px] uppercase tracking-wider font-bold px-1 py-0.5 rounded flex-shrink-0"
+                        className="text-[12px] uppercase tracking-wider font-bold px-1 py-0.5 rounded flex-shrink-0"
                         style={{ background: actionColor, color: "#fff" }}
                       >
                         {c.nextAction.verb}
@@ -941,7 +941,7 @@ function ClientTable({
                   </td>
                   <td className="px-3 py-2.5 text-center">
                     <span
-                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                      className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
                       style={{
                         color: misColor[c.misStatus] ?? "var(--text-3)",
                         background: `color-mix(in srgb, ${misColor[c.misStatus] ?? "var(--text-3)"} 12%, transparent)`,
@@ -1007,16 +1007,16 @@ function ClientCalendarView({
                 border: `1px solid ${hasEvents ? `color-mix(in srgb, ${c} 30%, transparent)` : "var(--border)"}`,
               }}
             >
-              <p className="text-[9px] font-bold" style={{ color: hasEvents ? c : "var(--text-4)" }}>
+              <p className="text-[12px] font-bold" style={{ color: hasEvents ? c : "var(--text-4)" }}>
                 {d.label}
               </p>
               {d.events.slice(0, 2).map((e, i) => (
-                <p key={i} className="text-[9px] truncate font-semibold" style={{ color: "var(--text-2)" }}>
+                <p key={i} className="text-[12px] truncate font-semibold" style={{ color: "var(--text-2)" }}>
                   {e.filing}
                 </p>
               ))}
               {d.events.length > 2 && (
-                <p className="text-[8px]" style={{ color: "var(--text-4)" }}>+{d.events.length - 2}</p>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>+{d.events.length - 2}</p>
               )}
             </div>
           );
@@ -1055,7 +1055,7 @@ function BulkActionBar({
     >
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
             {hasSelection ? `${selectedCount} selected` : "Bulk actions"}
           </p>
           <p className="text-sm font-semibold mt-0.5" style={{ color: "var(--text-1)" }}>
@@ -1091,7 +1091,7 @@ function BulkActionBar({
           {hasSelection && (
             <button
               onClick={onClear}
-              className="text-[11px] px-2 py-2 rounded-md cursor-pointer"
+              className="text-[12px] px-2 py-2 rounded-md cursor-pointer"
               style={{ color: "var(--text-4)" }}
               aria-label="Clear selection"
             >

@@ -100,7 +100,7 @@ export function LiveInvoiceSheet({
             }}
           >
             <Info size={12} style={{ color: "var(--green)", flexShrink: 0, marginTop: 1 }} />
-            <p className="text-[10.5px] leading-snug" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] leading-snug" style={{ color: "var(--text-2)" }}>
               {clientSafe(
                 "Rendered from the live books (read-only) — header and total from get_sales_bills_data_paginated, economics from get_order_gross_profit. This is the voucher as recorded in Tally, not a newly issued document.",
                 "Rendered from the live books (read-only) — header and total from the invoice trail, economics from voucher gross-profit. This is the voucher as recorded in Tally, not a newly issued document.",
@@ -111,7 +111,7 @@ export function LiveInvoiceSheet({
           {/* Header */}
           <div className="flex items-start justify-between gap-4 mb-5">
             <div className="min-w-0">
-              <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: "var(--green)" }}>
+              <p className="text-[12px] uppercase tracking-wider font-bold mb-1" style={{ color: "var(--green)" }}>
                 Tax invoice (recorded)
               </p>
               <h1
@@ -120,12 +120,12 @@ export function LiveInvoiceSheet({
               >
                 {companyName}
               </h1>
-              <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                 Seller GSTIN / address are not in the fn outputs — omitted, not invented.
               </p>
             </div>
             <div className="text-right flex-shrink-0">
-              <p className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
                 Invoice no
               </p>
               <p
@@ -134,7 +134,7 @@ export function LiveInvoiceSheet({
               >
                 {invoice.invoice_number || "(unnumbered)"}
               </p>
-              <p className="text-[10.5px] mt-1 tabular-nums" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-1 tabular-nums" style={{ color: "var(--text-3)" }}>
                 {invoice.invoice_date}
               </p>
             </div>
@@ -145,14 +145,14 @@ export function LiveInvoiceSheet({
             className="rounded-md p-3 mb-4"
             style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
           >
-            <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
               Bill to
             </p>
             <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-1)" }}>
               {invoice.party_name}
             </p>
             {invoice.party_id && (
-              <p className="text-[10px] mt-0.5 tabular-nums" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] mt-0.5 tabular-nums" style={{ color: "var(--text-4)" }}>
                 Party ledger id {invoice.party_id} (Tally master)
               </p>
             )}
@@ -163,10 +163,10 @@ export function LiveInvoiceSheet({
             className="rounded-md px-3 py-3 mb-4 text-center"
             style={{ border: "1px dashed var(--border)" }}
           >
-            <p className="text-[11px] font-medium" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] font-medium" style={{ color: "var(--text-3)" }}>
               Line items not shown
             </p>
-            <p className="text-[10px] mt-1 leading-snug" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-1 leading-snug" style={{ color: "var(--text-4)" }}>
               {clientSafe(
                 "The voucher's item lines live in Tally's inventory entries, but the curated catalog has no sales line-items function (the purchase side has get_purchase_with_inventory_details — the sales mirror is the flagged backend gap).",
                 "The voucher's item lines live in Tally's inventory entries, but the sales line-items view is a flagged backend gap.",
@@ -201,23 +201,23 @@ export function LiveInvoiceSheet({
                   {inr2(invoice.total_amount)}
                 </span>
               </div>
-              <p className="text-[9px] text-right" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px] text-right" style={{ color: "var(--text-4)" }}>
                 {fnCite("get_sales_bills_data_paginated.total_amount")}
               </p>
             </div>
           </div>
 
-          <p className="text-[10.5px] mt-2 italic" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-2 italic" style={{ color: "var(--text-3)" }}>
             {amountInWords(invoice.total_amount)}
           </p>
 
           {/* Economics strip — the voucher's P&L, from the GP fn */}
           <div className="mt-5 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
-            <p className="text-[9.5px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
               Voucher economics{fnCite(" · get_order_gross_profit")}
             </p>
             {gpLoading ? (
-              <p className="text-[11px] flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
                 <RefreshCw size={11} className="animate-spin" /> Reading the voucher's cost
                 allocations…
               </p>
@@ -233,7 +233,7 @@ export function LiveInvoiceSheet({
                     className="rounded-md p-2 text-center"
                     style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
                   >
-                    <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
                       {t.label}
                     </p>
                     <p className="text-[13px] font-bold tabular-nums" style={{ color: t.color }}>
@@ -243,14 +243,14 @@ export function LiveInvoiceSheet({
                 ))}
               </div>
             ) : (
-              <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+              <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                 The fn returned no economics row for this voucher (no inventory/cost allocations on
                 it) — shown as NA, not estimated.
               </p>
             )}
           </div>
 
-          <p className="text-[9.5px] mt-5 text-center" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-5 text-center" style={{ color: "var(--text-4)" }}>
             Live voucher #{invoice.tally_id} · {companyName} · read from the migrated books by Riko
           </p>
         </article>
@@ -263,15 +263,15 @@ function Row({ label, value, sub }: { label: string; value: string; sub?: string
   return (
     <div className="py-1">
       <div className="flex items-center justify-between">
-        <span className="text-[11px]" style={{ color: "var(--text-3)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
           {label}
         </span>
-        <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-2)" }}>
+        <span className="text-[12px] tabular-nums" style={{ color: "var(--text-2)" }}>
           {value}
         </span>
       </div>
       {sub && (
-        <p className="text-[8.5px] text-right leading-snug" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] text-right leading-snug" style={{ color: "var(--text-4)" }}>
           {sub}
         </p>
       )}

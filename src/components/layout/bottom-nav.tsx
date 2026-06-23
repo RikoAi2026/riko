@@ -128,7 +128,7 @@ export function BottomNav({ activeTab, onTabChange, onOpenMore }: BottomNavProps
             />
             <Icon size={20} style={{ color: active ? "var(--green)" : "var(--text-4)" }} />
             <span
-              className="text-[10px] mt-0.5"
+              className="text-[12px] mt-0.5"
               style={{ color: active ? "var(--green)" : "var(--text-4)" }}
             >
               {meta.label}
@@ -150,7 +150,7 @@ export function BottomNav({ activeTab, onTabChange, onOpenMore }: BottomNavProps
         />
         <MoreHorizontal size={20} style={{ color: !activeInQuick ? "var(--green)" : "var(--text-4)" }} />
         <span
-          className="text-[10px] mt-0.5"
+          className="text-[12px] mt-0.5"
           style={{ color: !activeInQuick ? "var(--green)" : "var(--text-4)" }}
         >
           More

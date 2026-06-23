@@ -136,7 +136,7 @@ export function RunwayTimeline() {
             {["Today", "1mo", "3mo", "6mo+"].map((label) => (
               <span
                 key={label}
-                className="text-[10px] tabular-nums"
+                className="text-[12px] tabular-nums"
                 style={{ color: "var(--text-4)" }}
               >
                 {label}
@@ -150,7 +150,7 @@ export function RunwayTimeline() {
         {/* answer + its meaning land together at the top of the card.     */}
         <div className="mt-4 pt-3" style={{ borderTop: "1px solid var(--border)" }}>
           <p
-            className="text-[10px] uppercase tracking-wider font-medium mb-2"
+            className="text-[12px] uppercase tracking-wider font-medium mb-2"
             style={{ color: "var(--text-4)" }}
           >
             Extend runway

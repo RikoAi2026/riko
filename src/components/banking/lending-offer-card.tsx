@@ -56,7 +56,7 @@ export function LendingOfferCard({ offer, onCta }: LendingOfferCardProps) {
             {offer.instrument}
           </span>
         </div>
-        <span className="flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider flex-shrink-0" style={{ color: accent }}>
+        <span className="flex items-center gap-1 text-[12px] font-bold uppercase tracking-wider flex-shrink-0" style={{ color: accent }}>
           <Sparkles size={10} />
           Riko proposal
         </span>
@@ -65,7 +65,7 @@ export function LendingOfferCard({ offer, onCta }: LendingOfferCardProps) {
       <div className="px-4 py-3 flex flex-col gap-3">
         {/* Signal */}
         <div>
-          <p className="text-[9.5px] font-bold uppercase tracking-wider mb-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] font-bold uppercase tracking-wider mb-0.5" style={{ color: "var(--text-4)" }}>
             What Riko spotted
           </p>
           <p className="text-[12.5px] font-medium" style={{ color: "var(--text-1)" }}>
@@ -81,7 +81,7 @@ export function LendingOfferCard({ offer, onCta }: LendingOfferCardProps) {
           >
             {offer.indicativeHeadline}
           </p>
-          <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
             {offer.indicativeSub}
           </p>
         </div>
@@ -89,7 +89,7 @@ export function LendingOfferCard({ offer, onCta }: LendingOfferCardProps) {
         {/* Eligibility nuance — buyer-backed */}
         <div className="flex items-start gap-2 rounded-md px-2.5 py-2" style={{ background: "color-mix(in srgb, var(--banking) 8%, transparent)" }}>
           <ShieldCheck size={13} style={{ color: accent, flexShrink: 0, marginTop: 1 }} />
-          <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
             {offer.eligibilityNote}
           </p>
         </div>
@@ -97,7 +97,7 @@ export function LendingOfferCard({ offer, onCta }: LendingOfferCardProps) {
         {/* Determinism note */}
         <div className="flex items-start gap-2">
           <Calculator size={12} style={{ color: "var(--text-4)", flexShrink: 0, marginTop: 1 }} />
-          <p className="text-[10.5px] leading-relaxed" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-3)" }}>
             {offer.computedNote}
           </p>
         </div>
@@ -112,7 +112,7 @@ export function LendingOfferCard({ offer, onCta }: LendingOfferCardProps) {
           <ArrowRight size={14} />
         </button>
 
-        <p className="text-[9.5px] italic text-center" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] italic text-center" style={{ color: "var(--text-4)" }}>
           Indicative only, subject to ICICI review. Riko proposes — you approve.
         </p>
       </div>

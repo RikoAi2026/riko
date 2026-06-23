@@ -26,7 +26,7 @@ export function Pill({
   if (variant === "filled") {
     return (
       <span
-        className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded font-semibold tabular-nums ${className}`}
+        className={`inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded font-semibold tabular-nums ${className}`}
         style={{
           background: `color-mix(in srgb, ${color} 16%, transparent)`,
           color,
@@ -38,7 +38,7 @@ export function Pill({
   }
   return (
     <span
-      className={`inline-flex items-center gap-1.5 text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase tracking-wider tabular-nums ${className}`}
+      className={`inline-flex items-center gap-1.5 text-[12px] px-1.5 py-0.5 rounded font-semibold uppercase tracking-wider tabular-nums ${className}`}
       style={{
         color,
         background: "transparent",

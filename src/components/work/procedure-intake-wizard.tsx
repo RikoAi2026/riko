@@ -188,7 +188,7 @@ function OtherRow({
       {value.trim() && (
         <button
           onClick={() => onSubmit(value.trim())}
-          className="text-[10px] font-semibold cursor-pointer flex-shrink-0"
+          className="text-[12px] font-semibold cursor-pointer flex-shrink-0"
           style={{ color: "var(--green)" }}
         >
           Add
@@ -461,7 +461,7 @@ export function ProcedureIntakeWizard({
                   <p
                     className={
                       inline
-                        ? "text-[10px] font-bold uppercase tracking-wider"
+                        ? "text-[12px] font-bold uppercase tracking-wider"
                         : "text-[12px] font-bold truncate"
                     }
                     style={{ color: inline ? "var(--text-4)" : "var(--text-1)" }}
@@ -477,7 +477,7 @@ export function ProcedureIntakeWizard({
                 </div>
                 <div className="flex items-center gap-2">
                   <span
-                    className="text-[10px] tabular-nums"
+                    className="text-[12px] tabular-nums"
                     style={{ color: "var(--text-4)" }}
                   >
                     {isSummary ? "Review" : `${step + 1} of ${total}`}
@@ -525,7 +525,7 @@ export function ProcedureIntakeWizard({
                     >
                       Starting Riko…
                     </p>
-                    <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+                    <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
                       Spinning up {procedure.name}. Watch the steps in the chat thread.
                     </p>
                   </div>
@@ -541,7 +541,7 @@ export function ProcedureIntakeWizard({
                       {q.label}
                     </p>
                     {q.hint && (
-                      <p className="text-[11px] mb-3" style={{ color: "var(--text-3)" }}>
+                      <p className="text-[12px] mb-3" style={{ color: "var(--text-3)" }}>
                         {q.hint}
                       </p>
                     )}
@@ -566,7 +566,7 @@ export function ProcedureIntakeWizard({
                           {q.value}
                         </span>
                         <span
-                          className="text-[10px] font-semibold"
+                          className="text-[12px] font-semibold"
                           style={{ color: "var(--green)" }}
                         >
                           auto
@@ -605,7 +605,7 @@ export function ProcedureIntakeWizard({
                                 {sel && <Check size={10} style={{ color: "#fff" }} />}
                               </span>
                               <span
-                                className="text-[10px] font-bold tabular-nums"
+                                className="text-[12px] font-bold tabular-nums"
                                 style={{ color: "var(--text-4)" }}
                               >
                                 {i + 1}
@@ -660,7 +660,7 @@ export function ProcedureIntakeWizard({
                                 {sel && <Check size={10} style={{ color: "#fff" }} />}
                               </span>
                               <span
-                                className="text-[10px] font-bold tabular-nums"
+                                className="text-[12px] font-bold tabular-nums"
                                 style={{ color: "var(--text-4)" }}
                               >
                                 {i + 1}
@@ -692,7 +692,7 @@ export function ProcedureIntakeWizard({
                     >
                       Here&apos;s what I&apos;ll run
                     </p>
-                    <p className="text-[11px] mb-3" style={{ color: "var(--text-3)" }}>
+                    <p className="text-[12px] mb-3" style={{ color: "var(--text-3)" }}>
                       Confirm and Riko starts. Tap any line to change it. Nothing
                       posts to Tally without your sign-off.
                     </p>
@@ -716,7 +716,7 @@ export function ProcedureIntakeWizard({
                             }}
                           >
                             <span
-                              className="text-[10.5px] flex-shrink-0 flex items-center gap-1"
+                              className="text-[12px] flex-shrink-0 flex items-center gap-1"
                               style={{ color: "var(--text-4)" }}
                             >
                               {editable && (
@@ -729,7 +729,7 @@ export function ProcedureIntakeWizard({
                               {qq.label}
                             </span>
                             <span
-                              className="text-[11.5px] text-right"
+                              className="text-[12px] text-right"
                               style={{ color: "var(--text-1)" }}
                             >
                               {display}
@@ -749,7 +749,7 @@ export function ProcedureIntakeWizard({
                   className={inline ? "px-4 pb-1" : "px-5 pb-1"}
                   style={{ color: "var(--text-4)" }}
                 >
-                  <span className="text-[9.5px] tracking-wide">{hint}</span>
+                  <span className="text-[12px] tracking-wide">{hint}</span>
                 </div>
               )}
 
@@ -769,7 +769,7 @@ export function ProcedureIntakeWizard({
                   {step > 0 ? (
                     <button
                       onClick={back}
-                      className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                      className="flex items-center gap-1 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
                       style={{ color: "var(--text-3)" }}
                     >
                       <ChevronLeft size={13} />
@@ -780,7 +780,7 @@ export function ProcedureIntakeWizard({
                   ) : (
                     <button
                       onClick={() => onCancel?.()}
-                      className="flex items-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                      className="flex items-center gap-1 text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
                       style={{ color: "var(--text-3)" }}
                     >
                       <ChevronLeft size={13} />
@@ -791,7 +791,7 @@ export function ProcedureIntakeWizard({
                     {!isSummary && (
                       <button
                         onClick={next}
-                        className="text-[11px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
+                        className="text-[12px] font-medium px-2.5 py-1.5 rounded-md cursor-pointer"
                         style={{ color: "var(--text-4)" }}
                       >
                         Skip
@@ -800,7 +800,7 @@ export function ProcedureIntakeWizard({
                     {isSummary ? (
                       <button
                         onClick={confirmRun}
-                        className="flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                        className="flex items-center gap-1 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                         style={{ background: "var(--green)", color: "#fff" }}
                       >
                         Start job
@@ -809,7 +809,7 @@ export function ProcedureIntakeWizard({
                     ) : (
                       <button
                         onClick={next}
-                        className="flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                        className="flex items-center gap-1 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                         style={{ background: "var(--green)", color: "#fff" }}
                       >
                         {step === total - 1 ? "Review" : "Next"}

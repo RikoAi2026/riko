@@ -21,7 +21,7 @@ function StatChip({ stat }: { stat: WowStat }) {
       className="flex flex-col gap-0.5 rounded-md px-3 py-1.5"
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >
-      <span className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+      <span className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
         {stat.label}
       </span>
       <span className="text-[14px] font-bold tabular-nums leading-none" style={{ color, fontFamily: "'Space Grotesk', sans-serif" }}>
@@ -65,7 +65,7 @@ export function HeroBand({ hero, loading }: { hero: WowHero | null; loading?: bo
             {hero.headline}
           </p>
           {hero.anchorLabel && (
-            <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
               Live from the books, as of {hero.anchorLabel}
             </p>
           )}

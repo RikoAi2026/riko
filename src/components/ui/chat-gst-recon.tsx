@@ -101,7 +101,7 @@ export function ChatGstRecon({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <span
-                className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
                 style={{
                   background: "color-mix(in srgb, var(--purple) 15%, transparent)",
                   color: "var(--purple)",
@@ -113,7 +113,7 @@ export function ChatGstRecon({
                 {period}
               </span>
             </div>
-            <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
               2B cut-off: {GST_DATA_FRESHNESS.gstr2b.asOf} · Tally synced{" "}
               {GST_DATA_FRESHNESS.tallySync.asOf}
             </p>
@@ -128,7 +128,7 @@ export function ChatGstRecon({
             >
               {matchPct}%
             </p>
-            <p className="text-[9px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
               Match rate
             </p>
           </div>
@@ -171,7 +171,7 @@ export function ChatGstRecon({
           }}
         >
           <AlertTriangle size={14} style={{ color: "var(--red)" }} />
-          <p className="text-[11px] flex-1" style={{ color: "var(--text-1)" }}>
+          <p className="text-[12px] flex-1" style={{ color: "var(--text-1)" }}>
             <span className="font-bold">{fmtINR(RECONCILIATION.itcAtRiskValue)} ITC at risk</span>
             <span style={{ color: "var(--text-3)" }}>
               {" "}
@@ -180,7 +180,7 @@ export function ChatGstRecon({
           </p>
           <button
             onClick={handleBatchRemind}
-            className="text-[11px] font-semibold px-2.5 py-1.5 min-h-[32px] rounded-md flex-shrink-0 cursor-pointer flex items-center gap-1"
+            className="text-[12px] font-semibold px-2.5 py-1.5 min-h-[32px] rounded-md flex-shrink-0 cursor-pointer flex items-center gap-1"
             style={{
               background: "var(--red)",
               color: "white",
@@ -207,7 +207,7 @@ export function ChatGstRecon({
             <button
               key={f.key}
               onClick={() => setFilter(f.key as FilterKey)}
-              className="text-[11px] font-semibold px-3 py-1.5 min-h-[32px] rounded-full cursor-pointer transition-colors"
+              className="text-[12px] font-semibold px-3 py-1.5 min-h-[32px] rounded-full cursor-pointer transition-colors"
               style={{
                 background: active
                   ? "var(--bg-hover)"
@@ -264,7 +264,7 @@ export function ChatGstRecon({
                       {line.supplier}
                     </span>
                     <span
-                      className="text-[9px] font-medium px-1.5 py-0.5 rounded"
+                      className="text-[12px] font-medium px-1.5 py-0.5 rounded"
                       style={{
                         background: `color-mix(in srgb, ${meta.color} 12%, transparent)`,
                         color: meta.color,
@@ -273,12 +273,12 @@ export function ChatGstRecon({
                       {meta.short}
                     </span>
                   </div>
-                  <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                     {line.invoiceNo} · {line.date}
                   </p>
                   {line.issue && (
                     <p
-                      className="text-[11px] mt-1"
+                      className="text-[12px] mt-1"
                       style={{ color: "var(--text-3)" }}
                     >
                       {line.issue}
@@ -286,7 +286,7 @@ export function ChatGstRecon({
                   )}
 
                   {/* Amount comparison */}
-                  <div className="flex items-center gap-3 mt-1.5 text-[11px]">
+                  <div className="flex items-center gap-3 mt-1.5 text-[12px]">
                     <span style={{ color: "var(--text-4)" }}>
                       Tally:{" "}
                       <span
@@ -318,7 +318,7 @@ export function ChatGstRecon({
                 <div className="flex-shrink-0 flex flex-col items-end gap-1">
                   {taken ? (
                     <span
-                      className="text-[11px] font-semibold px-2.5 py-1.5 rounded-md flex items-center gap-1"
+                      className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md flex items-center gap-1"
                       style={{
                         background: "var(--bg-hover)",
                         color: "var(--green)",
@@ -334,7 +334,7 @@ export function ChatGstRecon({
                   ) : line.status === "matched" ? (
                     <button
                       onClick={() => handleAction(line.id, "accepted")}
-                      className="text-[11px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer"
+                      className="text-[12px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer"
                       style={{
                         background: "color-mix(in srgb, var(--green) 12%, transparent)",
                         color: "var(--green)",
@@ -346,7 +346,7 @@ export function ChatGstRecon({
                   ) : line.status === "missing_portal" ? (
                     <button
                       onClick={() => handleAction(line.id, "reminded", line.supplier)}
-                      className="text-[11px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer flex items-center gap-1"
+                      className="text-[12px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer flex items-center gap-1"
                       style={{
                         background: "color-mix(in srgb, var(--orange) 12%, transparent)",
                         color: "var(--orange)",
@@ -359,7 +359,7 @@ export function ChatGstRecon({
                   ) : line.status === "mismatch" ? (
                     <button
                       onClick={() => handleAction(line.id, "flagged")}
-                      className="text-[11px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer"
+                      className="text-[12px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer"
                       style={{
                         background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
                         color: "var(--yellow)",
@@ -371,7 +371,7 @@ export function ChatGstRecon({
                   ) : (
                     <button
                       onClick={() => handleAction(line.id, "flagged")}
-                      className="text-[11px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer"
+                      className="text-[12px] font-semibold px-3 py-1.5 min-h-[36px] rounded-md cursor-pointer"
                       style={{
                         background: "color-mix(in srgb, var(--red) 12%, transparent)",
                         color: "var(--red)",

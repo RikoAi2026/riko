@@ -122,13 +122,13 @@ function RoleEditor({ roleId, onClose }: { roleId: string | "new"; onClose: (cha
           </Field>
 
           <div>
-            <p className="text-[11px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-3)" }}>
               Module access
             </p>
             <div className="space-y-3 max-h-[40vh] overflow-y-auto pr-1">
               {MODULE_GROUPS.map(([group, mods]) => (
                 <div key={group}>
-                  <p className="text-[10px] uppercase tracking-wider mb-1" style={{ color: "var(--text-4)" }}>{group}</p>
+                  <p className="text-[12px] uppercase tracking-wider mb-1" style={{ color: "var(--text-4)" }}>{group}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {mods.map((m) => (
                       <button
@@ -163,7 +163,7 @@ function RoleEditor({ roleId, onClose }: { roleId: string | "new"; onClose: (cha
 
           {!locked && (
             <div className="flex items-center justify-between pt-1">
-              <p className="text-[11px]" style={{ color: "var(--text-4)" }}>Changes apply to everyone with this role.</p>
+              <p className="text-[12px]" style={{ color: "var(--text-4)" }}>Changes apply to everyone with this role.</p>
               <button onClick={save} disabled={saving} className="riko-btn-primary">
                 <Save size={14} /> {saving ? "Saving…" : "Save role"}
               </button>
@@ -210,7 +210,7 @@ function InviteModal({ roles, preview, onClose }: { roles: A.RoleRow[]; preview:
             {CUSTOMER_ACCESS.map((c) => <option key={c.v} value={c.v}>{c.label}</option>)}
           </select>
         </Field>
-        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
           Assign specific customers after they accept, from the member’s detail. They sign up with this email to join your organisation.
         </p>
         <div className="flex justify-end">
@@ -276,7 +276,7 @@ function MemberDetailPanel({ userId, roles, companies, onClose }: {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>{d.email}</p>
-              <p className="text-[11px]" style={{ color: "var(--text-4)" }}>Status: {d.status}</p>
+              <p className="text-[12px]" style={{ color: "var(--text-4)" }}>Status: {d.status}</p>
             </div>
             {d.status !== "deactivated" && (
               <button onClick={deactivate} className="text-[12px] font-medium px-3 py-1.5 rounded-md flex items-center gap-1.5"
@@ -301,10 +301,10 @@ function MemberDetailPanel({ userId, roles, companies, onClose }: {
 
           {/* effective permissions (read-only resolved view) */}
           <div>
-            <p className="text-[11px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-3)" }}>Effective access</p>
+            <p className="text-[12px] uppercase tracking-wider font-semibold mb-1.5" style={{ color: "var(--text-3)" }}>Effective access</p>
             <div className="flex flex-wrap gap-1.5">
               {MODULES.filter((m) => d.effective_permissions[m.key]?.can_access).map((m) => (
-                <span key={m.key} className="text-[11px] px-2 py-0.5 rounded-full"
+                <span key={m.key} className="text-[12px] px-2 py-0.5 rounded-full"
                   style={{ background: "color-mix(in srgb, var(--green) 10%, transparent)", color: "var(--green)" }}>{m.label}</span>
               ))}
             </div>
@@ -326,7 +326,7 @@ function MemberDetailPanel({ userId, roles, companies, onClose }: {
               </div>
               <div className="max-h-48 overflow-y-auto divide-y" style={{ borderColor: "var(--border)" }}>
                 {parties.length === 0 ? (
-                  <p className="text-[11.5px] py-3 text-center" style={{ color: "var(--text-4)" }}>No customers found for this company.</p>
+                  <p className="text-[12px] py-3 text-center" style={{ color: "var(--text-4)" }}>No customers found for this company.</p>
                 ) : parties.map((p) => (
                   <label key={p.ledger_id} className="flex items-center gap-2 py-1.5 cursor-pointer">
                     <input type="checkbox" checked={assigned.has(p.ledger_id)}
@@ -364,7 +364,7 @@ function Modal({ title, children, onClose, wide }: { title: string; children: Re
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="text-[10px] uppercase tracking-wider font-medium block mb-1" style={{ color: "var(--text-4)" }}>{label}</span>
+      <span className="text-[12px] uppercase tracking-wider font-medium block mb-1" style={{ color: "var(--text-4)" }}>{label}</span>
       {children}
     </label>
   );
@@ -452,12 +452,12 @@ export function AccessScreen() {
                   style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-surface)" }}>
                   <div className="min-w-0">
                     <p className="text-[13px] font-medium truncate" style={{ color: "var(--text-1)" }}>{m.full_name}</p>
-                    <p className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>{m.email}</p>
+                    <p className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>{m.email}</p>
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
-                    <span className="text-[11.5px]" style={{ color: "var(--text-3)" }}>{m.role_name ?? "—"}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: m.status === "active" ? "color-mix(in srgb, var(--green) 12%, transparent)" : "var(--bg-secondary)", color: m.status === "active" ? "var(--green)" : "var(--text-4)" }}>{m.status}</span>
-                    <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                    <span className="text-[12px]" style={{ color: "var(--text-3)" }}>{m.role_name ?? "—"}</span>
+                    <span className="text-[12px] px-2 py-0.5 rounded-full" style={{ background: m.status === "active" ? "color-mix(in srgb, var(--green) 12%, transparent)" : "var(--bg-secondary)", color: m.status === "active" ? "var(--green)" : "var(--text-4)" }}>{m.status}</span>
+                    <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
                       {m.customer_access_type === "assigned_customers_only" ? `${m.assigned_customer_count} customers` : m.customer_access_type === "no_customer_access" ? "no customers" : "all customers"}
                     </span>
                     <ChevronRight size={15} style={{ color: "var(--text-4)" }} />
@@ -489,8 +489,8 @@ export function AccessScreen() {
                       )}
                     </div>
                   </div>
-                  <p className="text-[11.5px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>{r.description}</p>
-                  <p className="text-[11px] mt-2" style={{ color: "var(--text-4)" }}>{r.user_count} {r.user_count === 1 ? "user" : "users"} · {r.module_count} modules</p>
+                  <p className="text-[12px] mt-0.5 leading-snug" style={{ color: "var(--text-3)" }}>{r.description}</p>
+                  <p className="text-[12px] mt-2" style={{ color: "var(--text-4)" }}>{r.user_count} {r.user_count === 1 ? "user" : "users"} · {r.module_count} modules</p>
                 </div>
               ))}
             </div>
@@ -502,9 +502,9 @@ export function AccessScreen() {
             <div key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5" style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-surface)" }}>
               <div className="min-w-0">
                 <p className="text-[12.5px]" style={{ color: "var(--text-1)" }}>{a.action}{a.target_type ? ` · ${a.target_type}` : ""}</p>
-                <p className="text-[10.5px] truncate" style={{ color: "var(--text-4)" }}>{a.actor_email ?? a.actor_user_id ?? "system"}</p>
+                <p className="text-[12px] truncate" style={{ color: "var(--text-4)" }}>{a.actor_email ?? a.actor_user_id ?? "system"}</p>
               </div>
-              <span className="text-[10.5px] flex-shrink-0" style={{ color: "var(--text-4)" }}>{a.created_at?.slice(0, 16).replace("T", " ")}</span>
+              <span className="text-[12px] flex-shrink-0" style={{ color: "var(--text-4)" }}>{a.created_at?.slice(0, 16).replace("T", " ")}</span>
             </div>
           ))}
         </div>

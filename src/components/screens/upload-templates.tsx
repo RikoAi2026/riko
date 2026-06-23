@@ -41,7 +41,7 @@ export function UploadTemplatesScreen() {
       <header className="flex items-start justify-between gap-3">
         <div>
           <p
-            className="text-[10px] uppercase tracking-wider font-bold mb-1"
+            className="text-[12px] uppercase tracking-wider font-bold mb-1"
             style={{ color: "var(--text-4)" }}
           >
             Upload pipeline
@@ -98,7 +98,7 @@ export function UploadTemplatesScreen() {
             </h2>
           </div>
           <button
-            className="text-[10.5px] font-semibold cursor-pointer hover:underline"
+            className="text-[12px] font-semibold cursor-pointer hover:underline"
             style={{ color: "var(--text-3)" }}
             onClick={() =>
               window.dispatchEvent(
@@ -157,7 +157,7 @@ export function UploadTemplatesScreen() {
             Column mapping templates — {SAVED_COLUMN_MAPPINGS.length}
           </h2>
           <span
-            className="text-[10px]"
+            className="text-[12px]"
             style={{ color: "var(--text-4)" }}
           >
             · how I read your spreadsheets
@@ -201,14 +201,14 @@ export function UploadTemplatesScreen() {
                     })()}
                   </span>
                   <span
-                    className="text-[10px] font-semibold uppercase tracking-wider"
+                    className="text-[12px] font-semibold uppercase tracking-wider"
                     style={{ color: "var(--text-3)" }}
                   >
                     {meta.label}
                   </span>
                   <span style={{ color: "var(--text-4)" }}>·</span>
                   <span
-                    className="inline-flex items-center gap-1 text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full"
+                    className="inline-flex items-center gap-1 text-[12px] font-bold tabular-nums px-1.5 py-0.5 rounded-full"
                     style={{
                       color: accuracyPct >= 95 ? "var(--green)" : "var(--orange)",
                       background: `color-mix(in srgb, ${
@@ -233,13 +233,13 @@ export function UploadTemplatesScreen() {
                       {t.label}
                     </p>
                     <p
-                      className="text-[10.5px] mt-0.5 truncate"
+                      className="text-[12px] mt-0.5 truncate"
                       style={{ color: "var(--text-4)" }}
                       title={t.source_pattern}
                     >
                       Matches:{" "}
                       <code
-                        className="text-[10px] px-1 py-0.5 rounded"
+                        className="text-[12px] px-1 py-0.5 rounded"
                         style={{
                           background:
                             "color-mix(in srgb, var(--text-3) 6%, transparent)",
@@ -250,7 +250,7 @@ export function UploadTemplatesScreen() {
                       </code>
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 text-[10px]">
+                  <div className="flex items-center gap-2 text-[12px]">
                     <span style={{ color: "var(--text-3)" }}>
                       <strong className="tabular-nums" style={{ color: "var(--text-1)" }}>
                         {t.mappings.length}
@@ -270,7 +270,7 @@ export function UploadTemplatesScreen() {
                     </span>
                   </div>
                   <p
-                    className="text-[10px] italic"
+                    className="text-[12px] italic"
                     style={{ color: "var(--text-4)" }}
                   >
                     {t.accuracy.rows_processed} rows processed ·{" "}
@@ -305,7 +305,7 @@ export function UploadTemplatesScreen() {
             Bank statement layouts — {BANK_LAYOUT_TEMPLATES.length}
           </h2>
           <span
-            className="text-[10px]"
+            className="text-[12px]"
             style={{ color: "var(--text-4)" }}
           >
             · how I read your bank statements
@@ -337,14 +337,14 @@ export function UploadTemplatesScreen() {
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Building size={11} style={{ color: "var(--orange)", flexShrink: 0 }} />
                   <span
-                    className="text-[11.5px] font-bold truncate"
+                    className="text-[12px] font-bold truncate"
                     style={{ color: "var(--text-1)" }}
                   >
                     {b.bank}
                   </span>
                 </div>
                 <span
-                  className="text-[9.5px] uppercase tracking-wider font-semibold"
+                  className="text-[12px] uppercase tracking-wider font-semibold"
                   style={{ color: "var(--text-4)" }}
                 >
                   {b.formats.join(" / ")}
@@ -352,12 +352,12 @@ export function UploadTemplatesScreen() {
               </div>
               <div className="flex flex-col gap-1.5 p-3 flex-1">
                 <p
-                  className="text-[11px]"
+                  className="text-[12px]"
                   style={{ color: "var(--text-3)" }}
                 >
                   {b.product}
                 </p>
-                <div className="flex items-center gap-2 text-[10px]" style={{ color: "var(--text-4)" }}>
+                <div className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-4)" }}>
                   <span>
                     <strong
                       className="tabular-nums"
@@ -375,7 +375,7 @@ export function UploadTemplatesScreen() {
                   )}
                 </div>
                 <p
-                  className="text-[10px] italic truncate"
+                  className="text-[12px] italic truncate"
                   style={{ color: "var(--text-4)" }}
                   title={b.header_signature}
                 >
@@ -405,7 +405,7 @@ export function UploadTemplatesScreen() {
 
       {/* Footer */}
       <p
-        className="text-[10.5px] italic text-center pt-2 leading-relaxed"
+        className="text-[12px] italic text-center pt-2 leading-relaxed"
         style={{ color: "var(--text-4)" }}
       >
         Templates are per-business · stored encrypted · accuracy updates after every
@@ -427,7 +427,7 @@ function CardAction({
   const color = tone === "bad" ? "var(--red)" : "var(--text-3)";
   return (
     <button
-      className="flex items-center gap-1 text-[10.5px] font-medium px-2 py-1 rounded cursor-pointer"
+      className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded cursor-pointer"
       style={{ color }}
     >
       <Icon size={10} />
@@ -454,7 +454,7 @@ function SettingRow({
       }}
     >
       <p
-        className="text-[10px] uppercase tracking-wider font-bold mb-1"
+        className="text-[12px] uppercase tracking-wider font-bold mb-1"
         style={{ color: "var(--text-4)" }}
       >
         {label}
@@ -469,7 +469,7 @@ function SettingRow({
         {value}
       </p>
       <p
-        className="text-[10px] mt-0.5"
+        className="text-[12px] mt-0.5"
         style={{ color: "var(--text-4)" }}
       >
         {sub}

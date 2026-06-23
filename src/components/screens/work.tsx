@@ -152,7 +152,7 @@ export function WorkScreen() {
             })}
             <div className="flex-1" />
             <span
-              className="hidden sm:inline text-[10px] italic ml-2"
+              className="hidden sm:inline text-[12px] italic ml-2"
               style={{ color: "var(--text-4)" }}
             >
               Riko does accounting.

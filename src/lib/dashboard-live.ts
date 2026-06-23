@@ -124,6 +124,17 @@ interface ForecastRow {
 export interface LiveDashboard {
   windowFrom: string;
   windowTo: string;
+  /** Same window one year earlier — powers the YoY deltas on the tiles. */
+  prev: {
+    salesTotal: number | null;
+    purchasesTotal: number | null;
+    receiptsTotal: number | null;
+    paymentsTotal: number | null;
+    netProfit: number | null;
+    grossMarginPct: number | null;
+    from: string;
+    to: string;
+  } | null;
   pnl: PnlRow | null;
   salesTotal: number | null;
   cash: { total: number; inHand: number; bank: number } | null;
@@ -134,6 +145,11 @@ export interface LiveDashboard {
   /** Σ get_payables_from_ledger.outstanding_amount + party count. */
   payablesTotal: number | null;
   payableParties: number | null;
+  /** Drill tiles: Purchase − Debit Note (get_drill_purchase_total), and money
+   *  in/out over the window (get_voucher_total_amount Receipt/Payment). */
+  purchasesTotal: number | null;
+  receiptsTotal: number | null;
+  paymentsTotal: number | null;
   /** get_monthly_profit_breakdown rows inside the window, in order. */
   profitMonths: ProfitMonthRow[];
   /** get_comprehensive_cash_flow monthly rows. */
@@ -305,6 +321,10 @@ async function fetchLiveDashboard(force = false): Promise<void> {
     const yearTo = new Date(windowTo).getFullYear();
     const yearFrom = new Date(windowFrom).getFullYear();
     const years = yearFrom === yearTo ? [yearTo] : [yearFrom, yearTo];
+    // Prior-year comparison window — shift both ends back exactly one year.
+    const prevYrStr = (s: string) => `${Number(s.slice(0, 4)) - 1}${s.slice(4)}`;
+    const prevFrom = prevYrStr(windowFrom);
+    const prevTo = prevYrStr(windowTo);
 
     const safe = async <T,>(p: Promise<T[]>): Promise<T[]> => {
       try {
@@ -314,7 +334,8 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       }
     };
 
-    const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast] =
+    const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast, purchTot, rcptTot, payTot,
+           prevSales, prevPurch, prevRcpt, prevPay, prevPnl] =
       await Promise.all([
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: windowFrom, end_date: windowTo, p_company_id: cid })),
         safe(rpc<{ total_sales: number; record_count: number }>("get_sales_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
@@ -326,6 +347,15 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         safe(rpc<CashFlowRow>("get_comprehensive_cash_flow", { p_company_id: cid, start_date: windowFrom, end_date: windowTo, p_period: "month" })),
         safe(rpc<ExpenseRow>("get_expense_breakdown_by_ledger", { p_company_id: cid, start_date: windowFrom, end_date: windowTo })),
         safe(rpc<ForecastRow>("forecast_cash_flow", { p_company_id: cid, p_months_ahead: 3 })),
+        safe(rpc<number>("get_drill_purchase_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Receipt", p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Payment", p_start_date: windowFrom, p_end_date: windowTo })),
+        // Prior-year same-window scalars (for the YoY deltas on the tiles).
+        safe(rpc<{ total_sales: number }>("get_sales_total", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
+        safe(rpc<number>("get_drill_purchase_total", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Receipt", p_start_date: prevFrom, p_end_date: prevTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Payment", p_start_date: prevFrom, p_end_date: prevTo })),
+        safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: prevFrom, end_date: prevTo, p_company_id: cid })),
       ]);
 
     // Window filter on the per-year profit rows (fn is calendar-year).
@@ -365,6 +395,16 @@ async function fetchLiveDashboard(force = false): Promise<void> {
     const base: Omit<LiveDashboard, "liveProposals"> = {
       windowFrom,
       windowTo,
+      prev: {
+        salesTotal: prevSales[0] ? num(prevSales[0].total_sales) : null,
+        purchasesTotal: prevPurch.length ? num(prevPurch[0]) : null,
+        receiptsTotal: prevRcpt.length ? num(prevRcpt[0]) : null,
+        paymentsTotal: prevPay.length ? num(prevPay[0]) : null,
+        netProfit: prevPnl[0] ? num(prevPnl[0].net_profit) : null,
+        grossMarginPct: prevPnl[0] ? num(prevPnl[0].gross_margin_percent) : null,
+        from: prevFrom,
+        to: prevTo,
+      },
       pnl: pnl[0] ?? null,
       salesTotal: salesTotal[0] ? num(salesTotal[0].total_sales) : null,
       cash: cashRows[0]
@@ -376,6 +416,9 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       receivableParties: recvSum.length || null,
       payablesTotal: paySum.length ? paySum.reduce((s, r) => s + num(r.outstanding_amount ?? 0), 0) : null,
       payableParties: paySum.length || null,
+      purchasesTotal: purchTot.length ? num(purchTot[0]) : null,
+      receiptsTotal: rcptTot.length ? num(rcptTot[0]) : null,
+      paymentsTotal: payTot.length ? num(payTot[0]) : null,
       profitMonths,
       cashFlow,
       expenses: expenses[0]

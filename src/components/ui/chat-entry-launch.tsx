@@ -283,10 +283,10 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
         <div className="px-4 py-2.5 flex items-center gap-2" style={{ borderBottom: "1px solid var(--border)" }}>
           <FileText size={14} style={{ color: "var(--green)" }} />
           <span className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>New voucher</span>
-          <span className="text-[9px] uppercase tracking-wider font-bold ml-auto px-1.5 py-0.5 rounded-full" style={{ color: "var(--text-4)", background: "var(--bg-hover)" }}>Pick type</span>
+          <span className="text-[12px] uppercase tracking-wider font-bold ml-auto px-1.5 py-0.5 rounded-full" style={{ color: "var(--text-4)", background: "var(--bg-hover)" }}>Pick type</span>
         </div>
         <div className="px-4 py-3">
-          <p className="text-[11.5px] mb-2.5" style={{ color: "var(--text-2)" }}>
+          <p className="text-[12px] mb-2.5" style={{ color: "var(--text-2)" }}>
             Which voucher do you want to create?
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -296,7 +296,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
                 <button
                   key={t}
                   onClick={() => setType(t)}
-                  className="flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-2 rounded-md cursor-pointer capitalize text-left"
+                  className="flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-2 rounded-md cursor-pointer capitalize text-left"
                   style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", color: "var(--text-2)" }}
                 >
                   <Icon size={13} style={{ color: "var(--green)", flexShrink: 0 }} />
@@ -371,10 +371,10 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
           {TYPE_LABEL[type]}
         </span>
         {party && state !== "confirm" && (
-          <span className="text-[11px] truncate" style={{ color: "var(--text-3)" }}>· {party}</span>
+          <span className="text-[12px] truncate" style={{ color: "var(--text-3)" }}>· {party}</span>
         )}
         <span
-          className="text-[9px] uppercase tracking-wider font-bold ml-auto px-1.5 py-0.5 rounded-full flex-shrink-0"
+          className="text-[12px] uppercase tracking-wider font-bold ml-auto px-1.5 py-0.5 rounded-full flex-shrink-0"
           style={{ color: "var(--text-4)", background: "var(--bg-hover)" }}
         >
           {state === "done" ? "Drafted" : state === "drafting" ? "Drafting" : "Confirm"}
@@ -386,10 +386,10 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
         {state === "confirm" && (
           <>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+              <span className="text-[12px] font-bold uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
                 {isSummary ? "Review & draft" : "Confirm with Riko"}
               </span>
-              <span className="text-[10px] tabular-nums" style={{ color: "var(--text-4)" }}>
+              <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
                 {isSummary ? "Review" : `${step + 1} of ${total}`}
               </span>
             </div>
@@ -400,7 +400,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
             {q ? (
               <div>
                 <p className="text-[12.5px] font-semibold mb-0.5" style={{ color: "var(--text-1)" }}>{q.label}</p>
-                {q.hint && <p className="text-[10.5px] mb-2 leading-snug" style={{ color: "var(--text-3)" }}>{q.hint}</p>}
+                {q.hint && <p className="text-[12px] mb-2 leading-snug" style={{ color: "var(--text-3)" }}>{q.hint}</p>}
                 {q.kind === "confirm" ? (
                   <div className="rounded-md px-3 py-2 text-[12px]" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", color: "var(--text-2)" }}>
                     {q.value}
@@ -431,7 +431,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
                   <button
                     onClick={() => setStep((s) => Math.max(s - 1, 0))}
                     disabled={step === 0}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
+                    className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer"
                     style={{ color: step === 0 ? "var(--text-4)" : "var(--text-2)", opacity: step === 0 ? 0.5 : 1 }}
                   >
                     <ChevronLeft size={12} /> Back
@@ -439,7 +439,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
                   <button
                     onClick={() => setStep((s) => s + 1)}
                     disabled={q.kind === "choice" && !answers[q.key]}
-                    className="flex items-center gap-1 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                    className="flex items-center gap-1 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                     style={{
                       background: q.kind === "choice" && !answers[q.key] ? "var(--bg-hover)" : "var(--green)",
                       color: q.kind === "choice" && !answers[q.key] ? "var(--text-4)" : "#fff",
@@ -453,7 +453,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
               <div>
                 <div className="flex flex-col gap-1.5 mb-3">
                   {questions.map((qq) => (
-                    <div key={qq.key} className="flex items-start justify-between gap-3 text-[11.5px]">
+                    <div key={qq.key} className="flex items-start justify-between gap-3 text-[12px]">
                       <span style={{ color: "var(--text-4)" }}>{qq.label}</span>
                       <span className="text-right" style={{ color: "var(--text-2)" }}>
                         {qq.kind === "confirm" ? qq.value : answers[qq.key] ?? "—"}
@@ -464,14 +464,14 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
                 <div className="flex items-center justify-between">
                   <button
                     onClick={() => setStep((s) => Math.max(s - 1, 0))}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer"
+                    className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md cursor-pointer"
                     style={{ color: "var(--text-2)" }}
                   >
                     <ChevronLeft size={12} /> Back
                   </button>
                   <button
                     onClick={beginDraft}
-                    className="flex items-center gap-1 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+                    className="flex items-center gap-1 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
                     style={{ background: "var(--green)", color: "#fff" }}
                   >
                     Draft {TYPE_LABEL[type]} <ArrowRight size={12} />
@@ -489,7 +489,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
             <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-1)" }}>
               Drafting your {TYPE_LABEL[type]}…
             </p>
-            <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+            <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
               Matching the ledger, computing GST, balancing Dr / Cr.
             </p>
           </div>
@@ -498,7 +498,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
         {/* ── DONE: output shown inline ─────────────────────────── */}
         {state === "done" && (
           <div className="flex flex-col gap-2.5">
-            <p className="text-[11.5px] leading-snug" style={{ color: "var(--text-2)" }}>
+            <p className="text-[12px] leading-snug" style={{ color: "var(--text-2)" }}>
               {isDoc
                 ? `Drafted the ${type === "sales" ? "tax invoice" : "purchase bill"} for ${party}. Review it below, then post the matching voucher to Entries — the right approver checks it before it touches Tally.`
                 : `Drafted the ${TYPE_LABEL[type]} with a balanced Dr / Cr. Post it to Entries and the right approver reviews before it touches Tally.`}
@@ -532,7 +532,7 @@ export function ChatEntryLaunch({ spec }: { spec: ChatVoucherSpec }) {
               <button
                 onClick={stage}
                 disabled={posted}
-                className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1.5 rounded-md cursor-pointer self-start"
+                className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer self-start"
                 style={
                   posted
                     ? { color: "var(--green)", border: "1px solid color-mix(in srgb, var(--green) 40%, transparent)", background: "color-mix(in srgb, var(--green) 10%, transparent)" }

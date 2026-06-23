@@ -57,7 +57,7 @@ export function ChatBarChart({
         const color = d.color || "var(--green)";
         return (
           <div key={d.label + i}>
-            <div className="flex justify-between items-baseline text-[11px] mb-1">
+            <div className="flex justify-between items-baseline text-[12px] mb-1">
               <span className="truncate max-w-[65%]" style={{ color: "var(--text-2)" }}>
                 {d.label}
               </span>
@@ -86,7 +86,7 @@ export function ChatBarChart({
               />
             </div>
             {d.caption && (
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
                 {d.caption}
               </p>
             )}
@@ -426,7 +426,7 @@ export function ChatDonut({
             )}
             {centerLabel && (
               <span
-                className="text-[10px] uppercase tracking-wider"
+                className="text-[12px] uppercase tracking-wider"
                 style={{ color: "var(--text-3)" }}
               >
                 {centerLabel}
@@ -437,7 +437,7 @@ export function ChatDonut({
       </div>
       <div className="flex-1 space-y-1.5">
         {arcs.map((a, i) => (
-          <div key={i} className="flex items-center gap-2 text-[11px]">
+          <div key={i} className="flex items-center gap-2 text-[12px]">
             <span
               className="w-2.5 h-2.5 rounded-sm flex-shrink-0"
               style={{ background: a.color }}
@@ -513,7 +513,7 @@ export function ChatStackedBar({
         </p>
       )}
       {subtitle && (
-        <p className="text-[10px] mb-2.5" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mb-2.5" style={{ color: "var(--text-4)" }}>
           {subtitle}
         </p>
       )}
@@ -535,7 +535,7 @@ export function ChatStackedBar({
             >
               {pct > 10 && (
                 <span
-                  className="text-[9px] font-bold text-white mix-blend-difference"
+                  className="text-[12px] font-bold text-white mix-blend-difference"
                   style={{ fontFamily: "'Space Grotesk', sans-serif" }}
                 >
                   {pct.toFixed(0)}%
@@ -548,7 +548,7 @@ export function ChatStackedBar({
       {showLegend && (
         <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-2.5">
           {segments.map((s, i) => (
-            <div key={i} className="flex items-center gap-1.5 text-[10px]">
+            <div key={i} className="flex items-center gap-1.5 text-[12px]">
               <span
                 className="w-2 h-2 rounded-sm flex-shrink-0"
                 style={{ background: s.color }}
@@ -622,7 +622,7 @@ export function ChatWaterfall({
           return (
             <div key={i} className="grid grid-cols-[120px_1fr_90px] items-center gap-2">
               <span
-                className={`text-[11px] ${s.bold ? "font-bold" : ""}`}
+                className={`text-[12px] ${s.bold ? "font-bold" : ""}`}
                 style={{ color: s.bold ? "var(--text-1)" : "var(--text-3)" }}
               >
                 {s.label}
@@ -640,7 +640,7 @@ export function ChatWaterfall({
                 />
               </div>
               <span
-                className={`text-[11px] tabular-nums text-right ${s.bold ? "font-bold" : ""}`}
+                className={`text-[12px] tabular-nums text-right ${s.bold ? "font-bold" : ""}`}
                 style={{
                   color: s.value < 0 ? "var(--red)" : s.bold ? "var(--text-1)" : "var(--text-3)",
                   fontFamily: "'Space Grotesk', sans-serif",
@@ -852,7 +852,7 @@ export function ChatForecastChart({
       </svg>
 
       {/* Legend */}
-      <div className="flex items-center gap-3 mt-1 text-[10px]">
+      <div className="flex items-center gap-3 mt-1 text-[12px]">
         <span className="flex items-center gap-1" style={{ color: "var(--text-3)" }}>
           <span
             className="w-2.5 h-2.5 rounded-sm"
@@ -909,7 +909,7 @@ export function ChatKpi({
       className="rounded-lg p-3"
       style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
     >
-      <p className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>
         {label}
       </p>
       <div className="flex items-end justify-between mt-1 gap-2">
@@ -938,7 +938,7 @@ export function ChatKpi({
         )}
       </div>
       {delta && (
-        <p className="text-[10px] font-semibold mt-0.5" style={{ color: deltaColor }}>
+        <p className="text-[12px] font-semibold mt-0.5" style={{ color: deltaColor }}>
           {delta}
         </p>
       )}

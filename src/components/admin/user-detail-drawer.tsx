@@ -45,7 +45,7 @@ function genPassword(): string {
 function Section({ icon: Icon, title, children }: { icon: typeof Activity; title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
-      <p className="text-[11px] uppercase tracking-wider font-semibold flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
         <Icon size={12} style={{ color: "var(--text-4)" }} /> {title}
       </p>
       {children}
@@ -133,10 +133,10 @@ export function UserDetailDrawer({
         {/* Reset password panel */}
         {pwOpen && (
           <div className="px-4 py-3 space-y-2" style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-surface)" }}>
-            <p className="text-[11px]" style={{ color: "var(--text-3)" }}>Sets a new permanent password (the user can change it later). Needs your account to hold the admin role.</p>
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>Sets a new permanent password (the user can change it later). Needs your account to hold the admin role.</p>
             <div className="flex items-center gap-2">
               <input value={pw} onChange={(e) => setPw(e.target.value)} className="flex-1 px-2.5 py-1.5 rounded-md text-[12.5px] font-mono outline-none" style={{ border: "1px solid var(--border)", background: "var(--bg-secondary)", color: "var(--text-1)" }} />
-              <button onClick={() => setPw(genPassword())} className="text-[11px] px-2 py-1.5 rounded-md cursor-pointer" style={{ border: "1px solid var(--border)", color: "var(--text-3)" }}>Regenerate</button>
+              <button onClick={() => setPw(genPassword())} className="text-[12px] px-2 py-1.5 rounded-md cursor-pointer" style={{ border: "1px solid var(--border)", color: "var(--text-3)" }}>Regenerate</button>
             </div>
             <button onClick={doReset} disabled={busy === "reset"} className="w-full text-[12.5px] font-semibold flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50"
               style={{ background: "var(--green)", color: "#fff" }}>
@@ -174,7 +174,7 @@ export function UserDetailDrawer({
                   <Stat label="Used" value={fmtNum(d.credits.used_credits)} />
                   <Stat label="Purchased" value={fmtNum(d.credits.purchased_credits)} />
                 </div>
-                <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   Plan {d.credits.plan_type || "—"}{d.credits.is_trial_active ? ` · trial ends ${fmtDate(d.credits.trial_end_date)}` : ""}
                 </p>
               </Section>
@@ -185,7 +185,7 @@ export function UserDetailDrawer({
               {d.companies.length === 0 ? <p className="text-[12px]" style={{ color: "var(--text-4)" }}>None connected.</p> : (
                 <div className="flex flex-wrap gap-1">
                   {d.companies.map((c) => (
-                    <span key={c.id} className="text-[11px] px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--text-1) 7%, transparent)", color: "var(--text-2)" }}>{c.name}</span>
+                    <span key={c.id} className="text-[12px] px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--text-1) 7%, transparent)", color: "var(--text-2)" }}>{c.name}</span>
                   ))}
                 </div>
               )}
@@ -202,11 +202,11 @@ export function UserDetailDrawer({
                 <div className="space-y-1 pt-1">
                   {d.usage_by_feature.map((f) => (
                     <div key={f.feature} className="flex items-center gap-2">
-                      <span className="text-[11px] w-24 truncate flex-shrink-0" style={{ color: "var(--text-3)" }}>{f.feature}</span>
+                      <span className="text-[12px] w-24 truncate flex-shrink-0" style={{ color: "var(--text-3)" }}>{f.feature}</span>
                       <div className="flex-1 h-3 rounded-sm overflow-hidden" style={{ background: "color-mix(in srgb, var(--text-1) 6%, transparent)" }}>
                         <div className="h-full rounded-sm" style={{ width: `${(f.events / maxFeat) * 100}%`, background: "var(--blue)", minWidth: 4 }} />
                       </div>
-                      <span className="text-[11px] tabular-nums w-10 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>{fmtNum(f.events)}</span>
+                      <span className="text-[12px] tabular-nums w-10 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>{fmtNum(f.events)}</span>
                     </div>
                   ))}
                 </div>
@@ -225,7 +225,7 @@ export function UserDetailDrawer({
               <Section icon={Clock} title="Recent activity">
                 <div className="rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
                   {d.recent_events.slice(0, 12).map((e, i) => (
-                    <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11.5px]" style={{ borderBottom: i < 11 ? "1px solid var(--border)" : "none", background: "var(--bg-surface)" }}>
+                    <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12px]" style={{ borderBottom: i < 11 ? "1px solid var(--border)" : "none", background: "var(--bg-surface)" }}>
                       <span className="truncate" style={{ color: "var(--text-2)" }}>{e.feature}</span>
                       <span className="flex-shrink-0 tabular-nums" style={{ color: "var(--text-4)" }}>{fmtDateTime(e.created_at)}</span>
                     </div>
@@ -243,7 +243,7 @@ export function UserDetailDrawer({
                   </div>
                 ))}
                 {d.invoices.length > 0 && (
-                  <p className="text-[11px]" style={{ color: "var(--text-4)" }}>{d.invoices.length} invoice{d.invoices.length === 1 ? "" : "s"} · latest {fmtDate(d.invoices[0]?.date ?? null)} {fmtMoney(d.invoices[0]?.amount)}</p>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{d.invoices.length} invoice{d.invoices.length === 1 ? "" : "s"} · latest {fmtDate(d.invoices[0]?.date ?? null)} {fmtMoney(d.invoices[0]?.amount)}</p>
                 )}
               </Section>
             )}
@@ -257,7 +257,7 @@ export function UserDetailDrawer({
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{label}</p>
+      <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{label}</p>
       <p className="truncate capitalize" style={{ color: "var(--text-1)" }}>{value}</p>
     </div>
   );
@@ -265,7 +265,7 @@ function Field({ label, value }: { label: string; value: string }) {
 function Stat({ label, value, accent, small }: { label: string; value: string; accent?: string; small?: boolean }) {
   return (
     <div className="rounded-lg px-2 py-1.5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-      <p className="text-[9.5px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{label}</p>
+      <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{label}</p>
       <p className={small ? "text-[12px] font-semibold tabular-nums" : "text-[15px] font-bold tabular-nums"} style={{ color: accent ?? "var(--text-1)" }}>{value}</p>
     </div>
   );

@@ -131,7 +131,7 @@ export function FirstRunReveal({
                   <p className="text-[15px] font-bold" style={{ color: "var(--text-1)" }}>
                     Riko just read the books.
                   </p>
-                  <p className="text-[11px] mt-1 flex items-center justify-center gap-1" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px] mt-1 flex items-center justify-center gap-1" style={{ color: "var(--text-4)" }}>
                     <BookOpen size={11} aria-hidden /> {reveal.companyName} · live from Tally
                   </p>
                 </div>

@@ -395,7 +395,7 @@ export function PhysicalStockModal({ open, onClose, onConfirm }: PhysicalStockMo
                   <h3 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                     Reconcile physical stock
                   </h3>
-                  <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     Company-wide · item-level · book qty from your live Tally · review only, never posts
                   </p>
                 </div>
@@ -503,7 +503,7 @@ function StepDot({ label, active, done }: { label: string; active: boolean; done
   return (
     <div className="flex items-center gap-1.5">
       <div
-        className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold"
+        className="w-5 h-5 rounded-full flex items-center justify-center text-[12px] font-bold"
         style={{
           background: done ? "var(--green)" : "var(--bg-hover)",
           color: done ? "#fff" : active ? "var(--green)" : "var(--text-4)",
@@ -513,7 +513,7 @@ function StepDot({ label, active, done }: { label: string; active: boolean; done
         {done ? "✓" : ""}
       </div>
       <span
-        className="text-[10px] font-semibold hidden sm:inline"
+        className="text-[12px] font-semibold hidden sm:inline"
         style={{ color: active ? "var(--text-1)" : "var(--text-4)" }}
       >
         {label}
@@ -530,9 +530,9 @@ function StepTemplate({ itemCount, onContinue }: { itemCount: number; onContinue
         <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
           Step 1 · Download the pre-filled count sheet
         </p>
-        <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
           A real CSV with <strong>all {itemCount} SKUs</strong> on the books, <em>book_qty</em> pre-filled from
-          Tally (<code className="text-[10px]">get_stock_items_paginated</code>). Your team fills{" "}
+          Tally (<code className="text-[12px]">get_stock_items_paginated</code>). Your team fills{" "}
           <em>physical_qty</em> + <em>notes</em> during the count, then uploads it back for variance matching.
         </p>
       </div>
@@ -549,14 +549,14 @@ function StepTemplate({ itemCount, onContinue }: { itemCount: number; onContinue
           <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
             physical-count-template-{itemCount}-items.csv
           </p>
-          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
             6 columns: sku · sku_name · unit · book_qty · physical_qty · notes
           </p>
         </div>
       </div>
 
       <div
-        className="rounded-lg p-3 text-[11px]"
+        className="rounded-lg p-3 text-[12px]"
         style={{
           background: "color-mix(in srgb, var(--yellow) 8%, transparent)",
           color: "var(--text-2)",
@@ -603,7 +603,7 @@ function StepUpload({
         <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
           Step 2 · Upload your filled count sheet
         </p>
-        <p className="text-[11px] mt-1" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
           CSV with a <em>physical_qty</em> column. We match each row to Tally&apos;s book qty by{" "}
           <em>sku</em> (tally id), falling back to <em>sku_name</em>.
         </p>
@@ -632,7 +632,7 @@ function StepUpload({
         <p className="text-[13px] font-semibold" style={{ color: "var(--text-1)" }}>
           {dragOver ? "Release to upload" : "Drop count sheet here"}
         </p>
-        <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           or click to browse · .csv
         </p>
         <input
@@ -658,7 +658,7 @@ function StepUpload({
         </button>
         <button
           onClick={onSample}
-          className="text-[11px] font-medium px-3 py-2 rounded-lg cursor-pointer"
+          className="text-[12px] font-medium px-3 py-2 rounded-lg cursor-pointer"
           style={{ color: "var(--text-3)", background: "transparent", border: "1px solid var(--border)" }}
           title="Synthesise a count from the live book quantities"
         >
@@ -713,7 +713,7 @@ function StepPreview({
         <p className="text-sm font-semibold" style={{ color: "var(--text-1)" }}>
           Step 3 · Review variances
         </p>
-        <p className="text-[11px] mt-0.5" style={{ color: "var(--text-3)" }}>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
           <strong>{fileName}</strong> · {stats.counted} of {bookCount} SKUs counted · book qty live from Tally
         </p>
       </div>
@@ -743,7 +743,7 @@ function StepPreview({
           className="rounded-lg overflow-hidden max-h-[320px] overflow-y-auto"
           style={{ border: "1px solid var(--border)", background: "var(--bg-primary)" }}
         >
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[12px]">
             <thead style={{ background: "var(--bg-secondary)", position: "sticky", top: 0, zIndex: 1 }}>
               <tr style={{ borderBottom: "1px solid var(--border)" }}>
                 <th className="px-3 py-2 text-left font-semibold uppercase tracking-wider" style={{ color: "var(--text-4)" }}>SKU</th>
@@ -771,7 +771,7 @@ function StepPreview({
                       <p className="font-semibold truncate max-w-[180px]" style={{ color: "var(--text-1)" }}>
                         {r.name}
                       </p>
-                      <p className="text-[9px] font-mono" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px] font-mono" style={{ color: "var(--text-4)" }}>
                         {r.unit ? `${r.unit} · ` : ""}#{r.sku}
                       </p>
                     </td>
@@ -783,15 +783,15 @@ function StepPreview({
                     </td>
                     <td className="px-2 py-2 text-center">
                       {r.status === "new-sku" ? (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--blue) 14%, transparent)", color: "var(--blue)" }}>
+                        <span className="text-[12px] font-bold px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--blue) 14%, transparent)", color: "var(--blue)" }}>
                           NEW
                         </span>
                       ) : (
                         <span className="inline-flex flex-col items-center gap-0 tabular-nums font-bold" style={{ color: chipColor, fontFamily: "'Space Grotesk', sans-serif" }}>
-                          <span className="text-[11px]">
+                          <span className="text-[12px]">
                             {(r.varianceQty ?? 0) > 0 ? "+" : ""}{r.varianceQty}
                           </span>
-                          <span className="text-[9px] opacity-80">
+                          <span className="text-[12px] opacity-80">
                             {((r.variancePct ?? 0) * 100).toFixed(1)}%
                           </span>
                         </span>
@@ -804,7 +804,7 @@ function StepPreview({
                       <select
                         value={reason}
                         onChange={(e) => setReasonOverrides({ ...reasonOverrides, [r.sku]: e.target.value })}
-                        className="text-[10px] font-semibold px-1.5 py-1 rounded-md cursor-pointer w-full"
+                        className="text-[12px] font-semibold px-1.5 py-1 rounded-md cursor-pointer w-full"
                         style={{ background: "var(--bg-surface)", color: reason ? "var(--text-1)" : "var(--text-4)", border: "1px solid var(--border)" }}
                       >
                         <option value="">Set reason…</option>
@@ -831,11 +831,11 @@ function StepPreview({
       >
         <ArrowRight size={14} style={{ color: "var(--green)", flexShrink: 0, marginTop: 2 }} />
         <div className="flex-1 min-w-0">
-          <p className="text-[11px] font-semibold" style={{ color: "var(--text-1)" }}>
+          <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
             Net valuation adjustment: <span style={{ color: stats.netAdj < 0 ? "var(--red)" : "var(--green)" }}>{(stats.netAdj > 0 ? "+" : "") + fmtMoney(stats.netAdj)}</span>
             {stats.adjHasNa && <span style={{ color: "var(--text-4)" }}> · some items have no rate on the books (shown NA)</span>}
           </p>
-          <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
             {stats.major} major + {stats.minor} minor variance{stats.major + stats.minor !== 1 ? "s" : ""}, valued at the avg purchase rate. Review only — nothing is written back to Tally.
           </p>
         </div>
@@ -902,7 +902,7 @@ function StepDone({
       </p>
 
       <div
-        className="rounded-lg px-3 py-2 text-[11px] flex items-start gap-2 max-w-md"
+        className="rounded-lg px-3 py-2 text-[12px] flex items-start gap-2 max-w-md"
         style={{
           background: "color-mix(in srgb, var(--blue) 8%, transparent)",
           color: "var(--text-2)",
@@ -918,7 +918,7 @@ function StepDone({
 
       {stats.newSku > 0 && (
         <div
-          className="rounded-lg px-3 py-2 text-[11px] flex items-center gap-2"
+          className="rounded-lg px-3 py-2 text-[12px] flex items-center gap-2"
           style={{
             background: "color-mix(in srgb, var(--blue) 10%, transparent)",
             color: "var(--blue)",
@@ -957,13 +957,13 @@ function StepDone({
 function SummaryChip({ label, count, color, hint }: { label: string; count: number; color: string; hint: string }) {
   return (
     <div className="rounded-lg p-2.5 text-center" style={{ background: `color-mix(in srgb, ${color} 10%, transparent)` }}>
-      <p className="text-[9px] uppercase tracking-wider font-semibold" style={{ color }}>
+      <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color }}>
         {label}
       </p>
       <p className="text-xl font-bold tabular-nums" style={{ color, fontFamily: "'Space Grotesk', sans-serif" }}>
         {count}
       </p>
-      <p className="text-[9px]" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
         {hint}
       </p>
     </div>

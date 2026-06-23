@@ -81,7 +81,7 @@ interface PurchaseLineRow {
   total_amount: number;
 }
 
-export type DaybookRangeKey = "anchor-month" | "prev-month" | "quarter" | "fy";
+export type DaybookRangeKey = "anchor-month" | "prev-month" | "quarter" | "fy" | "custom";
 
 /** One voucher row for the day-wise table (trading types only). */
 export interface DaybookVoucherRow {
@@ -159,6 +159,7 @@ async function fetchLiveDaybook(force = false): Promise<void> {
       },
       quarter: { from: iso(addDays(end, -89)), to: iso(end), label: "Trailing quarter" },
       fy: { from: iso(addDays(end, -364)), to: iso(end), label: "Trailing 12m" },
+      custom: { from: iso(start), to: iso(end), label: "Custom" },
     };
 
     const [types, lifetime] = await Promise.all([
@@ -197,6 +198,20 @@ async function fetchLiveDaybook(force = false): Promise<void> {
 /** Per-type totals + the trading-voucher list for a range. Totals are
  *  one get_voucher_total_amount call per type; the voucher rows come
  *  from the two list fns (see header) — no client-side date math. */
+/** Point the Day Book at an arbitrary window (from the calendar control).
+    Mutates the shared "custom" range, clears its cache and (re)fetches. */
+export function setDaybookCustomRange(cid: number, from: string, to: string, label: string): void {
+  const d = cache.get(cid);
+  if (!d) return;
+  d.ranges.custom = { from, to, label };
+  delete d.byRange.custom;
+  delete d.vouchersByRange.custom;
+  delete d.salesCountByRange.custom;
+  rangePending.delete(`${cid}:custom`);
+  notify();
+  void fetchRange(cid, "custom");
+}
+
 export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<void> {
   const d = cache.get(cid);
   if (!d || d.byRange[key] || rangePending.has(`${cid}:${key}`)) return;

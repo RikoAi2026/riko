@@ -168,7 +168,7 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                   <h3 className="text-sm font-bold" style={{ color: "var(--text-1)" }}>
                     Manage party contacts
                   </h3>
-                  <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     Add multiple contacts per customer · tag roles · pick who receives reminders
                   </p>
                 </div>
@@ -202,7 +202,7 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Search parties"
-                      className="bg-transparent text-[11.5px] outline-none flex-1 min-w-0"
+                      className="bg-transparent text-[12px] outline-none flex-1 min-w-0"
                       style={{ color: "var(--text-1)" }}
                     />
                   </div>
@@ -223,19 +223,19 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                         >
                           <div className="flex-1 min-w-0">
                             <p
-                              className="text-[11.5px] font-semibold truncate"
+                              className="text-[12px] font-semibold truncate"
                               style={{
                                 color: active ? "var(--text-1)" : "var(--text-2)",
                               }}
                             >
                               {r.name}
                             </p>
-                            <p className="text-[10px]" style={{ color: "var(--text-4)" }}>
+                            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                               {hasContact ? `${list.length} contact${list.length === 1 ? "" : "s"}` : "No contacts"}
                             </p>
                           </div>
                           <span
-                            className="text-[9.5px] tabular-nums px-1.5 py-0.5 rounded flex-shrink-0"
+                            className="text-[12px] tabular-nums px-1.5 py-0.5 rounded flex-shrink-0"
                             style={{
                               background: hasContact
                                 ? "color-mix(in srgb, var(--green) 14%, transparent)"
@@ -249,7 +249,7 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                       );
                     })}
                     {filteredParties.length === 0 && (
-                      <p className="text-[11px] text-center py-6" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px] text-center py-6" style={{ color: "var(--text-4)" }}>
                         No parties match
                       </p>
                     )}
@@ -266,7 +266,7 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                       <p className="text-[12.5px] font-bold truncate" style={{ color: "var(--text-1)" }}>
                         {selectedParty}
                       </p>
-                      <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                         {currentContacts.length === 0
                           ? "No contacts yet — add the first to enable reminders for this party."
                           : `${currentContacts.length} contact${currentContacts.length === 1 ? "" : "s"} · ${currentContacts.filter((c) => c.receivesReminders).length} receive reminders`}
@@ -274,7 +274,7 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                     </div>
                     <button
                       onClick={addContact}
-                      className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-md cursor-pointer flex-shrink-0"
+                      className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer flex-shrink-0"
                       style={{ background: "var(--green)", color: "#fff" }}
                     >
                       <Plus size={12} /> Add contact
@@ -293,7 +293,7 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                         <p className="text-[12px] font-semibold" style={{ color: "var(--orange)" }}>
                           No contacts captured
                         </p>
-                        <p className="text-[10.5px] mt-1" style={{ color: "var(--text-3)" }}>
+                        <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
                           Reminders won&apos;t fire for this party until at least one contact is added.
                         </p>
                       </div>
@@ -316,7 +316,7 @@ export function ContactManagerDrawer({ open, onClose, initialParty }: ContactMan
                 className="flex items-center justify-between gap-3 px-5 py-3"
                 style={{ borderTop: "1px solid var(--border)" }}
               >
-                <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                   Changes apply to the next cron run · primary contact gets the reminder by default
                 </p>
                 <button
@@ -369,7 +369,7 @@ function ContactCard({
             onClick={() => onUpdate({ isPrimary: true })}
             disabled={contact.isPrimary}
             title={contact.isPrimary ? "Primary contact" : "Make primary"}
-            className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded cursor-pointer disabled:cursor-default"
+            className="flex items-center gap-1 text-[12px] font-semibold px-2 py-0.5 rounded cursor-pointer disabled:cursor-default"
             style={{
               background: contact.isPrimary
                 ? "color-mix(in srgb, var(--green) 14%, transparent)"
@@ -392,7 +392,7 @@ function ContactCard({
 
           {contact.optedOut && (
             <span
-              className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+              className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
               style={{
                 background: "color-mix(in srgb, var(--red) 14%, transparent)",
                 color: "var(--red)",
@@ -407,7 +407,7 @@ function ContactCard({
         <div className="flex items-center gap-2">
           {/* Receives toggle */}
           <label
-            className="flex items-center gap-1.5 text-[10.5px] cursor-pointer"
+            className="flex items-center gap-1.5 text-[12px] cursor-pointer"
             style={{ color: contact.receivesReminders ? "var(--text-2)" : "var(--text-4)" }}
           >
             <input
@@ -477,7 +477,7 @@ function Field({
 }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-[9.5px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
+      <span className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
         {label}
       </span>
       <div
@@ -490,7 +490,7 @@ function Field({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="bg-transparent text-[11.5px] outline-none flex-1 min-w-0"
+          className="bg-transparent text-[12px] outline-none flex-1 min-w-0"
           style={{ color: "var(--text-1)" }}
         />
       </div>
@@ -513,7 +513,7 @@ function RoleSelector({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer"
+        className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer"
         style={{
           background: `color-mix(in srgb, ${color} 14%, transparent)`,
           color,
@@ -550,7 +550,7 @@ function RoleSelector({
                       onChange(r);
                       setOpen(false);
                     }}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] cursor-pointer text-left"
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12px] cursor-pointer text-left"
                     style={{
                       color: r === role ? c : "var(--text-2)",
                       fontWeight: r === role ? 700 : 500,

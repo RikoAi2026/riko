@@ -83,6 +83,7 @@ const RPC_ALLOWLIST = new Set([
   "get_monthly_sales_breakdown",
   "get_sales_total",
   "get_party_wise_sales",
+  "get_supplier_purchase_summary",
   "get_customer_sales_metrics",
   "get_total_customers",
   "get_average_customer_value",
@@ -101,6 +102,14 @@ const RPC_ALLOWLIST = new Set([
   "get_comprehensive_cash_flow",
   "get_expense_breakdown_by_ledger",
   "forecast_cash_flow",
+  // BizAnalyst-style dashboard drill-down (005_dashboard_drilldown.sql): every
+  // KPI tile drills L1->L4 down to the verifiable voucher Dr/Cr lines.
+  "get_drill_vouchers_by_type",
+  "get_drill_voucher_ledger_lines",
+  "get_drill_purchase_total",
+  "get_drill_monthly_purchase",
+  "get_drill_cash_bank_accounts",
+  "get_drill_ledger_transactions",
   // Credit system (real RDS ledger — login + credits feature). These take
   // an explicit _user_id arg (the credit identity), so they run per-user
   // even on the shared dev-auth gateway. use_credits is the one WRITE the

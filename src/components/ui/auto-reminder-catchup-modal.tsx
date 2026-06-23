@@ -162,7 +162,7 @@ export function AutoReminderCatchUpModal({
                     Turn on auto-reminders
                   </h3>
                   <p
-                    className="text-[11px] mt-0.5"
+                    className="text-[12px] mt-0.5"
                     style={{ color: "var(--text-3)" }}
                   >
                     Riko bucketed your{" "}
@@ -252,14 +252,14 @@ export function AutoReminderCatchUpModal({
               >
                 <div className="min-w-0">
                   <p
-                    className="text-[11px] font-semibold"
+                    className="text-[12px] font-semibold"
                     style={{ color: "var(--text-2)" }}
                   >
                     {totalEnrolled} {totalEnrolled === 1 ? "party" : "parties"}
                     {" will be auto-reminded"}
                   </p>
                   <p
-                    className="text-[10px] tabular-nums"
+                    className="text-[12px] tabular-nums"
                     style={{ color: "var(--text-4)" }}
                   >
                     {formatINR(totalCollectible)} collectible · sends Email + SMS via MSG91
@@ -344,14 +344,14 @@ function BucketSection({
           <p className="text-[12px] font-bold" style={{ color: "var(--text-1)" }}>
             {title}{" "}
             <span
-              className="text-[11px] tabular-nums ml-1"
+              className="text-[12px] tabular-nums ml-1"
               style={{ color: accent }}
             >
               · {count} {count === 1 ? "party" : "parties"} · {formatINR(amount)}
             </span>
           </p>
           <p
-            className="text-[10px] mt-0.5"
+            className="text-[12px] mt-0.5"
             style={{ color: "var(--text-4)" }}
           >
             {subtitle}
@@ -389,7 +389,7 @@ function BucketSection({
               ))}
               {parties.length === 0 && (
                 <p
-                  className="text-[10px] italic py-2 px-3"
+                  className="text-[12px] italic py-2 px-3"
                   style={{ color: "var(--text-4)" }}
                 >
                   No parties in this bucket.
@@ -482,13 +482,13 @@ function PartyRow({
       {/* Party + reason */}
       <div className="flex-1 min-w-0">
         <p
-          className="text-[11.5px] font-semibold truncate"
+          className="text-[12px] font-semibold truncate"
           style={{ color: "var(--text-1)" }}
         >
           {party.partyName}
         </p>
         <p
-          className="text-[10px] mt-0.5"
+          className="text-[12px] mt-0.5"
           style={{ color: "var(--text-4)" }}
         >
           {party.label}
@@ -498,7 +498,7 @@ function PartyRow({
       {/* Amount + days */}
       <div className="text-right flex-shrink-0">
         <p
-          className="text-[11px] font-bold tabular-nums"
+          className="text-[12px] font-bold tabular-nums"
           style={{
             color: "var(--text-1)",
             fontFamily: "'Space Grotesk', sans-serif",
@@ -507,7 +507,7 @@ function PartyRow({
           {formatINR(party.netOutstanding)}
         </p>
         <p
-          className="text-[9.5px] mt-0.5 tabular-nums"
+          className="text-[12px] mt-0.5 tabular-nums"
           style={{
             color:
               party.oldestUnpaidDays > 120
@@ -534,7 +534,7 @@ function PartyRow({
               `[reconcile] open Tally Bill-Wise Receipt for ${party.partyName}`,
             );
           }}
-          className="flex items-center gap-1 text-[10px] font-medium px-2 py-1 rounded cursor-pointer flex-shrink-0"
+          className="flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded cursor-pointer flex-shrink-0"
           style={{
             background: "color-mix(in srgb, var(--blue) 10%, transparent)",
             color: "var(--blue)",

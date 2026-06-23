@@ -58,7 +58,7 @@ export function GstinSelector({ selected, onChange }: GstinSelectorProps) {
       >
         <Building2 size={12} style={{ color: "var(--text-3)" }} />
         <span
-          className="text-[10px] font-bold px-1.5 py-0.5 rounded"
+          className="text-[12px] font-bold px-1.5 py-0.5 rounded"
           style={{
             background: "color-mix(in srgb, var(--blue) 15%, transparent)",
             color: "var(--blue)",
@@ -73,7 +73,7 @@ export function GstinSelector({ selected, onChange }: GstinSelectorProps) {
           {current.id}
         </span>
         <span
-          className="inline-flex items-center gap-1 text-[10px] font-semibold"
+          className="inline-flex items-center gap-1 text-[12px] font-semibold"
           style={{ color: currentColor }}
         >
           <span
@@ -110,7 +110,7 @@ export function GstinSelector({ selected, onChange }: GstinSelectorProps) {
             }}
           >
             <div
-              className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider"
+              className="px-3 py-2 text-[12px] font-bold uppercase tracking-wider"
               style={{
                 color: "var(--text-4)",
                 borderBottom: "1px solid var(--border)",
@@ -151,7 +151,7 @@ export function GstinSelector({ selected, onChange }: GstinSelectorProps) {
                     }}
                   >
                     <span
-                      className="flex items-center justify-center w-8 h-8 rounded-lg text-[10px] font-bold flex-shrink-0"
+                      className="flex items-center justify-center w-8 h-8 rounded-lg text-[12px] font-bold flex-shrink-0"
                       style={{
                         background: "color-mix(in srgb, var(--blue) 15%, transparent)",
                         color: "var(--blue)",
@@ -171,7 +171,7 @@ export function GstinSelector({ selected, onChange }: GstinSelectorProps) {
                         {g.id}
                       </p>
                       <p
-                        className="text-[10px] truncate"
+                        className="text-[12px] truncate"
                         style={{ color: "var(--text-3)" }}
                       >
                         {g.label}
@@ -179,7 +179,7 @@ export function GstinSelector({ selected, onChange }: GstinSelectorProps) {
                       </p>
                     </div>
                     <span
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
+                      className="inline-flex items-center gap-1 text-[12px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0"
                       style={{
                         background: `color-mix(in srgb, ${color} 14%, transparent)`,
                         color,

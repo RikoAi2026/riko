@@ -13,7 +13,7 @@
    timezone arithmetic). No mock fallback.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
   Plus,
@@ -24,6 +24,8 @@ import {
   RefreshCw,
   Search,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { ENTRIES } from "@/lib/data";
 import { usePendingEntries } from "@/lib/use-pending-entries";
@@ -33,8 +35,11 @@ import {
   useDaybookData,
   fetchRange,
   retryLiveDaybook,
+  setDaybookCustomRange,
   type DaybookRangeKey,
 } from "@/lib/daybook-live";
+import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
+import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 
 const TYPE_COLORS: Record<string, string> = {
   Sales: "var(--green)",
@@ -53,6 +58,10 @@ const RANGE_ORDER: DaybookRangeKey[] = ["anchor-month", "prev-month", "quarter",
 export function DaybookScreen() {
   const { data, loading, error, isLive, cid } = useDaybookData();
   const [activeRange, setActiveRange] = useState<DaybookRangeKey>("anchor-month");
+  const [periods, setPeriods] = useState<DashboardPeriod[]>([]);
+  // Ignore the date-range control's fire-on-mount so the default stays the
+  // anchor month; only a real user pick switches to the custom window.
+  const calFirst = useRef(true);
   // Search filters the loaded voucher rows (party / invoice / type /
   // date) — display filtering only; window totals stay untouched.
   const [query, setQuery] = useState("");
@@ -61,6 +70,11 @@ export function DaybookScreen() {
   useEffect(() => {
     if (data) void fetchRange(cid, activeRange);
   }, [data, cid, activeRange]);
+
+  useEffect(() => {
+    calFirst.current = true;
+    fetchDashboardPeriods().then((r) => setPeriods(r?.periods ?? [])).catch(() => setPeriods([]));
+  }, [cid]);
 
   // Draft/pending callout — the write-side queue (session store + the
   // hand-authored samples); this is workflow state, not book data.
@@ -89,14 +103,14 @@ export function DaybookScreen() {
         </h2>
         <button
           onClick={() => window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "entries" }))}
-          className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
+          className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
           style={{ background: "var(--green)", color: "#fff" }}
         >
           <Plus size={12} />
           New entry
         </button>
       </div>
-      <p className="text-[11px] mb-4" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
         {data
           ? `Anchored to ${data.anchorLabel} (latest voucher month on the books) · ${data.types.length} voucher types`
           : "Live voucher totals from the migrated books"}
@@ -112,7 +126,7 @@ export function DaybookScreen() {
           }}
         >
           <BookOpen size={14} style={{ color: "var(--yellow)" }} />
-          <span className="flex-1 text-[11.5px]" style={{ color: "var(--text-2)" }}>
+          <span className="flex-1 text-[12px]" style={{ color: "var(--text-2)" }}>
             <strong>{draftCount + pendingCount}</strong> entr{draftCount + pendingCount === 1 ? "y" : "ies"} waiting in the
             approval queue ({draftCount} draft · {pendingCount} pending)
           </span>
@@ -161,7 +175,7 @@ export function DaybookScreen() {
           action={
             <button
               onClick={retryLiveDaybook}
-              className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+              className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
               style={{ background: "var(--red)", color: "#fff" }}
             >
               Retry <ArrowRight size={11} />
@@ -176,6 +190,16 @@ export function DaybookScreen() {
               dates compared to invoice_date inside the fns (no TZ math
               anywhere); search filters the loaded voucher rows. */}
           <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+            <DashboardDateRange
+              key={cid}
+              periods={periods}
+              seed={{ label: data.ranges["anchor-month"].label, from: data.ranges["anchor-month"].from, to: data.ranges["anchor-month"].to }}
+              onPick={(p) => {
+                if (calFirst.current) { calFirst.current = false; return; }
+                setDaybookCustomRange(cid, p.from, p.to, p.label);
+                setActiveRange("custom");
+              }}
+            />
             {RANGE_ORDER.map((key) => {
               const r = data.ranges[key];
               const active = activeRange === key;
@@ -183,7 +207,7 @@ export function DaybookScreen() {
                 <button
                   key={key}
                   onClick={() => setActiveRange(key)}
-                  className="text-[11px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
+                  className="text-[12px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
                   style={{
                     background: active ? "var(--bg-surface)" : "transparent",
                     color: active ? "var(--text-1)" : "var(--text-3)",
@@ -204,12 +228,12 @@ export function DaybookScreen() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search vouchers — party, invoice #, type…"
-                className="w-full bg-transparent outline-none text-[11px]"
+                className="w-full bg-transparent outline-none text-[12px]"
                 style={{ color: "var(--text-1)" }}
               />
             </div>
           </div>
-          <p className="text-[10px] mb-4" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
             {data.ranges[activeRange].from} → {data.ranges[activeRange].to}
           </p>
 
@@ -235,7 +259,7 @@ export function DaybookScreen() {
                         aria-hidden
                         style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-3)" }}
                       />
-                      <p className="text-[10px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+                      <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
                         {r.type}
                       </p>
                     </div>
@@ -260,7 +284,7 @@ export function DaybookScreen() {
                 <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
                   Voucher type breakdown — {data.ranges[activeRange].label}
                 </p>
-                <p className="text-[10px] mb-3" style={{ color: "var(--text-4)" }}>
+                <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                   Σ window total {inr(rangeTotal)}{fnCite(" · get_voucher_total_amount per type")} · counts shown only where a function provides them
                 </p>
                 <div className="space-y-2">
@@ -276,7 +300,7 @@ export function DaybookScreen() {
                             : undefined;
                       return (
                         <div key={r.type} className="flex items-center gap-2">
-                          <span className="text-[10.5px] w-24 truncate flex-shrink-0 flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
+                          <span className="text-[12px] w-24 truncate flex-shrink-0 flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
                             <span style={{ width: 6, height: 6, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-4)", flexShrink: 0 }} />
                             {r.type}
                           </span>
@@ -286,10 +310,10 @@ export function DaybookScreen() {
                               style={{ width: `${Math.max(2, (r.amount / max) * 100)}%`, background: TYPE_COLORS[r.type] ?? "var(--text-4)", opacity: 0.8 }}
                             />
                           </div>
-                          <span className="text-[9.5px] w-14 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
+                          <span className="text-[12px] w-14 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
                             {count !== undefined ? `${count} bill${count === 1 ? "" : "s"}` : ""}
                           </span>
-                          <span className="text-[10px] tabular-nums w-20 text-right flex-shrink-0 font-semibold" style={{ color: "var(--text-1)" }}>
+                          <span className="text-[12px] tabular-nums w-20 text-right flex-shrink-0 font-semibold" style={{ color: "var(--text-1)" }}>
                             {inr(r.amount)}
                           </span>
                         </div>
@@ -334,7 +358,7 @@ export function DaybookScreen() {
               <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
                 Money &amp; journal vouchers not listed — backend gap
               </p>
-              <p className="text-[10.5px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
+              <p className="text-[12px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
                 {clientSafe(
                   <>
                     Sales and Purchase vouchers above come from real list functions. The debit/credit
@@ -343,7 +367,7 @@ export function DaybookScreen() {
                     Bank Accounts ledger and credits a Sundry Debtors ledger; a Sales voucher credits
                     Sales Accounts and Duties &amp; Taxes) — but no curated function reads that table
                     yet, so Receipt / Payment / Journal / Contra show window totals only. A{" "}
-                    <code className="text-[10px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
+                    <code className="text-[12px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
                     RPC returning each voucher with its ledger lines (ledger_name, group_name, debit,
                     credit) completes this table and unlocks the per-voucher Dr = Cr check.
                   </>,
@@ -371,7 +395,7 @@ function StateCard({ icon, title, body, action }: { icon: React.ReactNode; title
       <span className="flex-shrink-0 mt-0.5">{icon}</span>
       <div className="flex-1 min-w-0">
         <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>{title}</p>
-        <p className="text-[10.5px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
+        <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>{body}</p>
       </div>
       {action}
     </div>
@@ -394,7 +418,7 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
         Daily sales pulse — {label}
       </p>
-      <p className="text-[10px] mb-2" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
         {fnCite("get_daily_sales_total per day · ")}Sales only (no daily function exists for other voucher types) ·{" "}
         {activeDays === 0 ? "no invoicing days" : `${activeDays} invoicing day${activeDays === 1 ? "" : "s"} this month`}
       </p>
@@ -446,7 +470,7 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
             .map((d) => (
               <span
                 key={d.date}
-                className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
+                className="text-[12px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
                 style={{
                   color: "var(--green)",
                   background: "color-mix(in srgb, var(--green) 10%, transparent)",
@@ -456,7 +480,7 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
               </span>
             ))}
           {activeDays > 6 && (
-            <span className="text-[9.5px] px-1 py-0.5" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px] px-1 py-0.5" style={{ color: "var(--text-4)" }}>
               +{activeDays - 6} more day{activeDays - 6 === 1 ? "" : "s"}
             </span>
           )}
@@ -483,6 +507,9 @@ function VoucherTable({
 }) {
   type VRow = (typeof vouchers)[number];
   const [detail, setDetail] = useState<VRow | null>(null);
+  // Client-side pagination over the loaded window vouchers.
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(0);
   // Tie chips always reconcile the FULL window list against the
   // totals fn — search only filters what the table displays.
   const listedSales = vouchers.filter((v) => v.type === "Sales").reduce((s, v) => s + v.amount, 0);
@@ -498,14 +525,21 @@ function VoucherTable({
           v.date.includes(q),
       )
     : vouchers;
-  const shown = matched.slice(0, 60);
+  // Reset to the first page when the search query or window changes.
+  useEffect(() => {
+    setPage(0);
+  }, [q, rangeLabel]);
+  const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const start = safePage * PAGE_SIZE;
+  const shown = matched.slice(start, start + PAGE_SIZE);
   let lastDate = "";
   return (
     <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
         Vouchers — {rangeLabel} <span className="font-normal" style={{ color: "var(--text-4)" }}>(Sales + Purchase — the types with list functions)</span>
       </p>
-      <p className="text-[10px] px-4 pb-2 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
+      <p className="text-[12px] px-4 pb-2 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
         {clientSafe(<span>get_sales_bills_data_paginated + get_purchase_with_inventory_details</span>, null)}
         <span style={{ color: tie(listedSales, salesTotal) ? "var(--green)" : "var(--red)" }}>
           Σ sales bills {inr(listedSales)} {tie(listedSales, salesTotal) ? "= type total ✓" : `≠ type total ${inr(salesTotal)} — flagged`}
@@ -520,7 +554,7 @@ function VoucherTable({
         )}
       </p>
       {matched.length === 0 ? (
-        <p className="px-4 pb-3 text-[11px]" style={{ color: "var(--text-4)" }}>
+        <p className="px-4 pb-3 text-[12px]" style={{ color: "var(--text-4)" }}>
           {q
             ? `Nothing matches “${query.trim()}” in this window's Sales + Purchase vouchers.`
             : "No Sales or Purchase vouchers in this window."}
@@ -531,13 +565,13 @@ function VoucherTable({
         <table className="w-full text-xs">
           <thead>
             <tr style={{ background: "var(--bg-secondary)" }}>
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px]" style={{ color: "var(--text-4)" }}>Invoice #</th>
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px]" style={{ color: "var(--text-4)" }}>Invoice #</th>
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
               {/* w-full + max-w-0 on the cells: party absorbs the free width
                   and truncates, so the amount column never clips. */}
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[10px] w-full" style={{ color: "var(--text-4)" }}>Party</th>
-              <th className="px-2.5 sm:px-4 py-2 text-right font-medium text-[10px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Amount</th>
+              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px] w-full" style={{ color: "var(--text-4)" }}>Party</th>
+              <th className="px-2.5 sm:px-4 py-2 text-right font-medium text-[12px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Amount</th>
             </tr>
           </thead>
           <tbody>
@@ -552,23 +586,23 @@ function VoucherTable({
                   className="cursor-pointer transition-colors hover:[background-color:var(--bg-secondary)]"
                   style={{ borderTop: "1px solid var(--border)" }}
                 >
-                  <td className="px-2.5 sm:px-4 py-2 text-[11px] hidden sm:table-cell whitespace-nowrap" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
+                  <td className="px-2.5 sm:px-4 py-2 text-[12px] hidden sm:table-cell whitespace-nowrap" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
                     {v.date}
                   </td>
-                  <td className="px-2.5 sm:px-4 py-2 text-[11px] break-words" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
+                  <td className="px-2.5 sm:px-4 py-2 text-[12px] break-words" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
                   <td className="px-2.5 sm:px-4 py-2 hidden sm:table-cell">
                     <span
-                      className="text-[9.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1"
+                      className="text-[12px] font-bold uppercase tracking-wide inline-flex items-center gap-1"
                       style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
                     >
                       <span style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[v.type] ?? "var(--text-3)" }} />
                       {v.type}
                     </span>
                   </td>
-                  <td className="px-2.5 sm:px-4 py-2 text-[11px] w-full max-w-0" style={{ color: "var(--text-1)" }}>
+                  <td className="px-2.5 sm:px-4 py-2 text-[12px] w-full max-w-0" style={{ color: "var(--text-1)" }}>
                     <span className="block truncate" title={v.party}>{v.party}</span>
                     {/* date + type fold here below sm */}
-                    <span className="flex sm:hidden items-center gap-1.5 text-[9px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>
+                    <span className="flex sm:hidden items-center gap-1.5 text-[12px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>
                       <span
                         className="font-bold uppercase tracking-wide inline-flex items-center gap-1"
                         style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
@@ -586,10 +620,53 @@ function VoucherTable({
           </tbody>
         </table>
       )}
-      {matched.length > shown.length && (
-        <p className="px-4 py-2 text-[10px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
-          Showing {shown.length} of {matched.length} vouchers — totals above cover all of them.
-        </p>
+      {matched.length > 0 && (
+        <div
+          className="px-4 py-2 flex items-center justify-between gap-3 flex-wrap"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
+            Showing {start + 1}–{Math.min(start + PAGE_SIZE, matched.length)} of {matched.length}
+            {q ? " matching" : ""} voucher{matched.length === 1 ? "" : "s"} — totals above cover all of them.
+          </p>
+          {pageCount > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={safePage === 0}
+                aria-label="Previous page"
+                className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md"
+                style={{
+                  background: "var(--bg-secondary)",
+                  border: "1px solid var(--border)",
+                  color: safePage === 0 ? "var(--text-4)" : "var(--text-2)",
+                  cursor: safePage === 0 ? "not-allowed" : "pointer",
+                  opacity: safePage === 0 ? 0.5 : 1,
+                }}
+              >
+                <ChevronLeft size={12} /> Prev
+              </button>
+              <span className="text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>
+                Page {safePage + 1} of {pageCount}
+              </span>
+              <button
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                disabled={safePage >= pageCount - 1}
+                aria-label="Next page"
+                className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md"
+                style={{
+                  background: "var(--bg-secondary)",
+                  border: "1px solid var(--border)",
+                  color: safePage >= pageCount - 1 ? "var(--text-4)" : "var(--text-2)",
+                  cursor: safePage >= pageCount - 1 ? "not-allowed" : "pointer",
+                  opacity: safePage >= pageCount - 1 ? 0.5 : 1,
+                }}
+              >
+                Next <ChevronRight size={12} />
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {detail && <VoucherDetailModal v={detail} onClose={() => setDetail(null)} />}
     </div>
@@ -611,7 +688,7 @@ function VoucherDetailModal({
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
   const row = (label: string, value: string) => (
     <div className="flex items-start justify-between gap-3">
-      <span className="text-[10px] uppercase tracking-wider flex-shrink-0" style={{ color: "var(--text-4)" }}>{label}</span>
+      <span className="text-[12px] uppercase tracking-wider flex-shrink-0" style={{ color: "var(--text-4)" }}>{label}</span>
       <span className="text-[12px] text-right break-words" style={{ color: "var(--text-1)" }}>{value}</span>
     </div>
   );
@@ -623,7 +700,7 @@ function VoucherDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
-          <span className="text-[9.5px] font-bold uppercase tracking-wide inline-flex items-center gap-1.5" style={{ color }}>
+          <span className="text-[12px] font-bold uppercase tracking-wide inline-flex items-center gap-1.5" style={{ color }}>
             <span style={{ width: 6, height: 6, borderRadius: 999, background: color }} />
             {v.type} voucher
           </span>
@@ -636,15 +713,15 @@ function VoucherDetailModal({
           {row("Invoice #", v.invoice)}
           {row("Date", v.date)}
           <div className="flex items-center justify-between pt-1.5" style={{ borderTop: "1px solid var(--border)" }}>
-            <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>Voucher value</span>
+            <span className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>Voucher value</span>
             <span className="text-lg font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</span>
           </div>
         </div>
         <div className="px-4 py-2.5 flex items-center gap-1.5" style={{ borderTop: "1px solid var(--border)", background: "var(--bg-primary)" }}>
           <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0 }} />
-          <span className="text-[10px]" style={{ color: "var(--text-4)" }}>Read live from your Tally books · read-only</span>
+          <span className="text-[12px]" style={{ color: "var(--text-4)" }}>Read live from your Tally books · read-only</span>
         </div>
-        <p className="text-[10px] px-4 pb-3 pt-2" style={{ color: "var(--text-4)" }}>
+        <p className="text-[12px] px-4 pb-3 pt-2" style={{ color: "var(--text-4)" }}>
           Line items and ledger legs (Dr/Cr, GST split) aren&apos;t in this view yet.
         </p>
       </div>

@@ -214,7 +214,7 @@ export default function Home() {
             {isCustomSelection && (
               <button
                 onClick={() => { resetToDefault(); setTab("clients"); }}
-                className="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors"
+                className="flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer transition-colors"
                 style={{
                   background: "color-mix(in srgb, var(--purple) 15%, transparent)",
                   color: "var(--purple)",
@@ -240,7 +240,7 @@ export default function Home() {
                 >
                   {firstName ? `${firstName}'s workspace` : "Your workspace"}
                 </h1>
-                <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "#F59E0B" }}>
+                <p className="text-[12px] md:text-[12px] mt-0.5" style={{ color: "#F59E0B" }}>
                   Tally not connected
                 </p>
               </div>
@@ -254,7 +254,7 @@ export default function Home() {
                     >
                       {COMPANY.shortName}
                     </h1>
-                    <p className="text-[10px] md:text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                    <p className="text-[12px] md:text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
                       Tally · read-only
                     </p>
                   </div>
@@ -268,7 +268,7 @@ export default function Home() {
             {!notConnected && (
               <>
                 <span
-                  className="hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                  className="hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
                   style={{
                     background: "color-mix(in srgb, var(--green) 8%, transparent)",
                     color: "var(--green)",
@@ -279,7 +279,7 @@ export default function Home() {
                   Tally · read-only
                 </span>
                 <span
-                  className="hidden lg:inline rounded-md px-2 py-0.5 text-[10px] font-semibold"
+                  className="hidden lg:inline rounded-md px-2 py-0.5 text-[12px] font-semibold"
                   style={{ background: "var(--bg-surface)", color: "var(--text-3)", border: "1px solid var(--border)" }}
                 >
                   {COMPANY.fy.replace("FY ", "FY")}

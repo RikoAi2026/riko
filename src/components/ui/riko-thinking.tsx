@@ -63,7 +63,7 @@ export function RikoThinking({
       </span>
       {elapsed && (
         <span
-          className="text-[10.5px] font-mono tabular-nums"
+          className="text-[12px] font-mono tabular-nums"
           style={{ color: "var(--text-4)" }}
         >
           {elapsed}

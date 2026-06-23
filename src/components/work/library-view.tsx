@@ -144,7 +144,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
           <p className="text-[12.5px] mt-1.5" style={{ color: "var(--text-3)" }}>
             Reusable workflows that produce real workpapers — live-formula workbooks, memos, voucher proposals. <strong>Run</strong> one to get a reviewed output. <strong>Open</strong> one to see how Riko runs it — the questions it asks, the rules it enforces — and edit that playbook so Riko runs it your way, every time.
           </p>
-          <p className="text-[10.5px] mt-2 italic" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-2 italic" style={{ color: "var(--text-4)" }}>
             Tip — you can also just type{" "}
             <code
               style={{
@@ -177,7 +177,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+              className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer transition-colors"
               style={{
                 background: filter === f ? "var(--text-1)" : "var(--bg-surface)",
                 color: filter === f ? "var(--bg-surface)" : "var(--text-2)",
@@ -199,7 +199,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search skills"
-            className="text-[11.5px] bg-transparent outline-none flex-1 min-w-0"
+            className="text-[12px] bg-transparent outline-none flex-1 min-w-0"
             style={{ color: "var(--text-1)" }}
           />
         </div>
@@ -208,7 +208,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
       {/* Your drafts (firm-custom, newly authored) */}
       {draftItems.length > 0 && (
         <div>
-          <p className="text-[10px] uppercase tracking-wider font-bold mb-2" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold mb-2" style={{ color: "var(--text-4)" }}>
             Your drafts
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -222,7 +222,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
       {/* Tier 1 grid */}
       {tier1.length > 0 && (
         <div>
-          <p className="text-[10px] uppercase tracking-wider font-bold mb-2" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold mb-2" style={{ color: "var(--text-4)" }}>
             Core monthly engine
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -236,7 +236,7 @@ export function LibraryView({ onStartProcedure }: LibraryViewProps) {
       {/* Tier 2 grid */}
       {tier2.length > 0 && (
         <div className="mt-2">
-          <p className="text-[10px] uppercase tracking-wider font-bold mb-2" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] uppercase tracking-wider font-bold mb-2" style={{ color: "var(--text-4)" }}>
             Specialist skills
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

@@ -539,7 +539,7 @@ function Header({
             {stepLabel}
           </h3>
           <p
-            className="text-[11px] mt-0.5"
+            className="text-[12px] mt-0.5"
             style={{ color: "var(--text-3)" }}
           >
             {stepSub}
@@ -549,7 +549,7 @@ function Header({
                 <span style={{ color: "var(--text-3)" }}>
                   Voucher series:{" "}
                   <code
-                    className="text-[10px] px-1 py-0.5 rounded"
+                    className="text-[12px] px-1 py-0.5 rounded"
                     style={{
                       background:
                         "color-mix(in srgb, var(--text-3) 8%, transparent)",
@@ -640,13 +640,13 @@ function TypeSelector({
           <section key={cat}>
             <div className="flex items-center gap-2 mb-2">
               <h4
-                className="text-[10px] uppercase tracking-wider font-bold"
+                className="text-[12px] uppercase tracking-wider font-bold"
                 style={{ color: "var(--text-4)" }}
               >
                 {ENTRY_TYPE_CATEGORY_LABELS[cat]}
               </h4>
               <span
-                className="text-[10px]"
+                className="text-[12px]"
                 style={{ color: "var(--text-4)" }}
               >
                 · {types.length}
@@ -703,20 +703,20 @@ function TypeSelector({
                       </span>
                     </div>
                     <p
-                      className="text-[10.5px] leading-snug mb-1.5"
+                      className="text-[12px] leading-snug mb-1.5"
                       style={{ color: "var(--text-3)" }}
                     >
                       {meta.description}
                     </p>
                     <p
-                      className="text-[9.5px] italic"
+                      className="text-[12px] italic"
                       style={{ color: "var(--text-4)" }}
                     >
                       {meta.routesTo}
                     </p>
                     {!canDraft && (
                       <p
-                        className="text-[9.5px] mt-1.5 font-semibold"
+                        className="text-[12px] mt-1.5 font-semibold"
                         style={{ color: "var(--red)" }}
                       >
                         Not permitted for your role
@@ -904,7 +904,7 @@ function FieldRenderer({
             />
             <button
               type="button"
-              className="self-start text-[10.5px] font-semibold cursor-pointer hover:underline"
+              className="self-start text-[12px] font-semibold cursor-pointer hover:underline"
               style={{ color: "var(--green)" }}
             >
               + Add another line
@@ -998,7 +998,7 @@ function ReviewStep({
       >
         <CheckCircle2 size={14} style={{ color: "var(--green)" }} />
         <p
-          className="text-[11.5px]"
+          className="text-[12px]"
           style={{ color: "var(--text-2)" }}
         >
           <strong>Review before saving.</strong> Once you submit for approval,
@@ -1034,12 +1034,12 @@ function ReviewStep({
         }}
       >
         <p
-          className="text-[10px] uppercase tracking-wider font-bold mb-1"
+          className="text-[12px] uppercase tracking-wider font-bold mb-1"
           style={{ color: "var(--blue)" }}
         >
           Approval routing
         </p>
-        <p className="text-[11.5px]" style={{ color: "var(--text-2)" }}>
+        <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
           Amount tier: <strong>{requiredApprover}</strong>
           {canSelfApprove && (
             <span style={{ color: "var(--text-3)" }}>
@@ -1048,7 +1048,7 @@ function ReviewStep({
           )}
           {canPost && canSelfApprove && (
             <span
-              className="ml-2 text-[10px] font-semibold"
+              className="ml-2 text-[12px] font-semibold"
               style={{ color: "var(--green)" }}
             >
               · Eligible to post directly
@@ -1075,7 +1075,7 @@ function ReviewRow({
       style={{ borderBottom: "1px solid var(--border)" }}
     >
       <span
-        className="text-[10.5px] uppercase tracking-wider font-bold"
+        className="text-[12px] uppercase tracking-wider font-bold"
         style={{ color: "var(--text-4)" }}
       >
         {label}
@@ -1157,7 +1157,7 @@ function Footer({
     >
       <button
         onClick={onBack}
-        className="text-[11.5px] font-medium px-3 py-2 rounded-md cursor-pointer"
+        className="text-[12px] font-medium px-3 py-2 rounded-md cursor-pointer"
         style={{ color: "var(--text-3)" }}
       >
         Back
@@ -1177,7 +1177,7 @@ function Footer({
           <>
             <button
               onClick={handleSaveDraft}
-              className="flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-2 rounded-md cursor-pointer"
+              className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-md cursor-pointer"
               style={{
                 color: "var(--text-2)",
                 background: "transparent",
@@ -1231,7 +1231,7 @@ function FormField({
   return (
     <div className="flex flex-col gap-1">
       <label
-        className="text-[10.5px] uppercase tracking-wider font-bold"
+        className="text-[12px] uppercase tracking-wider font-bold"
         style={{ color: "var(--text-4)" }}
       >
         {label}
@@ -1336,7 +1336,7 @@ function ItemsTable({
       >
         {items.length === 0 ? (
           <p
-            className="text-[11px] text-center italic px-3 py-4"
+            className="text-[12px] text-center italic px-3 py-4"
             style={{ color: "var(--text-4)" }}
           >
             No items yet · click below to add the first row
@@ -1357,7 +1357,7 @@ function ItemsTable({
                   placeholder="SKU or item name"
                   value={row.sku}
                   onChange={(e) => updateRow(i, { sku: e.target.value })}
-                  className="text-[11.5px] bg-transparent outline-none px-2 py-1 rounded"
+                  className="text-[12px] bg-transparent outline-none px-2 py-1 rounded"
                   style={{
                     color: "var(--text-1)",
                     background: "var(--bg-primary)",
@@ -1368,7 +1368,7 @@ function ItemsTable({
                   placeholder="Qty"
                   value={row.qty || ""}
                   onChange={(e) => updateRow(i, { qty: Number(e.target.value) })}
-                  className="text-[11.5px] bg-transparent outline-none px-2 py-1 rounded tabular-nums text-right"
+                  className="text-[12px] bg-transparent outline-none px-2 py-1 rounded tabular-nums text-right"
                   style={{
                     color: "var(--text-1)",
                     background: "var(--bg-primary)",
@@ -1380,7 +1380,7 @@ function ItemsTable({
                     placeholder="Rate"
                     value={row.rate || ""}
                     onChange={(e) => updateRow(i, { rate: Number(e.target.value) })}
-                    className="text-[11.5px] bg-transparent outline-none px-2 py-1 rounded tabular-nums text-right"
+                    className="text-[12px] bg-transparent outline-none px-2 py-1 rounded tabular-nums text-right"
                     style={{
                       color: "var(--text-1)",
                       background: "var(--bg-primary)",
@@ -1390,7 +1390,7 @@ function ItemsTable({
                 <button
                   type="button"
                   onClick={() => removeRow(i)}
-                  className="text-[10px] font-semibold cursor-pointer"
+                  className="text-[12px] font-semibold cursor-pointer"
                   style={{ color: "var(--red)" }}
                   aria-label="Remove row"
                 >
@@ -1404,7 +1404,7 @@ function ItemsTable({
       <button
         type="button"
         onClick={addRow}
-        className="self-start mt-1 text-[10.5px] font-semibold cursor-pointer hover:underline"
+        className="self-start mt-1 text-[12px] font-semibold cursor-pointer hover:underline"
         style={{ color: "var(--green)" }}
       >
         + Add item row
@@ -1433,7 +1433,7 @@ function ApprovalRoutingHint({ amount }: { amount: number }) {
       }}
     >
       <Sparkles size={11} style={{ color: "var(--blue)" }} />
-      <p className="text-[11px]" style={{ color: "var(--text-2)" }}>
+      <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
         Routes to:{" "}
         <strong style={{ color: "var(--blue)" }}>{tierLabel}</strong>
         <span style={{ color: "var(--text-4)" }}> · </span>
@@ -1476,13 +1476,13 @@ function LedgerImpactPreview({
         }}
       >
         <p
-          className="text-[10px] uppercase tracking-wider font-bold"
+          className="text-[12px] uppercase tracking-wider font-bold"
           style={{ color: "var(--text-4)" }}
         >
           Ledger impact preview
         </p>
       </div>
-      <table className="w-full text-[11.5px]">
+      <table className="w-full text-[12px]">
         <thead>
           <tr style={{ background: "var(--bg-primary)" }}>
             <th

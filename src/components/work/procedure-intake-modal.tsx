@@ -98,14 +98,14 @@ export function ProcedureIntakeModal({
                       {procedure.name}
                     </h3>
                     <p
-                      className="text-[11.5px] mt-1 leading-relaxed"
+                      className="text-[12px] mt-1 leading-relaxed"
                       style={{ color: "var(--text-3)" }}
                     >
                       {procedure.description}
                     </p>
                     <div className="flex items-center gap-1 flex-wrap mt-2">
                       <span
-                        className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full"
+                        className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full"
                         style={{
                           color: PRACTICE_COLORS[procedure.practice],
                           background: `color-mix(in srgb, ${PRACTICE_COLORS[procedure.practice]} 12%, transparent)`,
@@ -117,7 +117,7 @@ export function ProcedureIntakeModal({
                       {procedure.tags.map((t) => (
                         <span
                           key={t}
-                          className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded"
+                          className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
                           style={{
                             background: "var(--bg-primary)",
                             color: "var(--text-3)",
@@ -158,13 +158,13 @@ export function ProcedureIntakeModal({
                       }}
                     >
                       <p
-                        className="text-[10px] uppercase tracking-wider font-bold px-3 pb-1"
+                        className="text-[12px] uppercase tracking-wider font-bold px-3 pb-1"
                         style={{ color: "var(--text-4)" }}
                       >
                         Required
                       </p>
                       <p
-                        className="text-[10px] uppercase tracking-wider font-bold px-3 pb-1"
+                        className="text-[12px] uppercase tracking-wider font-bold px-3 pb-1"
                         style={{ color: "var(--text-4)" }}
                       >
                         Value
@@ -247,14 +247,14 @@ function SchedulePicker() {
         <div className="flex items-center gap-2 min-w-0">
           <CalendarClock size={12} style={{ color: "var(--text-3)" }} />
           <span
-            className="text-[11.5px] font-semibold"
+            className="text-[12px] font-semibold"
             style={{ color: "var(--text-1)" }}
           >
             Run on a schedule
           </span>
           {cadence !== "none" && (
             <span
-              className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+              className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
               style={{
                 background: "color-mix(in srgb, var(--green) 12%, transparent)",
                 color: "var(--green)",
@@ -266,7 +266,7 @@ function SchedulePicker() {
           )}
         </div>
         <span
-          className="text-[10px] flex items-center gap-1"
+          className="text-[12px] flex items-center gap-1"
           style={{ color: "var(--text-4)" }}
         >
           {open ? "Hide" : "Set up"}
@@ -286,7 +286,7 @@ function SchedulePicker() {
           style={{ borderTop: "1px solid var(--border)" }}
         >
           <p
-            className="text-[10.5px] mt-2.5 leading-relaxed"
+            className="text-[12px] mt-2.5 leading-relaxed"
             style={{ color: "var(--text-3)" }}
           >
             Set-and-forget. Riko runs this on cadence and notifies you when each
@@ -297,7 +297,7 @@ function SchedulePicker() {
               <button
                 key={c}
                 onClick={() => setCadence(c)}
-                className="text-[11px] font-semibold px-2.5 py-1 rounded-full cursor-pointer capitalize"
+                className="text-[12px] font-semibold px-2.5 py-1 rounded-full cursor-pointer capitalize"
                 style={{
                   background: cadence === c ? "var(--text-1)" : "var(--bg-surface)",
                   color: cadence === c ? "var(--bg-surface)" : "var(--text-2)",
@@ -309,7 +309,7 @@ function SchedulePicker() {
             ))}
           </div>
           {cadence === "monthly" && (
-            <div className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-3)" }}>
+            <div className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-3)" }}>
               <span>on day</span>
               <input
                 type="number"
@@ -365,7 +365,7 @@ function IntakeSlotRow({
           {slot.required && <span style={{ color: "var(--red)" }}> *</span>}
         </p>
         {slot.hint && (
-          <p className="text-[10px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
             {slot.hint}
           </p>
         )}
@@ -388,7 +388,7 @@ function IntakeSlotValue({ slot }: { slot: ProcedureInputSlot }) {
   if (slot.accepts === "tally") {
     return (
       <div
-        className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-md"
+        className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-2 py-1 rounded-md"
         style={{
           background: "color-mix(in srgb, var(--green) 10%, transparent)",
           color: "var(--green)",
@@ -412,7 +412,7 @@ function IntakeSlotValue({ slot }: { slot: ProcedureInputSlot }) {
     return (
       <div className="flex items-center gap-2">
         <span
-          className="text-[11.5px] font-semibold px-2 py-1 rounded-md inline-block"
+          className="text-[12px] font-semibold px-2 py-1 rounded-md inline-block"
           style={{
             background: "var(--bg-primary)",
             color: "var(--text-1)",
@@ -422,7 +422,7 @@ function IntakeSlotValue({ slot }: { slot: ProcedureInputSlot }) {
           {resolved}
         </span>
         <button
-          className="text-[10.5px] flex items-center gap-1 cursor-pointer hover:underline"
+          className="text-[12px] flex items-center gap-1 cursor-pointer hover:underline"
           style={{ color: "var(--text-3)" }}
         >
           <Edit2 size={10} />
@@ -443,11 +443,11 @@ function IntakeSlotValue({ slot }: { slot: ProcedureInputSlot }) {
       }}
     >
       <Upload size={12} />
-      <span className="text-[11px] font-medium">
+      <span className="text-[12px] font-medium">
         {slot.multiple ? "Drag files or tap to attach" : "Drag a file or tap to attach"}
       </span>
       {slot.file_types && (
-        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           · {slot.file_types.map((t) => "." + t).join(" / ")}
         </span>
       )}

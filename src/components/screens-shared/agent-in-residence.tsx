@@ -284,7 +284,7 @@ function Header({
           </span>
         </div>
         <p
-          className="text-[11px] mt-0.5 leading-snug"
+          className="text-[12px] mt-0.5 leading-snug"
           style={{ color: "var(--text-3)" }}
         >
           {header.subtitle}
@@ -294,7 +294,7 @@ function Header({
         <div className="flex items-center gap-2 flex-shrink-0">
           {!expanded && summary && (
             <span
-              className="hidden sm:inline text-[10.5px] font-semibold px-2 py-1 rounded-full whitespace-nowrap"
+              className="hidden sm:inline text-[12px] font-semibold px-2 py-1 rounded-full whitespace-nowrap"
               style={{
                 background: "color-mix(in srgb, var(--green) 10%, transparent)",
                 color: "var(--green)",
@@ -304,7 +304,7 @@ function Header({
             </span>
           )}
           <span
-            className="flex items-center gap-1 text-[11px] font-semibold"
+            className="flex items-center gap-1 text-[12px] font-semibold"
             style={{ color: "var(--text-3)" }}
           >
             <span className="hidden sm:inline">{expanded ? "Hide" : "Show"}</span>
@@ -346,7 +346,7 @@ function ProposalRow({
       style={{ borderBottom: "1px solid var(--border)" }}
     >
       <p
-        className="text-[10px] uppercase tracking-wider font-bold"
+        className="text-[12px] uppercase tracking-wider font-bold"
         style={{ color: "var(--text-4)" }}
       >
         Today&apos;s proposals
@@ -407,7 +407,7 @@ function MiniCardView({
           />
           {PIcon && <PIcon size={12} aria-hidden style={{ color: pColor }} />}
           <span
-            className="text-[9.5px] uppercase tracking-wider font-bold"
+            className="text-[12px] uppercase tracking-wider font-bold"
             style={{ color: pColor }}
           >
             {urgency}
@@ -420,7 +420,7 @@ function MiniCardView({
           {headline}
         </p>
         <p
-          className="text-[10.5px] leading-snug"
+          className="text-[12px] leading-snug"
           style={{
             color: "var(--text-3)",
             display: "-webkit-box",
@@ -435,7 +435,7 @@ function MiniCardView({
       <div className="flex items-center justify-between gap-2 mt-1">
         {expectedValue != null && (
           <span
-            className="text-[11px] font-bold tabular-nums"
+            className="text-[12px] font-bold tabular-nums"
             style={{
               color: expectedValue >= 0 ? "var(--green)" : "var(--red)",
               fontFamily: "'Space Grotesk', sans-serif",
@@ -446,7 +446,7 @@ function MiniCardView({
           </span>
         )}
         <span
-          className="text-[10px] font-semibold flex items-center gap-0.5 ml-auto"
+          className="text-[12px] font-semibold flex items-center gap-0.5 ml-auto"
           style={{ color: ctaLive ? "var(--green)" : "var(--text-3)" }}
         >
           {cta}
@@ -530,7 +530,7 @@ function ProcedureQuickLaunch({ procedures }: { procedures: Procedure[] }) {
   return (
     <div className="px-4 py-3 flex flex-col gap-2">
       <p
-        className="text-[10px] uppercase tracking-wider font-bold"
+        className="text-[12px] uppercase tracking-wider font-bold"
         style={{ color: "var(--text-4)" }}
       >
         Skills Riko can run
@@ -577,7 +577,7 @@ function QuickLaunchCard({ procedure }: { procedure: Procedure }) {
           </p>
         </div>
         <span
-          className="text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded-full flex-shrink-0"
+          className="text-[12px] font-bold uppercase tracking-wider px-1 py-0.5 rounded-full flex-shrink-0"
           style={{
             color: PRACTICE_COLORS[procedure.practice],
             background: `color-mix(in srgb, ${PRACTICE_COLORS[procedure.practice]} 12%, transparent)`,
@@ -588,7 +588,7 @@ function QuickLaunchCard({ procedure }: { procedure: Procedure }) {
         </span>
       </div>
       <p
-        className="text-[10.5px] leading-snug"
+        className="text-[12px] leading-snug"
         style={{
           color: "var(--text-3)",
           display: "-webkit-box",
@@ -600,12 +600,12 @@ function QuickLaunchCard({ procedure }: { procedure: Procedure }) {
         {procedure.description}
       </p>
       <div className="flex items-center justify-between gap-2 mt-1">
-        <span className="text-[10px]" style={{ color: "var(--text-4)" }}>
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
           {procedure.last_run ? `Last · ${procedure.last_run}` : "Never run"}
         </span>
         <button
           onClick={handleRun}
-          className="flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
+          className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer"
           style={{ background: "var(--green)", color: "white" }}
         >
           Run

@@ -51,7 +51,7 @@ function ScopeBadge({ scope, companies }: { scope: string; companies: LiveCompan
   const isStatic = p.kind === "static";
   return (
     <span
-      className="text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+      className="text-[12px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
       style={{
         background: isStatic ? "color-mix(in srgb, var(--blue) 12%, transparent)" : "color-mix(in srgb, var(--green) 12%, transparent)",
         color: isStatic ? "var(--blue)" : "var(--green)",
@@ -64,7 +64,7 @@ function ScopeBadge({ scope, companies }: { scope: string; companies: LiveCompan
 
 function Stage({ label }: { label: string }) {
   return (
-    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ background: "var(--bg-secondary)", color: "var(--text-4)", border: "1px solid var(--border)" }}>
+    <span className="text-[12px] font-semibold px-1.5 py-0.5 rounded" style={{ background: "var(--bg-secondary)", color: "var(--text-4)", border: "1px solid var(--border)" }}>
       {label}
     </span>
   );
@@ -148,7 +148,7 @@ function DocumentsTab({ companies, companyIds }: { companies: LiveCompanyRow[]; 
           <input value={title} onChange={(e) => setTitle(e.target.value)} className="riko-input" placeholder="Title (e.g. 'TDS rate table FY25-26')" />
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className="riko-input" style={{ fontFamily: "inherit", resize: "vertical" }} placeholder="The knowledge text (min 40 chars). Chunked + embedded with Titan on save." />
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <span className="text-[11px] flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px] flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
               <Stage label="P2" /> File / URL / GitHub ingest needs backend — text works now.
             </span>
             <button onClick={save} disabled={saving} className="riko-btn-primary"><Send size={13} /> {saving ? "Embedding…" : "Add to KB"}</button>
@@ -174,8 +174,8 @@ function DocumentsTab({ companies, companyIds }: { companies: LiveCompanyRow[]; 
                 <ScopeBadge scope={d.scope} companies={companies} />
               </div>
               <div className="flex items-center gap-3 flex-shrink-0">
-                <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-3)" }}>{d.chunk_count} chunks</span>
-                <span className="text-[11px] tabular-nums" style={{ color: "var(--text-4)" }}>{(d.updated_at ?? "").slice(0, 10)}</span>
+                <span className="text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>{d.chunk_count} chunks</span>
+                <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>{(d.updated_at ?? "").slice(0, 10)}</span>
                 <button title="Delete (activates with backend — P2)" disabled className="p-1 rounded" style={{ color: "var(--text-4)", opacity: 0.4, cursor: "not-allowed" }}><Trash2 size={13} /></button>
               </div>
             </div>
@@ -201,12 +201,12 @@ function HitRow({ hit }: { hit: KbHit }) {
     <div className="rounded-md p-2.5" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
       <div className="flex items-center justify-between gap-2 mb-1">
         <span className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>{hit.title}</span>
-        <span className="text-[10.5px] font-bold tabular-nums" style={{ color: pct >= 60 ? "var(--green)" : pct >= 40 ? "var(--yellow)" : "var(--text-4)" }}>{pct}%</span>
+        <span className="text-[12px] font-bold tabular-nums" style={{ color: pct >= 60 ? "var(--green)" : pct >= 40 ? "var(--yellow)" : "var(--text-4)" }}>{pct}%</span>
       </div>
       <div className="h-1 rounded-full mb-1.5" style={{ background: "var(--bg-secondary)" }}>
         <div className="h-1 rounded-full" style={{ width: `${pct}%`, background: "var(--green)" }} />
       </div>
-      <p className="text-[11.5px] leading-snug line-clamp-3" style={{ color: "var(--text-3)" }}>{hit.content}</p>
+      <p className="text-[12px] leading-snug line-clamp-3" style={{ color: "var(--text-3)" }}>{hit.content}</p>
     </div>
   );
 }
@@ -243,7 +243,7 @@ function QueryTab({ companies }: { companies: LiveCompanyRow[] }) {
           ))}
         </div>
         {mode === "retrieval" && (
-          <label className="flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-4)" }}>
+          <label className="flex items-center gap-1.5 text-[12px]" style={{ color: "var(--text-4)" }}>
             against
             <select value={retrievalTenant} onChange={(e) => setRetrievalTenant(e.target.value)} className="riko-input" style={{ width: "auto" }}>
               <option value="">static only</option>
@@ -262,7 +262,7 @@ function QueryTab({ companies }: { companies: LiveCompanyRow[] }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         {SAMPLES.map((s) => (
-          <button key={s} onClick={() => { setQ(s); run(s); }} disabled={busy} className="text-[11px] px-2 py-1 rounded-full"
+          <button key={s} onClick={() => { setQ(s); run(s); }} disabled={busy} className="text-[12px] px-2 py-1 rounded-full"
             style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-3)" }}>{s}</button>
         ))}
       </div>
@@ -270,15 +270,15 @@ function QueryTab({ companies }: { companies: LiveCompanyRow[] }) {
       {ans && (
         <div className="space-y-2.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+            <span className="text-[12px] font-bold px-2 py-0.5 rounded-full"
               style={{ background: ans.deterministic ? "color-mix(in srgb, var(--green) 14%, transparent)" : "color-mix(in srgb, var(--yellow) 14%, transparent)", color: ans.deterministic ? "var(--green)" : "var(--yellow)" }}>
               {ans.deterministic ? "DETERMINISTIC" : "SYNTHESIZED"}
             </span>
-            <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
               {ans.trace.totalMs}ms · planner {ans.trace.planner} · tools: {ans.trace.plannedTools.join(", ") || "none"} · KB {ans.trace.kbMs}ms
             </span>
             {ans.trace.validator.unprovenFigures.length > 0 && (
-              <span className="text-[11px] font-bold flex items-center gap-1" style={{ color: "var(--red)" }}>
+              <span className="text-[12px] font-bold flex items-center gap-1" style={{ color: "var(--red)" }}>
                 <AlertTriangle size={12} /> {ans.trace.validator.unprovenFigures.length} unproven · {ans.trace.validator.replaced ? "replaced" : "repaired"}
               </span>
             )}
@@ -289,20 +289,20 @@ function QueryTab({ companies }: { companies: LiveCompanyRow[] }) {
           {(ans.trace.kbStatic.length > 0 || ans.trace.kbCustomer.length > 0) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Static KB hits</p>
-                {ans.trace.kbStatic.length ? ans.trace.kbStatic.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>none</p>}
+                <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Static KB hits</p>
+                {ans.trace.kbStatic.length ? ans.trace.kbStatic.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[12px]" style={{ color: "var(--text-4)" }}>none</p>}
               </div>
               <div className="space-y-1.5">
-                <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Customer KB hits</p>
-                {ans.trace.kbCustomer.length ? ans.trace.kbCustomer.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>none</p>}
+                <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Customer KB hits</p>
+                {ans.trace.kbCustomer.length ? ans.trace.kbCustomer.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[12px]" style={{ color: "var(--text-4)" }}>none</p>}
               </div>
             </div>
           )}
-          <button onClick={() => setShowTrace((v) => !v)} className="text-[11.5px] px-2 py-1 rounded" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-3)" }}>
+          <button onClick={() => setShowTrace((v) => !v)} className="text-[12px] px-2 py-1 rounded" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-3)" }}>
             {showTrace ? "Hide" : "Show"} full trace
           </button>
           {showTrace && (
-            <pre className="text-[10.5px] rounded-lg p-3 overflow-auto" style={{ maxHeight: 360, background: "#0B1F12", color: "#a5f3fc" }}>{JSON.stringify(ans.trace, null, 2)}</pre>
+            <pre className="text-[12px] rounded-lg p-3 overflow-auto" style={{ maxHeight: 360, background: "#0B1F12", color: "#a5f3fc" }}>{JSON.stringify(ans.trace, null, 2)}</pre>
           )}
         </div>
       )}
@@ -310,12 +310,12 @@ function QueryTab({ companies }: { companies: LiveCompanyRow[] }) {
       {hits && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <div className="space-y-1.5">
-            <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Static KB ({hits.static.length})</p>
-            {hits.static.length ? hits.static.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>No hits ≥ threshold.</p>}
+            <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Static KB ({hits.static.length})</p>
+            {hits.static.length ? hits.static.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[12px]" style={{ color: "var(--text-4)" }}>No hits ≥ threshold.</p>}
           </div>
           <div className="space-y-1.5">
-            <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Customer KB ({hits.customer.length})</p>
-            {hits.customer.length ? hits.customer.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>{retrievalTenant ? "No hits ≥ threshold." : "Pick a customer above to include their KB."}</p>}
+            <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-3)" }}>Customer KB ({hits.customer.length})</p>
+            {hits.customer.length ? hits.customer.map((h, i) => <HitRow key={i} hit={h} />) : <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{retrievalTenant ? "No hits ≥ threshold." : "Pick a customer above to include their KB."}</p>}
           </div>
         </div>
       )}
@@ -392,7 +392,7 @@ function OcrTab({ companies }: { companies: LiveCompanyRow[] }) {
       {status && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
-            <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider" style={{ borderBottom: "1px solid var(--border)", color: "var(--text-3)" }}>Original</div>
+            <div className="px-3 py-2 text-[12px] font-semibold uppercase tracking-wider" style={{ borderBottom: "1px solid var(--border)", color: "var(--text-3)" }}>Original</div>
             {fileUrl ? (
               fileUrl.mime?.startsWith("image/")
                 ? <img src={fileUrl.url} alt="uploaded document" style={{ width: "100%", maxHeight: 360, objectFit: "contain", background: "#fff" }} />
@@ -402,7 +402,7 @@ function OcrTab({ companies }: { companies: LiveCompanyRow[] }) {
           <div className="rounded-lg p-3 space-y-2" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>{status.document.document_type ?? "document"} · {status.document.processing_status}</span>
-              {conf != null && <span className="text-[11px] font-bold tabular-nums" style={{ color: conf >= 85 ? "var(--green)" : "var(--yellow)" }}>{conf}% conf</span>}
+              {conf != null && <span className="text-[12px] font-bold tabular-nums" style={{ color: conf >= 85 ? "var(--green)" : "var(--yellow)" }}>{conf}% conf</span>}
             </div>
             {[
               ["Counterparty", fd?.counterparty_name], ["Document #", fd?.document_number], ["Date", fd?.document_date],
@@ -477,7 +477,7 @@ export function KnowledgeRag() {
             </button>
           ))}
         </div>
-        <span className="flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-4)" }}>
+        <span className="flex items-center gap-1.5 text-[12px]" style={{ color: "var(--text-4)" }}>
           <Globe2 size={13} /> Whole knowledge base — static + every customer
         </span>
       </div>

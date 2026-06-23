@@ -98,7 +98,7 @@ export function JobsKanban({ onOpenJob }: JobsKanbanProps) {
           </p>
         </div>
         <div
-          className="hidden sm:flex items-center gap-1.5 text-[10.5px]"
+          className="hidden sm:flex items-center gap-1.5 text-[12px]"
           style={{ color: "var(--text-4)" }}
         >
           {COLUMNS.map((s) => {
@@ -132,7 +132,7 @@ export function JobsKanban({ onOpenJob }: JobsKanbanProps) {
               <button
                 key={o.id}
                 onClick={() => setGroupBy(o.id)}
-                className="text-[11px] font-semibold px-2.5 py-1 rounded cursor-pointer transition-colors"
+                className="text-[12px] font-semibold px-2.5 py-1 rounded cursor-pointer transition-colors"
                 style={{
                   background: active ? "var(--bg-surface)" : "transparent",
                   color: active ? "var(--text-1)" : "var(--text-3)",
@@ -153,7 +153,7 @@ export function JobsKanban({ onOpenJob }: JobsKanbanProps) {
               <button
                 key={c}
                 onClick={() => setClientFilter(c)}
-                className="text-[11px] font-medium px-2.5 py-1 rounded-full cursor-pointer transition-colors"
+                className="text-[12px] font-medium px-2.5 py-1 rounded-full cursor-pointer transition-colors"
                 style={{
                   background: active
                     ? "color-mix(in srgb, var(--green) 12%, transparent)"
@@ -196,14 +196,14 @@ export function JobsKanban({ onOpenJob }: JobsKanbanProps) {
                   />
                 )}
                 <span
-                  className="text-[11px] font-bold uppercase tracking-wider truncate"
+                  className="text-[12px] font-bold uppercase tracking-wider truncate"
                   style={{ color: "var(--text-2)" }}
                 >
                   {col.label}
                 </span>
               </div>
               <span
-                className="text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded flex-shrink-0"
+                className="text-[12px] font-semibold tabular-nums px-1.5 py-0.5 rounded flex-shrink-0"
                 style={{ background: "var(--bg-surface)", color: "var(--text-3)" }}
               >
                 {col.jobs.length}
@@ -216,7 +216,7 @@ export function JobsKanban({ onOpenJob }: JobsKanbanProps) {
               ))}
               {col.jobs.length === 0 && (
                 <p
-                  className="text-[10.5px] italic px-2 py-3 text-center"
+                  className="text-[12px] italic px-2 py-3 text-center"
                   style={{ color: "var(--text-4)" }}
                 >
                   Nothing here right now

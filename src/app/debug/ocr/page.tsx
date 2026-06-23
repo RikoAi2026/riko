@@ -146,7 +146,7 @@ function OcrDebugInner() {
             own camera-permission prompt. Desktop browsers ignore the
             attribute and open the picker — correct fallback. */}
         <input ref={cameraRef} type="file" accept="image/jpeg,image/png" capture="environment" onChange={onPick} className="hidden" data-testid="ocr-camera-input" />
-        <p className="text-[11px] opacity-60 w-full">
+        <p className="text-[12px] opacity-60 w-full">
           PDF / PNG / JPEG, max 10MB. Invoice, receipt or bill works best (AnalyzeExpense MVP).
           On a phone, &quot;Take photo&quot; opens the camera directly — hold the bill flat in good light.
           iPhone tip: set Settings → Camera → Formats → &quot;Most Compatible&quot; so photos save as JPEG (HEIC isn&apos;t supported by Textract).
@@ -163,7 +163,7 @@ function OcrDebugInner() {
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           {/* LEFT: the real document, straight from S3 (presigned view). */}
           <div className="rounded-md border overflow-hidden lg:sticky lg:top-4" style={{ borderColor: "#ddd" }} data-testid="ocr-original">
-            <p className="text-[11px] font-semibold px-3 py-2" style={{ background: "#fafafa", borderBottom: "1px solid #eee" }}>
+            <p className="text-[12px] font-semibold px-3 py-2" style={{ background: "#fafafa", borderBottom: "1px solid #eee" }}>
               Original document {fileView?.fileName ? `· ${fileView.fileName}` : ""}
               <span className="opacity-50 font-normal"> — served from S3 (private bucket, presigned 10-min view)</span>
             </p>
@@ -175,7 +175,7 @@ function OcrDebugInner() {
                 <img src={fileView.url} alt="Original document" className="w-full h-auto" />
               )
             ) : (
-              <p className="text-[11.5px] p-4 opacity-60">Fetching the original…</p>
+              <p className="text-[12px] p-4 opacity-60">Fetching the original…</p>
             )}
           </div>
 
@@ -189,7 +189,7 @@ function OcrDebugInner() {
                 </p>
                 {confidence !== null && (
                   <span
-                    className="text-[11px] font-bold px-2 py-0.5 rounded-full"
+                    className="text-[12px] font-bold px-2 py-0.5 rounded-full"
                     style={{
                       background: confidence >= 0.85 ? "#dcfce7" : "#fef3c7",
                       color: confidence >= 0.85 ? "#166534" : "#92400e",
@@ -199,7 +199,7 @@ function OcrDebugInner() {
                   </span>
                 )}
               </div>
-              <p className="text-[11px] opacity-60 mt-0.5">
+              <p className="text-[12px] opacity-60 mt-0.5">
                 {doc.file_name} · {doc.extraction_route ?? ""}
               </p>
 
@@ -228,10 +228,10 @@ function OcrDebugInner() {
 
               {(result?.lineItems?.length ?? 0) > 0 && (
                 <div className="mt-3">
-                  <p className="text-[11px] font-semibold opacity-70">Line items ({result!.lineItems.length} rows read)</p>
+                  <p className="text-[12px] font-semibold opacity-70">Line items ({result!.lineItems.length} rows read)</p>
                   <div className="max-h-64 overflow-y-auto">
                     {result!.lineItems.map((li, i) => (
-                      <p key={i} className="text-[11.5px] mt-1 break-words whitespace-pre-wrap" style={{ borderTop: "1px solid #f3f3f3" }}>
+                      <p key={i} className="text-[12px] mt-1 break-words whitespace-pre-wrap" style={{ borderTop: "1px solid #f3f3f3" }}>
                         {/* FULL description — Textract sometimes merges two
                             printed rows into one item; truncating hid that. */}
                         {li.description ?? "(no description)"} — qty {li.quantity ?? "—"} @ {fmtAmt(li.unit_price, ccy)}
@@ -247,7 +247,7 @@ function OcrDebugInner() {
                     if (!rec || rec.sum === null || total === null) return null;
                     const ok = Math.abs(rec.sum - total) <= Math.max(2, total * 0.02);
                     return (
-                      <p className="text-[11px] mt-2 font-semibold" style={{ color: ok ? "#166534" : "#b91c1c" }}>
+                      <p className="text-[12px] mt-2 font-semibold" style={{ color: ok ? "#166534" : "#b91c1c" }}>
                         {rec.count} rows · Σ {rec.basis ?? "line amounts"} = {fmtAmt(String(rec.sum), ccy)} vs invoice
                         total {fmtAmt(String(total), ccy)} {ok ? "✓ ties" : "— does NOT tie; rows may be missing or misread"}
                       </p>
@@ -257,12 +257,12 @@ function OcrDebugInner() {
               )}
 
               {validation && validation.warnings.length > 0 && (
-                <p className="text-[11.5px] mt-3" style={{ color: "#b45309" }}>
+                <p className="text-[12px] mt-3" style={{ color: "#b45309" }}>
                   Warnings: {validation.warnings.join(" · ")}
                 </p>
               )}
               {doc.normalized_json?.duplicate && (
-                <p className="text-[11.5px] mt-1" style={{ color: "#b91c1c" }}>Possible duplicate flagged.</p>
+                <p className="text-[12px] mt-1" style={{ color: "#b91c1c" }}>Possible duplicate flagged.</p>
               )}
 
               {(doc.processing_status === "extracted" || doc.processing_status === "needs_review") && !finalState && (
@@ -283,7 +283,7 @@ function OcrDebugInner() {
                   </button>
                 </div>
               )}
-              <p className="text-[10px] opacity-50 mt-3">
+              <p className="text-[12px] opacity-50 mt-3">
                 Draft only until confirmed (spec rule: no final records without a human yes). Original file +
                 raw Textract JSON kept in S3 for audit.
               </p>
