@@ -145,15 +145,6 @@ export function FirstRunReveal({
                   {reveal.skus != null && <FactRow value={skus.toLocaleString("en-IN")} label="stock items tracked" />}
                 </div>
 
-                <p
-                  className="text-[12px] leading-snug rounded-md px-3 py-2"
-                  style={{ background: "color-mix(in srgb, var(--blue) 8%, transparent)", color: "var(--text-3)", border: "1px solid color-mix(in srgb, var(--blue) 18%, transparent)" }}
-                >
-                  Real Tally books, shown as sample data
-                  {reveal.anchorLabel ? ` (frozen at ${reveal.anchorLabel})` : ""}. Your own numbers
-                  appear once you connect your Tally.
-                </p>
-
                 <button
                   onClick={onClose}
                   className="flex items-center gap-2 text-[13px] font-semibold px-5 py-2.5 rounded-lg cursor-pointer w-full justify-center"
