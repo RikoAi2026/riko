@@ -24,6 +24,8 @@ import {
   RefreshCw,
   Search,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { ENTRIES } from "@/lib/data";
 import { usePendingEntries } from "@/lib/use-pending-entries";
@@ -505,6 +507,9 @@ function VoucherTable({
 }) {
   type VRow = (typeof vouchers)[number];
   const [detail, setDetail] = useState<VRow | null>(null);
+  // Client-side pagination over the loaded window vouchers.
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(0);
   // Tie chips always reconcile the FULL window list against the
   // totals fn — search only filters what the table displays.
   const listedSales = vouchers.filter((v) => v.type === "Sales").reduce((s, v) => s + v.amount, 0);
@@ -520,7 +525,14 @@ function VoucherTable({
           v.date.includes(q),
       )
     : vouchers;
-  const shown = matched.slice(0, 60);
+  // Reset to the first page when the search query or window changes.
+  useEffect(() => {
+    setPage(0);
+  }, [q, rangeLabel]);
+  const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const start = safePage * PAGE_SIZE;
+  const shown = matched.slice(start, start + PAGE_SIZE);
   let lastDate = "";
   return (
     <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
@@ -608,10 +620,53 @@ function VoucherTable({
           </tbody>
         </table>
       )}
-      {matched.length > shown.length && (
-        <p className="px-4 py-2 text-[12px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
-          Showing {shown.length} of {matched.length} vouchers — totals above cover all of them.
-        </p>
+      {matched.length > 0 && (
+        <div
+          className="px-4 py-2 flex items-center justify-between gap-3 flex-wrap"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
+            Showing {start + 1}–{Math.min(start + PAGE_SIZE, matched.length)} of {matched.length}
+            {q ? " matching" : ""} voucher{matched.length === 1 ? "" : "s"} — totals above cover all of them.
+          </p>
+          {pageCount > 1 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={safePage === 0}
+                aria-label="Previous page"
+                className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md"
+                style={{
+                  background: "var(--bg-secondary)",
+                  border: "1px solid var(--border)",
+                  color: safePage === 0 ? "var(--text-4)" : "var(--text-2)",
+                  cursor: safePage === 0 ? "not-allowed" : "pointer",
+                  opacity: safePage === 0 ? 0.5 : 1,
+                }}
+              >
+                <ChevronLeft size={12} /> Prev
+              </button>
+              <span className="text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>
+                Page {safePage + 1} of {pageCount}
+              </span>
+              <button
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                disabled={safePage >= pageCount - 1}
+                aria-label="Next page"
+                className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md"
+                style={{
+                  background: "var(--bg-secondary)",
+                  border: "1px solid var(--border)",
+                  color: safePage >= pageCount - 1 ? "var(--text-4)" : "var(--text-2)",
+                  cursor: safePage >= pageCount - 1 ? "not-allowed" : "pointer",
+                  opacity: safePage >= pageCount - 1 ? 0.5 : 1,
+                }}
+              >
+                Next <ChevronRight size={12} />
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {detail && <VoucherDetailModal v={detail} onClose={() => setDetail(null)} />}
     </div>
