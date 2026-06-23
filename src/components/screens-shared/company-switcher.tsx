@@ -78,9 +78,6 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
           </option>
         ))}
       </select>
-      <p className="text-[12px] md:text-[12px] mt-0.5 truncate" style={{ color: "var(--text-4)" }}>
-        Live books · AWS RDS dev copy · read-only
-      </p>
     </div>
   );
 }
