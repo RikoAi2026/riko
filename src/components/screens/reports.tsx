@@ -231,6 +231,11 @@ function SummaryStat({ label, value, highlight }: { label: string; value: number
   );
 }
 
+const fmtDate = (s?: string | null) => {
+  if (!s) return "";
+  const dt = new Date(s);
+  return Number.isNaN(dt.getTime()) ? "" : dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+};
 const fmtRange = (from?: string | null, to?: string | null) => {
   const d = (s?: string | null) => {
     if (!s) return "";
@@ -245,7 +250,12 @@ export function ReportsScreen() {
   const rep = useReportsModule();
   const tab = rep.report;
   const selectedPeriod = rep.periods.find((p) => p.key === rep.selectedKey);
-  const range = fmtRange(rep.header?.periodFrom, rep.header?.periodTo) || fmtRange(selectedPeriod?.from, selectedPeriod?.to);
+  const pFrom = rep.header?.periodFrom ?? selectedPeriod?.from;
+  const pTo = rep.header?.periodTo ?? selectedPeriod?.to;
+  const isBs = tab === "balance_sheet";
+  // Balance Sheet is a point-in-time statement → "as at <date>"; P&L is for a period → a range.
+  const when = isBs ? (fmtDate(pTo) ? `as at ${fmtDate(pTo)}` : "") : fmtRange(pFrom, pTo);
+  const reportTitle = isBs ? "Balance Sheet" : "Profit & Loss";
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-5">
@@ -256,7 +266,7 @@ export function ReportsScreen() {
         </h1>
       </div>
       <p className="text-[13px] mb-4" style={{ color: "var(--text-4)" }}>
-        Profit &amp; Loss and Balance Sheet, straight from Tally{range ? ` · ${range}` : ""}.
+        {reportTitle}, straight from Tally{when ? ` · ${when}` : ""}.
       </p>
 
       {/* controls */}
