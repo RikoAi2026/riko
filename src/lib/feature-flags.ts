@@ -79,11 +79,26 @@ export const HIDE_WIP_TABS_ON_DEV = process.env.NEXT_PUBLIC_HIDE_WIP_TABS !== "f
 export const WIP_TABS_HIDDEN: boolean =
   IS_CLIENT_MODE || (RIKO_MODE === "dev" && HIDE_WIP_TABS_ON_DEV);
 
+/* ─────────────────────────────────────────────────────────────────
+   WIP tabs explicitly re-enabled on the DEV box (dev.rikoai.in) for review,
+   even while the merge freeze (HIDE_WIP_TABS_ON_DEV) is on. This surfaces a
+   specific WIP feature for dev without lifting the whole freeze and WITHOUT
+   exposing it to clients — these stay in CLIENT_HIDDEN_TABS, so the client
+   box (IS_CLIENT_MODE) still hides them. To graduate one to clients later,
+   move it out of CLIENT_HIDDEN_TABS instead.
+   ───────────────────────────────────────────────────────────────── */
+export const DEV_VISIBLE_WIP_TABS: ReadonlySet<string> = new Set<string>([
+  "reports",          // Reports / MIS — surfaced on dev for review (still hidden from clients)
+]);
+
 /** Is a nav tab / screen visible right now? Tabs outside the WIP set are
  *  always visible; the CLIENT_HIDDEN_TABS WIP set is hidden whenever
- *  WIP_TABS_HIDDEN is true (client, or dev under the merge freeze). */
+ *  WIP_TABS_HIDDEN is true (client, or dev under the merge freeze) — except
+ *  for tabs in DEV_VISIBLE_WIP_TABS, which are shown on the dev box (not client). */
 export function isTabVisible(id: string): boolean {
   if (!CLIENT_HIDDEN_TABS.has(id)) return true;
+  // Dev box only: let explicitly re-enabled WIP tabs through even under the freeze.
+  if (!IS_CLIENT_MODE && DEV_VISIBLE_WIP_TABS.has(id)) return true;
   return !WIP_TABS_HIDDEN;
 }
 
