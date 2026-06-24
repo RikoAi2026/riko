@@ -381,7 +381,9 @@ export default function RikoBrainCard({
         <BrainMarkdown text={result.answer} />
       </div>
 
-      {/* insights — code-computed, shown inline on every viewport */}
+      {/* insights — code-computed, shown inline on every viewport (the answer's
+          actual read; light enough to always keep on the card). The right-hand
+          panel is charts-only, so these are not duplicated there. */}
       {result.insights.length > 0 && (
         <div className="px-4 pb-3">
           <InsightList insights={result.insights} />

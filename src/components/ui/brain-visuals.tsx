@@ -13,6 +13,7 @@ import {
   ChatDonut,
   ChatWaterfall,
   ChatStackedBar,
+  ChatGroupedBars,
 } from "@/components/ui/chat-charts";
 import type { BrainVisual, BrainInsight } from "@/lib/riko-brain";
 
@@ -112,6 +113,16 @@ export function BrainVisualRenderer({ visual }: { visual: BrainVisual }) {
             color: s.color,
             bold: s.bold,
           }))}
+        />
+      );
+
+    case "grouped-bars":
+      return (
+        <ChatGroupedBars
+          title={visual.title}
+          currency={currency}
+          groups={visual.groups ?? []}
+          seriesLabels={visual.seriesLabels ?? ["A", "B"]}
         />
       );
 

@@ -109,15 +109,8 @@ export default function BrainResultPanel() {
         </p>
       </div>
 
-      {/* Insights */}
-      {result.insights.length > 0 && (
-        <div>
-          <p className="text-[12px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
-            What this means
-          </p>
-          <InsightList insights={result.insights} />
-        </div>
-      )}
+      {/* Insights live on the chat card (riko-brain-card), so the panel is
+          charts-only — no duplicate "What this means" here. */}
 
       {/* Charts */}
       <div>
