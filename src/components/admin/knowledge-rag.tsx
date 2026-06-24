@@ -54,6 +54,8 @@ const PAGE = 20;
  *  the on-screen "supported types" hint never drift apart. */
 const UPLOAD_ACCEPT = ".pdf,.txt,.md,.html,.doc,.docx,.csv,.xls,.xlsx,.jpeg,.jpg";
 const UPLOAD_TYPES_LABEL = "PDF · TXT · MD · HTML · DOC · DOCX · CSV · XLS · XLSX · JPG / JPEG";
+/** Max upload size — must stay ≤ nginx client_max_body_size on the box (50M). */
+const MAX_UPLOAD_MB = 50;
 
 type Sub = "summary" | "docs" | "query" | "push";
 const SUBS: { id: Sub; label: string; icon: typeof BookOpen }[] = [
@@ -204,7 +206,7 @@ function DocumentsTab({ store, reload, ensureScope }: {
         <button onClick={() => setAddOpen((v) => !v)} className="riko-btn-primary"><Plus size={14} /> Add knowledge</button>
       </div>
 
-      {addOpen && <AddPanel onDone={() => { setAddOpen(false); reload(); }} />}
+      {addOpen && <AddPanel onDone={() => { setAddOpen(false); reload(); }} reload={reload} />}
 
       <Legend />
 
@@ -345,7 +347,7 @@ function EditMetaRow({ scope, devKey, onDone }: { scope: KbScope; devKey: string
   );
 }
 
-function AddPanel({ onDone }: { onDone: () => void }) {
+function AddPanel({ onDone, reload }: { onDone: () => void; reload: (s?: KbScope) => void }) {
   const [source, setSource] = useState<"file" | "web" | "github">("file");
   const [scope, setScope] = useState<KbScope>("static");
 
@@ -372,39 +374,139 @@ function AddPanel({ onDone }: { onDone: () => void }) {
         </select>
       </div>
 
-      {source === "file" ? <FileAdd scope={scope} onDone={onDone} />
+      {source === "file" ? <FileAdd scope={scope} reload={reload} />
         : source === "web" ? <WebAdd scope={scope} onDone={onDone} />
         : <GithubAdd scope={scope} onDone={onDone} />}
     </div>
   );
 }
 
-function FileAdd({ scope, onDone }: { scope: KbScope; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setBusy(true);
-    // doc_type is a required metadata field but no longer a user-chosen category
-    // (the Policy/FAQ/Guide/Report list was arbitrary). Send a neutral default.
-    const r = await addDocument("dev", scope, file, { doc_type: "document" });
-    setBusy(false);
-    toast(r.ok ? `Added ${file.name} to dev · indexing` : r.error ?? "Add failed");
-    if (r.ok) onDone();
+/** One queued/in-flight/finished upload, tracked so the panel can show explicit
+ *  per-file status (no more silent failures, and visible progress). */
+type UpStatus = "queued" | "uploading" | "done" | "error";
+interface UpItem {
+  id: number;
+  name: string;
+  status: UpStatus;
+  message?: string;
+}
+
+const fmtMB = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+function FileAdd({ scope, reload }: { scope: KbScope; reload: (s?: KbScope) => void }) {
+  // Each picked file becomes an item with its own visible status. Uploads run
+  // ONE AT A TIME (a queue): Bedrock allows a single ingestion job per data
+  // source, so firing them in parallel would make all but one conflict. You can
+  // keep adding files while others are in flight — they join the queue.
+  const [items, setItems] = useState<UpItem[]>([]);
+  const seq = useRef(0);
+  const running = useRef(false);
+  const queue = useRef<{ id: number; file: File; scope: KbScope }[]>([]);
+
+  const patch = (id: number, p: Partial<UpItem>) =>
+    setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
+
+  const pump = useCallback(async () => {
+    if (running.current) return; // a drain is already in progress
+    running.current = true;
+    try {
+      while (queue.current.length) {
+        const { id, file, scope: s } = queue.current.shift()!;
+        patch(id, { status: "uploading" });
+        // doc_type is a required metadata field but no longer a user-chosen
+        // category — send a neutral default.
+        const r = await addDocument("dev", s, file, { doc_type: "document" });
+        if (r.ok) {
+          patch(id, {
+            status: "done",
+            message: r.data?.note ?? "Uploaded · indexing started",
+          });
+          reload(s); // refresh the bucket so the new draft appears
+        } else {
+          // `||` so an empty error message still shows something actionable.
+          patch(id, { status: "error", message: r.error || "Upload failed" });
+        }
+      }
+    } finally {
+      running.current = false;
+    }
+  }, [reload]);
+
+  const onFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = ""; // let the same file be re-picked after an error
+    if (!files.length) return;
+    const added: UpItem[] = [];
+    for (const file of files) {
+      const id = ++seq.current;
+      if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+        // Reject oversize files client-side — clearer and instant, and it never
+        // hits the nginx 50M cap (which would 413 with an opaque body).
+        added.push({
+          id,
+          name: file.name,
+          status: "error",
+          message: `File size too big — max ${MAX_UPLOAD_MB} MB (this file is ${fmtMB(file.size)}).`,
+        });
+      } else {
+        added.push({ id, name: file.name, status: "queued" });
+        queue.current.push({ id, file, scope });
+      }
+    }
+    setItems((xs) => [...xs, ...added]);
+    void pump();
   };
+
+  const active = items.some((x) => x.status === "queued" || x.status === "uploading");
+
   return (
     <>
       <div className="flex items-center justify-between flex-wrap gap-2">
         <span className="text-[11px] flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
           <EnvBadge env="dev" /> Lands as a Draft in dev. Test it in the playground, then push from Push to prod.
         </span>
-        <label className="riko-btn-primary" style={{ cursor: busy ? "not-allowed" : "pointer" }}>
-          {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} {busy ? "Uploading…" : "Choose file"}
-          <input type="file" disabled={busy} onChange={onFile} style={{ display: "none" }} accept={UPLOAD_ACCEPT} />
+        {/* Not disabled while uploading — you can queue more files mid-upload. */}
+        <label className="riko-btn-primary" style={{ cursor: "pointer" }}>
+          {active ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+          {active ? "Add more…" : "Choose file(s)"}
+          <input type="file" multiple onChange={onFiles} style={{ display: "none" }} accept={UPLOAD_ACCEPT} />
         </label>
       </div>
-      <p className="text-[11px]" style={{ color: "var(--text-4)" }}>Supported file types: {UPLOAD_TYPES_LABEL}</p>
+
+      {items.length > 0 && (
+        <ul className="space-y-1">
+          {items.map((it) => <UploadRow key={it.id} item={it} />)}
+        </ul>
+      )}
+
+      <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+        Supported file types: {UPLOAD_TYPES_LABEL} · max {MAX_UPLOAD_MB} MB. Multiple files upload one at a time.
+      </p>
     </>
+  );
+}
+
+function UploadRow({ item }: { item: UpItem }) {
+  const tone =
+    item.status === "done" ? "var(--green)"
+      : item.status === "error" ? "var(--red)"
+      : "var(--text-3)";
+  const icon =
+    item.status === "uploading" ? <Loader2 size={13} className="animate-spin" style={{ color: "var(--blue)" }} />
+      : item.status === "queued" ? <Loader2 size={13} style={{ color: "var(--text-4)", opacity: 0.6 }} />
+      : item.status === "done" ? <Check size={13} style={{ color: "var(--green)" }} />
+      : <AlertTriangle size={13} style={{ color: "var(--red)" }} />;
+  const label =
+    item.status === "uploading" ? "Uploading…"
+      : item.status === "queued" ? "Queued"
+      : item.message;
+  return (
+    <li className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[12px]"
+      style={{ border: "1px solid var(--border)", background: "var(--bg-secondary)" }}>
+      <span className="flex-shrink-0">{icon}</span>
+      <span className="truncate" style={{ color: "var(--text-1)", maxWidth: 220 }}>{item.name}</span>
+      <span className="truncate ml-auto text-right" style={{ color: tone }}>{label}</span>
+    </li>
   );
 }
 

@@ -85,7 +85,10 @@ async function req<T>(url: string, init: RequestInit): Promise<Result<T>> {
       if (res.status === 413) {
         return { ok: false, data: null, error: "File size too big.", status: 413 };
       }
-      return { ok: false, data: null, error: (j.error as string) ?? `HTTP ${res.status}`, status: res.status };
+      // Use `||` (not `??`): an empty-string error must still fall back to the
+      // HTTP status, or callers toast "" and the failure shows nothing.
+      const msg = typeof j.error === "string" ? j.error.trim() : "";
+      return { ok: false, data: null, error: msg || `Request failed (HTTP ${res.status})`, status: res.status };
     }
     return { ok: true, data: j as T, error: null, status: res.status };
   } catch (e) {
@@ -149,7 +152,9 @@ export function addDocument(env: KbEnv, scope: KbScope, file: File, meta: Envelo
   f.set("doc_type", meta.doc_type);
   if (meta.effective_date) f.set("effective_date", meta.effective_date);
   if (meta.company_id) f.set("company_id", meta.company_id);
-  return sendForm<{ uploaded: { key: string; uri: string }; job: IngestionJobSummary }>(`${BASE}/documents`, f);
+  // job is null when ingestion was deferred (another job already running);
+  // note explains that case so the UI can show it.
+  return sendForm<{ uploaded: { key: string; uri: string }; job: IngestionJobSummary | null; note?: string }>(`${BASE}/documents`, f);
 }
 
 export function updateDocumentMeta(env: KbEnv, scope: KbScope, key: string, meta: Envelope) {

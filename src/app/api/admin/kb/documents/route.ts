@@ -79,8 +79,24 @@ export async function POST(req: NextRequest) {
       contentType: file.type || undefined,
       envelope,
     });
-    const job = await startIngestion(env, scope, "S3");
-    return NextResponse.json({ env, scope, uploaded, job });
+    // The file is now in S3. Triggering ingestion can conflict if another job is
+    // already running for this data source (Bedrock allows one at a time) — that
+    // happens with rapid/concurrent uploads. Treat that as non-fatal: the file is
+    // uploaded and the in-flight job (or the next one) will index it. Any other
+    // failure (incl. an exhausted Aurora resume) still surfaces via kbErrorResponse.
+    let job = null;
+    let note: string | undefined;
+    try {
+      job = await startIngestion(env, scope, "S3");
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "";
+      if (/ongoing ingestion job|ConflictException|already.*in progress/i.test(m)) {
+        note = "An indexing job is already running — this file will be included by it.";
+      } else {
+        throw e;
+      }
+    }
+    return NextResponse.json({ env, scope, uploaded, job, note });
   } catch (err) {
     return kbErrorResponse(err);
   }

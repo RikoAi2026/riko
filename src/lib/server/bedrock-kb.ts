@@ -99,6 +99,19 @@ export function kbErrorResponse(err: unknown): NextResponse {
     return NextResponse.json({ error: err.message, code: "firecrawl_credits" }, { status: 402 });
   }
   const message = err instanceof Error ? err.message : "Knowledge base request failed";
+  // Aurora scale-to-0 cold start: the vector DB auto-pauses when idle, and the
+  // first call after a pause fails mid-resume. withResumeRetry covers the usual
+  // case; if it still exhausts (a long resume), surface a clear, actionable
+  // message instead of the raw AWS ValidationException dump.
+  if (/resuming after being auto-paused|is resuming/i.test(message)) {
+    return NextResponse.json(
+      {
+        error:
+          "The knowledge base is waking up from idle (it auto-pauses to save cost). Your file was uploaded — retry indexing in ~30 seconds.",
+      },
+      { status: 503 },
+    );
+  }
   return NextResponse.json({ error: message }, { status: 502 });
 }
 
@@ -342,7 +355,11 @@ export async function startIngestion(env: KbEnv, scope: KbScope, type: DsType = 
     knowledgeBaseId: requireKbId(env, scope),
     dataSourceId: requireDataSourceId(env, scope, type),
   });
-  const out = await withResumeRetry(() => agentClient().send(cmd));
+  // Ingestion is the cold-start-sensitive path: an upload right after the KB has
+  // idled hits a paused Aurora, and a 5×3s window often isn't long enough to
+  // cover the full resume (~20-40s). Widen it here so cold-start uploads succeed
+  // instead of failing. (Kept under the nginx proxy_read_timeout — see nginx.conf.)
+  const out = await withResumeRetry(() => agentClient().send(cmd), 10, 4000);
   return out.ingestionJob;
 }
 
