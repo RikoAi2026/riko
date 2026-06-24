@@ -1,9 +1,11 @@
 "use client";
 
 /* Reports module — Profit & Loss and Balance Sheet, per financial year.
-   Five periods (the 5 most recent FYs in the data) via a selector; default
-   "This Year". Figures are fetched per period from the gateway and shown as
-   clean statements with each section expandable to its ledger lines. */
+   Tally-style side-by-side layout: P&L = Expenses | Income, Balance Sheet =
+   Liabilities | Assets. The balancing figure (Net Profit/Loss, or the books
+   Difference) sits on the shorter side so both columns total the same.
+   Five periods (the 5 most recent FYs) via a selector; default "This Year".
+   Each section is expandable to its ledger lines. */
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -21,6 +23,12 @@ const money = (v: number | null | undefined) =>
 const pct = (v: number | null | undefined) =>
   v == null ? "—" : `${v >= 0 ? "" : "-"}${Math.abs(v).toFixed(1)}%`;
 
+interface BalancingRow {
+  label: string;
+  value: number;
+  italic?: boolean;
+}
+
 /* ── one expandable section: header row + (on click) its ledger lines ── */
 function SectionRows({ group, accent }: { group: StatementGroup; accent?: string }) {
   const [open, setOpen] = useState(false);
@@ -30,30 +38,24 @@ function SectionRows({ group, accent }: { group: StatementGroup; accent?: string
       <tr
         onClick={() => hasLines && setOpen((o) => !o)}
         style={{ cursor: hasLines ? "pointer" : "default" }}
-        className="border-b"
       >
-        <td className="py-2 pl-3 pr-2" style={{ borderColor: "var(--border)" }}>
-          <span className="inline-flex items-center gap-1.5">
+        <td className="py-2 pl-3 pr-2 align-top" style={{ borderTop: "1px solid var(--border)" }}>
+          <span className="inline-flex items-start gap-1.5">
             {hasLines ? (
               open ? (
-                <ChevronDown size={14} style={{ color: "var(--text-4)" }} />
+                <ChevronDown size={14} className="mt-0.5 shrink-0" style={{ color: "var(--text-4)" }} />
               ) : (
-                <ChevronRight size={14} style={{ color: "var(--text-4)" }} />
+                <ChevronRight size={14} className="mt-0.5 shrink-0" style={{ color: "var(--text-4)" }} />
               )
             ) : (
               <span style={{ width: 14, display: "inline-block" }} />
             )}
             <span style={{ color: "var(--text-2)", fontWeight: 500 }}>{group.label}</span>
-            {hasLines && (
-              <span className="text-[11px]" style={{ color: "var(--text-4)" }}>
-                ({group.lines.length})
-              </span>
-            )}
           </span>
         </td>
         <td
-          className="py-2 pr-3 text-right tabular-nums"
-          style={{ color: accent ?? "var(--text-1)", fontWeight: 600 }}
+          className="py-2 pr-3 text-right tabular-nums align-top whitespace-nowrap"
+          style={{ color: accent ?? "var(--text-1)", fontWeight: 600, borderTop: "1px solid var(--border)" }}
         >
           {money(group.total)}
         </td>
@@ -61,17 +63,12 @@ function SectionRows({ group, accent }: { group: StatementGroup; accent?: string
       <AnimatePresence initial={false}>
         {open &&
           group.lines.map((l) => (
-            <motion.tr
-              key={l.name}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-            >
+            <motion.tr key={l.name} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <td className="py-1 pl-10 pr-2 text-[13px]" style={{ color: "var(--text-3)" }}>
                 {l.name}
               </td>
               <td
-                className="py-1 pr-3 text-right text-[13px] tabular-nums"
+                className="py-1 pr-3 text-right text-[13px] tabular-nums whitespace-nowrap"
                 style={{ color: "var(--text-3)" }}
               >
                 {money(l.amount)}
@@ -83,31 +80,23 @@ function SectionRows({ group, accent }: { group: StatementGroup; accent?: string
   );
 }
 
-function TotalRow({ label, value, sub }: { label: string; value: number; sub?: string }) {
-  return (
-    <tr style={{ background: "color-mix(in srgb, var(--green) 8%, transparent)" }}>
-      <td className="py-2.5 pl-3 pr-2" style={{ color: "var(--text-1)", fontWeight: 700 }}>
-        {label}
-        {sub && (
-          <span className="ml-2 text-[12px]" style={{ color: "var(--text-4)", fontWeight: 500 }}>
-            {sub}
-          </span>
-        )}
-      </td>
-      <td
-        className="py-2.5 pr-3 text-right tabular-nums"
-        style={{ color: value < 0 ? "var(--red)" : "var(--green)", fontWeight: 800, fontSize: 15 }}
-      >
-        {money(value)}
-      </td>
-    </tr>
-  );
-}
-
-function StatementCard({ title, children }: { title: string; children: React.ReactNode }) {
+/* ── one side of a Tally-style statement (a card with its groups + total) ── */
+function StatementColumn({
+  title,
+  groups,
+  accent,
+  balancing,
+  total,
+}: {
+  title: string;
+  groups: StatementGroup[];
+  accent?: string;
+  balancing?: BalancingRow;
+  total: number;
+}) {
   return (
     <div
-      className="rounded-xl overflow-hidden"
+      className="rounded-xl overflow-hidden flex flex-col"
       style={{ border: "1px solid var(--border)", background: "var(--bg-secondary)" }}
     >
       <div
@@ -116,118 +105,108 @@ function StatementCard({ title, children }: { title: string; children: React.Rea
       >
         {title}
       </div>
-      <table className="w-full text-sm">
-        <tbody>{children}</tbody>
+      <table className="w-full text-sm flex-1">
+        <tbody>
+          {groups.map((g) => (
+            <SectionRows key={g.key} group={g} accent={accent} />
+          ))}
+          {balancing && (
+            <tr>
+              <td
+                className="py-2 pl-3 pr-2 text-[13px]"
+                style={{
+                  color: balancing.italic ? "var(--text-4)" : "var(--text-1)",
+                  fontStyle: balancing.italic ? "italic" : "normal",
+                  fontWeight: balancing.italic ? 400 : 700,
+                  borderTop: "1px solid var(--border)",
+                }}
+              >
+                {balancing.label}
+              </td>
+              <td
+                className="py-2 pr-3 text-right text-[13px] tabular-nums whitespace-nowrap"
+                style={{
+                  color: balancing.italic ? "var(--text-4)" : "var(--text-1)",
+                  fontWeight: balancing.italic ? 400 : 700,
+                  borderTop: "1px solid var(--border)",
+                }}
+              >
+                {money(balancing.value)}
+              </td>
+            </tr>
+          )}
+        </tbody>
+        <tfoot>
+          <tr style={{ background: "color-mix(in srgb, var(--green) 8%, transparent)" }}>
+            <td className="py-2.5 pl-3 pr-2" style={{ color: "var(--text-1)", fontWeight: 800, borderTop: "1px solid var(--border)" }}>
+              Total
+            </td>
+            <td
+              className="py-2.5 pr-3 text-right tabular-nums whitespace-nowrap"
+              style={{ color: "var(--text-1)", fontWeight: 800, fontSize: 15, borderTop: "1px solid var(--border)" }}
+            >
+              {money(total)}
+            </td>
+          </tr>
+        </tfoot>
       </table>
     </div>
   );
 }
 
-/* ── Profit & Loss ── */
+/* ── Profit & Loss (Expenses | Income, Tally T-format) ── */
 function PnlView({ p }: { p: PnlData }) {
+  const totalIncome = p.revenue + p.otherIncome;
+  const totalExpense = p.cogs + p.indirectExpenses;
+  const profit = p.netProfit; // = totalIncome − totalExpense
+  const colTotal = Math.max(totalIncome, totalExpense);
   return (
-    <div className="space-y-4">
-      <StatementCard title="Income">
-        {p.incomeGroups.map((g) => (
-          <SectionRows key={g.key} group={g} />
-        ))}
-        <TotalRow label="Total Income" value={p.revenue + p.otherIncome} />
-      </StatementCard>
-
-      <StatementCard title="Expenses">
-        {p.expenseGroups.map((g) => (
-          <SectionRows key={g.key} group={g} accent="var(--red)" />
-        ))}
-        <TotalRow label="Total Expenses" value={p.cogs + p.indirectExpenses} />
-      </StatementCard>
-
+    <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
-        <div
-          className="rounded-xl px-4 py-3"
-          style={{ border: "1px solid var(--border)", background: "var(--bg-secondary)" }}
-        >
-          <div className="text-[12px]" style={{ color: "var(--text-4)" }}>
-            Gross Profit
-          </div>
-          <div
-            className="tabular-nums"
-            style={{ fontWeight: 800, fontSize: 18, color: p.grossProfit < 0 ? "var(--red)" : "var(--text-1)" }}
-          >
-            {money(p.grossProfit)}
-          </div>
-          <div className="text-[12px]" style={{ color: "var(--text-4)" }}>
-            Margin {pct(p.grossMarginPct)}
-          </div>
-        </div>
-        <div
-          className="rounded-xl px-4 py-3"
-          style={{
-            border: "1px solid var(--border)",
-            background: "color-mix(in srgb, var(--green) 8%, transparent)",
-          }}
-        >
-          <div className="text-[12px]" style={{ color: "var(--text-4)" }}>
-            Net Profit
-          </div>
-          <div
-            className="tabular-nums"
-            style={{ fontWeight: 800, fontSize: 18, color: p.netProfit < 0 ? "var(--red)" : "var(--green)" }}
-          >
-            {money(p.netProfit)}
-          </div>
-          <div className="text-[12px]" style={{ color: "var(--text-4)" }}>
-            Margin {pct(p.netMarginPct)}
-          </div>
-        </div>
+        <StatementColumn
+          title="Expenses"
+          groups={p.expenseGroups}
+          accent="var(--red)"
+          balancing={profit > 0 ? { label: "Net Profit", value: profit } : undefined}
+          total={colTotal}
+        />
+        <StatementColumn
+          title="Income"
+          groups={p.incomeGroups}
+          balancing={profit < 0 ? { label: "Net Loss", value: -profit } : undefined}
+          total={colTotal}
+        />
+      </div>
+
+      {/* margin summary strip */}
+      <div className="grid grid-cols-2 gap-3">
+        <SummaryStat label="Gross Profit" value={p.grossProfit} sub={`Margin ${pct(p.grossMarginPct)}`} />
+        <SummaryStat label="Net Profit" value={p.netProfit} sub={`Margin ${pct(p.netMarginPct)}`} highlight />
       </div>
     </div>
   );
 }
 
-/* ── Balance Sheet ── */
+/* ── Balance Sheet (Liabilities | Assets, Tally format) ── */
 function BsView({ b }: { b: BsData }) {
-  // Surface the data's own residual as a "Difference" line on the smaller side
-  // so both columns total the same (as Tally does).
   const diff = b.difference; // assets − liabilities
-  const liabExtra = diff > 0 ? diff : 0;
-  const assetExtra = diff < 0 ? -diff : 0;
   const grand = Math.max(b.assetsTotal, b.liabilitiesTotal);
   return (
-    <div className="space-y-4">
-      <StatementCard title="Liabilities">
-        {b.liabilities.map((g) => (
-          <SectionRows key={g.key} group={g} />
-        ))}
-        {liabExtra > 0 && (
-          <tr>
-            <td className="py-2 pl-3 pr-2 text-[13px] italic" style={{ color: "var(--text-4)" }}>
-              Difference in Books
-            </td>
-            <td className="py-2 pr-3 text-right text-[13px] tabular-nums" style={{ color: "var(--text-4)" }}>
-              {money(liabExtra)}
-            </td>
-          </tr>
-        )}
-        <TotalRow label="Total Liabilities" value={grand} />
-      </StatementCard>
-
-      <StatementCard title="Assets">
-        {b.assets.map((g) => (
-          <SectionRows key={g.key} group={g} />
-        ))}
-        {assetExtra > 0 && (
-          <tr>
-            <td className="py-2 pl-3 pr-2 text-[13px] italic" style={{ color: "var(--text-4)" }}>
-              Difference in Books
-            </td>
-            <td className="py-2 pr-3 text-right text-[13px] tabular-nums" style={{ color: "var(--text-4)" }}>
-              {money(assetExtra)}
-            </td>
-          </tr>
-        )}
-        <TotalRow label="Total Assets" value={grand} />
-      </StatementCard>
-
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <StatementColumn
+          title="Liabilities"
+          groups={b.liabilities}
+          balancing={diff > 0 ? { label: "Difference in Books", value: diff, italic: true } : undefined}
+          total={grand}
+        />
+        <StatementColumn
+          title="Assets"
+          groups={b.assets}
+          balancing={diff < 0 ? { label: "Difference in Books", value: -diff, italic: true } : undefined}
+          total={grand}
+        />
+      </div>
       {Math.abs(diff) >= 1 && (
         <div className="flex items-start gap-2 px-1 text-[12px]" style={{ color: "var(--text-4)" }}>
           <AlertCircle size={13} className="mt-0.5 shrink-0" />
@@ -241,6 +220,41 @@ function BsView({ b }: { b: BsData }) {
   );
 }
 
+function SummaryStat({
+  label,
+  value,
+  sub,
+  highlight,
+}: {
+  label: string;
+  value: number;
+  sub: string;
+  highlight?: boolean;
+}) {
+  return (
+    <div
+      className="rounded-xl px-4 py-3"
+      style={{
+        border: "1px solid var(--border)",
+        background: highlight ? "color-mix(in srgb, var(--green) 8%, transparent)" : "var(--bg-secondary)",
+      }}
+    >
+      <div className="text-[12px]" style={{ color: "var(--text-4)" }}>
+        {label}
+      </div>
+      <div
+        className="tabular-nums"
+        style={{ fontWeight: 800, fontSize: 18, color: value < 0 ? "var(--red)" : highlight ? "var(--green)" : "var(--text-1)" }}
+      >
+        {money(value)}
+      </div>
+      <div className="text-[12px]" style={{ color: "var(--text-4)" }}>
+        {sub}
+      </div>
+    </div>
+  );
+}
+
 export function ReportsScreen() {
   const rep = useReportsModule();
   const [tab, setTab] = useState<"pnl" | "bs">("pnl");
@@ -248,7 +262,7 @@ export function ReportsScreen() {
   const selectedLabel = rep.periods.find((p) => p.key === rep.selectedKey)?.label ?? "";
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-5">
+    <div className="max-w-5xl mx-auto px-4 py-5">
       {/* header */}
       <div className="flex items-center gap-2 mb-1">
         <FileText size={20} style={{ color: "var(--green)" }} />
@@ -312,10 +326,7 @@ export function ReportsScreen() {
         <Empty icon={<AlertCircle size={18} />} text="Reports are available on live data only." />
       )}
       {rep.isLive && (rep.periodsLoading || rep.loading) && (
-        <div
-          className="flex items-center gap-2 py-16 justify-center"
-          style={{ color: "var(--text-4)" }}
-        >
+        <div className="flex items-center gap-2 py-16 justify-center" style={{ color: "var(--text-4)" }}>
           <Loader2 size={18} className="animate-spin" />
           <span className="text-sm">
             Computing {tab === "pnl" ? "Profit & Loss" : "Balance Sheet"} for {selectedLabel}…
