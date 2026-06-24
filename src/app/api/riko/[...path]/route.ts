@@ -32,6 +32,9 @@ const RPC_ALLOWLIST = new Set([
   "get_total_payables_summary",
   "get_cash_bank_breakdown",
   "get_profit_and_loss_statement",
+  // Reports module — period P&L ledger lines + computed period Balance Sheet
+  "get_pnl_ledger_lines",
+  "get_balance_sheet_calc",
   "get_receivables_from_ledger",
   "get_payables_from_ledger",
   "get_prioritized_payables",

@@ -1,242 +1,277 @@
 "use client";
 
 /* ═══════════════════════════════════════════════════════════════
-   reports-live — the Reports screen's data source.
+   reports-live — data source for the Reports module (P&L + Balance Sheet).
 
-   Reuses useDashboardData() for the heavy lifting (P&L, cash, monthly
-   cash flow, expense ledgers, receivables total + window) so Reports
-   show the SAME numbers as the Dashboard, then adds report-specific
-   pulls the dashboard doesn't carry:
-     - get_receivables_from_ledger   → top-5 outstanding parties
-     - get_top_customers_by_sales    → top customers / channel mix
-     - get_profit_and_loss_statement → the PRIOR 12-month window, for
-                                        a YoY comparison (Board deck)
+   Five reporting periods = the 5 most recent financial years (Apr–Mar)
+   present in the company's data, derived from get_monthly_sales_data.
+   Default = the latest FY ("This Year").
 
-   Notes / honesty:
-   - YoY is "current 12-mo window vs the prior 12-mo window" computed
-     from the dashboard's anchored window — NOT an Apr–Mar FY, because
-     book years differ per company and the today-anchored FY fns return
-     null on historical books.
-   - get_gst_bifurcation is NOT on the gateway allowlist, so GST stays
-     unbacked (the screen shows an honest "not connected" panel).
-   - No balance-sheet RPC exists, so CR/QR/CCC aren't derivable; GM and
-     DSO are (DSO = receivables ÷ (revenue ÷ 365)).
+   Per selected period we fetch, from the gateway:
+     - get_pnl_ledger_lines(p_company_id, start_date, end_date)
+         ledger-level P&L lines (income Cr-negative, expense Dr-positive).
+     - get_balance_sheet_calc(p_company_id, p_as_of_date)
+         computed Balance Sheet as of the FY end (Dr +, Cr −).
+
+   Both are period-accurate (computed from vouchers in/up-to the range), so
+   switching the period re-fetches real figures for that FY. The Balance
+   Sheet balances to the data's own residual, surfaced as a "Difference" row.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useEffect, useState } from "react";
-import { rpc, num, iso, addDays } from "./founder-briefing-live";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { rpc, num, parseMonthLabel } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
-import { useDashboardData, type ExpenseLedger } from "./dashboard-live";
 
-export interface ReportsPnl {
+export interface FyPeriod {
+  key: string;
+  label: string;
+  from: string; // YYYY-04-01
+  to: string; // (YYYY+1)-03-31
+}
+
+export interface StatementLine {
+  name: string;
+  amount: number; // positive display value
+}
+export interface StatementGroup {
+  key: string;
+  label: string;
+  total: number;
+  lines: StatementLine[];
+}
+
+export interface PnlData {
   revenue: number;
+  otherIncome: number;
   cogs: number;
   grossProfit: number;
   grossMarginPct: number;
   indirectExpenses: number;
   netProfit: number;
   netMarginPct: number;
+  incomeGroups: StatementGroup[];
+  expenseGroups: StatementGroup[];
 }
 
-interface NamedAmount {
-  name: string;
-  amount: number;
+export interface BsData {
+  assets: StatementGroup[];
+  liabilities: StatementGroup[];
+  assetsTotal: number;
+  liabilitiesTotal: number;
+  difference: number; // assets − liabilities (data residual)
 }
 
-export interface ReportsData {
+export interface ReportsModule {
   isLive: boolean | null;
+  periods: FyPeriod[];
+  selectedKey: string | null;
+  setSelectedKey: (key: string) => void;
+  periodsLoading: boolean;
   loading: boolean;
   error: string | null;
-  windowFrom: string | null;
-  windowTo: string | null;
-  prevWindowFrom: string | null;
-  prevWindowTo: string | null;
-  pnl: ReportsPnl | null;
-  pnlPrev: ReportsPnl | null;
-  latestMonth: { label: string; revenue: number; momPct: number | null } | null;
-  cash: number | null;
-  burnMonthly: number | null; // avg monthly net cash (negative = burning)
-  runwayMonths: number | null; // cash ÷ |burn| when burning, else null
-  receivablesTop: NamedAmount[];
-  receivablesTotal: number | null;
-  expenseLedgers: ExpenseLedger[];
-  topCustomers: NamedAmount[];
-  dsoDays: number | null;
+  pnl: PnlData | null;
+  bs: BsData | null;
 }
 
-interface Extras {
-  receivablesTop: NamedAmount[];
-  topCustomers: NamedAmount[];
-  pnlPrev: ReportsPnl | null;
-  prevWindowFrom: string;
-  prevWindowTo: string;
-}
-
-const toPnl = (r: Record<string, unknown> | undefined): ReportsPnl | null =>
-  r
-    ? {
-        revenue: num(r.total_revenue),
-        cogs: num(r.total_cogs),
-        grossProfit: num(r.gross_profit),
-        grossMarginPct: num(r.gross_margin_percent),
-        indirectExpenses: num(r.indirect_expenses),
-        netProfit: num(r.net_profit),
-        netMarginPct: num(r.net_margin_percent),
-      }
-    : null;
-
-/* ── module cache for the report-specific extras (keyed by company) ── */
-const cache = new Map<number, Extras>();
-const errors = new Map<number, string>();
-const pending = new Set<number>();
-const subs = new Set<() => void>();
-const notify = () => subs.forEach((f) => f());
-
-/** The prior 12-month window ending the day before `windowFrom`. */
-function priorWindow(windowFrom: string): { from: string; to: string } {
-  const wf = new Date(windowFrom);
-  const to = addDays(wf, -1);
-  const from = new Date(wf);
-  from.setFullYear(from.getFullYear() - 1);
-  return { from: iso(from), to: iso(to) };
-}
-
-async function fetchExtras(cid: number, windowFrom: string): Promise<void> {
-  if (pending.has(cid) || cache.has(cid)) return;
-  pending.add(cid);
-  errors.delete(cid);
-  try {
-    const prev = priorWindow(windowFrom);
-    const [recv, customers, pnlPrev] = await Promise.all([
-      rpc<Record<string, unknown>>("get_receivables_from_ledger", { p_company_id: cid }).catch(() => []),
-      rpc<Record<string, unknown>>("get_top_customers_by_sales", { p_company_id: cid }).catch(() => []),
-      rpc<Record<string, unknown>>("get_profit_and_loss_statement", {
-        p_company_id: cid,
-        start_date: prev.from,
-        end_date: prev.to,
-      }).catch(() => []),
-    ]);
-
-    const receivablesTop: NamedAmount[] = (recv as Record<string, unknown>[])
-      .map((r) => ({ name: String(r.party_name ?? "—"), amount: num(r.outstanding_amount ?? 0) }))
-      .filter((r) => r.amount > 0)
-      .sort((a, b) => b.amount - a.amount)
-      .slice(0, 5);
-
-    const topCustomers: NamedAmount[] = (customers as Record<string, unknown>[])
-      .map((r) => ({ name: String(r.party_name ?? "—"), amount: num(r.total_sales ?? 0) }))
-      .filter((r) => r.amount > 0)
-      .sort((a, b) => b.amount - a.amount)
-      .slice(0, 5);
-
-    cache.set(cid, {
-      receivablesTop,
-      topCustomers,
-      pnlPrev: toPnl((pnlPrev as Record<string, unknown>[])[0]),
-      prevWindowFrom: prev.from,
-      prevWindowTo: prev.to,
-    });
-    notify();
-  } catch (e) {
-    errors.set(cid, e instanceof Error ? e.message : "Live reports fetch failed");
-    notify();
-  } finally {
-    pending.delete(cid);
+/* ── FY derivation (Apr→Mar), reusing the dashboard's fyStarts logic ── */
+function deriveFyPeriods(monthLabels: string[]): FyPeriod[] {
+  const fyStarts = new Set<number>();
+  for (const label of monthLabels) {
+    const p = parseMonthLabel(label);
+    if (!p) continue;
+    const e = p.end;
+    fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
   }
+  return [...fyStarts]
+    .sort((a, b) => b - a)
+    .slice(0, 5)
+    .map((y, i) => ({
+      key: `fy-${y}`,
+      label: `${i === 0 ? "This Year · " : ""}FY ${y}-${String(y + 1).slice(2)}`,
+      from: `${y}-04-01`,
+      to: `${y + 1}-03-31`,
+    }));
 }
 
-export function retryLiveReports(): void {
-  cache.clear();
-  errors.clear();
-  notify();
+/* ── transforms ── */
+const INCOME_SECTIONS = new Set(["Revenue", "Direct Income", "Indirect Income"]);
+
+function buildPnl(rows: { section: string | null; ledger_name: string; amount: unknown }[]): PnlData {
+  const bySection = new Map<string, StatementLine[]>();
+  for (const r of rows) {
+    if (!r.section) continue;
+    const amt = num(r.amount);
+    const disp = INCOME_SECTIONS.has(r.section) ? -amt : amt; // income Cr→positive, expense Dr→positive
+    if (!bySection.has(r.section)) bySection.set(r.section, []);
+    bySection.get(r.section)!.push({ name: r.ledger_name, amount: disp });
+  }
+  const group = (key: string, label: string): StatementGroup => {
+    const lines = (bySection.get(key) ?? []).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+    return { key, label, total: lines.reduce((s, l) => s + l.amount, 0), lines };
+  };
+  const revenue = group("Revenue", "Sales / Revenue");
+  const directInc = group("Direct Income", "Direct Income");
+  const indirectInc = group("Indirect Income", "Indirect Income");
+  const purchases = group("Purchases", "Purchases");
+  const directExp = group("Direct Expenses", "Direct Expenses");
+  const indirectExp = group("Indirect Expenses", "Indirect / Operating Expenses");
+
+  const cogs = purchases.total + directExp.total;
+  const grossProfit = revenue.total + directInc.total - cogs;
+  const netProfit = grossProfit + indirectInc.total - indirectExp.total;
+  const base = revenue.total || 1;
+  return {
+    revenue: revenue.total,
+    otherIncome: directInc.total + indirectInc.total,
+    cogs,
+    grossProfit,
+    grossMarginPct: revenue.total > 0 ? (grossProfit / base) * 100 : 0,
+    indirectExpenses: indirectExp.total,
+    netProfit,
+    netMarginPct: revenue.total > 0 ? (netProfit / base) * 100 : 0,
+    incomeGroups: [revenue, directInc, indirectInc].filter((g) => g.lines.length),
+    expenseGroups: [purchases, directExp, indirectExp].filter((g) => g.lines.length),
+  };
 }
 
-export function useReportsData(): ReportsData {
+const ASSET_ORDER = ["Fixed Assets", "Investments", "Current Assets", "Branch / Divisions", "Misc. Expenses (Asset)", "Suspense / Other"];
+const LIAB_ORDER = ["Capital Account", "Loans (Liability)", "Current Liabilities", "Profit & Loss A/c", "Suspense / Other"];
+
+function buildBs(rows: { side: string; section: string; ledger_name: string; amount: unknown }[]): BsData {
+  const groupsFor = (side: "Assets" | "Liabilities", order: string[]): StatementGroup[] => {
+    const map = new Map<string, StatementLine[]>();
+    for (const r of rows) {
+      if (r.side !== side) continue;
+      const disp = side === "Assets" ? num(r.amount) : -num(r.amount);
+      if (!map.has(r.section)) map.set(r.section, []);
+      map.get(r.section)!.push({ name: r.ledger_name, amount: disp });
+    }
+    return [...map.entries()]
+      .map(([key, lines]) => ({
+        key,
+        label: key,
+        total: lines.reduce((s, l) => s + l.amount, 0),
+        lines: lines.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)),
+      }))
+      .sort((a, b) => {
+        const ia = order.indexOf(a.key), ib = order.indexOf(b.key);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+  };
+  const assets = groupsFor("Assets", ASSET_ORDER);
+  const liabilities = groupsFor("Liabilities", LIAB_ORDER);
+  const assetsTotal = assets.reduce((s, g) => s + g.total, 0);
+  const liabilitiesTotal = liabilities.reduce((s, g) => s + g.total, 0);
+  return { assets, liabilities, assetsTotal, liabilitiesTotal, difference: assetsTotal - liabilitiesTotal };
+}
+
+/* ── module caches (avoid refetch across remounts / tab switches) ── */
+const periodsCache = new Map<number, FyPeriod[]>();
+const dataCache = new Map<string, { pnl: PnlData | null; bs: BsData | null }>();
+const keyOf = (cid: number, periodKey: string) => `${cid}:${periodKey}`;
+
+export function useReportsModule(): ReportsModule {
   const live = useLiveMode();
   const cid = useLiveCompany();
-  const dash = useDashboardData();
-  const [, setTick] = useState(0);
+  const [periods, setPeriods] = useState<FyPeriod[]>(() => periodsCache.get(cid) ?? []);
+  const [periodsLoading, setPeriodsLoading] = useState(false);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [data, setData] = useState<{ pnl: PnlData | null; bs: BsData | null } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reqId = useRef(0);
 
+  // 1) Load the FY periods for the active company.
   useEffect(() => {
-    const bump = () => setTick((t) => t + 1);
-    subs.add(bump);
+    if (!live || !cid) return;
+    const cached = periodsCache.get(cid);
+    if (cached) {
+      setPeriods(cached);
+      setSelectedKey((k) => k ?? cached[0]?.key ?? null);
+      return;
+    }
+    let cancelled = false;
+    setPeriodsLoading(true);
+    rpc<{ month_label: string }>("get_monthly_sales_data", { p_company_id: cid })
+      .then((rows) => {
+        if (cancelled) return;
+        const fys = deriveFyPeriods(rows.map((r) => r.month_label));
+        periodsCache.set(cid, fys);
+        setPeriods(fys);
+        setSelectedKey(fys[0]?.key ?? null);
+      })
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Failed to load periods"))
+      .finally(() => !cancelled && setPeriodsLoading(false));
     return () => {
-      subs.delete(bump);
+      cancelled = true;
     };
-  }, []);
+  }, [live, cid]);
 
-  const windowFrom = dash.data?.windowFrom ?? null;
+  // Reset selection when the company changes.
   useEffect(() => {
-    if (live && windowFrom) void fetchExtras(cid, windowFrom);
-  }, [live, cid, windowFrom]);
+    setSelectedKey(periodsCache.get(cid)?.[0]?.key ?? null);
+    setData(null);
+  }, [cid]);
 
-  const d = dash.data;
-  const extras = live ? cache.get(cid) ?? null : null;
+  // 2) Fetch P&L + BS for the selected period.
+  useEffect(() => {
+    if (!live || !cid || !selectedKey) return;
+    const period = (periodsCache.get(cid) ?? periods).find((p) => p.key === selectedKey);
+    if (!period) return;
+    const ck = keyOf(cid, selectedKey);
+    const cached = dataCache.get(ck);
+    if (cached) {
+      setData(cached);
+      setError(null);
+      return;
+    }
+    const myReq = ++reqId.current;
+    setLoading(true);
+    setError(null);
+    Promise.all([
+      rpc<{ section: string | null; ledger_name: string; amount: unknown }>("get_pnl_ledger_lines", {
+        p_company_id: cid,
+        start_date: period.from,
+        end_date: period.to,
+      }),
+      rpc<{ side: string; section: string; ledger_name: string; amount: unknown }>("get_balance_sheet_calc", {
+        p_company_id: cid,
+        p_as_of_date: period.to,
+      }),
+    ])
+      .then(([pnlRows, bsRows]) => {
+        if (myReq !== reqId.current) return;
+        const out = { pnl: buildPnl(pnlRows), bs: buildBs(bsRows) };
+        dataCache.set(ck, out);
+        setData(out);
+      })
+      .catch((e) => {
+        if (myReq !== reqId.current) return;
+        setError(e instanceof Error ? e.message : "Failed to load report");
+        setData(null);
+      })
+      .finally(() => {
+        if (myReq === reqId.current) setLoading(false);
+      });
+  }, [live, cid, selectedKey, periods]);
 
-  // P&L (current window) — straight from the dashboard's fn call.
-  const pnl: ReportsPnl | null = d?.pnl
-    ? {
-        revenue: d.pnl.total_revenue,
-        cogs: d.pnl.total_cogs,
-        grossProfit: d.pnl.gross_profit,
-        grossMarginPct: d.pnl.gross_margin_percent,
-        indirectExpenses: d.pnl.indirect_expenses,
-        netProfit: d.pnl.net_profit,
-        netMarginPct: d.pnl.net_margin_percent,
-      }
-    : null;
-
-  // Burn = average monthly net cash; runway = cash ÷ |burn| when burning.
-  const flows = d?.cashFlow ?? [];
-  const burnMonthly = flows.length
-    ? flows.reduce((s, r) => s + num(r.net_cash_flow), 0) / flows.length
-    : null;
-  const cash = d?.cash?.total ?? null;
-  const runwayMonths =
-    cash != null && burnMonthly != null && burnMonthly < 0 ? cash / Math.abs(burnMonthly) : null;
-
-  // Latest month revenue + MoM, from the monthly P&L rows.
-  const months = d?.profitMonths ?? [];
-  const last = months[months.length - 1];
-  const prevM = months[months.length - 2];
-  const latestMonth = last
-    ? {
-        label: String(last.month ?? ""),
-        revenue: num(last.total_revenue),
-        momPct:
-          prevM && num(prevM.total_revenue) !== 0
-            ? ((num(last.total_revenue) - num(prevM.total_revenue)) / num(prevM.total_revenue)) * 100
-            : null,
-      }
-    : null;
-
-  const receivablesTotal = d?.receivablesTotal ?? null;
-  const dsoDays =
-    receivablesTotal != null && pnl && pnl.revenue > 0
-      ? receivablesTotal / (pnl.revenue / 365)
-      : null;
-
-  const loading = live === true && !d && !dash.error;
-  const error = live ? dash.error ?? (cid ? errors.get(cid) ?? null : null) : null;
+  const choosePeriod = useCallback((key: string) => setSelectedKey(key), []);
 
   return {
     isLive: live,
+    periods,
+    selectedKey,
+    setSelectedKey: choosePeriod,
+    periodsLoading,
     loading,
     error,
-    windowFrom,
-    windowTo: d?.windowTo ?? null,
-    prevWindowFrom: extras?.prevWindowFrom ?? null,
-    prevWindowTo: extras?.prevWindowTo ?? null,
-    pnl,
-    pnlPrev: extras?.pnlPrev ?? null,
-    latestMonth,
-    cash,
-    burnMonthly,
-    runwayMonths,
-    receivablesTop: extras?.receivablesTop ?? [],
-    receivablesTotal,
-    expenseLedgers: d?.expenseLedgers ?? [],
-    topCustomers: extras?.topCustomers ?? [],
-    dsoDays,
+    pnl: data?.pnl ?? null,
+    bs: data?.bs ?? null,
   };
+}
+
+/** Clear caches (e.g. a manual "refresh"). */
+export function retryLiveReports(): void {
+  periodsCache.clear();
+  dataCache.clear();
 }
