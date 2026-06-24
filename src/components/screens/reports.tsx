@@ -236,6 +236,16 @@ const fmtDate = (s?: string | null) => {
   const dt = new Date(s);
   return Number.isNaN(dt.getTime()) ? "" : dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 };
+// A period that runs to/past today (current FY/quarter/month) is shown "as at today",
+// not its future end date — the statement only reflects data up to now.
+const capToday = (s?: string | null) => {
+  if (!s) return s ?? undefined;
+  const dt = new Date(s);
+  if (Number.isNaN(dt.getTime())) return s;
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  return dt.getTime() > today.getTime() ? today.toISOString().slice(0, 10) : s;
+};
 const fmtRange = (from?: string | null, to?: string | null) => {
   const d = (s?: string | null) => {
     if (!s) return "";
@@ -251,7 +261,7 @@ export function ReportsScreen() {
   const tab = rep.report;
   const selectedPeriod = rep.periods.find((p) => p.key === rep.selectedKey);
   const pFrom = rep.header?.periodFrom ?? selectedPeriod?.from;
-  const pTo = rep.header?.periodTo ?? selectedPeriod?.to;
+  const pTo = capToday(rep.header?.periodTo ?? selectedPeriod?.to);
   const isBs = tab === "balance_sheet";
   // Balance Sheet is a point-in-time statement → "as at <date>"; P&L is for a period → a range.
   const when = isBs ? (fmtDate(pTo) ? `as at ${fmtDate(pTo)}` : "") : fmtRange(pFrom, pTo);
