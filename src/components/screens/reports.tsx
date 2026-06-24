@@ -147,11 +147,14 @@ function StatementColumn({
 
 /* ── Profit & Loss (Expenses | Income) ── */
 function PnlView({ groups, header }: { groups: ReportGroup[]; header: ReportHeader }) {
-  const income = groups.filter((g) => g.amount > 0);
-  const expense = groups.filter((g) => g.amount < 0);
+  // Trading + P&L account: place by NATURE (Tally's side) — Opening Stock /
+  // Purchases / Expenses on the left, Sales / Closing Stock / Income on the right.
+  const income = groups.filter((g) => g.side === "income");
+  const expense = groups.filter((g) => g.side === "expense");
   const incomeTotal = income.reduce((s, g) => s + g.display, 0);
   const expenseTotal = expense.reduce((s, g) => s + g.display, 0);
   const net = header.netProfit ?? incomeTotal - expenseTotal;
+  const showNet = Math.abs(net) >= 1;
   const grand = Math.max(incomeTotal, expenseTotal);
   return (
     <div className="space-y-3">
@@ -160,13 +163,13 @@ function PnlView({ groups, header }: { groups: ReportGroup[]; header: ReportHead
           title="Expenses"
           entries={toEntries(expense)}
           accent="var(--red)"
-          balancing={net >= 0 ? { label: "Net Profit", value: net } : undefined}
+          balancing={showNet && net >= 0 ? { label: "Net Profit", value: net } : undefined}
           total={grand}
         />
         <StatementColumn
           title="Income"
           entries={toEntries(income)}
-          balancing={net < 0 ? { label: "Net Loss", value: -net } : undefined}
+          balancing={showNet && net < 0 ? { label: "Net Loss", value: -net } : undefined}
           total={grand}
         />
       </div>
