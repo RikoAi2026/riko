@@ -3,275 +3,252 @@
 /* ═══════════════════════════════════════════════════════════════
    reports-live — data source for the Reports module (P&L + Balance Sheet).
 
-   Five reporting periods = the 5 most recent financial years (Apr–Mar)
-   present in the company's data, derived from get_monthly_sales_data.
-   Default = the latest FY ("This Year").
+   Reads Tally's OWN computed reports, synced by the desktop connector
+   (extract-financials.ps1) into tally_financial_snapshots + _lines for the
+   five standard periods: This Month, Last Month, This Quarter, This Year,
+   Last Year. Default = This Year. Each snapshot carries the full group
+   hierarchy (level 0 = group, level 1 = ledger) exactly as Tally reports it,
+   so every group is present and figures (incl. stock/COGS) match Tally.
 
-   Per selected period we fetch, from the gateway:
-     - get_pnl_ledger_lines(p_company_id, start_date, end_date)
-         ledger-level P&L lines (income Cr-negative, expense Dr-positive).
-     - get_balance_sheet_calc(p_company_id, p_as_of_date)
-         computed Balance Sheet as of the FY end (Dr +, Cr −).
-
-   Both are period-accurate (computed from vouchers in/up-to the range), so
-   switching the period re-fetches real figures for that FY. The Balance
-   Sheet balances to the data's own residual, surfaced as a "Difference" row.
+   Gateway RPCs:
+     - get_financial_snapshots(p_company_id)            → which periods exist + totals
+     - get_financial_snapshot_lines(company, type, key) → the group/ledger lines
    ═══════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { rpc, num, parseMonthLabel } from "./founder-briefing-live";
+import { rpc, num } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
 
-export interface FyPeriod {
+export type ReportType = "profit_and_loss" | "balance_sheet";
+
+export const PERIODS = [
+  { key: "this_month", label: "This Month" },
+  { key: "last_month", label: "Last Month" },
+  { key: "this_quarter", label: "This Quarter" },
+  { key: "this_year", label: "This Year" },
+  { key: "last_year", label: "Last Year" },
+] as const;
+export type PeriodKey = (typeof PERIODS)[number]["key"];
+export const DEFAULT_PERIOD: PeriodKey = "this_year";
+
+export interface ReportPeriod {
   key: string;
   label: string;
-  from: string; // YYYY-04-01
-  to: string; // (YYYY+1)-03-31
+  from?: string;
+  to?: string;
+  hasPnl: boolean;
+  hasBs: boolean;
 }
 
-export interface StatementLine {
+export interface ReportHeader {
+  periodFrom: string | null;
+  periodTo: string | null;
+  totalAssets: number | null;
+  totalLiabilities: number | null;
+  difference: number | null;
+  grossProfit: number | null;
+  netProfit: number | null;
+  sales: number | null;
+  closingStock: number | null;
+}
+
+export interface ReportLedger {
   name: string;
-  amount: number; // positive display value
+  amount: number; // signed (Tally convention)
+  display: number; // absolute
 }
-export interface StatementGroup {
-  key: string;
-  label: string;
-  total: number;
-  lines: StatementLine[];
-}
-
-export interface PnlData {
-  revenue: number;
-  otherIncome: number;
-  cogs: number;
-  grossProfit: number;
-  grossMarginPct: number;
-  indirectExpenses: number;
-  netProfit: number;
-  netMarginPct: number;
-  incomeGroups: StatementGroup[];
-  expenseGroups: StatementGroup[];
-}
-
-export interface BsData {
-  assets: StatementGroup[];
-  liabilities: StatementGroup[];
-  assetsTotal: number;
-  liabilitiesTotal: number;
-  difference: number; // assets − liabilities (data residual)
+export interface ReportGroup {
+  name: string;
+  side: string | null; // 'asset'|'liability' (BS) | 'income'|'expense' (P&L, sign-based)
+  amount: number; // signed
+  display: number; // absolute
+  lines: ReportLedger[];
 }
 
 export interface ReportsModule {
   isLive: boolean | null;
-  periods: FyPeriod[];
-  selectedKey: string | null;
-  setSelectedKey: (key: string) => void;
-  periodsLoading: boolean;
+  periods: ReportPeriod[];
+  selectedKey: string;
+  setSelectedKey: (k: string) => void;
+  report: ReportType;
+  setReport: (r: ReportType) => void;
+  header: ReportHeader | null;
+  groups: ReportGroup[] | null;
+  available: boolean; // does a snapshot exist for the current report+period
   loading: boolean;
   error: string | null;
-  pnl: PnlData | null;
-  bs: BsData | null;
 }
 
-/* ── FY derivation (Apr→Mar), reusing the dashboard's fyStarts logic ── */
-function deriveFyPeriods(monthLabels: string[]): FyPeriod[] {
-  const fyStarts = new Set<number>();
-  for (const label of monthLabels) {
-    const p = parseMonthLabel(label);
-    if (!p) continue;
-    const e = p.end;
-    fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
-  }
-  return [...fyStarts]
-    .sort((a, b) => b - a)
-    .slice(0, 5)
-    .map((y, i) => ({
-      key: `fy-${y}`,
-      label: `${i === 0 ? "This Year · " : ""}FY ${y}-${String(y + 1).slice(2)}`,
-      from: `${y}-04-01`,
-      to: `${y + 1}-03-31`,
-    }));
+interface RawHeader {
+  report_type: string;
+  period_key: string;
+  period_from: string;
+  period_to: string;
+  total_assets: unknown;
+  total_liabilities: unknown;
+  difference_in_opening: unknown;
+  gross_profit: unknown;
+  net_profit: unknown;
+  sales: unknown;
+  closing_stock: unknown;
+}
+interface RawLine {
+  level: number;
+  sort_order: number;
+  line_name: string;
+  line_kind: string;
+  side: string | null;
+  amount: unknown;
+  display_amount: unknown;
 }
 
-/* ── transforms ── */
-const INCOME_SECTIONS = new Set(["Revenue", "Direct Income", "Indirect Income"]);
-
-function buildPnl(rows: { section: string | null; ledger_name: string; amount: unknown }[]): PnlData {
-  const bySection = new Map<string, StatementLine[]>();
-  for (const r of rows) {
-    if (!r.section) continue;
-    const amt = num(r.amount);
-    const disp = INCOME_SECTIONS.has(r.section) ? -amt : amt; // income Cr→positive, expense Dr→positive
-    if (!bySection.has(r.section)) bySection.set(r.section, []);
-    bySection.get(r.section)!.push({ name: r.ledger_name, amount: disp });
-  }
-  const group = (key: string, label: string): StatementGroup => {
-    const lines = (bySection.get(key) ?? []).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
-    return { key, label, total: lines.reduce((s, l) => s + l.amount, 0), lines };
-  };
-  const revenue = group("Revenue", "Sales / Revenue");
-  const directInc = group("Direct Income", "Direct Income");
-  const indirectInc = group("Indirect Income", "Indirect Income");
-  const purchases = group("Purchases", "Purchases");
-  const directExp = group("Direct Expenses", "Direct Expenses");
-  const indirectExp = group("Indirect Expenses", "Indirect / Operating Expenses");
-
-  const cogs = purchases.total + directExp.total;
-  const grossProfit = revenue.total + directInc.total - cogs;
-  const netProfit = grossProfit + indirectInc.total - indirectExp.total;
-  const base = revenue.total || 1;
-  return {
-    revenue: revenue.total,
-    otherIncome: directInc.total + indirectInc.total,
-    cogs,
-    grossProfit,
-    grossMarginPct: revenue.total > 0 ? (grossProfit / base) * 100 : 0,
-    indirectExpenses: indirectExp.total,
-    netProfit,
-    netMarginPct: revenue.total > 0 ? (netProfit / base) * 100 : 0,
-    incomeGroups: [revenue, directInc, indirectInc].filter((g) => g.lines.length),
-    expenseGroups: [purchases, directExp, indirectExp].filter((g) => g.lines.length),
-  };
-}
-
-const ASSET_ORDER = ["Fixed Assets", "Investments", "Current Assets", "Branch / Divisions", "Misc. Expenses (Asset)", "Suspense / Other"];
-const LIAB_ORDER = ["Capital Account", "Loans (Liability)", "Current Liabilities", "Profit & Loss A/c", "Suspense / Other"];
-
-function buildBs(rows: { side: string; section: string; ledger_name: string; amount: unknown }[]): BsData {
-  const groupsFor = (side: "Assets" | "Liabilities", order: string[]): StatementGroup[] => {
-    const map = new Map<string, StatementLine[]>();
-    for (const r of rows) {
-      if (r.side !== side) continue;
-      const disp = side === "Assets" ? num(r.amount) : -num(r.amount);
-      if (!map.has(r.section)) map.set(r.section, []);
-      map.get(r.section)!.push({ name: r.ledger_name, amount: disp });
+/* ── group reconstruction: level-0 starts a group, level-1 nests under it ── */
+function buildGroups(rows: RawLine[]): ReportGroup[] {
+  const groups: ReportGroup[] = [];
+  let cur: ReportGroup | null = null;
+  for (const l of [...rows].sort((a, b) => a.sort_order - b.sort_order)) {
+    if (l.level === 0) {
+      cur = { name: l.line_name, side: l.side, amount: num(l.amount), display: num(l.display_amount), lines: [] };
+      groups.push(cur);
+    } else {
+      const led: ReportLedger = { name: l.line_name, amount: num(l.amount), display: num(l.display_amount) };
+      if (cur) cur.lines.push(led);
+      else groups.push({ name: l.line_name, side: l.side, amount: led.amount, display: led.display, lines: [] });
     }
-    return [...map.entries()]
-      .map(([key, lines]) => ({
-        key,
-        label: key,
-        total: lines.reduce((s, l) => s + l.amount, 0),
-        lines: lines.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)),
-      }))
-      .sort((a, b) => {
-        const ia = order.indexOf(a.key), ib = order.indexOf(b.key);
-        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-      });
-  };
-  const assets = groupsFor("Assets", ASSET_ORDER);
-  const liabilities = groupsFor("Liabilities", LIAB_ORDER);
-  const assetsTotal = assets.reduce((s, g) => s + g.total, 0);
-  const liabilitiesTotal = liabilities.reduce((s, g) => s + g.total, 0);
-  return { assets, liabilities, assetsTotal, liabilitiesTotal, difference: assetsTotal - liabilitiesTotal };
+  }
+  return groups;
 }
 
-/* ── module caches (avoid refetch across remounts / tab switches) ── */
-const periodsCache = new Map<number, FyPeriod[]>();
-const dataCache = new Map<string, { pnl: PnlData | null; bs: BsData | null }>();
-const keyOf = (cid: number, periodKey: string) => `${cid}:${periodKey}`;
+const headerOf = (h: RawHeader | undefined): ReportHeader => ({
+  periodFrom: h?.period_from ?? null,
+  periodTo: h?.period_to ?? null,
+  totalAssets: h ? num(h.total_assets) : null,
+  totalLiabilities: h ? num(h.total_liabilities) : null,
+  difference: h ? num(h.difference_in_opening) : null,
+  grossProfit: h ? num(h.gross_profit) : null,
+  netProfit: h ? num(h.net_profit) : null,
+  sales: h ? num(h.sales) : null,
+  closingStock: h ? num(h.closing_stock) : null,
+});
+
+/* ── caches ── */
+const headersCache = new Map<number, RawHeader[]>();
+const linesCache = new Map<string, ReportGroup[]>();
+const lk = (cid: number, rt: string, pk: string) => `${cid}:${rt}:${pk}`;
 
 export function useReportsModule(): ReportsModule {
   const live = useLiveMode();
   const cid = useLiveCompany();
-  const [periods, setPeriods] = useState<FyPeriod[]>(() => periodsCache.get(cid) ?? []);
-  const [periodsLoading, setPeriodsLoading] = useState(false);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [data, setData] = useState<{ pnl: PnlData | null; bs: BsData | null } | null>(null);
+  const [headers, setHeaders] = useState<RawHeader[]>(() => headersCache.get(cid) ?? []);
+  const [selectedKey, setSelectedKey] = useState<string>(DEFAULT_PERIOD);
+  const [report, setReport] = useState<ReportType>("profit_and_loss");
+  const [groups, setGroups] = useState<ReportGroup[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqId = useRef(0);
 
-  // 1) Load the FY periods for the active company.
+  // 1) Load the snapshot headers for the active company (which periods exist).
   useEffect(() => {
     if (!live || !cid) return;
-    const cached = periodsCache.get(cid);
+    const cached = headersCache.get(cid);
     if (cached) {
-      setPeriods(cached);
-      setSelectedKey((k) => k ?? cached[0]?.key ?? null);
+      setHeaders(cached);
       return;
     }
     let cancelled = false;
-    setPeriodsLoading(true);
-    rpc<{ month_label: string }>("get_monthly_sales_data", { p_company_id: cid })
+    rpc<RawHeader>("get_financial_snapshots", { p_company_id: cid })
       .then((rows) => {
         if (cancelled) return;
-        const fys = deriveFyPeriods(rows.map((r) => r.month_label));
-        periodsCache.set(cid, fys);
-        setPeriods(fys);
-        setSelectedKey(fys[0]?.key ?? null);
+        headersCache.set(cid, rows);
+        setHeaders(rows);
       })
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Failed to load periods"))
-      .finally(() => !cancelled && setPeriodsLoading(false));
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Failed to load reports"));
     return () => {
       cancelled = true;
     };
   }, [live, cid]);
 
-  // Reset selection when the company changes.
   useEffect(() => {
-    setSelectedKey(periodsCache.get(cid)?.[0]?.key ?? null);
-    setData(null);
+    setGroups(null);
   }, [cid]);
 
-  // 2) Fetch P&L + BS for the selected period.
+  const has = (rt: string, pk: string) => headers.some((h) => h.report_type === rt && h.period_key === pk);
+  const header = headerOf(headers.find((h) => h.report_type === report && h.period_key === selectedKey));
+  const available = has(report, selectedKey);
+
+  // 2) Fetch the line hierarchy for the current report + period.
   useEffect(() => {
-    if (!live || !cid || !selectedKey) return;
-    const period = (periodsCache.get(cid) ?? periods).find((p) => p.key === selectedKey);
-    if (!period) return;
-    const ck = keyOf(cid, selectedKey);
-    const cached = dataCache.get(ck);
+    if (!live || !cid) return;
+    if (!has(report, selectedKey)) {
+      setGroups([]); // snapshot doesn't exist for this combo (e.g. no P&L activity)
+      setError(null);
+      return;
+    }
+    const key = lk(cid, report, selectedKey);
+    const cached = linesCache.get(key);
     if (cached) {
-      setData(cached);
+      setGroups(cached);
       setError(null);
       return;
     }
     const myReq = ++reqId.current;
     setLoading(true);
     setError(null);
-    Promise.all([
-      rpc<{ section: string | null; ledger_name: string; amount: unknown }>("get_pnl_ledger_lines", {
-        p_company_id: cid,
-        start_date: period.from,
-        end_date: period.to,
-      }),
-      rpc<{ side: string; section: string; ledger_name: string; amount: unknown }>("get_balance_sheet_calc", {
-        p_company_id: cid,
-        p_as_of_date: period.to,
-      }),
-    ])
-      .then(([pnlRows, bsRows]) => {
+    rpc<RawLine>("get_financial_snapshot_lines", {
+      p_company_id: cid,
+      p_report_type: report,
+      p_period_key: selectedKey,
+    })
+      .then((rows) => {
         if (myReq !== reqId.current) return;
-        const out = { pnl: buildPnl(pnlRows), bs: buildBs(bsRows) };
-        dataCache.set(ck, out);
-        setData(out);
+        const g = buildGroups(rows);
+        linesCache.set(key, g);
+        setGroups(g);
       })
       .catch((e) => {
         if (myReq !== reqId.current) return;
         setError(e instanceof Error ? e.message : "Failed to load report");
-        setData(null);
+        setGroups(null);
       })
       .finally(() => {
         if (myReq === reqId.current) setLoading(false);
       });
-  }, [live, cid, selectedKey, periods]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, cid, report, selectedKey, headers]);
 
-  const choosePeriod = useCallback((key: string) => setSelectedKey(key), []);
+  // Period list (fixed order) annotated with availability + date range (prefer BS, which exists for every period).
+  const periods: ReportPeriod[] = PERIODS.map((p) => {
+    const ref = headers.find((h) => h.period_key === p.key && h.report_type === "balance_sheet")
+      ?? headers.find((h) => h.period_key === p.key);
+    return {
+      key: p.key,
+      label: p.label,
+      from: ref?.period_from,
+      to: ref?.period_to,
+      hasPnl: has("profit_and_loss", p.key),
+      hasBs: has("balance_sheet", p.key),
+    };
+  });
+
+  const choosePeriod = useCallback((k: string) => setSelectedKey(k), []);
+  const chooseReport = useCallback((r: ReportType) => setReport(r), []);
 
   return {
     isLive: live,
     periods,
     selectedKey,
     setSelectedKey: choosePeriod,
-    periodsLoading,
+    report,
+    setReport: chooseReport,
+    header,
+    groups,
+    available,
     loading,
     error,
-    pnl: data?.pnl ?? null,
-    bs: data?.bs ?? null,
   };
 }
 
-/** Clear caches (e.g. a manual "refresh"). */
 export function retryLiveReports(): void {
-  periodsCache.clear();
-  dataCache.clear();
+  headersCache.clear();
+  linesCache.clear();
 }
