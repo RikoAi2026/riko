@@ -57,6 +57,21 @@ export interface ToolRun {
   /** True when this run is an enrichment companion (set from PlanArgs) — the
    *  cross-tool deriver uses it to tell the main total from its breakdown. */
   isCompanion?: boolean;
+  /** True for the prior-window clone in a period-over-period comparison. */
+  isComparison?: boolean;
+  /** Resolved window label (e.g. "FY 2023-24") used to pair comparison runs. */
+  periodLabel?: string;
+  /** The window this run actually pulled, AFTER any empty-period re-anchor — so
+   *  the answer's period can reflect what's shown, not the (empty) asked window. */
+  effPeriod?: { label?: string; from?: string; to?: string; allTime?: boolean };
+  /** Set when a now-relative ask was re-anchored to the latest period with data;
+   *  drives the honest "asked X has no data, showing Y" synthesis directive. */
+  coverageShift?: { asked: string; shown: string; grain: string };
+  /** Structured digest rows (kept so a multi-hop step can read this run's entities,
+   *  and the entity-diff can pair rows across windows). */
+  rows?: Record<string, unknown>[];
+  /** The entity this run was scoped to in a multi-hop fan-out (A2). */
+  forEntity?: string;
   ms: number;
   ok: boolean;
   rowCount: number;
@@ -115,9 +130,13 @@ export interface BrainInsight {
   text: string;
   tone: "good" | "warn" | "bad" | "neutral";
   value?: number;
+  /** Importance for ranking the chips (higher = leads). Defaults from tone when
+   *  unset; the derive passes (comparison delta, anomaly, concentration, runway)
+   *  set it explicitly so the diagnosis-worthy signals sort to the top. */
+  priority?: number;
 }
 
-export type BrainVisualKind = "bars" | "donut" | "line" | "waterfall" | "stacked";
+export type BrainVisualKind = "bars" | "donut" | "line" | "waterfall" | "stacked" | "grouped-bars";
 
 /** A chart spec built deterministically from tool rows (NEVER by the
  *  model). Rendered by brain-visuals.tsx into the existing animated
@@ -131,6 +150,10 @@ export interface BrainVisual {
   series?: { label: string; value: number; color?: string; caption?: string }[];
   /** waterfall stages (bold = running-total marker) */
   stages?: { label: string; value: number; color?: string; bold?: boolean }[];
+  /** grouped-bars: each category compared across two series (e.g. FY-A vs FY-B). */
+  groups?: { label: string; a: number; b: number }[];
+  /** the two series' labels for grouped-bars, e.g. ["FY 2022-23", "FY 2023-24"]. */
+  seriesLabels?: [string, string];
   centerValue?: string;
   centerLabel?: string;
 }
@@ -165,6 +188,12 @@ interface Period {
    *  customers" stays an all-time list but "top customers in FY22-23" honours
    *  the asked window instead of returning the empty current month. */
   explicit: boolean;
+  /** True when the user named a period RELATIVE to now ("this year", "this month",
+   *  "today", "last FY"). On a historical book these can resolve to an empty
+   *  future window — when they do, the executor re-anchors to the latest period
+   *  WITH data instead of silently showing all-time. NOT set for the bare default
+   *  or for absolute periods the user named (FY22-23, March 2024). */
+  relativeToNow?: boolean;
 }
 
 const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
@@ -173,31 +202,32 @@ export function extractBrainPeriod(q: string, now = new Date()): Period {
   const lc = q.toLowerCase();
   const y = now.getFullYear();
   const m = now.getMonth();
-  const span = (a: Date, b: Date, label: string, explicit = true): Period => ({ from: iso(a), to: iso(b), label, explicit });
-  const monthSpan = (yy: number, mm: number, explicit = true): Period =>
+  const span = (a: Date, b: Date, label: string, explicit = true, rel = false): Period =>
+    ({ from: iso(a), to: iso(b), label, explicit, relativeToNow: rel });
+  const monthSpan = (yy: number, mm: number, explicit = true, rel = false): Period =>
     span(new Date(yy, mm, 1), new Date(yy, mm + 1, 0),
-      `${MONTHS[mm][0].toUpperCase()}${MONTHS[mm].slice(1, 3)} ${yy}`, explicit);
+      `${MONTHS[mm][0].toUpperCase()}${MONTHS[mm].slice(1, 3)} ${yy}`, explicit, rel);
 
-  if (/\btoday\b|\baaj\b/.test(lc)) return span(now, now, "today");
+  if (/\btoday\b|\baaj\b/.test(lc)) return span(now, now, "today", true, true);
   if (/yesterday/.test(lc)) {
     const d = new Date(now); d.setDate(d.getDate() - 1);
-    return span(d, d, "yesterday");
+    return span(d, d, "yesterday", true, true);
   }
-  if (/last\s+month|pichh?la\s+mah?ina/.test(lc)) return monthSpan(m === 0 ? y - 1 : y, m === 0 ? 11 : m - 1);
-  if (/this\s+month|current\s+month|is\s+mah?ine/.test(lc)) return monthSpan(y, m);
+  if (/last\s+month|pichh?la\s+mah?ina/.test(lc)) return monthSpan(m === 0 ? y - 1 : y, m === 0 ? 11 : m - 1, true, true);
+  if (/this\s+month|current\s+month|is\s+mah?ine/.test(lc)) return monthSpan(y, m, true, true);
   const lastN = lc.match(/last\s+(\d{1,3})\s+days?/);
   if (lastN) {
     const d = new Date(now); d.setDate(d.getDate() - Number(lastN[1]));
-    return span(d, now, `last ${lastN[1]} days`);
+    return span(d, now, `last ${lastN[1]} days`, true, true);
   }
   if (/this\s+(fy|financial\s+year|year)|current\s+fy/.test(lc)) {
     const fyStart = m >= 3 ? new Date(y, 3, 1) : new Date(y - 1, 3, 1);
-    return span(fyStart, now, `FY ${fyStart.getFullYear()}-${String((fyStart.getFullYear() + 1) % 100).padStart(2, "0")}`);
+    return span(fyStart, now, `FY ${fyStart.getFullYear()}-${String((fyStart.getFullYear() + 1) % 100).padStart(2, "0")}`, true, true);
   }
   if (/last\s+(fy|financial\s+year|year)/.test(lc)) {
     const fyStart = m >= 3 ? new Date(y - 1, 3, 1) : new Date(y - 2, 3, 1);
     return span(fyStart, new Date(fyStart.getFullYear() + 1, 2, 31),
-      `FY ${fyStart.getFullYear()}-${String((fyStart.getFullYear() + 1) % 100).padStart(2, "0")}`);
+      `FY ${fyStart.getFullYear()}-${String((fyStart.getFullYear() + 1) % 100).padStart(2, "0")}`, true, true);
   }
   const named = lc.match(new RegExp(`\\b(${MONTHS.join("|")})\\b(?:\\s+'?(\\d{4}|\\d{2}))?`));
   if (named) {
@@ -323,6 +353,23 @@ interface PlanArgs {
    *  derivePeriod ignore companions when labelling the answer's period, and the
    *  run loop tag the run so cross-tool insights know which is the main total. */
   isCompanion?: boolean;
+  /** True for the prior-window clone added by expandForComparison (Move 1): the
+   *  same metric over the earlier comparison window, paired post-execution. */
+  isComparison?: boolean;
+  /** Multi-hop dependency: run this tool ONCE PER top-`take` entity produced by the
+   *  `from` source tool, binding the entity to param `bind` (default party_name;
+   *  "item_name" for reverse nesting). `where` filters the source rows first
+   *  (thresholds). Resolved by code AFTER the source runs — no extra LLM call.
+   *  `from` references a source by TOOL NAME (chains use distinct tools). */
+  forEach?: {
+    from: string;
+    take?: number;
+    bind?: string;
+    where?: { field?: string; op: ">" | ">=" | "<" | "<=" | "="; value: number };
+  };
+  /** Set on a fanned-out dependent run — the entity this instance was scoped to
+   *  (a customer/party name), so results group into per-entity sections. */
+  forEntity?: string;
 }
 
 interface ToolDef {
@@ -401,12 +448,16 @@ function shortMonth(s: string): string {
   return m.slice(0, 6);
 }
 
-/** A wide window (2000 → today) for trend companions. We can't anchor
- *  trailing-12 to "today" — many Tally books are historical (Bandra
- *  Soap ends Apr 2025), so a year-from-now window returns ZERO rows.
- *  Pull all months; the monthly digest keeps the last 12 WITH data. */
+/** A wide window (2000 → today) — the no-period default and trend-companion
+ *  window. We can't anchor trailing-12 to "today" — many Tally books are
+ *  historical (Bandra Soap ends Apr 2025), so a year-from-now window returns ZERO
+ *  rows. It spans ALL history, so the label MUST say "all-time": a summing tool
+ *  (P&L, sales total) over this window reports the lifetime figure, and the answer
+ *  must never claim a narrower range than the data it shows. (The monthly trend
+ *  digest still trims to the last 12 months WITH data and titles its OWN chart
+ *  "recent months" — accurate for the chart, independent of this label.) */
 function wideWindow(): Period {
-  return { from: "2000-01-01", to: iso(new Date()), label: "recent months", explicit: false };
+  return { from: "2000-01-01", to: iso(new Date()), label: "all-time", explicit: false };
 }
 
 /** An empty near-today window on a historical book widens to all-time (see the
@@ -446,6 +497,49 @@ function monthKey(v: unknown): number {
   }
   const d = Date.parse(s);
   return isNaN(d) ? 0 : d;
+}
+
+/** The latest period that actually HAS data, for a company. On historical books
+ *  a now-relative ask ("this year") resolves to an empty future window; rather
+ *  than silently show all-time, the executor re-anchors to these. One cheap
+ *  monthly-sales probe over all history, memoized per company (in-process), so a
+ *  session pays it at most once and only when an empty now-relative result fires. */
+interface DataWindows { fy: Period; month: Period; }
+const DATA_WINDOW_CACHE = new Map<number, Promise<DataWindows | null>>();
+
+function latestDataWindows(companyId: number): Promise<DataWindows | null> {
+  const hit = DATA_WINDOW_CACHE.get(companyId);
+  if (hit) return hit;
+  const probe = (async (): Promise<DataWindows | null> => {
+    try {
+      const rows = await rpc<Record<string, unknown>>(
+        "get_monthly_sales_breakdown",
+        { p_company_id: companyId, p_start_date: "2000-01-01", p_end_date: iso(new Date()) },
+        20000,
+      );
+      const keys = asRows(rows)
+        .filter((r) => num(r.total_sales) !== 0)
+        .map((r) => monthKey(r.month_year ?? r.month ?? r.month_label ?? ""))
+        .filter((k) => k > 0);
+      if (!keys.length) return null;
+      const d = new Date(Math.max(...keys));
+      const yy = d.getFullYear(), mm = d.getMonth();
+      const month: Period = {
+        from: iso(new Date(yy, mm, 1)), to: iso(new Date(yy, mm + 1, 0)),
+        label: `${MONTHS[mm][0].toUpperCase()}${MONTHS[mm].slice(1, 3)} ${yy}`, explicit: true,
+      };
+      const fa = mm >= 3 ? yy : yy - 1; // Indian FY containing the latest month
+      const fy: Period = {
+        from: iso(new Date(fa, 3, 1)), to: iso(new Date(fa + 1, 2, 31)),
+        label: `FY ${fa}-${String((fa + 1) % 100).padStart(2, "0")}`, explicit: true,
+      };
+      return { fy, month };
+    } catch {
+      return null;
+    }
+  })();
+  DATA_WINDOW_CACHE.set(companyId, probe);
+  return probe;
 }
 
 /** Companion tools auto-run alongside a primary to add context/visuals
@@ -572,9 +666,12 @@ export const BRAIN_TOOLS: ToolDef[] = [
     // must NOT anchor to the default (current, empty) month on historical
     // books — that returned zero customers, which is why the all-time default
     // exists. The asked FY/month flows straight to the date-ranged RPC.
-    args: (cid, a) => a.period?.explicit
-      ? { p_company_id: cid, p_limit: 10, p_start_date: a.period.from, p_end_date: a.period.to }
-      : { p_company_id: cid, p_limit: 10, p_start_date: "2000-01-01", p_end_date: iso(new Date()) },
+    args: (cid, a) => {
+      const limit = Number(a.input?.limit) > 0 ? Math.min(50, Number(a.input?.limit)) : 10;
+      return a.period?.explicit
+        ? { p_company_id: cid, p_limit: limit, p_start_date: a.period.from, p_end_date: a.period.to }
+        : { p_company_id: cid, p_limit: limit, p_start_date: "2000-01-01", p_end_date: iso(new Date()) };
+    },
     digest: (rows) => {
       const rs = asRows(rows);
       const total = rs.reduce((s, r) => s + num(r.total_sales), 0);
@@ -614,20 +711,37 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "party_sales",
     fn: "get_party_wise_sales_paginated",
-    title: (a) => `Ledger sales — ${a.party ?? "party"}`,
+    title: (a) => `Ledger sales — ${a.party ?? "party"} (${a.period?.label ?? "all-time"})`,
     description: "Ledger-level revenue summary for ONE named customer/party — net amount, sales total, credit notes. NOT item or product breakdown. Use party_items for 'what did they buy / top items sold to [party]'.",
     needsParty: true,
+    // Honour the asked window so period / period-over-period questions about a
+    // party are real (a hardcoded all-time window made "Amazon FY22-23 vs FY21-22"
+    // return the SAME lifetime figure twice). Defaults to all-time when unscoped.
     args: (cid, a) => ({
-      p_company_id: cid, p_start_date: "2000-01-01", p_end_date: iso(new Date()),
+      p_company_id: cid,
+      p_start_date: a.period?.from ?? "2000-01-01",
+      p_end_date: a.period?.to ?? iso(new Date()),
       p_search: a.party ?? "", p_limit: 8, p_offset: 0,
     }),
-    digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+    digest: (rows, a) => {
+      const rs = asRows(rows);
+      // Collapse the party's ledgers (e.g. "Amazon" + "Amazon - Debtors") into ONE
+      // headline total so it's a real figure the comparison deriver + guard can use.
+      const total = rs.reduce((s, r) => s + num(r.net_amount), 0);
+      return {
+        canonicals: rs.length
+          ? [cur(`Net sales to ${a.party ?? "party"} (${a.period?.label ?? "all-time"})`,
+              "get_party_wise_sales_paginated.net", total, { role: "total", entity: a.party })]
+          : [],
+        rows: rs,
+      };
+    },
   },
   {
     tool: "party_items",
     fn: "get_party_wise_sold_stock_items",
     title: (a) => `Items sold to ${a.party ?? "party"}`,
-    description: "FULL unranked item/SKU breakdown of everything ONE named customer bought over a period — for 'what did [party] buy', 'all items sold to [customer]', 'SKU/product-level sales to [party]'. Returns every stock item with quantity_sold + sales_value. For a RANKED top/worst-N list (even when scoped to a customer) use stock_ranking; for ledger revenue totals (no items) use party_sales.",
+    description: "DEPRECATED for products-by-customer — it can UNDERCOUNT (drops some capital/equipment sales). For ANY 'products/items sold to [customer]', 'what did [party] buy', or 'top N products to [customer]', use stock_ranking with party_name (its values match Tally's Sales column). Use party_sales only for ledger revenue totals (no items).",
     needsParty: true,
     // no `match`: party-scoped, routes via the schema-aware LLM planner (fills party
     // + any item/stock_group/godown filter). Args mapped generically from the schema.
@@ -651,10 +765,66 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     tool: "party_sold_stock",
     fn: "get_party_wise_sold_stock",
-    title: (a) => a.party ? `Items sold to ${a.party}` : "Items sold by party",
-    description: "Cross-party item sales — which products/SKUs each customer bought, one row per party + item. Use for 'items sold to each party', 'party-wise product breakdown', or 'item-wise sales across customers'. Optional party filter narrows to one party.",
+    title: (a) => a.input?.item_name
+      ? `Top customers for ${a.input.item_name as string}`
+      : a.party ? `Top products sold to ${a.party}` : "Top products by customer",
+    description: "Cross-party product ranking — the TOP products each customer bought, server-ranked per party (one row per party+item, carries party_rank + item_rank_in_party). THE tool for nested 'top N products sold to my top/biggest M customers', 'top products per customer', 'what each customer bought', 'product breakdown across customers' — covers ALL parties in ONE call, no named party needed. Set items_per_party = products-per-customer, party_limit = how many customers. Optional party filter narrows to one.",
     args: (cid, a) => genericArgsFor("get_party_wise_sold_stock", cid, a),
-    digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
+    // Pivot: group by party (server party_rank), keep the top customers, list each
+    // one's top items — so a nested "top products per top customers" reads as clean
+    // grouped sections, not a flat dump.
+    digest: (rows, a) => {
+      const rs = asRows(rows);
+      if (!rs.length) return { canonicals: [], rows: [] };
+      // REVERSE mode: filtered to ONE item → rank the CUSTOMERS who bought it
+      // ("which customers bought product X" / "top products and their customers").
+      // Uses this lighter movement-based RPC, NOT stock_ranking's per-ledger balance
+      // mode (which timed out at 20s on high-volume items).
+      const itemName = a.input?.item_name as string | undefined;
+      if (itemName) {
+        const byParty = new Map<string, { name: string; qty: number; sales: number }>();
+        for (const r of rs) {
+          const p = String(r.party_name ?? "—").trim();
+          if (!p || p === "—") continue;
+          const g = byParty.get(p) ?? { name: p, qty: 0, sales: 0 };
+          g.qty += num(r.quantity_sold); g.sales += num(r.sales_value); byParty.set(p, g);
+        }
+        const lim = Math.max(1, Math.min(10, Number(a.input?.party_limit) || 5));
+        const top = [...byParty.values()].sort((x, y) => y.sales - x.sales).slice(0, lim);
+        if (!top.length) return { canonicals: [], rows: [], insights: [ins("info", "neutral", `No customers found for ${itemName}.`)] };
+        const tot = top.reduce((s, g) => s + g.sales, 0);
+        return {
+          canonicals: [cur(`Buyers of ${itemName}`, "get_party_wise_sold_stock.buyers", tot, { hidden: true })],
+          rows: top.map((g) => ({ customer: g.name, quantity: g.qty, sales_value: g.sales })),
+          insights: [ins("info", "neutral", `Top buyer of ${itemName}: ${top[0].name} (${fmtINR(top[0].sales)}).`, top[0].sales)],
+          visuals: top.length >= 2
+            ? [{ kind: "bars", title: `Top customers for ${itemName}`, currency: true, series: top.slice(0, 8).map((g) => ({ label: g.name, value: g.sales })) }]
+            : [],
+        };
+      }
+      const partyLimit = Math.max(1, Math.min(10, Number(a.input?.party_limit) || 5));
+      const byParty = new Map<string, { rank: number; total: number; items: { name: string; value: number; qty: number; rank: number }[] }>();
+      for (const r of rs) {
+        const pname = String(r.party_name ?? "—");
+        let g = byParty.get(pname);
+        if (!g) { g = { rank: num(r.party_rank) || 999, total: num(r.party_total_sales_value), items: [] }; byParty.set(pname, g); }
+        g.items.push({ name: String(r.stock_item_name ?? "—"), value: num(r.sales_value), qty: num(r.quantity_sold), rank: num(r.item_rank_in_party) || 999 });
+      }
+      const parties = [...byParty.entries()].sort((x, y) => x[1].rank - y[1].rank).slice(0, partyLimit);
+      const displayRows: Record<string, unknown>[] = [];
+      const canonicals: CanonicalValue[] = [];
+      const insights: BrainInsight[] = [];
+      for (const [pname, g] of parties) {
+        const items = g.items.sort((x, y) => x.rank - y.rank);
+        for (const it of items) displayRows.push({ customer: pname, product: it.name, sales_value: it.value, quantity: it.qty });
+        // Per-customer total → provenance pool (so the prose can cite it), hidden bullet.
+        canonicals.push(cur(`Sales to ${pname}`, `get_party_wise_sold_stock.party.${pname}`, g.total, { hidden: true, entity: pname }));
+        const top = items[0];
+        if (top) insights.push(ins("info", "neutral", `${pname}'s top product: ${top.name} (${fmtINR(top.value)}).`, top.value));
+      }
+      if (insights.length > 3) insights.length = 3; // lead with the top customers, not every one
+      return { canonicals, rows: displayRows, insights };
+    },
   },
   {
     tool: "stock_ranking",
@@ -663,8 +833,9 @@ export const BRAIN_TOOLS: ToolDef[] = [
     // stock_group, etc. all come from the LLM via inputSchema. No `match` — routes
     // through the schema-aware planner so "worst 5 by quantity" is honoured.
     title: (a) => {
+      if (a.input?.by_party) return `Top customers for ${(a.input?.item_name as string) ?? "product"}`;
       const dir = a.input?.direction === "asc" ? "Worst" : "Top";
-      const n = a.input?.limit != null ? Number(a.input.limit) : 10;
+      const n = a.input?.limit != null ? Number(a.input?.limit) : 10;
       const by = a.input?.metric === "quantity_sold" ? " by quantity" : "";
       const who = a.party ?? (a.input?.party_name as string | undefined);
       return who ? `${dir} ${n} products sold to ${who}${by}` : `${dir} ${n} products${by}`;
@@ -672,27 +843,78 @@ export const BRAIN_TOOLS: ToolDef[] = [
     description: "RANKED top/bottom N products by sales value OR quantity over a period — for 'top/best/highest' or 'worst/bottom/lowest' selling products/items/SKUs ('top 10 products', 'worst 5 by quantity'), honouring the requested count. Also handles customer-scoped rankings ('top products sold to Amazon') via the party filter. Pick this whenever the ask is a RANKING or a top/worst-N list; for the full unranked list of everything ONE customer bought, use party_items.",
     args: (cid, a) => {
       const out = genericArgsFor("get_stock_item_ranking", cid, a);
-      // a customer-scoped ranking ("sold to X") splits similar ledgers
-      if (out.p_party_name && out.p_party_breakdown == null) out.p_party_breakdown = "ledger";
+      // A customer-scoped ranking: keep ledger-wise rows (the only mode that returns
+      // item NAMES — "auto" refuses to group multi-ledger matches and nulls the name),
+      // and fetch enough rows so the digest can MERGE the customer's ledgers ("Amazon"
+      // + "Amazon - Debtors") by item and re-rank into one true top-N.
+      if (out.p_party_name) {
+        out.p_party_breakdown = "ledger";
+        out.p_limit = Math.max(Number(out.p_limit) || 10, 25);
+      }
+      // Reverse mode: filtered to ONE item (p_item_name), ranked across parties — for
+      // "which customers bought product X". Ledger-wise rows give per-party values.
+      if (a.input?.by_party) {
+        out.p_party_breakdown = "ledger";
+        out.p_limit = Math.max(Number(out.p_limit) || 10, 100);
+      }
       return out;
     },
     digest: (rows, a) => {
       const rs = asRows(rows);
+      // REVERSE mode: rows are one item across parties → rank the CUSTOMERS who bought
+      // it ("which customers bought product X" / "top products and their customers").
+      if (a.input?.by_party) {
+        const itemName = String(a.input?.item_name ?? "this product");
+        const byParty = new Map<string, { name: string; qty: number; sales: number }>();
+        for (const r of rs) {
+          const p = String(r.party_name ?? "—").trim();
+          if (!p || p === "—") continue;
+          const g = byParty.get(p) ?? { name: p, qty: 0, sales: 0 };
+          g.qty += num(r.quantity_sold ?? r.qty); g.sales += num(r.sales_value ?? r.value); byParty.set(p, g);
+        }
+        const lim = Number(a.input?.limit) > 0 ? Number(a.input?.limit) : 5;
+        const top = [...byParty.values()].sort((x, y) => y.sales - x.sales).slice(0, lim);
+        if (!top.length) {
+          return { canonicals: [], rows: [], insights: [ins("info", "neutral", `No customers found for ${itemName}.`)] };
+        }
+        const tot = top.reduce((s, g) => s + g.sales, 0);
+        return {
+          canonicals: [cur(`Buyers of ${itemName}`, "get_stock_item_ranking.buyers", tot, { hidden: true })],
+          rows: top.map((g) => ({ customer: g.name, quantity: g.qty, sales_value: g.sales })),
+          insights: [ins("info", "neutral", `Top buyer of ${itemName}: ${top[0].name} (${fmtINR(top[0].sales)}).`, top[0].sales)],
+          visuals: top.length >= 2
+            ? [{ kind: "bars", title: `Top customers for ${itemName}`, currency: true, series: top.slice(0, 8).map((g) => ({ label: g.name, value: g.sales })) }]
+            : [],
+        };
+      }
       const metric = String(a.input?.metric ?? "sales_value");
       const isQty = metric !== "sales_value";
       const nameOf = (r: Record<string, unknown>) =>
         String(r.stock_item_name ?? r.item_name ?? r.name ?? "—");
-      const valOf = (r: Record<string, unknown>) =>
-        num(isQty ? (r[metric] ?? r.quantity_sold ?? r.qty) : (r.sales_value ?? r.total_sales ?? r.value));
+      const qtyOf = (r: Record<string, unknown>) => num(r.quantity_sold ?? r.qty);
+      const salesOf = (r: Record<string, unknown>) => num(r.sales_value ?? r.total_sales ?? r.value);
+      // MERGE by item across the customer's ledgers (party-scoped rankings return
+      // top-N PER ledger → duplicate names), then re-rank. Harmless when unique.
+      const merged = new Map<string, { name: string; qty: number; sales: number; group: unknown }>();
+      for (const r of rs) {
+        const name = nameOf(r);
+        if (name === "—") continue;
+        const g = merged.get(name) ?? { name, qty: 0, sales: 0, group: r.stock_group_name ?? "—" };
+        g.qty += qtyOf(r); g.sales += salesOf(r);
+        merged.set(name, g);
+      }
+      const valOf = (g: { qty: number; sales: number }) => (isQty ? g.qty : g.sales);
+      const limit = Number(a.input?.limit) > 0 ? Number(a.input?.limit) : 10;
+      const ranked = [...merged.values()]
+        .sort((x, y) => (a.input?.direction === "asc" ? valOf(x) - valOf(y) : valOf(y) - valOf(x)))
+        .slice(0, limit);
       const dir = a.input?.direction === "asc" ? "Lowest" : "Top";
       const metricLabel = isQty ? "quantity" : "sales value";
       const fmtVal = (n: number) => (isQty ? n.toLocaleString("en-IN") : fmtINR(n));
-      const series = rs.slice(0, 8).map((r) => ({ label: nameOf(r), value: valOf(r) }));
-      const total = rs.reduce((s, r) => s + valOf(r), 0);
+      const total = ranked.reduce((s, g) => s + valOf(g), 0);
       // Nothing sold in this scope (e.g. Amazon had no items in FY23-24): the RPC
-      // still returns the product catalog at zero. Say "no sales" — don't render a
-      // ranking of zeros or let the AI insight fabricate over it.
-      if (total === 0) {
+      // still returns the catalog at zero. Say "no sales" — never a ranking of zeros.
+      if (total === 0 || ranked.length === 0) {
         return {
           canonicals: [cur(`Sales${a.party ? ` to ${a.party}` : ""} (${a.period?.label ?? "period"})`, "get_stock_item_ranking.sum", 0)],
           rows: [],
@@ -700,27 +922,32 @@ export const BRAIN_TOOLS: ToolDef[] = [
             `No sales${a.party ? ` to ${a.party}` : ""} in ${a.period?.label ?? "this period"} — every ranked product is zero for this window.`)],
         };
       }
-      const insights: BrainInsight[] = rs.length
-        ? [ins("info", "neutral",
-            `${rs.length} product${rs.length === 1 ? "" : "s"} ranked by ${metricLabel}${rs[0] ? `. ${dir}: ${nameOf(rs[0])} at ${fmtVal(valOf(rs[0]))}` : ""}.`,
-            valOf(rs[0] ?? {}))]
-        : [];
+      const series = ranked.slice(0, 8).map((g) => ({ label: g.name, value: valOf(g) }));
+      const insights: BrainInsight[] = [ins("info", "neutral",
+        `${ranked.length} product${ranked.length === 1 ? "" : "s"} ranked by ${metricLabel}. ${dir}: ${ranked[0].name} at ${fmtVal(valOf(ranked[0]))}.`,
+        valOf(ranked[0]))];
       const visuals: BrainVisual[] = series.some((s) => s.value > 0)
         ? [{ kind: "bars", title: `${dir} products by ${metricLabel}`, currency: !isQty, series }]
         : [];
-      // project to a clean table (the RPC returns ~35 metadata columns)
-      const projected = rs.map((r) => ({
-        product: nameOf(r),
-        stock_group: r.stock_group_name ?? "—",
-        quantity_sold: num(r.quantity_sold),
-        sales_value: num(r.sales_value ?? r.total_sales ?? r.value),
+      // Clean table + avg selling price (sales ÷ qty) — answers "with average price".
+      const projected = ranked.map((g) => ({
+        product: g.name,
+        stock_group: g.group,
+        quantity_sold: g.qty,
+        sales_value: g.sales,
+        avg_price: g.qty > 0 ? Math.round(g.sales / g.qty) : 0,
       }));
+      // Full itemised total across ALL the party's items (not just the shown top-N) —
+      // hidden, so the multi-hop reconciliation can compare it to the customer's known
+      // total accurately.
+      const allItemised = [...merged.values()].reduce((s, g) => s + g.sales, 0);
       return {
-        canonicals: total > 0
-          ? [isQty
-              ? cnt("Total (ranked products, qty)", "get_stock_item_ranking.sum", total)
-              : cur("Total (ranked products)", "get_stock_item_ranking.sum", total)]
-          : [],
+        canonicals: [
+          isQty
+            ? cnt("Total (ranked products, qty)", "get_stock_item_ranking.sum", total)
+            : cur("Total (ranked products)", "get_stock_item_ranking.sum", total),
+          ...(a.party ? [cur("Itemised total", "get_stock_item_ranking.itemised_total", allItemised, { hidden: true, entity: a.party })] : []),
+        ],
         rows: projected, insights, visuals,
       };
     },
@@ -1009,10 +1236,16 @@ export const BRAIN_TOOLS: ToolDef[] = [
     title: () => "Where the money goes",
     description: "Expense composition by ledger — where spend goes. Use for money-flow / spend-breakdown / cost-structure questions.",
     match: /\b(money ?flow|where.*(money|cash|spend).*(go|going)|fund ?flow|spend(ing)? breakdown|cost (breakdown|structure)|expense breakdown)\b/i,
-    // Wide window: composition across the books, not a single month
-    // (a current-month default would be empty on historical data).
-    args: (cid) => ({ p_company_id: cid, start_date: "2000-01-01", end_date: iso(new Date()) }),
-    digest: (rows) => {
+    // Honour an explicitly-asked period; otherwise wide (composition across the
+    // books — a bare current-month default would be empty on historical data).
+    args: (cid, a) => a.period?.explicit
+      ? { p_company_id: cid, start_date: a.period.from, end_date: a.period.to }
+      : { p_company_id: cid, start_date: "2000-01-01", end_date: iso(new Date()) },
+    digest: (rows, a) => {
+      // Label every figure with the window we actually pulled (the asked period,
+      // or "all-time" for a bare spend question) — never a stale "all-time".
+      const scoped = a.period?.explicit === true;
+      const scope = scoped ? a.period!.label : "all-time";
       const r = asRows(rows)[0] ?? {};
       const breakdown = (Array.isArray(r.breakdown) ? r.breakdown : []) as Record<string, unknown>[];
       const total = num(r.total_expense) || breakdown.reduce((s, b) => s + num(b.total_amount), 0);
@@ -1026,16 +1259,16 @@ export const BRAIN_TOOLS: ToolDef[] = [
         const big = sorted[0];
         const share = (num(big.total_amount) / total) * 100;
         insights.push(ins("concentration", share > 25 ? "warn" : "neutral",
-          `Biggest cost across your books is ${big.ledger_name} at ${fmtINR(num(big.total_amount))} — ${share.toFixed(0)}% of all-time spend.`,
+          `Biggest cost ${scoped ? `in ${scope}` : "across your books"} is ${big.ledger_name} at ${fmtINR(num(big.total_amount))} — ${share.toFixed(0)}% of ${scope} spend.`,
           num(big.total_amount)));
         const top5 = sorted.slice(0, 5).reduce((s, b) => s + num(b.total_amount), 0);
-        insights.push(ins("info", "neutral", `Top 5 ledgers are ${((top5 / total) * 100).toFixed(0)}% of your ${fmtINR(total)} all-time spend across ${sorted.length} ledgers.`, top5));
+        insights.push(ins("info", "neutral", `Top 5 ledgers are ${((top5 / total) * 100).toFixed(0)}% of your ${fmtINR(total)} ${scope} spend across ${sorted.length} ledgers.`, top5));
       }
       const visuals: BrainVisual[] = series.length
-        ? [{ kind: "donut", title: "Where the money goes (all-time)", currency: true, centerValue: fmtINR(total), centerLabel: "spend", series }]
+        ? [{ kind: "donut", title: `Where the money goes (${scope})`, currency: true, centerValue: fmtINR(total), centerLabel: "spend", series }]
         : [];
       return {
-        canonicals: [cur("Total expenses (all-time)", "get_expense_breakdown_by_ledger.total_expense", total)],
+        canonicals: [cur(`Total expenses (${scope})`, "get_expense_breakdown_by_ledger.total_expense", total)],
         rows: top.map((b) => ({ ledger: b.ledger_name, amount: b.total_amount, txns: b.transaction_count })),
         insights, visuals,
       };
@@ -1175,7 +1408,17 @@ const CURATED_FNS = new Set(BRAIN_TOOLS.map((t) => t.fn));
 // get_calculated_group_ledgers_signed needs p_group + p_balance_side (its
 // receivables/payables intents are already served by the curated
 // get_receivables_from_ledger / get_payables_from_ledger).
-const GENERIC_SKIP_FNS = new Set(["get_calculated_group_ledgers_signed"]);
+// get_yoy_revenue_growth is RETIRED from the planner: it measures 'Indirect
+// Incomes' (NOT sales), buckets by calendar year (not the Indian FY), and computes
+// % off zero/negative bases (garbage like +1521% / +192% that the guard then has to
+// withhold). Growth should be computed from get_sales_total over two windows (the
+// comparison pass). Skipping it here removes it from the catalog the LLM sees.
+// get_period_comparison_spr is RETIRED too (Move 1): it returns Sales/Purchases/
+// Receipts rows that the generic digest summed into a junk "Total Comparison
+// Amount" (the ₹7.52Cr that became a fake "revenue grew"). Period-over-period is
+// now the generic two-window pass (expandForComparison) over whatever metric the
+// planner picked — correct, directional, and not limited to those 3 lines.
+const GENERIC_SKIP_FNS = new Set(["get_calculated_group_ledgers_signed", "get_yoy_revenue_growth", "get_period_comparison_spr"]);
 
 // start/end date arg spellings a function may use (for the all-time default + the
 // widen-on-empty gate). Every other parameter is mapped generically by name.
@@ -1322,13 +1565,24 @@ function genericDigest(fn: string): ToolDef["digest"] {
       return { canonicals, rows: rs };
     }
 
+    // A comparison-shaped table (columns like current_/comparison_/change_/
+    // difference across heterogeneous category rows) must NOT be summed: adding
+    // a "comparison_amount" across Sales+Purchases+Receipts is the junk ₹7.52Cr
+    // total that became Q1's fake "revenue grew". Surface the rows only — no
+    // fabricated cross-row total. (Defense in depth; the one such tool is retired.)
+    if (keys.some((k) => /current|comparison|prior|previous|change|difference|delta|variance/i.test(k))) {
+      return { canonicals, rows: rs };
+    }
+
     // Otherwise a summable headline becomes the Total — currency preferred, then a
     // named count. NEVER a percent (summing/averaging percentages is meaningless).
     const primary = numeric.find((c) => c.kind === "currency") ?? numeric.find((c) => c.kind === "count" && c.headline) ?? null;
     if (primary) {
       const total = rs.reduce((s, r) => s + (numericCell(r[primary.key]) ?? 0), 0);
       const role = primary.kind === "currency" ? { role: "total" as const } : undefined;
-      canonicals.push(genericCanonical(`Total ${labelizeColumn(primary.key)}`, `${fn}.${primary.key}.sum`, total, primary.kind, role));
+      const lbl = labelizeColumn(primary.key);
+      const totalLbl = /^total\b/i.test(lbl) ? lbl : `Total ${lbl}`; // avoid "Total Total Amount"
+      canonicals.push(genericCanonical(totalLbl, `${fn}.${primary.key}.sum`, total, primary.kind, role));
 
       if (primary.kind === "currency") {
         const nameKey = keys.find((k) => GENERIC_NAME_COL.test(k) && rs.some((r) => typeof r[k] === "string" && String(r[k]).trim()));
@@ -1380,7 +1634,12 @@ for (const def of BRAIN_TOOLS) {
 
 /* ---------- planning ---------- */
 
-const CONCEPT_RE = /\b(what is|what's the rule|how (do|does|should|to)|why|explain|rule|deadline|due date|last date|section \d|act\b|gst rate|itc|input credit|tds rate|msme|45 ?day|playbook|process for|when (is|are|should|do)|penalt|interest rate|compliance|eligib)\b/i;
+// NOTE: bare "why" is deliberately NOT here — in this product "why am I losing money
+// / why did profit drop" is a DATA diagnosis (answer with tools + the analytical
+// synthesis), not a knowledge/rule question. Treating it as conceptual routed it to
+// the heavier KB+full-synthesis path, which then wholesale-withheld a good diagnosis.
+// Genuine knowledge questions still match via "explain", "rule", "how do", rates, etc.
+const CONCEPT_RE = /\b(what is|what's the rule|how (do|does|should|to)|explain|rule|deadline|due date|last date|section \d|act\b|gst rate|itc|input credit|tds rate|msme|45 ?day|playbook|process for|when (is|are|should|do)|penalt|interest rate|compliance|eligib)\b/i;
 const BUSINESS_DATA_RE = /\b(show|list|give|get|what('s| is| are)|how (much|many)|total|compare|top|summar|kitn[ae])\b.*\b(sales|revenue|profit|loss|margin|expense|cash|bank|receivab|payab|outstanding|due|overdue|invoice|bill|voucher|stock|inventory|customer|party|vendor|credit note|payment|receipt)\b/i;
 
 interface Plan {
@@ -1392,6 +1651,10 @@ interface Plan {
   repairs?: string[];
   /** set when the LLM router recognised a procedure/report request */
   action?: BrainAction;
+  /** Period-over-period comparison (Move 1): the LLM flagged a growth / "why did
+   *  X change" question and named the two windows. expandForComparison runs each
+   *  primary over both; deriveComparisonInsights computes the delta in code. */
+  compare?: { base: Period; vs: Period };
 }
 
 /* Action catalog for the unified router — the procedures the chat can launch
@@ -1465,6 +1728,8 @@ const EXPLICIT_PERIOD_RE = /\b(today|aaj|yesterday|last\s+month|pichh?la\s+mah?i
 interface PlanToolSpec {
   name?: string;
   input?: Record<string, unknown>;
+  /** Multi-hop directive from the planner: run this tool per entity from `from`. */
+  for_each?: { from?: string; take?: number; bind?: string; where?: { field?: string; op?: string; value?: number } };
 }
 
 interface CachedPlan {
@@ -1509,12 +1774,28 @@ function buildPlanEntries(question: string, specs: PlanToolSpec[]): { def: ToolD
         : ds && de
           ? { from: ds, to: de, label: rangeLabel(ds, de), explicit: true }
           : wideWindow();
-      const party = typeof input.party_name === "string" ? input.party_name : undefined;
+      // Scrub a derived / leaked-label party_name so it can never become a literal
+      // tool filter (e.g. "#1 customer" or "Top customer sales: ₹2.26Cr" → dropped,
+      // and the nested decomposition resolves the real entity instead).
+      if (typeof input.party_name === "string" && !cleanPartyName(input.party_name)) delete input.party_name;
+      const party = cleanPartyName(input.party_name);
       const voucherType = typeof input.voucher_type === "string" ? input.voucher_type : undefined;
-      return { def, args: { input, period, party, voucherType } };
+      const fe = t.for_each;
+      const validOps = [">", ">=", "<", "<=", "="];
+      const forEach = fe?.from
+        ? {
+            from: String(fe.from),
+            take: Number(fe.take) || 3,
+            bind: typeof fe.bind === "string" ? fe.bind : undefined,
+            where: fe.where && typeof fe.where.value === "number" && validOps.includes(String(fe.where.op))
+              ? { field: typeof fe.where.field === "string" ? fe.where.field : undefined, op: fe.where.op as ">" | ">=" | "<" | "<=" | "=", value: Number(fe.where.value) }
+              : undefined,
+          }
+        : undefined;
+      return { def, args: { input, period, party, voucherType, forEach } };
     })
     .filter((x): x is { def: ToolDef; args: PlanArgs } => x !== null)
-    .slice(0, 3);
+    .slice(0, 6); // up to 6 so a broad question can COMPOSE the core metric set
 }
 
 function extractPartyName(question: string): string | undefined {
@@ -1525,8 +1806,16 @@ function extractPartyName(question: string): string | undefined {
     /\bbought\s+by\s+(.+?)(?:\s+(?:fy|f\.?y\.?|financial\s+year|in|for|during|last|this)\b|$)/i,
   ];
   for (const re of patterns) {
-    const hit = question.match(re)?.[1]?.trim();
-    if (hit) return hit.replace(/[?.!,]+$/g, "").trim();
+    const hit = question.match(re)?.[1]?.trim().replace(/[?.!,]+$/g, "").trim();
+    if (!hit) continue;
+    // "my 3 biggest customers" / "each customer" / "all clients" is a DERIVED SET,
+    // not a single named party — never scope a tool to it (that returns 0 rows).
+    // It signals a nested "per customer" query (handled by party_sold_stock).
+    if (/\b(my|our|each|every|all|the|top|biggest|largest|best|worst|\d+)\b[\s\S]*\b(customers?|clients?|parties|party|buyers?|vendors?|suppliers?|accounts?)\b/i.test(hit)
+        || /^(customers?|clients?|parties|buyers?|vendors?|suppliers?)$/i.test(hit)) {
+      continue;
+    }
+    return hit;
   }
   return undefined;
 }
@@ -1541,6 +1830,140 @@ function withInput(entry: { def: ToolDef; args: PlanArgs }, patch: Record<string
 /** Build a single plan entry for a tool by name (period resolved deterministically). */
 function makeEntry(name: string, question: string, input: Record<string, unknown> = {}): { def: ToolDef; args: PlanArgs } | null {
   return buildPlanEntries(question, [{ name, input }])[0] ?? null;
+}
+
+/* ---------- nested / derived-entity decomposition ---------- */
+
+// A DERIVED entity reference ("my 3 biggest customers", "#1 customer", "each client")
+// — NOT a concrete name. It must be RESOLVED from a ranking step, never used as a
+// literal party_name (that returns 0 rows, or a hallucinated match).
+const DERIVED_SET_RE = /\b(?:#?\d+|top|biggest|largest|highest|best|each|every|all|my|our)\b[\s\w-]{0,24}?\b(?:customers?|clients?|parties|buyers?|accounts?)\b/i;
+// A string that is actually a label/value (a leaked canonical like "Top customer
+// sales: ₹2.26Cr"), never a real party name.
+const LABEL_VALUE_RE = /[₹:]|\d[\d,]{3,}/;
+
+/** Scrub a party_name the planner supplied: reject a derived reference or a leaked
+ *  label/value so it can never become a literal (hallucinated) tool filter. */
+function cleanPartyName(name: unknown): string | undefined {
+  if (typeof name !== "string") return undefined;
+  const t = name.trim();
+  if (!t) return undefined;
+  if (DERIVED_SET_RE.test(t) || LABEL_VALUE_RE.test(t)) return undefined;
+  if (/^(?:customers?|clients?|parties|buyers?|vendors?|suppliers?)$/i.test(t)) return undefined;
+  return t;
+}
+
+/* ---------- generic nested-entity decomposition (registry-driven) ---------- */
+
+type NestEntry = { def: ToolDef; args: PlanArgs };
+
+/** An entity TYPE the chat can rank + nest. Adding a type = ONE entry in NEST_ENTITIES
+ *  (no new control flow). `rank` returns the top-N source step for the type. */
+interface NestEntity {
+  key: string;
+  nouns: RegExp;   // recognises the noun (for .test)
+  noun: string;    // alternation used to build count / derived-set regexes
+  rank: (q: string, n: number) => NestEntry | null;
+}
+/** A directed OUTER→INNER relationship: how to produce the inner entities for ONE
+ *  outer entity. Adding a relationship = ONE entry in NEST_RELATIONS. */
+interface NestRelation {
+  outer: string;
+  inner: string;
+  bind: string; // the param the outer entity binds to per fan-out
+  perEntity: (q: string, n: number) => NestEntry | null;
+}
+
+const NEST_ENTITIES: NestEntity[] = [
+  {
+    key: "customer",
+    nouns: /\b(?:customers?|clients?|buyers?|parties|accounts?)\b/i,
+    noun: "customers?|clients?|buyers?|parties|accounts?",
+    rank: (q, n) => makeEntry("top_customers", q, { limit: n }),
+  },
+  {
+    key: "product",
+    nouns: /\b(?:products?|items?|skus?)\b/i,
+    noun: "products?|items?|skus?",
+    rank: (q, n) => makeEntry("stock_ranking", q, { direction: "desc", metric: "sales_value", limit: n }),
+  },
+];
+
+const NEST_RELATIONS: NestRelation[] = [
+  {
+    outer: "customer", inner: "product", bind: "party_name",
+    perEntity: (q, n) => makeEntry("stock_ranking", q, { direction: "desc", metric: "sales_value", limit: n }),
+  },
+  {
+    outer: "product", inner: "customer", bind: "item_name",
+    // Lighter movement-based RPC (filtered to the item) — NOT stock_ranking's
+    // per-ledger balance mode, which timed out at 20s on high-volume items.
+    perEntity: (q, n) => makeEntry("party_sold_stock", q, { party_limit: n }),
+  },
+];
+
+/** Count asked for an entity ("3 biggest customers"→3; singular / "#1"→1; else 3). */
+function countForEntity(q: string, e: NestEntity): number {
+  if (new RegExp(`#\\s*1\\b|\\b(?:biggest|largest|top|best|highest)\\s+(?:${e.noun})\\b(?!s)`, "i").test(q)) return 1;
+  const m = q.match(new RegExp(`\\b(\\d{1,2})\\s+(?:top|biggest|largest|best|highest)?\\s*(?:${e.noun})\\b`, "i"));
+  return m ? Math.max(1, Math.min(5, Number(m[1]))) : 3;
+}
+
+/** Is this entity referenced as a DERIVED/ranked SET ("top/biggest/my N <entity>")? */
+function isDerivedSet(q: string, e: NestEntity): boolean {
+  return new RegExp(`\\b(?:#?\\d+|top|biggest|largest|highest|best|each|every|all|my|our)\\b[\\s\\w-]{0,24}?\\b(?:${e.noun})\\b`, "i").test(q);
+}
+
+/** Entity-AGNOSTIC direction: given the two entity types present, which is OUTER
+ *  (ranked first)? Reads the connective spanning their mentions — "A and their B" → A
+ *  outer; "B for/of/per/sold/bought A" → the entity after the connective/verb is
+ *  outer; else the first-mentioned. Works for ANY pair, not just product×customer. */
+function orderByDirection(q: string, a: NestEntity, b: NestEntity): [NestEntity, NestEntity] {
+  const lc = q.toLowerCase();
+  const ia = lc.search(a.nouns);
+  const ib = lc.search(b.nouns);
+  const [first, second] = ia <= ib ? [a, b] : [b, a];
+  const seg = lc.slice(Math.min(ia, ib), Math.max(ia, ib));
+  if (/\b(?:and|with|,)\b[\s\w]*\b(?:their|its)\b/.test(seg)) return [first, second]; // "A and their B"
+  if (/\b(?:for|of|per|to|sold|bought|buys?|purchas\w*)\b/.test(seg)) return [second, first];
+  return [first, second];
+}
+
+/** Decompose a NESTED entity question into [source, per-entity] steps, driven entirely
+ *  by NEST_ENTITIES + NEST_RELATIONS — no per-query hardcoding. Handles two entity
+ *  types ("products and their customers" / "products sold to my top customers"), one
+ *  entity + a metric ("revenue from my top 3 customers" → projection), and one entity
+ *  + an implied partner ("what did my biggest customer buy"). Returns null when it
+ *  isn't a nested/derived ask or the relationship isn't backed by a tool. */
+function detectNestedPlan(question: string): NestEntry[] | null {
+  if (extractPartyName(question)) return null; // a concrete named party → handled elsewhere
+  const present = NEST_ENTITIES.filter((e) => e.nouns.test(question));
+  let outer: NestEntity | undefined;
+  let inner: NestEntity | undefined;
+
+  if (present.length >= 2) {
+    [outer, inner] = orderByDirection(question, present[0], present[1]);
+  } else if (present.length === 1) {
+    const only = present[0];
+    if (!isDerivedSet(question, only)) return null; // not a ranked/derived ask
+    // Metric-only for this set ("revenue from my top 3 customers") → projection: rank
+    // the entity (its metric is already in the rank tool), no second step.
+    const metricOnly = /\b(?:revenue|sales|turnover|spend|spent|billing|how much|value)\b/i.test(question)
+      && !/\b(?:products?|items?|skus?|buy|buys|bought|purchas\w*|sold)\b/i.test(question);
+    if (metricOnly) { const s = only.rank(question, countForEntity(question, only)); return s ? [s] : null; }
+    // Else the OTHER entity is implied (e.g. customer + "buy" → products).
+    outer = only;
+    inner = NEST_ENTITIES.find((e) => e.key !== only.key && NEST_RELATIONS.some((r) => r.outer === only.key && r.inner === e.key));
+  }
+  if (!outer || !inner) return null;
+  const rel = NEST_RELATIONS.find((r) => r.outer === outer!.key && r.inner === inner!.key);
+  if (!rel) return null; // relationship not backed by a tool → null (LLM / honest path handles it)
+  const outerN = countForEntity(question, outer);
+  const src = outer.rank(question, outerN);
+  const per = rel.perEntity(question, countForEntity(question, inner));
+  if (!src || !per) return null;
+  per.args.forEach = { from: src.def.tool, take: outerN, bind: rel.bind };
+  return [src, per];
 }
 
 /* Post-plan deterministic validator — the safety net behind the llmPlan prompt
@@ -1576,28 +1999,101 @@ function repairPlan(plan: Plan, question: string): Plan {
     }
   }
 
-  // Party-scoped item asks ("what did X buy" / "items sold to X") need the party set;
-  // an UNRANKED ask should use party_items, not the party-less product ranking.
+  // Nested "top N products per/for my top M customers" — a derived customer SET, not
+  // one party. The cross-tab ranking tool (party_sold_stock) answers it in ONE call
+  // (top items per party, server-ranked); a party-less product list or a bogus
+  // "my 3 biggest customers" party filter would be wrong. Fires only when products +
+  // a customer-set reference + NO concrete named party.
+  // Nested "[metric] per/for a DERIVED customer set" → decompose into the chain
+  // (rank customers by total sales → per-customer metric). Generic across metrics and
+  // phrasings, and never lets a derived reference become a literal party (the LLM's
+  // hallucinated "Top customer sales: ₹2.26Cr" is scrubbed in buildPlanEntries).
+  const nested = detectNestedPlan(question);
+  if (nested) {
+    tools = nested;
+    repairs.push("nested_decomposition: rank customers -> per-customer metric");
+  }
+
+  // Party-scoped item asks ("what did X buy" / "items sold to X" / "top N products to
+  // X") → ALWAYS stock_ranking scoped to the party. Its sales values match Tally's
+  // Sales column; party_items (get_party_wise_sold_stock_items) silently DROPS
+  // capital/machine sales and undercounts, so it's NOT used. Unranked "what did they
+  // buy" = a full ranked list (high limit); "top/worst N" = that N.
   if (PARTY_SCOPED_ITEM_RE.test(question)) {
     const party = extractPartyName(question);
     if (party) {
-      const ranked = /\b(top|best|worst|bottom|highest|lowest)\b/i.test(question);
-      tools = tools.map((t) => {
-        if (!ranked && (t.def.tool === "stock_ranking" || t.def.tool === "party_sold_stock")) {
-          const replacement = makeEntry("party_items", question, { party_name: party });
-          if (replacement) { repairs.push(`party_item_scope: ${t.def.tool} -> party_items`); return replacement; }
-        }
-        if ((t.def.needsParty || t.def.tool === "party_items" || t.def.tool === "stock_ranking")
-            && !t.args.party && t.args.input?.party_name == null) {
-          repairs.push(`party_item_scope: set party_name=${party} on ${t.def.tool}`);
-          return withInput(t, { party_name: party });
-        }
-        return t;
-      });
+      const n = Number(question.match(/\b(?:top|bottom|worst|best|highest|lowest)\s+(\d{1,3})\b/i)?.[1]);
+      const dir = /\b(worst|bottom|lowest)\b/i.test(question) ? "asc" : "desc";
+      const repl = makeEntry("stock_ranking", question, { party_name: party, limit: n || 200, direction: dir, metric: "sales_value" });
+      if (repl) {
+        tools = [repl];
+        repairs.push(`party_item_scope: stock_ranking(party=${party}, limit ${n || 200}) — Tally-correct sales values`);
+      }
     }
   }
 
   return { ...plan, tools: dedupePlanTools({ ...plan, tools }).tools, repairs };
+}
+
+/* ---------- period-over-period comparison (Move 1) ----------
+   AI proposes the two windows ({compare:{base, vs}}); code disposes: resolve the
+   windows, run each PRIMARY metric over both, and compute the delta. The model
+   never does the arithmetic — that's why Q1's "grew ₹7.52Cr" can't recur. */
+
+/** Resolve the LLM's {base, vs} period strings into concrete windows, enforcing
+ *  base = the LATER period so the delta reads current-vs-prior with the right sign
+ *  no matter how the model ordered them. Returns undefined if either side isn't a
+ *  real, explicit window (so a bad field just falls back to a single-period plan). */
+function resolveCompare(
+  spec: { base?: unknown; vs?: unknown } | undefined,
+  question: string,
+): { base: Period; vs: Period } | undefined {
+  if (!spec) return undefined;
+  const baseStr = typeof spec.base === "string" ? spec.base.trim() : "";
+  const vsStr = typeof spec.vs === "string" ? spec.vs.trim() : "";
+  if (!baseStr || !vsStr) return undefined;
+  let base = extractBrainPeriod(baseStr);
+  let vs = extractBrainPeriod(vsStr);
+  // extractBrainPeriod falls back to the current month with explicit:false when it
+  // can't parse a period — reject that so we never compare against a guessed window.
+  if (!base.explicit || !vs.explicit) return undefined;
+  if (base.from === vs.from && base.to === vs.to) return undefined; // same window
+  if (base.from < vs.from) [base, vs] = [vs, base]; // base is always the later window
+  // keep the question around for symmetry with the other resolvers; not needed today
+  void question;
+  return { base, vs };
+}
+
+/** Re-point a plan entry to a specific window — both the legacy period and the
+ *  schema-style start/end inputs the generic arg builder reads. */
+function repointPeriod(entry: { def: ToolDef; args: PlanArgs }, period: Period): { def: ToolDef; args: PlanArgs } {
+  return {
+    def: entry.def,
+    args: {
+      ...entry.args,
+      period,
+      input: { ...(entry.args.input ?? {}), start_date: period.from, end_date: period.to },
+    },
+  };
+}
+
+/** Run each PRIMARY metric over BOTH windows: re-point the base entries to the
+ *  later window and add a clone of each primary over the earlier window, tagged
+ *  isComparison. Runs BEFORE enrichPlan — the two windows make the plan multi-entry,
+ *  so enrich's single-primary guard skips it (a comparison answers the delta, it
+ *  doesn't want padded trend/concentration companions). Companions are never cloned. */
+function expandForComparison(plan: Plan): Plan {
+  if (!plan.compare || plan.tools.length === 0) return plan;
+  const { base, vs } = plan.compare;
+  // Multi-hop (forEach) tools resolve their own per-entity windows at execution —
+  // don't clone them here (a comparison × fan-out blow-up isn't worth it).
+  const primaries = plan.tools.filter((t) => !t.args.isCompanion && !t.args.forEach).slice(0, 3);
+  const baseEntries = plan.tools.map((t) => repointPeriod(t, base));
+  const vsEntries = primaries.map((t) => {
+    const e = repointPeriod(t, vs);
+    return { def: e.def, args: { ...e.args, isComparison: true } };
+  });
+  return { ...plan, tools: [...baseEntries, ...vsEntries] };
 }
 
 /** Compact per-tool parameter hint for the planner: schema property names with
@@ -1622,7 +2118,16 @@ function rangeLabel(from: string, to: string): string {
   return `${fmtNiceDate(from)} – ${fmtNiceDate(to)}`;
 }
 
-async function llmPlan(question: string, convo = ""): Promise<Plan> {
+/** A procedure must be ASKED for by name. The LLM tends to force-match an
+ *  analytical/advisory prompt ("turnaround plan", "how's the company") to the
+ *  nearest report — so gate monthly-mis on its trigger words actually appearing.
+ *  Mirrors the chat.tsx monthly-mis pattern. */
+const MIS_TRIGGER_RE = /\bmis\b|monthly\s+report|board\s+deck|month.?end/i;
+function actionTriggered(slug: string, q: string): boolean {
+  return slug === "monthly-mis" ? MIS_TRIGGER_RE.test(q) : true;
+}
+
+async function llmPlan(question: string, convo = "", dataOnly = false): Promise<Plan> {
   const cacheKey = planCacheKey(question);
   const cached = extractPartyName(question) ? undefined : PLAN_CACHE.get(cacheKey);
   if (cached) {
@@ -1647,11 +2152,11 @@ ${ACTION_CATALOG}
 
 Reply with ONLY a JSON object, no prose — EITHER an action:
 {"action":{"slug":"<one slug from ACTIONS>","period":"<period as the user said it, e.g. fy 23-24 / May 2025, or null>"}}
-OR data tools:
-{"tools":[{"name":"<tool>","input":{<param>:<value>, ...}}],"conceptual":<true if the question also needs rules/process/compliance knowledge>}
+OR data tools (add "compare" ONLY for growth / period-over-period questions, else omit it):
+{"tools":[{"name":"<tool>","input":{<param>:<value>, ...}}],"compare":{"base":"<later period, as the user said it>","vs":"<earlier/baseline period>"},"conceptual":<true if the question also needs rules/process/compliance knowledge>}
 
 RULES:
-- If the user wants a report/pack/workflow (MIS, board deck, dunning, bank/GST reconciliation, GST/TDS return, statement of account, audit pack, etc.), return an ACTION with the best-matching slug — even with typos or paraphrase ("creat an mis", "board deck pls", "chase overdue").
+- Return an ACTION only when the user EXPLICITLY asks to run/create one of the named procedures and the deliverable's OWN words appear — "MIS", "board deck", "dunning"/"chase overdue", "GST/TDS return", "statement of account", "audit pack", etc. (typos OK: "creat an mis"). An open-ended ANALYTICAL or ADVISORY question — "how is the company doing", "is it healthy", "give me a turnaround plan", "what should I do" — is NOT an action: answer it with DATA tools (pull P&L, cash, receivables, trend) so the synthesis can assess and advise.
 - Otherwise answer as a DATA question: pick at most 3 tools; only tools from the list; if NO data tool fits (pure knowledge question), return {"tools":[]}.
 - Fill "input" using ONLY that tool's listed params. Use enum values exactly as written. Omit params you don't need.
 - Dates: YYYY-MM-DD. Indian financial year = 1 Apr → 31 Mar (FY 2024-25 = 2024-04-01 to 2025-03-31). If the user names NO period, OMIT start_date/end_date (the tool defaults to all-time) — do NOT invent a recent date.
@@ -1659,33 +2164,46 @@ RULES:
 - Directionality: receivables/overdue_bills = CUSTOMERS who owe US; payables = VENDORS that WE owe. Never swap.
 - Churn / dormant / inactive / at-risk / "hasn't ordered" questions must use customer_ltv (last-order recency), NOT top_customers.
 - TDS paid / payable / deduction / ledger / challan / MIS questions must use tds_summary, never a sales or revenue tool.
-- A question about ONE named customer/party: set party_name and conceptual=true.
-- Pick ONLY the tool(s) the user explicitly asked about, up to 3. Do NOT add breakdown/trend/support companions just to be helpful; the system attaches those after planning.
-${convo ? `\nCONVERSATION SO FAR (context):\n${convo}\nUse it ONLY to resolve an ELLIPTICAL follow-up — a message that refers back with "that / them / the same / what about … / and … / now by month". For such a follow-up, carry the previous turn's tool/action + party and apply only the new period/party. If THIS message is a COMPLETE question that names its own subject (e.g. "revenue in fy23-24", "break down revenue", "top customers"), plan it FRESH from the tool list — do NOT inherit the previous turn's tool.\n` : ""}
+- A question about ONE named customer/party: set party_name. This is a DATA question — do NOT set conceptual (it must not pull unrelated GST/TDS knowledge notes); set conceptual ONLY for an actual rule/process/compliance ask.
+- Pull ONLY the metrics needed to answer THIS question (up to 6). A SPECIFIC single-metric ask → the 1 tool it names (do NOT add breakdown/trend/support companions — the system attaches those). A BROAD assessment — "how am I doing", "how's the business", "give me an overview", "overall/financial health", "summarise performance" — → the core set of DISTINCT metrics that together answer it: profitability (profit_loss), cash (cash_position), sales total + trend (sales_total + monthly_sales), receivables, and top-customer concentration (top_customers). Never pad a narrow question; never under-fetch a broad one.
+- NESTED / per-entity questions where a metric is wanted for a DERIVED set you must rank FIRST — "top N products sold to my top M customers", "what did my biggest customer buy", "what did my top 3 customers buy" — pick the SOURCE ranking tool (top_customers, ranks by TOTAL SALES) AND a PARTY-SCOPED per-entity tool with "for_each":{"from":"top_customers","take":<M>}: use stock_ranking (set metric=sales_value, direction=desc, limit=<N>) for "top products", party_items for "everything they bought", party_sales for revenue. The system ranks customers, takes the top M, and runs the per-entity tool once per customer (party_name filled automatically — do NOT guess a name).
+- COMPARISON / GROWTH questions — "did revenue grow", "profit vs last year", "FY23-24 vs FY22-23", "YoY / year on year", "X compared to Y", "why did profit drop / change", "what drove it" — are DATA questions. Pick the tool(s) for the SUBJECT metric (revenue→sales_total, profit→profit_loss, expenses→an expense tool); for "why did X change / what drove it" ALSO pick the matching breakdown (e.g. profit_loss + an expense-by-head/ledger tool). Do NOT compute the change yourself and do NOT pick any dedicated growth/comparison tool — set "compare":{"base":<the MORE RECENT period>,"vs":<the earlier/baseline period>}. For "YoY"/"vs last year" with one named period, base = that period and vs = the year before it. The system runs your tools over BOTH windows and computes the delta.
+${convo ? `\nCONVERSATION SO FAR (context):\n${convo}\nUse it ONLY to resolve an ELLIPTICAL follow-up — a message that refers back with "that / them / the same / what about … / and … / now by month". For such a follow-up, carry the previous turn's tool/action + party and apply only the new period/party. If THIS message is a COMPLETE question that names its own subject (e.g. "revenue in fy23-24", "break down revenue", "top customers"), plan it FRESH from the tool list — do NOT inherit the previous turn's tool.\n` : ""}${dataOnly ? `\nThis is a DATA question — return data tools, NEVER an action.\n` : ""}
 Question: ${JSON.stringify(question)}`;
   try {
     const { text: raw } = await bedrockChat(prompt, 700);
     const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];
     if (!jsonText) throw new Error("no JSON in plan");
     const parsed = JSON.parse(jsonText) as {
-      tools?: { name?: string; input?: Record<string, unknown> }[];
+      tools?: { name?: string; input?: Record<string, unknown>; for_each?: { from?: string; take?: number; bind?: string; where?: { field?: string; op?: string; value?: number } } }[];
       action?: { slug?: string; period?: string | null };
+      compare?: { base?: unknown; vs?: unknown };
       conceptual?: boolean;
     };
     // Action route wins — the user asked to run a report/workflow. Validate the
     // slug against the real registry so a hallucinated slug can't break launch.
-    if (parsed.action && typeof parsed.action.slug === "string" && PROCEDURE_SLUGS.has(parsed.action.slug)) {
-      const period = typeof parsed.action.period === "string" && parsed.action.period.trim()
-        ? parsed.action.period.trim()
-        : undefined;
-      return { tools: [], conceptual: false, planner: "llm", action: { type: "procedure", slug: parsed.action.slug, period } };
+    if (!dataOnly && parsed.action && typeof parsed.action.slug === "string" && PROCEDURE_SLUGS.has(parsed.action.slug)) {
+      // A procedure must be asked for by name. If its trigger words aren't in the
+      // prompt (the LLM force-matched an analysis/advice question to the nearest
+      // report), re-plan as a DATA question instead of launching it.
+      if (actionTriggered(parsed.action.slug, question)) {
+        const period = typeof parsed.action.period === "string" && parsed.action.period.trim()
+          ? parsed.action.period.trim()
+          : undefined;
+        return { tools: [], conceptual: false, planner: "llm", action: { type: "procedure", slug: parsed.action.slug, period } };
+      }
+      return llmPlan(question, convo, true);
     }
     const specs = parsed.tools ?? [];
     const tools = buildPlanEntries(question, specs);
-    if (tools.length && !hasPartyInput(specs)) {
+    const compare = resolveCompare(parsed.compare, question);
+    // Don't cache comparison plans: like party-bearing plans, their resolved
+    // windows are question-specific, so they always re-plan (comparisons are
+    // infrequent — one extra R1 call, not a hot path).
+    if (tools.length && !hasPartyInput(specs) && !compare) {
       PLAN_CACHE.set(cacheKey, { tools: cacheableToolSpecs(specs), conceptual: Boolean(parsed.conceptual) });
     }
-    return { tools, conceptual: Boolean(parsed.conceptual) || CONCEPT_RE.test(question), planner: "llm" };
+    return { tools, conceptual: Boolean(parsed.conceptual) || CONCEPT_RE.test(question), planner: "llm", compare };
   } catch {
     return { tools: [], conceptual: true, planner: "none" };
   }
@@ -1809,6 +2327,53 @@ function validateFigures(answer: string, pools: ProvenancePools): string[] {
   return unproven;
 }
 
+// The synthesis model sometimes over-generalizes the [KB: …] citation convention
+// and echoes our prompt scaffolding as inline tags — section headers
+// ([KEY INSIGHTS], [PERIOD-OVER-PERIOD CHANGES]), a raw tool name
+// ([get top expense heads]), or a literal "ANOMALY:" label. Strip these so the
+// prose reads clean; genuine [KB: <title>] citations are kept.
+const SCAFFOLD_TAGS = new Set([
+  "key insights", "period-over-period changes", "period over period changes",
+  "canonical values", "data tables", "drivers", "client notes",
+  "accounting knowledge", "failed sources", "rules",
+]);
+
+function stripScaffolding(answer: string, toolNames: string[]): string {
+  const drop = new Set(SCAFFOLD_TAGS);
+  for (const t of toolNames) drop.add(t.replace(/_/g, " ").toLowerCase());
+  return answer
+    .replace(/\s*\[([^\]]+)\]/g, (m: string, inner: string) => {
+      const key = inner.trim().toLowerCase();
+      if (key.startsWith("kb:")) return m; // keep genuine KB citations
+      return drop.has(key) ? "" : m;
+    })
+    .replace(/(^|\n)\s*ANOMALY\s*[:\-—]\s*/g, "$1") // fold the label into prose
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +([.,;])/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Keep only the SENTENCES whose ₹/%/count figures all trace to the pool, dropping
+ *  the rest — so a rich analytical read is never wholesale-binned over a couple of
+ *  DERIVED numbers (a sum/ratio the model computed). Every figure that survives is
+ *  proven; returns "" if nothing survives (caller falls back to the tables). The
+ *  single salvage path shared by both synthesis routes, so they degrade identically. */
+function salvageProse(text: string, pools: ProvenancePools): string {
+  const cleanSentences = (line: string): string =>
+    line
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && validateFigures(s, pools).length === 0)
+      .join(" ");
+  return text
+    .split(/\n+/)
+    .map((line) => (validateFigures(line, pools).length === 0 ? line.trim() : cleanSentences(line)))
+    .filter((line) => line.length > 0)
+    .join("\n\n")
+    .trim();
+}
+
 /** A short, genuinely analytical read of the VERIFIED figures — added to data
  *  answers so they aren't a plain table dump. Grounded strictly in the proven
  *  canonicals/insights and re-checked by the provenance guard; returns "" if it
@@ -1820,6 +2385,8 @@ async function synthesizeInsight(
   canonicalLines: string[],
   insights: BrainInsight[],
   pools: ProvenancePools,
+  driversBlock = "",
+  coverageNote = "",
 ): Promise<string> {
   if (!canonicalLines.length && !insights.length) return "";
   // No positive figures (all-zero / empty result, e.g. "no sales to X in FY23-24")
@@ -1829,14 +2396,14 @@ async function synthesizeInsight(
     pools.cur.some((v) => v > 0) || pools.cnt.some((v) => v > 0) || pools.pct.some((v) => v > 0 && v !== 100);
   if (!anyPositive) return "";
   const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}".
-The VERIFIED figures below were already pulled from their books. Write a short analytical read in THREE labelled lines, plain prose (no tables, no headings beyond the labels), each 1–2 sentences:
-The picture: what the numbers actually say (level, mix, what stands out).
-What to watch: the one risk or shift a founder might miss (concentration, trend direction, what changed).
+${coverageNote ? `${coverageNote}\n` : ""}The VERIFIED figures below were already pulled from their books. Write a short analytical read in THREE labelled lines, plain prose (no tables, no headings beyond the labels), each 1–2 sentences:
+The picture: LEAD with the single most important signal — the FIRST computed insight is the headline; for a "why/what changed" ask, name the biggest DRIVER from the CHANGES below and what it means.
+What to watch: the one risk or shift a founder might miss (concentration, trend, or a one-off spike — flag it in plain prose, never as a label, and never celebrate it).
 The move: one concrete next action.
-RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. Don't restate the question. If a line has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it.
+RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. Don't restate the question. If a line has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it. When a COMPUTED INSIGHT states a change/direction (grew/fell/up/down by X%), state the SAME direction — never the opposite.
 
 VERIFIED FIGURES:
-${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}`;
+${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}${driversBlock}`;
   try {
     // DeepSeek-R1 is a REASONING model — it spends tokens thinking before the
     // answer, so a low cap truncates the answer mid-sentence. Give it room
@@ -1844,23 +2411,9 @@ ${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insig
     const r = await bedrockChat(prompt, 1800);
     const text = r.text.trim();
     if (!text) return "";
-    // REPAIR, don't nuke: a rich narrative often restates one number in a form
-    // the guard can't trace, which used to drop the WHOLE analysis. Keep the
-    // model's labelled parts (one per line) as paragraphs; if a part has an
-    // untraceable figure, salvage its clean sentences instead of dropping it.
-    // (Empty → caller falls back to the code-computed bullets, so exact data is
-    // never at risk.)
-    const cleanSentences = (line: string): string =>
-      line
-        .split(/(?<=[.!?])\s+/)
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0 && validateFigures(s, pools).length === 0)
-        .join(" ");
-    const kept = text
-      .split(/\n+/)
-      .map((line) => (validateFigures(line, pools).length === 0 ? line.trim() : cleanSentences(line)))
-      .filter((line) => line.length > 0);
-    return kept.join("\n\n").trim();
+    // REPAIR, don't nuke: keep the grounded sentences, drop only ones with an
+    // untraceable figure (shared salvage path). Empty → caller falls back.
+    return salvageProse(text, pools);
   } catch {
     return "";
   }
@@ -1884,7 +2437,13 @@ function spanDays(p?: Period): number {
 
 function dedupePlanTools(plan: Plan): Plan {
   const seen = new Set<string>();
-  const tools = plan.tools.filter((t) => (seen.has(t.def.tool) ? false : (seen.add(t.def.tool), true)));
+  const tools = plan.tools.filter((t) => {
+    // A dependent (forEach) step is a DISTINCT execution step even if it reuses the
+    // source's tool (e.g. reverse nesting: stock_ranking ranks products AND, per
+    // product, ranks its customers). Never collapse it into the source.
+    if (t.args.forEach) return true;
+    return seen.has(t.def.tool) ? false : (seen.add(t.def.tool), true);
+  });
   return { ...plan, tools };
 }
 
@@ -1893,8 +2452,12 @@ function dedupePlanTools(plan: Plan): Plan {
 function companionEntry(name: string, main: { args: PlanArgs }): { def: ToolDef; args: PlanArgs } | null {
   const def = BRAIN_TOOLS.find((d) => d.tool === name);
   if (!def) return null;
-  // all-time helpers keep a wide window; others inherit the asked period.
-  const period = isAllTimeTool(name) ? wideWindow() : main.args.period;
+  // All-time helpers keep a wide window UNLESS the user named an explicit period —
+  // then they honour it, so a scoped P&L's spend-breakdown companion covers the
+  // same month rather than all history. Others always inherit the asked period.
+  const period = isAllTimeTool(name) && !main.args.period?.explicit
+    ? wideWindow()
+    : main.args.period;
   return { def, args: { ...main.args, period, isCompanion: true } };
 }
 
@@ -1977,7 +2540,10 @@ async function companionsFor(primary: string, question: string, candidates: stri
  *  plan.tools[0]; the LLM picks 0–2 companions from its tiny candidate list,
  *  appended, deduped, capped at 4. */
 async function enrichPlan(plan: Plan, question: string, _convo: string): Promise<Plan> {
-  if (plan.tools.length === 0) return plan;
+  // Only enrich a SINGLE-primary plan with companions. A composed multi-primary
+  // plan (a broad question) is already broad — adding companions would just pad it
+  // and enrich's own slice(0,4) could truncate the composed primaries.
+  if (plan.tools.length !== 1) return plan;
   const main = plan.tools[0];
   if (!isEnrichablePrimary(main.def.tool)) return plan;
 
@@ -2002,9 +2568,12 @@ async function enrichPlan(plan: Plan, question: string, _convo: string): Promise
    supersedes (so the answer carries ONE concentration number). */
 function deriveCrossToolInsights(okRuns: ToolRun[]): { insights: BrainInsight[]; drop: Set<string> } {
   const drop = new Set<string>();
-  const totalRun = okRuns.find((r) => !r.isCompanion && r.canonicals.some((c) => c.role === "total"));
+  // Works for an enriched plan (the ranking is a companion) AND a COMPOSED plan
+  // (the ranking is a co-primary) — just need a `total` run + a DIFFERENT `top1`
+  // run (the !== check stops a single tool that carries both from self-triggering).
+  const totalRun = okRuns.find((r) => r.canonicals.some((c) => c.role === "total"));
   const total = totalRun?.canonicals.find((c) => c.role === "total")?.value ?? 0;
-  const rankRun = okRuns.find((r) => r.isCompanion && r.canonicals.some((c) => c.role === "top1"));
+  const rankRun = okRuns.find((r) => r !== totalRun && r.canonicals.some((c) => c.role === "top1"));
   const top1 = rankRun?.canonicals.find((c) => c.role === "top1");
   const top5 = rankRun?.canonicals.find((c) => c.role === "top5");
   if (!totalRun || !rankRun || !top1 || total <= 0 || top1.value <= 0 || top1.value > total * 1.02) {
@@ -2023,7 +2592,243 @@ function deriveCrossToolInsights(okRuns: ToolRun[]): { insights: BrainInsight[];
   const tone = share > 40 ? "warn" : "neutral";
   // Supersede the companion's "% of the top list" line with this "% of total".
   for (const i of rankRun.insights ?? []) if (i.icon === "concentration") drop.add(i.text);
-  return { insights: [ins("concentration", tone, `Concentration — ${parts.join("; ")}.`, top1.value)], drop };
+  const ci = ins("concentration", tone, `Concentration — ${parts.join("; ")}.`, top1.value);
+  ci.priority = 88;
+  return { insights: [ci], drop };
+}
+
+/* ---------- period-over-period delta (Move 1, post-execution) ---------- */
+
+/** The headline ₹ figure of a run for comparison. Prefer an explicit grand total
+ *  (sales, receivables…); else the bottom line of a P&L — "profit" comparisons want
+ *  NET PROFIT, not the first canonical (revenue); else the first currency figure. */
+function headlineCurrency(run: ToolRun): CanonicalValue | undefined {
+  const cs = run.canonicals.filter((c) => c.kind === "currency" && !c.hidden);
+  return (
+    cs.find((c) => c.role === "total") ??
+    cs.find((c) => /net[_ ]?(profit|income)/i.test(c.source) || /net (profit|income)/i.test(c.label)) ??
+    cs[0]
+  );
+}
+
+interface CompDelta { dir: "up" | "down" | "flat"; }
+/** One line-item change between the two windows (currency). */
+interface CompDriver { source: string; label: string; delta: number; current: number; prior: number; baseFmt: string; vsFmt: string; pct?: number; }
+
+const cleanCompLabel = (label: string): string => label.replace(/\s*\([^)]*\)\s*$/, "").trim(); // "Revenue (FY23-24)" → "Revenue"
+const compDir = (delta: number, prior: number): CompDelta["dir"] =>
+  Math.abs((delta / Math.abs(prior || 1)) * 100) < 0.5 ? "flat" : delta > 0 ? "up" : "down";
+
+/** One comparison insight sentence for a line item — direction + magnitude, with a
+ *  % only when BOTH sides are positive (a % off a loss base is the misleading
+ *  garbage that retired the yoy tool). */
+function compDeltaInsight(m: CompDriver, baseLbl: string, vsLbl: string, isHeadline: boolean): BrainInsight {
+  const dir = compDir(m.delta, m.prior);
+  const meaningfulPct = m.prior > 0 && m.current > 0;
+  const pctChange = (m.delta / Math.abs(m.prior || 1)) * 100;
+  const verb = dir === "up" ? "grew" : dir === "down" ? "fell" : "was roughly flat";
+  const tail = isHeadline ? "" : " — the biggest driver";
+  const vs = `${m.baseFmt} in ${baseLbl} vs ${m.vsFmt} in ${vsLbl}`;
+  const text = dir === "flat"
+    ? `${m.label} ${verb} — ${vs}.`
+    : meaningfulPct
+      ? `${m.label} ${verb} ${Math.abs(pctChange).toFixed(1)}%${tail} — ${vs} (${m.delta >= 0 ? "+" : "−"}${fmtINR(Math.abs(m.delta))}).`
+      : `${m.label} ${verb} by ${fmtINR(Math.abs(m.delta))}${tail} — ${vs}.`;
+  return ins(dir === "down" ? "trend-down" : dir === "up" ? "trend-up" : "info",
+    dir === "down" ? "warn" : dir === "up" ? "good" : "neutral", text, Math.abs(m.delta));
+}
+
+/** Period-over-period in CODE (Pillar A). For each prior-window clone, pair EVERY
+ *  currency canonical with its base sibling BY SOURCE (period-independent) and
+ *  compute the line-item delta. Returns: the headline + biggest-driver insight
+ *  chips; every line-item delta as `drivers` (a block the synthesis cites so it can
+ *  DIAGNOSE "what drove it" without recomputing) + `pooled` (their magnitudes, so
+ *  the guard accepts them); and the headline direction(s) the guard enforces. The
+ *  model does none of the arithmetic — it only interprets which change matters. */
+function deriveComparisonInsights(okRuns: ToolRun[]): {
+  insights: BrainInsight[]; deltas: CompDelta[]; drivers: CompDriver[];
+  pooled: number[]; pooledPct: number[]; labels: { base: string; vs: string } | null;
+} {
+  // Collect every comparison pair (a clone + its base) and its line-item movers.
+  const pairs: { baseRun: ToolRun; baseLbl: string; vsLbl: string; movers: CompDriver[] }[] = [];
+  for (const vsRun of okRuns.filter((r) => r.isComparison)) {
+    const baseRun = okRuns.find((r) => !r.isComparison && r.tool === vsRun.tool);
+    if (!baseRun) continue;
+    const baseLbl = baseRun.periodLabel ?? "the later period";
+    const vsLbl = vsRun.periodLabel ?? "the earlier period";
+    const movers: CompDriver[] = [];
+    for (const bc of baseRun.canonicals) {
+      if (bc.kind !== "currency") continue;
+      const vc = vsRun.canonicals.find((c) => c.source === bc.source && c.kind === "currency");
+      if (!vc) continue;
+      const delta = bc.value - vc.value;
+      const pct = vc.value > 0 && bc.value > 0 ? Math.abs((delta / vc.value) * 100) : undefined; // % only off a positive base
+      movers.push({ source: bc.source, label: cleanCompLabel(bc.label), delta, current: bc.value, prior: vc.value, baseFmt: bc.formatted, vsFmt: vc.formatted, pct });
+    }
+    if (movers.length) pairs.push({ baseRun, baseLbl, vsLbl, movers });
+  }
+
+  // Pool EVERY pair's deltas + meaningful %Δ so the synthesis may cite any of them
+  // (the 26.2% / 14.1% it stated were unpooled before → flagged → ugly dump).
+  const pooled: number[] = [];
+  const pooledPct: number[] = [];
+  for (const p of pairs) for (const m of p.movers) {
+    pooled.push(Math.abs(m.delta));
+    if (m.pct !== undefined) pooledPct.push(m.pct);
+  }
+
+  // PRIMARY = the richest pair (most line items → the P&L over a 1-line "total"
+  // ranking tool). Only it gets chips + the drivers block + the chart, so a generic
+  // tool's junk sum never becomes a "Total Total Amount fell 19.5%" comparison chip.
+  const primary = pairs.slice().sort((a, b) => b.movers.length - a.movers.length)[0];
+  if (!primary) return { insights: [], deltas: [], drivers: [], pooled, pooledPct, labels: null };
+  const { baseRun, baseLbl, vsLbl, movers } = primary;
+
+  const insights: BrainInsight[] = [];
+  const deltas: CompDelta[] = [];
+  const head = headlineCurrency(baseRun);
+  const headline = (head && movers.find((m) => m.source === head.source))
+    ?? movers.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
+  if (!(headline.prior === 0 && headline.current === 0)) {
+    const hi = compDeltaInsight(headline, baseLbl, vsLbl, true);
+    hi.priority = 100; // the answer to "did/why X change" — leads
+    insights.push(hi);
+    deltas.push({ dir: compDir(headline.delta, headline.prior) });
+    // Biggest OTHER mover = the driver that explains the headline (net fell because
+    // gross profit collapsed). Only for a multi-line metric (P&L).
+    const others = movers.filter((m) => m.source !== headline.source && Math.abs(m.delta) >= 1);
+    if (others.length) {
+      const driver = others.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
+      const di = compDeltaInsight(driver, baseLbl, vsLbl, false);
+      di.priority = 92;
+      insights.push(di);
+    }
+  }
+  return { insights, deltas, drivers: movers, pooled, pooledPct, labels: { base: baseLbl, vs: vsLbl } };
+}
+
+/** Build the ONE chart a comparison should show (Pillar C, "auto" by intent):
+ *  a VARIANCE WATERFALL (prior net → ±drivers → current net) for a "why/what drove"
+ *  P&L question, else GROUPED BARS (each line: prior vs current). Reuses existing
+ *  renderers — only grouped-bars is a new component. */
+function buildComparisonVisual(
+  comp: ReturnType<typeof deriveComparisonInsights>, question: string,
+): BrainVisual | null {
+  if (!comp.drivers.length || !comp.labels) return null;
+  const { base, vs } = comp.labels;
+  const bySrc = (re: RegExp) => comp.drivers.find((d) => re.test(d.source));
+  const net = bySrc(/net_profit|net_income/i);
+  const gross = bySrc(/gross_profit/i);
+  const indirect = bySrc(/indirect_expense/i);
+  const why = /\b(why|drove|driver|reason|caused|because|change)\b/i.test(question);
+  // Variance bridge: Net was X → gross profit moved → expenses moved → Net is now Y.
+  // (Net = Gross − Indirect, so ΔNet = ΔGross − ΔIndirect — a clean, correct bridge.)
+  // Only when BOTH nets are positive — an all-negative (loss) waterfall reads as a
+  // confusing pile of red bars, so a loss-making P&L falls through to grouped bars.
+  if (why && net && gross && indirect && net.prior > 0 && net.current > 0) {
+    return {
+      kind: "waterfall",
+      title: `What changed — net profit ${vs} → ${base}`,
+      stages: [
+        { label: `Net ${vs}`, value: net.prior, bold: true },
+        { label: "Δ Gross profit", value: gross.delta },
+        { label: "Δ Indirect exp", value: -indirect.delta },
+        { label: `Net ${base}`, value: net.current, bold: true, color: net.current >= 0 ? "var(--green)" : "var(--red)" },
+      ],
+    };
+  }
+  // Else show the levels side by side (one row per line item).
+  return {
+    kind: "grouped-bars",
+    title: `${vs} vs ${base}`,
+    currency: true,
+    seriesLabels: [vs, base],
+    groups: comp.drivers.map((d) => ({ label: d.label, a: d.prior, b: d.current })),
+  };
+}
+
+/** Pick the FEW charts worth showing (Pillar C): lead with the comparison chart;
+ *  drop period-mismatched (all-time) charts when the question scoped a period;
+ *  dedup by kind+title; cap. Generic — keyed off shape, not the specific question. */
+function selectVisuals(
+  visuals: BrainVisual[], opts: { comparison: BrainVisual | null; periodScoped: boolean },
+): BrainVisual[] {
+  const out: BrainVisual[] = [];
+  if (opts.comparison) out.push(opts.comparison);
+  const seen = new Set(out.map((v) => `${v.kind}|${v.title}`));
+  for (const v of visuals) {
+    if (opts.periodScoped && /all-time/i.test(v.title)) continue; // scope mismatch
+    const key = `${v.kind}|${v.title}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(v);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+/** Drop a comparison clone that returned the SAME headline as its base run: the
+ *  tool ignored the period (an all-time tool like an expense-by-ledger breakdown),
+ *  so the "comparison" is meaningless and its table + insights would just duplicate
+ *  the base. Detected post-hoc (the only reliable signal) so it's tool-agnostic. */
+function dropInertComparisons(okRuns: ToolRun[]): ToolRun[] {
+  return okRuns.filter((r) => {
+    if (!r.isComparison) return true;
+    const baseRun = okRuns.find((b) => !b.isComparison && b.tool === r.tool);
+    const a = headlineCurrency(r);
+    const b = baseRun && headlineCurrency(baseRun);
+    return !(a && b && Math.abs(a.value - b.value) < 1); // identical ⇒ inert ⇒ drop
+  });
+}
+
+/** Guard backstop: the figure guard proves a number EXISTS but not that the
+ *  sentence's DIRECTION is right (Q1 said "grew" off a real-but-junk number). When
+ *  code computed a single clear direction, reject an answer whose OPENING asserts
+ *  the opposite. Bounded to the headline so a later hedge can't false-fire. */
+function contradictsComparison(answer: string, deltas: CompDelta[]): boolean {
+  const dirs = new Set(deltas.map((d) => d.dir).filter((d) => d !== "flat"));
+  if (dirs.size !== 1) return false; // mixed / flat → no single truth to enforce
+  const truth = [...dirs][0];
+  const head = answer.slice(0, 260).toLowerCase();
+  const saysUp = /\b(grew|grow|grown|growing|rose|rising|increased?|increasing|higher|improved?|up|gained?)\b/.test(head);
+  const saysDown = /\b(fell|fall|fallen|falling|dropped?|declin\w*|lower|down|shrank|shrunk|contract\w*)\b/.test(head);
+  return (truth === "down" && saysUp && !saysDown) || (truth === "up" && saysDown && !saysUp);
+}
+
+/* ---------- insight ranking + anomaly detection (Pillar B) ---------- */
+
+const MAX_CHIPS = 6;
+const TONE_RANK: Record<BrainInsight["tone"], number> = { bad: 70, warn: 60, good: 40, neutral: 30 };
+/** Importance for chip ordering: explicit priority (set by the derive passes for
+ *  comparison deltas / anomalies / concentration / runway) else a tone default. */
+const insightRank = (i: BrainInsight): number => i.priority ?? TONE_RANK[i.tone];
+
+/** Code anomaly detection: in a time series, flag a point that towers over the
+ *  typical (median) level — a likely one-off (year-end booking, bulk order). Returns
+ *  a high-priority insight the synthesis WARNS about (never celebrates). Generic over
+ *  any line-series visual. */
+function deriveAnomalies(okRuns: ToolRun[]): BrainInsight[] {
+  const out: BrainInsight[] = [];
+  for (const r of okRuns) {
+    if (r.isComparison) continue; // a comparison answers its own "what changed"
+    for (const v of r.visuals ?? []) {
+      if (v.kind !== "line" || !v.series || v.series.length < 5) continue;
+      const vals = v.series.map((s) => s.value).filter((n) => Number.isFinite(n));
+      if (vals.length < 5) continue;
+      const sorted = [...vals].sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)] || 0;
+      if (median <= 0) continue;
+      const peak = v.series.reduce((a, b) => (b.value > a.value ? b : a));
+      const mult = peak.value / median;
+      if (mult < 2.5) continue;
+      const i = ins("alert", "warn",
+        `${peak.label} (${fmtINR(peak.value)}) is ${mult.toFixed(1)}× the typical month (${fmtINR(median)}) — likely a one-off (year-end booking / bulk order); verify before treating it as run-rate.`,
+        peak.value);
+      i.priority = 96;
+      out.push(i);
+    }
+  }
+  return out;
 }
 
 /* ---------- conversation memory (multi-turn) ----------
@@ -2076,15 +2881,11 @@ function recordTurn(id: string, turn: BrainTurn): void {
  *  question plus the proven facts it surfaced. */
 function convoContext(turns: BrainTurn[]): string {
   const recent = turns.slice(-4);
-  return recent
-    .map((t) => {
-      const facts = t.canonicals
-        .slice(0, 6)
-        .map((c) => `${c.label}: ${c.formatted}`)
-        .join("; ");
-      return `Q: ${t.question}${facts ? `\n   facts shown: ${facts}` : ""}`;
-    })
-    .join("\n");
+  // Only the prior QUESTIONS — for resolving elliptical follow-ups ("now by month").
+  // We deliberately do NOT echo prior result figures/labels here: the planner was
+  // grabbing a label like "Top customer sales: ₹2.26Cr" and using it as a literal
+  // party_name. Derived references ("#1 customer") must resolve via a ranking step.
+  return recent.map((t) => `Q: ${t.question}`).join("\n");
 }
 
 /** First plain sentence of an answer, for the turn headline. */
@@ -2114,13 +2915,16 @@ function derivePeriod(plan: Plan): TurnPeriod | undefined {
   // Companions (a helper may use a wide/all-time window) must not define the
   // answer's period — only the MAIN tools do. So "sales in April 2024" stays
   // "Apr 2024" even when a top-customers helper ran all-time.
-  const mains = plan.tools.filter((t) => !t.args.isCompanion);
+  const mains = plan.tools.filter((t) => !t.args.isCompanion && !t.args.isComparison);
   if (mains.some((t) => isAllTimeTool(t.def.tool))) {
     return { label: "all-time", allTime: true };
   }
   const p = mains.map((t) => t.args.period).find(Boolean);
   if (!p) return undefined;
-  return { label: p.label, from: p.from, to: p.to };
+  // The wide no-period default spans all history — mark it all-time so the answer
+  // (and periodScoped) treat it as such, never as a narrow window.
+  const allTime = p.from === "2000-01-01" || p.label === "all-time";
+  return { label: p.label, from: p.from, to: p.to, allTime };
 }
 
 /** Is the user asking what timeframe the PREVIOUS answer covered? Kept
@@ -2144,6 +2948,221 @@ function periodMetaAnswer(period: TurnPeriod, prevHeadline: string): string {
     return `That covers **${period.label}** — ${fmtNiceDate(period.from)} to ${fmtNiceDate(period.to)}.`;
   }
   return `That covers **${period.label}**.`;
+}
+
+/** Execute ONE tool: build args, call the RPC (with the overloaded-fn retry and the
+ *  empty-window re-anchor), digest, and return the run. Extracted so both the main
+ *  parallel batch AND multi-hop fan-out reuse the exact same execution path. */
+async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name: string }): Promise<ToolRun> {
+  const fnArgs = def.args(company.id, args);
+  const started = Date.now();
+  const base: Omit<ToolRun, "ok" | "rowCount"> = {
+    tool: def.tool, fn: def.fn, args: fnArgs, ms: 0,
+    title: def.title(args), canonicals: [], isCompanion: args.isCompanion,
+    isComparison: args.isComparison, periodLabel: args.period?.label, forEntity: args.forEntity,
+  };
+  try {
+    let rows: Record<string, unknown>[];
+    try {
+      rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
+    } catch (err) {
+      // Overloaded Postgres function: a partial arg set matches >1 overload
+      // ("function … is not unique"). Re-issue naming the FULL richest-overload
+      // signature — the gateway forwards null args, so naming every param
+      // resolves to exactly one overload. Fires ONLY on that error.
+      const manual = MANUAL_BY_FN.get(def.fn);
+      if (manual && /is not unique/i.test(err instanceof Error ? err.message : String(err))) {
+        const props = manual.inputSchema?.properties;
+        const full: Record<string, unknown> = { ...fnArgs };
+        for (const p of manual.inArgs) {
+          if (p in full) continue;
+          const dflt = props?.[p.replace(/^p_/, "")]?.default;
+          full[p] = dflt !== undefined ? dflt : null;
+        }
+        rows = await rpc<Record<string, unknown>>(def.fn, full, 20000);
+      } else {
+        throw err;
+      }
+    }
+    let effArgs = args;
+    let widenedNote: string | null = null;
+    let coverageShift: { asked: string; shown: string; grain: string } | null = null;
+    // Set ONLY when an empty window was re-anchored/widened.
+    let effPeriod: { label?: string; from?: string; to?: string; allTime?: boolean } | undefined;
+    const isDated = START_ARGS.some((k) => k in fnArgs);
+    if (allRowsZero(rows) && isDated && endsNearToday(args.period) && args.period?.from !== "2000-01-01") {
+      let target: Period | null = null;
+      let grain = "";
+      if (args.period?.relativeToNow) {
+        const dw = await latestDataWindows(company.id);
+        if (dw) {
+          const yearGrain = /\bfy\b|year/i.test(args.period.label);
+          target = yearGrain ? dw.fy : dw.month;
+          grain = yearGrain ? "year" : "month";
+        }
+      }
+      if (!target) target = wideWindow();
+      const tgtArgs: PlanArgs = {
+        ...args,
+        period: target,
+        input: { ...(args.input ?? {}), start_date: target.from, end_date: target.to },
+      };
+      const tgtRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, tgtArgs), 20000);
+      if (tgtRows.length > 0 && !allRowsZero(tgtRows)) {
+        rows = tgtRows;
+        const isWide = target.from === "2000-01-01";
+        const shown = isWide ? "all-time" : target.label;
+        effArgs = { ...tgtArgs, period: { ...target, label: shown } };
+        effPeriod = { label: shown, from: target.from, to: target.to, allTime: isWide };
+        const asked = args.period?.label ?? "the current period";
+        if (!isWide && args.period?.relativeToNow) {
+          widenedNote = `No data yet for ${asked} — showing your most recent ${grain} (${shown}) instead.`;
+          coverageShift = { asked, shown, grain };
+        } else {
+          widenedNote = `No records for ${asked} — showing all-time results instead.`;
+        }
+      }
+    }
+    const digested = def.digest(rows, effArgs);
+    if (widenedNote)
+      (digested.insights ??= []).unshift(
+        args.period?.explicit
+          ? { ...ins("clock", "neutral", widenedNote), priority: 95 }
+          : ins("clock", "neutral", widenedNote),
+      );
+    const rendered = digested.rows ? renderRows(digested.rows) : null;
+    return {
+      ...base,
+      title: def.title(effArgs),
+      periodLabel: effArgs.period?.label,
+      effPeriod,
+      coverageShift: coverageShift ?? undefined,
+      rows: digested.rows,
+      ms: Date.now() - started,
+      ok: true,
+      rowCount: digested.rows?.length ?? rows.length,
+      renderedTable: rendered?.table,
+      summary: rendered?.summary,
+      canonicals: digested.canonicals,
+      insights: digested.insights,
+      visuals: digested.visuals,
+    };
+  } catch (e) {
+    return {
+      ...base, ms: Date.now() - started, ok: false, rowCount: 0,
+      error: e instanceof Error ? e.message : "tool failed",
+    };
+  }
+}
+
+/** Top-N distinct entity names from a source run's rows (already rank-ordered by
+ *  the tool), for multi-hop fan-out. Detects the name column generically. */
+function topEntityNames(rows: Record<string, unknown>[], take: number): string[] {
+  if (!rows.length) return [];
+  const key = Object.keys(rows[0]).find((k) => GENERIC_NAME_COL.test(k) && typeof rows[0][k] === "string");
+  if (!key) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const v = String(r[key] ?? "").trim();
+    if (v && !seen.has(v)) { seen.add(v); out.push(v); }
+    if (out.length >= take) break;
+  }
+  return out;
+}
+
+const cmpOp = (a: number, op: string, b: number): boolean =>
+  op === ">" ? a > b : op === ">=" ? a >= b : op === "<" ? a < b : op === "<=" ? a <= b : a === b;
+
+/** Execute a plan's tool entries as a dependency GRAPH: tools with no dependency run
+ *  in parallel (wave 0 — flat/broad/comparison plans behave exactly as before), then
+ *  any `forEach` tool fans out once per top-`take` entity of its source (matched by
+ *  TOOL NAME), binding the entity to `bind` (party_name | item_name) and optionally
+ *  filtering the source rows by `where` (thresholds). Chains of DISTINCT tools resolve
+ *  across waves. Bounded: ≤5 per fan-out, ≤12 calls, ≤4 waves. Reuses runTool; carries
+ *  the reconciliation note when binding a party. The dependency is resolved in CODE —
+ *  no extra LLM round-trip. */
+async function executeSteps(
+  entries: { def: ToolDef; args: PlanArgs }[],
+  company: { id: number; name: string },
+  question: string,
+): Promise<ToolRun[]> {
+  // Source-injection: a forEach whose source tool isn't present gets it added.
+  const all = [...entries];
+  for (const e of entries) {
+    const from = e.args.forEach?.from;
+    if (from && !all.some((t) => t.def.tool === from)) {
+      const inj = makeEntry(from, question);
+      if (inj) all.push(inj);
+    }
+  }
+  const done = new Map<string, ToolRun[]>(); // tool name → its runs (source for forEach)
+  const out: ToolRun[] = [];
+  let calls = 0;
+  const MAX_CALLS = 12;
+  let pending = all;
+  for (let wave = 0; wave < 4 && pending.length; wave++) {
+    const ready = pending.filter((e) => !e.args.forEach || done.has(e.args.forEach.from));
+    if (!ready.length) break; // unresolved deps → the rest simply don't run (honest)
+    pending = pending.filter((e) => !ready.includes(e));
+    const waveRuns = await Promise.all(ready.map(async (e): Promise<ToolRun[]> => {
+      if (!e.args.forEach) {
+        if (calls >= MAX_CALLS) return [];
+        calls++;
+        return [await runTool(e.def, e.args, company)];
+      }
+      const dep = e.args.forEach;
+      // Only fan out a tool that can actually be SCOPED to an entity — else every
+      // instance returns identical company-wide data (silently wrong).
+      const partyCapable = e.def.needsParty
+        || (MANUAL_BY_FN.get(e.def.fn)?.inArgs ?? []).some((p) => /party|customer|client|search|item/i.test(p));
+      if (!partyCapable) return [];
+      const srcRows = (done.get(dep.from) ?? []).flatMap((r) => r.rows ?? []);
+      if (!srcRows.length) return [];
+      const nameKey = Object.keys(srcRows[0]).find((k) => GENERIC_NAME_COL.test(k) && typeof srcRows[0][k] === "string");
+      const valKey = Object.keys(srcRows[0]).find((k) => GENERIC_CURRENCY_COL.test(k));
+      let rows = srcRows;
+      if (dep.where) {
+        const wantQty = /qty|unit|count|quantity/i.test(String(dep.where.field ?? ""));
+        const fld = dep.where.field && srcRows[0][dep.where.field] != null
+          ? dep.where.field
+          : (wantQty ? Object.keys(srcRows[0]).find((k) => GENERIC_COUNT_COL.test(k)) : valKey);
+        if (fld) rows = srcRows.filter((r) => cmpOp(num(r[fld]), dep.where!.op, dep.where!.value));
+      }
+      const take = Math.max(1, Math.min(5, dep.take ?? 3));
+      const names = topEntityNames(rows, take);
+      const bind = dep.bind ?? "party_name";
+      const isParty = /party|customer|client/i.test(bind);
+      const knownTotal = new Map<string, number>();
+      if (isParty && nameKey && valKey) for (const r of srcRows) knownTotal.set(String(r[nameKey]).trim(), num(r[valKey]));
+      const fanned = await Promise.all(names.map(async (name) => {
+        if (calls >= MAX_CALLS) return null;
+        calls++;
+        const run = await runTool(e.def, {
+          ...e.args, party: isParty ? name : e.args.party, forEntity: name, forEach: undefined,
+          input: { ...(e.args.input ?? {}), [bind]: name },
+        }, company);
+        if (isParty) {
+          const known = knownTotal.get(name) ?? 0;
+          const itemised = run.canonicals.find((c) => c.source === "get_stock_item_ranking.itemised_total")?.value
+            ?? (run.rows ?? []).reduce((s, r) => s + num(r.sales_value ?? r.value ?? r.total_sales ?? 0), 0);
+          if (known > 0 && itemised > 0 && itemised < 0.6 * known) {
+            (run.insights ??= []).unshift({
+              ...ins("info", "warn", `Only ${fmtINR(itemised)} of ${name}'s ${fmtINR(known)} total is itemised to stock products — the rest isn't mapped to items in Tally.`),
+              priority: 80,
+            });
+          }
+        }
+        return run;
+      }));
+      return fanned.filter((r): r is ToolRun => r !== null);
+    }));
+    ready.forEach((e, i) => {
+      done.set(e.def.tool, [...(done.get(e.def.tool) ?? []), ...waveRuns[i]]);
+      out.push(...waveRuns[i]);
+    });
+  }
+  return out;
 }
 
 /** Public entry: resolves recent conversation context, runs the brain,
@@ -2230,94 +3249,35 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
   // Deterministic safety net: correct known-dangerous LLM mis-picks (churn→ltv,
   // TDS≠sales, party-scoped items) BEFORE companions are attached.
   plan = repairPlan(plan, question);
+  // Period-over-period: run each primary over BOTH windows (no-op unless the LLM
+  // flagged compare). Before enrich so the two windows skip companion padding.
+  plan = expandForComparison(plan);
   plan = await enrichPlan(plan, question, convo);
-  const answerPeriod = derivePeriod(plan);
+  let answerPeriod = derivePeriod(plan);
 
-  /* 2. execute tools in parallel (20s per tool) */
-  const runs: ToolRun[] = await Promise.all(
-    plan.tools.map(async ({ def, args }): Promise<ToolRun> => {
-      const fnArgs = def.args(company.id, args);
-      const started = Date.now();
-      const base: Omit<ToolRun, "ok" | "rowCount"> = {
-        tool: def.tool, fn: def.fn, args: fnArgs, ms: 0,
-        title: def.title(args), canonicals: [], isCompanion: args.isCompanion,
-      };
-      try {
-        let rows: Record<string, unknown>[];
-        try {
-          rows = await rpc<Record<string, unknown>>(def.fn, fnArgs, 20000);
-        } catch (err) {
-          // Overloaded Postgres function: a partial arg set matches >1 overload
-          // ("function … is not unique"). Re-issue naming the FULL richest-overload
-          // signature — the gateway forwards null args, so naming every param
-          // resolves to exactly one overload. Fires ONLY on that error, so normal
-          // single-overload calls are untouched and defaults elsewhere are intact.
-          const manual = MANUAL_BY_FN.get(def.fn);
-          if (manual && /is not unique/i.test(err instanceof Error ? err.message : String(err))) {
-            // Name every param of the richest overload to resolve the ambiguity,
-            // but use each param's SCHEMA DEFAULT where it has one — so e.g.
-            // p_limit keeps its default instead of LIMIT NULL (which returns every
-            // row); null only for params with no declared default.
-            const props = manual.inputSchema?.properties;
-            const full: Record<string, unknown> = { ...fnArgs };
-            for (const p of manual.inArgs) {
-              if (p in full) continue;
-              const dflt = props?.[p.replace(/^p_/, "")]?.default;
-              full[p] = dflt !== undefined ? dflt : null;
-            }
-            rows = await rpc<Record<string, unknown>>(def.fn, full, 20000);
-          } else {
-            throw err;
-          }
-        }
-        let effArgs = args;
-        let widenedNote: string | null = null;
-        // Empty near-today window on a historical book → widen to all-time so the
-        // user sees real data instead of a blank the model would be tempted to fill.
-        // Fires for ANY date-ranged tool (it sent a start-date arg); explicit
-        // historical asks (window ends in the past) and already-wide windows skip.
-        const isDated = START_ARGS.some((k) => k in fnArgs);
-        // Widen an empty OR all-zero near-today window (e.g. the current/future
-        // month a bare query defaulted to) to all-time, so we never show a
-        // misleading ₹0. Explicit historical asks (window ends in the past) keep
-        // their own data; already-wide windows skip.
-        if (allRowsZero(rows) && isDated && endsNearToday(args.period) && args.period?.from !== "2000-01-01") {
-          const wide = wideWindow();
-          const wideArgs: PlanArgs = {
-            ...args,
-            period: wide,
-            input: { ...(args.input ?? {}), start_date: wide.from, end_date: wide.to },
-          };
-          const wideRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, wideArgs), 20000);
-          if (wideRows.length > 0 && !allRowsZero(wideRows)) {
-            rows = wideRows;
-            effArgs = { ...wideArgs, period: { ...wide, label: "all-time" } };
-            widenedNote = `No records for ${args.period?.label ?? "the current period"} — showing all-time results instead.`;
-          }
-        }
-        const digested = def.digest(rows, effArgs);
-        if (widenedNote) (digested.insights ??= []).unshift(ins("clock", "neutral", widenedNote));
-        const rendered = digested.rows ? renderRows(digested.rows) : null;
-        return {
-          ...base,
-          title: def.title(effArgs),
-          ms: Date.now() - started,
-          ok: true,
-          rowCount: digested.rows?.length ?? rows.length,
-          renderedTable: rendered?.table,
-          summary: rendered?.summary,
-          canonicals: digested.canonicals,
-          insights: digested.insights,
-          visuals: digested.visuals,
-        };
-      } catch (e) {
-        return {
-          ...base, ms: Date.now() - started, ok: false, rowCount: 0,
-          error: e instanceof Error ? e.message : "tool failed",
-        };
-      }
-    }),
-  );
+  /* 2. execute — dependency-graph engine: no-dep tools run in parallel (wave 0),
+        then any forEach tool fans out per top entity of its source (bind/where,
+        chains). Resolved in CODE — no extra LLM round-trip. */
+  const runs: ToolRun[] = await executeSteps(plan.tools, company, question);
+
+  // If a primary tool re-anchored an empty now-relative window to the latest
+  // period with data, the answer's period + provenance must reflect what was
+  // actually shown (not the empty asked window), and the synthesis must lead with
+  // the honest coverage shift — overriding its "scope matches the question" rule.
+  let coverageNote = "";
+  const primaryRun = runs.find((r) => r.ok && !r.isCompanion && !r.isComparison);
+  if (primaryRun?.effPeriod?.label && answerPeriod && primaryRun.effPeriod.label !== answerPeriod.label) {
+    answerPeriod = {
+      label: primaryRun.effPeriod.label,
+      from: primaryRun.effPeriod.from,
+      to: primaryRun.effPeriod.to,
+      allTime: primaryRun.effPeriod.allTime,
+    };
+  }
+  if (primaryRun?.coverageShift) {
+    const { asked, shown, grain } = primaryRun.coverageShift;
+    coverageNote = `DATA COVERAGE OVERRIDE: the asked period "${asked}" has NO records on the books. The figures below cover "${shown}" — the most recent ${grain} with data. You MUST open by stating "${asked}" has no data yet and that these figures are for ${shown}; never present them as "${asked}". This overrides any rule about the scope matching the question.`;
+  }
 
   /* 3. RAG — ONLY for knowledge-seeking questions (rules / process /
         compliance, flagged conceptual) or when NO tool matched. A data ask
@@ -2338,6 +3298,10 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
      against the right evidence. Canonicals carry their own kind; tables
      and insight sentences are harvested. */
   const pools = emptyPools();
+  // A count the USER named ("top 3 customers") is grounded by definition — pool it
+  // so the synthesis restating "3 customers" doesn't get flagged (the Q4 false +ve).
+  const reqCount = question.match(/\b(?:top|bottom|worst|best|first|last)\s+(\d{1,3})\b/i);
+  if (reqCount) pools.cnt.push(Number(reqCount[1]));
   // prior-turn proven facts stay in the pool so a follow-up that restates
   // an earlier figure ("so from that ₹2.24L…") still validates.
   for (const t of recentTurns) {
@@ -2364,15 +3328,39 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     }
   }
 
-  const okRuns = runs.filter((r) => r.ok);
+  // Drop inert comparison clones (an all-time tool cloned over two windows returns
+  // identical data) so a meaningless "₹X vs ₹X flat" + duplicate table/insights
+  // never reach the answer.
+  const okRuns = dropInertComparisons(runs.filter((r) => r.ok));
   const failed = runs.filter((r) => !r.ok);
 
   /* aggregate code-computed insights + grounded chart specs, and feed
      every figure they carry into the pools so the synthesis model is
      allowed to restate them (it may NOT introduce any others). */
-  const insights: BrainInsight[] = okRuns.flatMap((r) => r.insights ?? []);
-  const visuals: BrainVisual[] = okRuns.flatMap((r) => r.visuals ?? []);
-  for (const v of visuals) {
+  // Period-over-period (Pillar A) — derived early so the per-tool insight
+  // aggregation below can supersede the compared tools' single-period chips.
+  const comp = deriveComparisonInsights(okRuns);
+  const compDeltas = comp.deltas;
+  for (const v of comp.pooled) pools.cur.push(v); // ground every line-item delta
+  for (const v of comp.pooledPct) pools.pct.push(v); // ground every line-item %Δ
+  const driversBlock = comp.drivers.length
+    ? `\nPERIOD-OVER-PERIOD CHANGES (already computed — cite these, do NOT recompute):\n${comp.drivers
+        .map((d) => `- ${d.label}: ${d.vsFmt} → ${d.baseFmt} (${d.delta >= 0 ? "+" : "−"}${fmtINR(Math.abs(d.delta))}${d.pct !== undefined ? `, ${d.delta >= 0 ? "+" : "−"}${d.pct.toFixed(1)}%` : ""})`)
+        .join("\n")}`
+    : "";
+  const comparedTools = new Set(okRuns.filter((r) => r.isComparison).map((r) => r.tool));
+  const supersede = comp.insights.length > 0;
+
+  // per-tool insights — when a comparison is active, DROP the compared tools'
+  // single-period chips (the deltas replace them; a "biggest drag: indirect" chip is
+  // misleading when indirect actually FELL across the windows). Pillar B.
+  const insights: BrainInsight[] = okRuns.flatMap((r) =>
+    supersede && comparedTools.has(r.tool) ? [] : (r.insights ?? []));
+  // Drop compared tools' per-period charts too (the ONE comparison chart replaces
+  // the 2 bridges / 2 trend lines); selectVisuals adds it back below.
+  const rawVisuals: BrainVisual[] = okRuns.flatMap((r) =>
+    supersede && comparedTools.has(r.tool) ? [] : (r.visuals ?? []));
+  for (const v of rawVisuals) {
     for (const s of v.series ?? []) {
       pools.cur.push(Math.abs(s.value));
       if (Number.isInteger(s.value)) pools.cnt.push(Math.abs(s.value));
@@ -2394,15 +3382,22 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     const avgNet = cfRun.canonicals.find((c) => c.source.includes("avg_monthly_net"))?.value ?? 0;
     if (cash > 0 && avgNet < 0) {
       const months = cash / Math.abs(avgNet);
-      insights.unshift(ins("clock", months < 6 ? "bad" : "warn",
+      const ri = ins("clock", months < 6 ? "bad" : "warn",
         `At the recent burn of ${fmtINR(Math.abs(avgNet))}/month, your ${fmtINR(cash)} cash on hand lasts about ${months.toFixed(1)} months.`,
-        cash));
+        cash);
+      ri.priority = 90;
+      insights.unshift(ri);
     } else if (cash > 0 && avgNet >= 0) {
-      insights.unshift(ins("check", "good",
+      const ri = ins("check", "good",
         `Cash-positive recently (avg ${fmtINR(avgNet)}/month coming in), so you're not burning — runway isn't the binding constraint. Cash on hand: ${fmtINR(cash)}.`,
-        cash));
+        cash);
+      ri.priority = 90;
+      insights.unshift(ri);
     }
   }
+
+  /* Period-over-period (Pillar A, derived above): lead the chips with the deltas. */
+  if (comp.insights.length) insights.unshift(...comp.insights);
 
   /* Generic cross-tool concentration flag (role-driven; any total + ranking). */
   const cross = deriveCrossToolInsights(okRuns);
@@ -2411,22 +3406,42 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     insights.unshift(...cross.insights);
   }
 
-  /* the runway/cross derive may have unshifted a new insight after the first
-     harvest — pool every insight sentence's figures so a synthesis
-     restatement of them stays proven. (Dupes are harmless.) */
+  /* Anomaly flag (Pillar B): a series point towering over its typical level (the
+     Mar'23 ₹59.85L spike) — code DETECTS it, the synthesis interprets/warns. */
+  for (const a of deriveAnomalies(okRuns)) insights.unshift(a);
+
+  /* pool every insight sentence's figures so a synthesis restatement stays proven. */
   for (const i of insights) harvestInto(pools, i.text);
   const poolCount = pools.cur.length + pools.pct.length + pools.cnt.length;
 
-  const insightText = insights.length
-    ? `\n\n**What this means**\n${insights.map((i) => `- ${i.text}`).join("\n")}`
-    : "";
+  /* Pillar B — rank by importance (explicit priority, else tone) and CAP, so the
+     chips show the FEW diagnosis-worthy signals first, not 11 unsorted facts. */
+  insights.sort((a, b) => insightRank(b) - insightRank(a));
+  if (insights.length > MAX_CHIPS) insights.length = MAX_CHIPS;
+
+  /* Pillar C — intelligent visual selection: ONE comparison chart (auto by intent),
+     drop period-mismatched all-time charts, dedup, cap. */
+  const comparisonVisual = buildComparisonVisual(comp, question);
+  // Use the RESOLVED answer period (derived from the main tools' actual windows),
+  // not a regex on the raw question — a typo'd month ("jaunary 2024") still
+  // resolves to a bounded P&L window, and an all-time spend donut should be
+  // dropped against it. Fall back to the regex only when no period resolved.
+  const periodScoped = comp.drivers.length > 0
+    || (answerPeriod ? !answerPeriod.allTime : EXPLICIT_PERIOD_RE.test(question));
+  const visuals = selectVisuals(rawVisuals, { comparison: comparisonVisual, periodScoped });
 
   /* 4. deterministic bypass — pure data ask, all tools rendered/canonical */
   const deterministicBlocks = okRuns.map((r) => {
     const head = `**${r.title}**`;
     const shownCanon = r.canonicals.filter((c) => !c.hidden);
+    // The section header already states the period — strip the redundant
+    // " (<period>)" suffix the per-tool digests bake into every canonical label
+    // so it shows once, not on every line.
+    const periodSuffix = r.periodLabel ? ` (${r.periodLabel})` : "";
+    const trimLabel = (label: string) =>
+      periodSuffix && label.endsWith(periodSuffix) ? label.slice(0, -periodSuffix.length) : label;
     const canon = shownCanon.length
-      ? shownCanon.map((c) => `- **${c.label}:** ${c.formatted}`).join("\n")
+      ? shownCanon.map((c) => `- **${trimLabel(c.label)}:** ${c.formatted}`).join("\n")
       : "";
     const table = r.renderedTable ?? "";
     return [head, canon, table].filter(Boolean).join("\n\n");
@@ -2442,11 +3457,17 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     // Genuine AI insight (guarded) above the verified tables — so a data answer
     // reads as analysis, not a dump. Dropped silently if any figure in it can't
     // be traced; the exact figures/tables are never at risk.
-    const aiInsight = await synthesizeInsight(company.name, question, canonicalLines, insights, pools);
+    let aiInsight = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote);
+    // Backstop: if the read flips a code-computed direction (says "grew" on a fall),
+    // drop it and let the deterministic delta insight stand. Never ship a wrong call.
+    if (aiInsight && contradictsComparison(aiInsight, compDeltas)) aiInsight = "";
     const body = deterministicBlocks.join("\n\n---\n\n");
+    // The insights ALWAYS render as chips (riko-brain-card + the side panel), so the
+    // answer body carries only the AI narrative (distinct prose) or just the tables —
+    // never the insight bullets, which would duplicate the chips.
     const answer = aiInsight
       ? `**What this means**\n\n${aiInsight}\n\n---\n\n${body}`
-      : `${body}${insightText}`;
+      : body;
     return {
       answer,
       deterministic: true,
@@ -2494,6 +3515,34 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
     };
   }
 
+  /* tools ran but returned NO real data (0 rows / all-zero — e.g. a misspelled party
+     or a period with no transactions) → answer HONESTLY from the code insight; NEVER
+     run the LLM synthesis over an empty result. The weak fallback model fabricates
+     here (it invented "Soap Base ₹2.12L" for a party with zero sales). */
+  const hasData = okRuns.some((r) => (r.rows?.length ?? 0) > 0 || r.canonicals.some((c) => c.value !== 0));
+  if (!hasData && noKbNeeded) {
+    const honest = insights.map((i) => i.text).find((t) => /no sales|no data|no records|every ranked product is zero/i.test(t))
+      ?? "I couldn't find any matching transactions for that — the name may be spelled differently in your books, or there were none in this period.";
+    return {
+      answer: honest,
+      deterministic: true,
+      insights,
+      visuals,
+      trace: {
+        ...emptyTrace(question, company.id, company.name, t0),
+        planner: plan.planner,
+        plannedTools: plan.tools.map((t) => t.def.tool),
+        planCacheHit: plan.planCacheHit,
+        repairs: plan.repairs,
+        conceptual: plan.conceptual,
+        toolRuns: runs,
+        kbMs,
+        answerPeriod,
+        totalMs: Date.now() - t0,
+      },
+    };
+  }
+
   /* 5. synthesis turn — strict renderer persona, canonical values, citations */
   const tableBlocks = okRuns
     .filter((r) => r.renderedTable)
@@ -2504,17 +3553,19 @@ async function runBrain(question: string, recentTurns: BrainTurn[]): Promise<Bra
       : "";
 
   const synthesisPrompt = `You are Riko, an AI accountant for an Indian SMB (${company.name}). Answer the user's question using ONLY the material below. Today is ${iso(new Date())}.
-
+${coverageNote ? `\n${coverageNote}\n` : ""}
 RULES (non-negotiable):
 1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES, KEY INSIGHTS, or the tables below. NEVER invent, estimate, add, subtract, or back-calculate a number.
 2. Copy any table you use VERBATIM — do not reformat, re-order, extend, or merge tables.
 3. If something the user asked is not in the material, say "not available from your data" — do not guess. BUT the figures below were ALREADY filtered by the tools to the user's requested period and party, so treat them as covering exactly that scope — never claim the period/party/scope is unverifiable, mismatched, or missing.
-4. When you use knowledge-base content, cite it inline like [KB: <title>]. Knowledge content explains rules and process; it NEVER supplies your client's financial figures.
+4. Square brackets are ONLY for knowledge-base citations, written inline like [KB: <title>]. NEVER bracket anything else — section headers (KEY INSIGHTS, PERIOD-OVER-PERIOD CHANGES), tool/source names, or labels are internal scaffolding; refer to the figures directly, never echo the label. Knowledge content explains rules and process; it NEVER supplies your client's financial figures.
 5. When restating a rule, preserve EXACTLY who it applies to as written in the source (supplier vs buyer, deductor vs deductee, micro/small vs medium). Never swap the parties a rule protects or binds.
-6. Be genuinely insightful, not a data dump. Structure the answer as: (a) ONE direct headline sentence answering the question; (b) 2–4 short sentences of analysis that say what the numbers MEAN — trend direction, concentration, risk, what changed, how it compares — drawing on KEY INSIGHTS; (c) ONE concrete recommended next action the founder can take. Charts render separately, so don't describe them — interpret them.
+6. Be genuinely insightful, not a data dump. DIAGNOSE — lead with the SINGLE most important signal: KEY INSIGHTS are pre-ranked, so the FIRST is your headline; for a "why / what changed" question, name the biggest DRIVER and what it means (use PERIOD-OVER-PERIOD CHANGES). Then (b) 2–4 short sentences of analysis — what the numbers MEAN (what drove the move, trend, concentration, risk); (c) ONE concrete recommended next action. Call out any one-off spike in plain prose (e.g. "unusually, …") and never celebrate an unexplained one — do NOT use a literal "ANOMALY" label. Charts render separately — interpret, don't describe.
 7. Use ₹ Indian formatting (L/Cr) exactly as given. Keep it crisp — no preamble, no restating the question.
+8. DIRECTION: when a KEY INSIGHT states a change (grew/fell/up/down by X%), state the SAME direction and magnitude — never the opposite. The change was already computed from the data; do not re-derive, reverse, or soften it.
 ${canonicalLines.length ? `\nCANONICAL VALUES — copy these strings VERBATIM where referenced:\n${canonicalLines.join("\n")}` : ""}
 ${insights.length ? `\nKEY INSIGHTS (already computed from the data — weave these into the analysis; you may rephrase the words but keep every figure exact):\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}
+${driversBlock}
 ${tableBlocks.length ? `\nDATA TABLES:\n${tableBlocks.join("\n\n")}` : ""}
 ${failed.length ? `\nFAILED SOURCES (say these were unavailable if relevant): ${failed.map((f) => f.title).join(", ")}` : ""}
 ${kbBlock("ACCOUNTING KNOWLEDGE (static KB — general Indian accounting/Tally/GST canon)", kb.static)}
@@ -2530,7 +3581,7 @@ USER QUESTION: ${question}`;
   try {
     const s0 = Date.now();
     const r = await bedrockChat(synthesisPrompt, 1200);
-    answer = r.text;
+    answer = stripScaffolding(r.text, plan.tools.map((t) => t.def.tool));
     synthModel = r.model;
     synthMs = Date.now() - s0;
     synthUsed = true;
@@ -2538,25 +3589,30 @@ USER QUESTION: ${question}`;
     answer = "";
   }
 
-  /* 6. provenance guard — every ₹ amount, % and entity count in the
-        synthesis must trace to a deterministic tool value, or it's
-        flagged (≤2 figures) or the summary is replaced wholesale (>2). */
+  /* 6. provenance guard — every ₹ amount, % and entity count in the synthesis must
+        trace to a deterministic tool value. A direction flip (says "grew" on a
+        code-computed fall) ALWAYS withholds (a wrong headline poisons the whole read).
+        Otherwise we SALVAGE: keep the grounded sentences and drop only the ones with
+        an untraceable figure — so a good "why" diagnosis is never binned to a bare
+        table just because the model derived a sum/ratio. Same salvage as the bypass
+        path, so both routes degrade identically. */
   let unproven: string[] = [];
   let repaired = false;
   let replaced = false;
   if (answer) {
     unproven = validateFigures(answer, pools);
-    if (unproven.length > 0) {
-      if (deterministicBlocks.length > 0 && unproven.length > 2) {
-        // too much drift → replace wholesale with the deterministic render
-        answer = `${deterministicBlocks.join("\n\n---\n\n")}\n\n_Note: the AI summary was withheld because ${unproven.length} figures could not be verified against your data._`;
-        replaced = true;
-      } else {
-        const corrections = canonicalLines.length
-          ? `\n\n**Verified figures from your data (use these):**\n${canonicalLines.map((l) => l.replace(/ \(from [^)]+\)/, "")).join("\n")}`
-          : "";
-        answer = `${answer}\n\n_⚠ ${unproven.length} figure(s) in the text above (${unproven.join(", ")}) could not be verified against tool data._${corrections}`;
+    const dirFlip = contradictsComparison(answer, compDeltas);
+    if (dirFlip) {
+      answer = `${deterministicBlocks.join("\n\n---\n\n")}\n\n_Note: the AI summary was withheld because its direction contradicted the computed change._`;
+      replaced = true;
+    } else if (unproven.length > 0) {
+      const salvaged = salvageProse(answer, pools);
+      if (salvaged) {
+        answer = salvaged; // only proven sentences remain
         repaired = true;
+      } else if (deterministicBlocks.length > 0) {
+        answer = deterministicBlocks.join("\n\n---\n\n"); // nothing survived → tables
+        replaced = true;
       }
     }
   } else {
