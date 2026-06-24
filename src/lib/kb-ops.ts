@@ -79,6 +79,12 @@ async function req<T>(url: string, init: RequestInit): Promise<Result<T>> {
     const res = await fetch(url, { ...init, cache: "no-store" });
     const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
+      // 413 comes from the nginx reverse proxy (client_max_body_size), not our
+      // API — the body is an HTML page, so j.error is empty. Surface a clear,
+      // actionable message instead of a bare "HTTP 413".
+      if (res.status === 413) {
+        return { ok: false, data: null, error: "File size too big.", status: 413 };
+      }
       return { ok: false, data: null, error: (j.error as string) ?? `HTTP ${res.status}`, status: res.status };
     }
     return { ok: true, data: j as T, error: null, status: res.status };
