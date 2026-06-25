@@ -130,7 +130,7 @@ export class KbSharedStack extends cdk.Stack {
     });
     this.pgVectorSetup = new cdk.CustomResource(this, "PgVectorSetup", {
       serviceToken: provider.serviceToken,
-      properties: { version: "2" }, // bump to force a re-run after schema edits
+      properties: { version: "3" }, // bump to force a re-run after schema edits
     });
     this.pgVectorSetup.node.addDependency(this.cluster);
 

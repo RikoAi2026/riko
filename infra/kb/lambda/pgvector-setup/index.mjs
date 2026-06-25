@@ -53,9 +53,21 @@ function statements() {
       );
       // Bedrock's Aurora integration writes each document metadata attribute to a
       // same-named column (it does NOT use custom_metadata unless the KB sets
-      // customMetadataField). So pre-create one column per envelope key. company_id
-      // gets a btree index — it's the Customer-scope tenant filter (security).
-      for (const col of ["scope", "doc_type", "effective_date", "company_id"]) {
+      // customMetadataField). So pre-create one column per envelope key — MISSING
+      // a column fails the whole ingestion ("column <x> does not exist"). Keep this
+      // list in sync with every metadata key any upload path emits:
+      //   - file uploads:  scope, doc_type, effective_date, company_id
+      //   - web crawl:     scope, doc_type, source_type, source_url, page_title
+      // company_id gets a btree index — it's the Customer-scope tenant filter.
+      for (const col of [
+        "scope",
+        "doc_type",
+        "effective_date",
+        "company_id",
+        "source_type",
+        "source_url",
+        "page_title",
+      ]) {
         stmts.push(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${col} text;`);
       }
       stmts.push(
