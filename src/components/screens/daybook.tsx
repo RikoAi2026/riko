@@ -27,7 +27,6 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { ENTRIES } from "@/lib/data";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
@@ -76,14 +75,12 @@ export function DaybookScreen() {
     fetchDashboardPeriods().then((r) => setPeriods(r?.periods ?? [])).catch(() => setPeriods([]));
   }, [cid]);
 
-  // Draft/pending callout — the write-side queue (session store + the
-  // hand-authored samples); this is workflow state, not book data.
-  const draftCount =
-    ENTRIES.filter((e) => e.state === "draft").length +
-    pendingLive.filter((e) => e.state === "draft").length;
-  const pendingCount =
-    ENTRIES.filter((e) => e.state === "pending").length +
-    pendingLive.filter((e) => e.state === "pending").length;
+  // Draft/pending callout — REAL staged entries only (the session store
+  // populated when a voucher is posted for review). No hardcoded sample
+  // seed, so the queue reflects genuine workflow state and stays hidden
+  // until the user actually stages something.
+  const draftCount = pendingLive.filter((e) => e.state === "draft").length;
+  const pendingCount = pendingLive.filter((e) => e.state === "pending").length;
 
   const rangeRows = data?.byRange[activeRange];
   const rangeTotal = rangeRows ? rangeRows.reduce((s, r) => s + r.amount, 0) : 0;
@@ -533,7 +530,6 @@ function VoucherTable({
   const safePage = Math.min(page, pageCount - 1);
   const start = safePage * PAGE_SIZE;
   const shown = matched.slice(start, start + PAGE_SIZE);
-  let lastDate = "";
   return (
     <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
@@ -576,8 +572,6 @@ function VoucherTable({
           </thead>
           <tbody>
             {shown.map((v, idx) => {
-              const showDate = v.date !== lastDate;
-              lastDate = v.date;
               return (
                 <tr
                   key={`${v.type}-${v.invoice}-${idx}`}
@@ -586,7 +580,9 @@ function VoucherTable({
                   className="cursor-pointer transition-colors hover:[background-color:var(--bg-secondary)]"
                   style={{ borderTop: "1px solid var(--border)" }}
                 >
-                  <td className="px-2.5 sm:px-4 py-2 text-[12px] hidden sm:table-cell whitespace-nowrap" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
+                  {/* Show each voucher's invoice_date on its own row (no
+                      repeated-date grouping — every row carries its date). */}
+                  <td className="px-2.5 sm:px-4 py-2 text-[12px] hidden sm:table-cell whitespace-nowrap" style={{ color: "var(--text-2)" }}>
                     {v.date}
                   </td>
                   <td className="px-2.5 sm:px-4 py-2 text-[12px] break-words" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
