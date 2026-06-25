@@ -107,11 +107,6 @@ export function DaybookScreen() {
           New entry
         </button>
       </div>
-      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-        {data
-          ? `Anchored to ${data.anchorLabel} (latest voucher month on the books) · ${data.types.length} voucher types`
-          : "Live voucher totals from the migrated books"}
-      </p>
 
       {(draftCount > 0 || pendingCount > 0) && (
         <button
@@ -230,9 +225,6 @@ export function DaybookScreen() {
               />
             </div>
           </div>
-          <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-            {data.ranges[activeRange].from} → {data.ranges[activeRange].to}
-          </p>
 
           {/* Per-type totals for the window — one get_voucher_total_amount
               call per type; the sum row adds the fn outputs for display. */}
