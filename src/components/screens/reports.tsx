@@ -147,10 +147,14 @@ function StatementColumn({
 
 /* ── Profit & Loss (Expenses | Income) ── */
 function PnlView({ groups, header }: { groups: ReportGroup[]; header: ReportHeader }) {
-  // Trading + P&L account: place by NATURE (Tally's side) — Opening Stock /
-  // Purchases / Expenses on the left, Sales / Closing Stock / Income on the right.
-  const income = groups.filter((g) => g.side === "income");
-  const expense = groups.filter((g) => g.side === "expense");
+  // Place each group by its closing-balance type, like Tally's T-format: a credit
+  // balance (amount ≥ 0) sits on Income, a debit (amount < 0) on Expenses — so e.g.
+  // an Indirect Income with a net debit shows on the Expenses side. Closing Stock is
+  // the one trading credit stored debit-signed, so it's pinned to Income.
+  const sideOf = (g: ReportGroup): "income" | "expense" =>
+    /closing stock/i.test(g.name) ? "income" : g.amount >= 0 ? "income" : "expense";
+  const income = groups.filter((g) => sideOf(g) === "income");
+  const expense = groups.filter((g) => sideOf(g) === "expense");
   const incomeTotal = income.reduce((s, g) => s + g.display, 0);
   const expenseTotal = expense.reduce((s, g) => s + g.display, 0);
   const net = header.netProfit ?? incomeTotal - expenseTotal;
