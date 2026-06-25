@@ -54,12 +54,16 @@ export class KbSharedStack extends cdk.Stack {
       }),
       vpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
-      // Scale-to-0: the cluster auto-pauses after 5 min idle (~$0 when unused;
-      // ~15s cold start on the next query). Fine while the managed KBs aren't
-      // serving live user traffic — raise min capacity when prod KB goes live.
-      serverlessV2MinCapacity: 0,
+      // Pinned to a 0.5-ACU floor (no scale-to-0). Scale-to-0 auto-paused the
+      // cluster during the quiet windows of a BULK ingestion (Bedrock embeds in
+      // phases), and the managed ingestion has no per-document retry for the
+      // Aurora cold-start — so a large web-crawl sync failed hundreds of docs
+      // ("Aurora … is resuming after being auto-paused"). A 0.5-ACU minimum keeps
+      // the vector store always-on so bulk ingestion completes reliably
+      // (~$40-50/mo). Do NOT set serverlessV2AutoPauseDuration here — auto-pause
+      // only applies when min capacity is 0.
+      serverlessV2MinCapacity: 0.5,
       serverlessV2MaxCapacity: 2,
-      serverlessV2AutoPauseDuration: cdk.Duration.minutes(5),
       writer: rds.ClusterInstance.serverlessV2("writer"),
       enableDataApi: true,
       defaultDatabaseName: DATABASE_NAME,
