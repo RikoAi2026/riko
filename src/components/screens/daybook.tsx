@@ -333,43 +333,6 @@ export function DaybookScreen() {
             </>
           )}
 
-          {/* The REMAINING gap — narrower after the 12 Jun re-audit:
-              trading vouchers are listed above from real fns. */}
-          <div
-            className="rounded-lg p-4 mb-5 flex items-start gap-3"
-            style={{
-              background: "color-mix(in srgb, var(--yellow) 8%, var(--bg-surface))",
-              border: "1px solid color-mix(in srgb, var(--yellow) 25%, transparent)",
-            }}
-          >
-            <AlertTriangle size={14} style={{ color: "var(--yellow)", flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
-                Money &amp; journal vouchers not listed — backend gap
-              </p>
-              <p className="text-[12px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
-                {clientSafe(
-                  <>
-                    Sales and Purchase vouchers above come from real list functions. The debit/credit
-                    legs for every voucher DO exist in voucher_ledger_entries — one line per ledger,
-                    each tagged with the account group the voucher type assigns (a Receipt debits a
-                    Bank Accounts ledger and credits a Sundry Debtors ledger; a Sales voucher credits
-                    Sales Accounts and Duties &amp; Taxes) — but no curated function reads that table
-                    yet, so Receipt / Payment / Journal / Contra show window totals only. A{" "}
-                    <code className="text-[12px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
-                    RPC returning each voucher with its ledger lines (ledger_name, group_name, debit,
-                    credit) completes this table and unlocks the per-voucher Dr = Cr check.
-                  </>,
-                  <>
-                    Sales and Purchase vouchers above are read live from your Tally books. The
-                    per-voucher debit/credit legs for Receipt / Payment / Journal / Contra are a
-                    known gap, so those types show window totals only for now.
-                  </>,
-                )}
-              </p>
-            </div>
-          </div>
-
           {/* All-time voucher-totals table removed (12 Jun, user call) —
               the lifetime data still feeds the credit-note proposal. */}
         </>
