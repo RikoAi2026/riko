@@ -107,6 +107,10 @@ export interface LiveDaybook {
   vouchersByRange: Partial<Record<DaybookRangeKey, DaybookVoucherRow[]>>;
   /** Sales bill count per range (fn's total_count column). */
   salesCountByRange: Partial<Record<DaybookRangeKey, number>>;
+  /** Per-type voucher count for the range — EVERY voucher type (not just
+   *  the listable ones), from get_drill_vouchers_by_type.total_count.
+   *  Re-fetched whenever the window changes. Sum = all vouchers. */
+  countsByRange: Partial<Record<DaybookRangeKey, Record<string, number>>>;
   /** get_daily_sales_total per day of the ANCHOR month (Sales only —
    *  no daily fn exists for the other voucher types). */
   dailySales: { date: string; amount: number }[] | null;
@@ -180,6 +184,7 @@ async function fetchLiveDaybook(force = false): Promise<void> {
       byRange: {},
       vouchersByRange: {},
       salesCountByRange: {},
+      countsByRange: {},
       dailySales: null,
       liveProposals: [],
     });
@@ -218,20 +223,22 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
   rangePending.add(`${cid}:${key}`);
   try {
     const r = d.ranges[key];
-    const totalsP = Promise.all(
+    // Per type: Σ amount (get_voucher_total_amount, raw scalar) AND voucher
+    // count (get_drill_vouchers_by_type.total_count — p_limit:1 returns just
+    // the windowed COUNT). Counts cover EVERY voucher type, not only the
+    // listable ones, and re-fetch on every window change.
+    const perTypeP = Promise.all(
       d.types.map(async (type) => {
-        try {
-          // Single-OUT fn — the gateway returns a RAW numeric, not a row.
-          const res = await rpc<unknown>("get_voucher_total_amount", {
-            p_company_id: cid,
-            p_voucher_type: type,
-            p_start_date: r.from,
-            p_end_date: r.to,
-          });
-          return { type, amount: scalarOf(res) ?? 0 };
-        } catch {
-          return { type, amount: 0 };
-        }
+        const [amtRes, cntRows] = await Promise.all([
+          rpc<unknown>("get_voucher_total_amount", {
+            p_company_id: cid, p_voucher_type: type, p_start_date: r.from, p_end_date: r.to,
+          }).catch(() => [] as unknown[]),
+          rpc<{ total_count?: number }>("get_drill_vouchers_by_type", {
+            p_company_id: cid, p_voucher_type: type, p_start_date: r.from, p_end_date: r.to,
+            p_search: null, p_limit: 1, p_offset: 0,
+          }).catch(() => [] as { total_count?: number }[]),
+        ]);
+        return { type, amount: scalarOf(amtRes) ?? 0, count: num(cntRows[0]?.total_count ?? 0) };
       }),
     );
     // Sales bills — paginated fn; p_search OMITTED (null matches nothing).
@@ -250,7 +257,7 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
       p_limit: 500,
     }).catch(() => [] as PurchaseLineRow[]);
 
-    const [totals, salesBills, purchaseLines] = await Promise.all([totalsP, salesP, purchaseP]);
+    const [perType, salesBills, purchaseLines] = await Promise.all([perTypeP, salesP, purchaseP]);
 
     const sales: DaybookVoucherRow[] = salesBills.map((b) => ({
       date: b.invoice_date ?? "?",
@@ -279,7 +286,8 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
       (a, b) => b.date.localeCompare(a.date) || b.amount - a.amount,
     );
 
-    d.byRange[key] = totals.sort((a, b) => b.amount - a.amount);
+    d.byRange[key] = perType.map((t) => ({ type: t.type, amount: t.amount })).sort((a, b) => b.amount - a.amount);
+    d.countsByRange[key] = Object.fromEntries(perType.map((t) => [t.type, t.count]));
     d.vouchersByRange[key] = vouchers;
     d.salesCountByRange[key] = salesBills[0] ? num(salesBills[0].total_count) : sales.length;
     if (key === "anchor-month") {

@@ -14,7 +14,7 @@
    live mode is off (Vercel behaviour).
    ═══════════════════════════════════════════════════════════════ */
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   useLiveMode,
   useLiveCompany,
@@ -23,10 +23,44 @@ import {
   type LiveCompanyRow,
 } from "@/lib/live-data";
 
+/* The connector stamps tally_sync_state.last_synced_at (TRUE UTC) on every
+   successful extract; get_last_sync_time returns the most-recent one for the
+   company. Render it as a compact "Synced 2h ago" with the exact IST time on
+   hover. */
+type SyncRow = { last_synced_at: string; last_status: string; entity_type: string };
+
+function formatSync(iso: string | undefined): { rel: string; abs: string } | null {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return null;
+  const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  let rel: string;
+  if (sec < 60) rel = "just now";
+  else if (sec < 3600) rel = `${Math.floor(sec / 60)}m ago`;
+  else if (sec < 86400) rel = `${Math.floor(sec / 3600)}h ago`;
+  else if (sec < 604800) rel = `${Math.floor(sec / 86400)}d ago`;
+  else rel = new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  const abs =
+    new Date(t).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) + " IST";
+  return { rel, abs };
+}
+
 export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
   const live = useLiveMode();
   const cid = useLiveCompany();
   const companies = useRpc<LiveCompanyRow>("get_user_companies", live ? {} : null);
+
+  // Connector's last sync time for the selected company (header indicator).
+  const sync = useRpc<SyncRow>(
+    "get_last_sync_time",
+    live === true && cid ? { p_company_id: cid } : null,
+  );
+  // Re-render once a minute so the relative "x ago" label stays current.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const list = companies.data;
@@ -78,6 +112,21 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
           </option>
         ))}
       </select>
+      {(() => {
+        const row = sync.data?.[0];
+        const f = formatSync(row?.last_synced_at);
+        if (!f) return null;
+        const stale = row?.last_status && row.last_status !== "success";
+        return (
+          <p
+            className="text-[10px] md:text-[11px] mt-0.5 truncate"
+            style={{ color: stale ? "#F59E0B" : "var(--text-4)" }}
+            title={`Last Tally sync: ${f.abs}${stale ? ` · ${row?.last_status}` : ""}`}
+          >
+            Synced {f.rel}
+          </p>
+        );
+      })()}
     </div>
   );
 }

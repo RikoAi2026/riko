@@ -27,7 +27,6 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { ENTRIES } from "@/lib/data";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
@@ -76,18 +75,22 @@ export function DaybookScreen() {
     fetchDashboardPeriods().then((r) => setPeriods(r?.periods ?? [])).catch(() => setPeriods([]));
   }, [cid]);
 
-  // Draft/pending callout — the write-side queue (session store + the
-  // hand-authored samples); this is workflow state, not book data.
-  const draftCount =
-    ENTRIES.filter((e) => e.state === "draft").length +
-    pendingLive.filter((e) => e.state === "draft").length;
-  const pendingCount =
-    ENTRIES.filter((e) => e.state === "pending").length +
-    pendingLive.filter((e) => e.state === "pending").length;
+  // Draft/pending callout — REAL staged entries only (the session store
+  // populated when a voucher is posted for review). No hardcoded sample
+  // seed, so the queue reflects genuine workflow state and stays hidden
+  // until the user actually stages something.
+  const draftCount = pendingLive.filter((e) => e.state === "draft").length;
+  const pendingCount = pendingLive.filter((e) => e.state === "pending").length;
 
   const rangeRows = data?.byRange[activeRange];
   const rangeTotal = rangeRows ? rangeRows.reduce((s, r) => s + r.amount, 0) : 0;
   const rangeVouchers = data?.vouchersByRange[activeRange];
+  // Voucher counts for the active window — EVERY type, summed for the
+  // all-vouchers total. Re-derives whenever the range (filter) changes.
+  const rangeCounts = data?.countsByRange[activeRange];
+  const windowVoucherCount = rangeCounts
+    ? Object.values(rangeCounts).reduce((s, n) => s + n, 0)
+    : undefined;
 
   return (
     <motion.div
@@ -110,11 +113,6 @@ export function DaybookScreen() {
           New entry
         </button>
       </div>
-      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-        {data
-          ? `Anchored to ${data.anchorLabel} (latest voucher month on the books) · ${data.types.length} voucher types`
-          : "Live voucher totals from the migrated books"}
-      </p>
 
       {(draftCount > 0 || pendingCount > 0) && (
         <button
@@ -233,9 +231,6 @@ export function DaybookScreen() {
               />
             </div>
           </div>
-          <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-            {data.ranges[activeRange].from} → {data.ranges[activeRange].to}
-          </p>
 
           {/* Per-type totals for the window — one get_voucher_total_amount
               call per type; the sum row adds the fn outputs for display. */}
@@ -285,19 +280,20 @@ export function DaybookScreen() {
                   Voucher type breakdown — {data.ranges[activeRange].label}
                 </p>
                 <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
-                  Σ window total {inr(rangeTotal)}{fnCite(" · get_voucher_total_amount per type")} · counts shown only where a function provides them
+                  Σ window total {inr(rangeTotal)}
+                  {windowVoucherCount !== undefined
+                    ? ` · ${windowVoucherCount.toLocaleString("en-IN")} voucher${windowVoucherCount === 1 ? "" : "s"}`
+                    : ""}
+                  {fnCite(" · get_voucher_total_amount + get_drill_vouchers_by_type.total_count per type")}
                 </p>
                 <div className="space-y-2">
                   {rangeRows
                     .filter((r) => r.amount > 0)
                     .map((r) => {
                       const max = Math.max(1, ...rangeRows.map((x) => x.amount));
-                      const count =
-                        r.type === "Sales"
-                          ? data.salesCountByRange[activeRange]
-                          : r.type === "Purchase"
-                            ? rangeVouchers?.filter((v) => v.type === "Purchase").length || undefined
-                            : undefined;
+                      // Voucher count for THIS type (every type, not just the
+                      // listable ones) — from get_drill_vouchers_by_type.
+                      const count = rangeCounts?.[r.type];
                       return (
                         <div key={r.type} className="flex items-center gap-2">
                           <span className="text-[12px] w-24 truncate flex-shrink-0 flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
@@ -310,8 +306,8 @@ export function DaybookScreen() {
                               style={{ width: `${Math.max(2, (r.amount / max) * 100)}%`, background: TYPE_COLORS[r.type] ?? "var(--text-4)", opacity: 0.8 }}
                             />
                           </div>
-                          <span className="text-[12px] w-14 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
-                            {count !== undefined ? `${count} bill${count === 1 ? "" : "s"}` : ""}
+                          <span className="text-[12px] w-20 text-right flex-shrink-0 tabular-nums" style={{ color: "var(--text-4)" }}>
+                            {count !== undefined ? `${count.toLocaleString("en-IN")} vch${count === 1 ? "" : "s"}` : ""}
                           </span>
                           <span className="text-[12px] tabular-nums w-20 text-right flex-shrink-0 font-semibold" style={{ color: "var(--text-1)" }}>
                             {inr(r.amount)}
@@ -343,43 +339,6 @@ export function DaybookScreen() {
               )}
             </>
           )}
-
-          {/* The REMAINING gap — narrower after the 12 Jun re-audit:
-              trading vouchers are listed above from real fns. */}
-          <div
-            className="rounded-lg p-4 mb-5 flex items-start gap-3"
-            style={{
-              background: "color-mix(in srgb, var(--yellow) 8%, var(--bg-surface))",
-              border: "1px solid color-mix(in srgb, var(--yellow) 25%, transparent)",
-            }}
-          >
-            <AlertTriangle size={14} style={{ color: "var(--yellow)", flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <p className="text-[12px] font-semibold" style={{ color: "var(--text-1)" }}>
-                Money &amp; journal vouchers not listed — backend gap
-              </p>
-              <p className="text-[12px] mt-0.5 leading-relaxed" style={{ color: "var(--text-3)" }}>
-                {clientSafe(
-                  <>
-                    Sales and Purchase vouchers above come from real list functions. The debit/credit
-                    legs for every voucher DO exist in voucher_ledger_entries — one line per ledger,
-                    each tagged with the account group the voucher type assigns (a Receipt debits a
-                    Bank Accounts ledger and credits a Sundry Debtors ledger; a Sales voucher credits
-                    Sales Accounts and Duties &amp; Taxes) — but no curated function reads that table
-                    yet, so Receipt / Payment / Journal / Contra show window totals only. A{" "}
-                    <code className="text-[12px]">get_daybook_vouchers(p_company_id, p_start_date, p_end_date)</code>{" "}
-                    RPC returning each voucher with its ledger lines (ledger_name, group_name, debit,
-                    credit) completes this table and unlocks the per-voucher Dr = Cr check.
-                  </>,
-                  <>
-                    Sales and Purchase vouchers above are read live from your Tally books. The
-                    per-voucher debit/credit legs for Receipt / Payment / Journal / Contra are a
-                    known gap, so those types show window totals only for now.
-                  </>,
-                )}
-              </p>
-            </div>
-          </div>
 
           {/* All-time voucher-totals table removed (12 Jun, user call) —
               the lifetime data still feeds the credit-note proposal. */}
@@ -533,7 +492,6 @@ function VoucherTable({
   const safePage = Math.min(page, pageCount - 1);
   const start = safePage * PAGE_SIZE;
   const shown = matched.slice(start, start + PAGE_SIZE);
-  let lastDate = "";
   return (
     <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
@@ -576,8 +534,6 @@ function VoucherTable({
           </thead>
           <tbody>
             {shown.map((v, idx) => {
-              const showDate = v.date !== lastDate;
-              lastDate = v.date;
               return (
                 <tr
                   key={`${v.type}-${v.invoice}-${idx}`}
@@ -586,7 +542,9 @@ function VoucherTable({
                   className="cursor-pointer transition-colors hover:[background-color:var(--bg-secondary)]"
                   style={{ borderTop: "1px solid var(--border)" }}
                 >
-                  <td className="px-2.5 sm:px-4 py-2 text-[12px] hidden sm:table-cell whitespace-nowrap" style={{ color: showDate ? "var(--text-2)" : "transparent" }}>
+                  {/* Show each voucher's invoice_date on its own row (no
+                      repeated-date grouping — every row carries its date). */}
+                  <td className="px-2.5 sm:px-4 py-2 text-[12px] hidden sm:table-cell whitespace-nowrap" style={{ color: "var(--text-2)" }}>
                     {v.date}
                   </td>
                   <td className="px-2.5 sm:px-4 py-2 text-[12px] break-words" style={{ color: "var(--text-2)" }}>{v.invoice}</td>

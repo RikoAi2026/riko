@@ -113,16 +113,6 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
     const up = cur >= prev;
     return { text: `${Math.abs(((cur - prev) / prev) * 100).toFixed(0)}% vs PY`, favorable: up === goodUp, up };
   };
-  const ppDelta = (cur: number | null | undefined, prev: number | null | undefined) => {
-    if (cur == null || prev == null) return undefined;
-    const up = cur >= prev;
-    return { text: `${Math.abs(cur - prev).toFixed(1)}pp vs PY`, favorable: up, up };
-  };
-  const valDelta = (cur: number | null | undefined, prev: number | null | undefined, goodUp: boolean) => {
-    if (cur == null || prev == null) return undefined;
-    const up = cur >= prev;
-    return { text: `₹${fL(Math.abs(cur - prev))}L vs PY`, favorable: up === goodUp, up };
-  };
   const scrollToChart = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -141,11 +131,6 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
         </h2>
         <DashboardPeriodPicker />
       </div>
-      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-        {data
-          ? `${data.windowFrom} → ${data.windowTo} · revenue, P&L and the charts re-scope to this window; cash, receivables & payables are current balances`
-          : "Live financials from the migrated books"}
-      </p>
 
       {/* Wow layer — at-a-glance hero vitals, a per-login rotating
           insight ticker, and the client-safe "Riko noticed" strip
@@ -214,26 +199,8 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               voucher (BizAnalyst-style). Receivables/Payables keep their deep
               Outstanding screen. */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Sale (window)" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub="Net sales this window" delta={pctDelta(data.salesTotal, data.prev?.salesTotal, true)} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
+            <Kpi label="Sale" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub="Net sales this window" delta={pctDelta(data.salesTotal, data.prev?.salesTotal, true)} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
             <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fL(data.purchasesTotal)}L` : "NA"} color="var(--orange)" sub="Purchase − Debit Note" delta={pctDelta(data.purchasesTotal, data.prev?.purchasesTotal, false)} onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
-            <Kpi
-              label="Gross margin"
-              value={data.pnl ? `${data.pnl.gross_margin_percent.toFixed(1)}%` : "NA"}
-              color="var(--blue)"
-              sub="Gross profit ÷ revenue"
-              delta={ppDelta(data.pnl?.gross_margin_percent ?? null, data.prev?.grossMarginPct)}
-              onClick={() => drill("gross_margin", "Gross margin")}
-              drillLabel="Drill: P&L bridge · sales vouchers"
-            />
-            <Kpi
-              label="Net P&L (window)"
-              value={data.pnl ? inrSigned(data.pnl.net_profit) : "NA"}
-              color={data.pnl && data.pnl.net_profit < 0 ? "var(--red)" : "var(--green)"}
-              sub={data.pnl ? `${data.pnl.net_margin_percent.toFixed(1)}% net` : clientSafe("get_profit_and_loss_statement", "")}
-              delta={valDelta(data.pnl?.net_profit ?? null, data.prev?.netProfit, true)}
-              onClick={() => drill("net_pl", "Net P&L")}
-              drillLabel="Drill: P&L bridge · expense ledgers"
-            />
             <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fL(data.receiptsTotal)}L` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" delta={pctDelta(data.receiptsTotal, data.prev?.receiptsTotal, true)} onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
             <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fL(data.paymentsTotal)}L` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" delta={pctDelta(data.paymentsTotal, data.prev?.paymentsTotal, false)} onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
             <Kpi
@@ -268,7 +235,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
           {data.profitMonths.length > 0 && (
             <div id="dash-monthly" className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", scrollMarginTop: 16 }}>
               <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
-                Monthly revenue & net result
+                Monthly sales & net result
               </p>
               <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                 {fnCite("get_monthly_profit_breakdown(p_year, p_company_id) · ")}bar = total_revenue · dot = net_profit sign
@@ -287,7 +254,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
                         <div
                           className="w-2/3 rounded-t"
                           style={{ height: `${Math.max(2, (m.total_revenue / maxRev) * 100)}%`, background: "var(--blue)" }}
-                          title={`${m.month}: revenue ${inr(m.total_revenue)} · COGS ${inr(m.total_cogs)} · net ${inrSigned(m.net_profit)}`}
+                          title={`${m.month}: sales ${inr(m.total_revenue)} · COGS ${inr(m.total_cogs)} · net ${inrSigned(m.net_profit)}`}
                         />
                       </div>
                       <span className="text-[12px] truncate w-full text-center" style={{ color: "var(--text-4)" }}>
