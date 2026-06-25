@@ -85,6 +85,12 @@ export function DaybookScreen() {
   const rangeRows = data?.byRange[activeRange];
   const rangeTotal = rangeRows ? rangeRows.reduce((s, r) => s + r.amount, 0) : 0;
   const rangeVouchers = data?.vouchersByRange[activeRange];
+  // Voucher counts for the active window — EVERY type, summed for the
+  // all-vouchers total. Re-derives whenever the range (filter) changes.
+  const rangeCounts = data?.countsByRange[activeRange];
+  const windowVoucherCount = rangeCounts
+    ? Object.values(rangeCounts).reduce((s, n) => s + n, 0)
+    : undefined;
 
   return (
     <motion.div
@@ -274,19 +280,20 @@ export function DaybookScreen() {
                   Voucher type breakdown — {data.ranges[activeRange].label}
                 </p>
                 <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
-                  Σ window total {inr(rangeTotal)}{fnCite(" · get_voucher_total_amount per type")} · counts shown only where a function provides them
+                  Σ window total {inr(rangeTotal)}
+                  {windowVoucherCount !== undefined
+                    ? ` · ${windowVoucherCount.toLocaleString("en-IN")} voucher${windowVoucherCount === 1 ? "" : "s"}`
+                    : ""}
+                  {fnCite(" · get_voucher_total_amount + get_drill_vouchers_by_type.total_count per type")}
                 </p>
                 <div className="space-y-2">
                   {rangeRows
                     .filter((r) => r.amount > 0)
                     .map((r) => {
                       const max = Math.max(1, ...rangeRows.map((x) => x.amount));
-                      const count =
-                        r.type === "Sales"
-                          ? data.salesCountByRange[activeRange]
-                          : r.type === "Purchase"
-                            ? rangeVouchers?.filter((v) => v.type === "Purchase").length || undefined
-                            : undefined;
+                      // Voucher count for THIS type (every type, not just the
+                      // listable ones) — from get_drill_vouchers_by_type.
+                      const count = rangeCounts?.[r.type];
                       return (
                         <div key={r.type} className="flex items-center gap-2">
                           <span className="text-[12px] w-24 truncate flex-shrink-0 flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
@@ -299,8 +306,8 @@ export function DaybookScreen() {
                               style={{ width: `${Math.max(2, (r.amount / max) * 100)}%`, background: TYPE_COLORS[r.type] ?? "var(--text-4)", opacity: 0.8 }}
                             />
                           </div>
-                          <span className="text-[12px] w-14 text-right flex-shrink-0" style={{ color: "var(--text-4)" }}>
-                            {count !== undefined ? `${count} bill${count === 1 ? "" : "s"}` : ""}
+                          <span className="text-[12px] w-20 text-right flex-shrink-0 tabular-nums" style={{ color: "var(--text-4)" }}>
+                            {count !== undefined ? `${count.toLocaleString("en-IN")} vch${count === 1 ? "" : "s"}` : ""}
                           </span>
                           <span className="text-[12px] tabular-nums w-20 text-right flex-shrink-0 font-semibold" style={{ color: "var(--text-1)" }}>
                             {inr(r.amount)}
