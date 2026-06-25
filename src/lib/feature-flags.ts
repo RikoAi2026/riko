@@ -43,7 +43,8 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "today",            // morning-brief surface — not complete yet (client lands on Dashboard)
   "work",             // Procedures / Jobs / Skills hub — not complete yet
   "gst",              // GST agent — not complete yet
-  "reports",          // MIS / report templates — not complete yet
+  // "reports" GRADUATED to clients (25 Jun 2026) — P&L + Balance Sheet from
+  // Tally snapshots; prod RPCs get_financial_snapshots/_lines deployed.
   "entries",          // voucher entry + maker-checker queue — WIP, kept on dev only
   "upload-templates", // "Imports" — OCR/batch-import pipeline still WIP (live OCR is debug-only)
   "icici",            // "ICICI Desk" — bank-partner-specific demo scenario, not general-client
