@@ -975,10 +975,18 @@ function PushTab({ store, reload }: { store: BucketStore; reload: (s?: KbScope) 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [promoting, setPromoting] = useState(false);
   const [results, setResults] = useState<Record<string, "ok" | string>>({});
+  const [visible, setVisible] = useState(PAGE);
 
   const toggle = (key: string) =>
     setPicked((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
+  // Select-all spans the WHOLE draft set, not just the paginated slice, so one
+  // click stages every dev-only doc for promotion regardless of how many rows
+  // are currently rendered.
+  const allPicked = drafts.length > 0 && drafts.every((d) => picked.has(d.key));
+  const toggleAll = () => setPicked(allPicked ? new Set() : new Set(drafts.map((d) => d.key)));
+
+  const shown = drafts.slice(0, visible);
   const pickedDocs = drafts.filter((d) => picked.has(d.key));
   const scopesInPlay = [...new Set(pickedDocs.map((d) => d.scope as KbScope))];
   const targets = scopesInPlay.map((s) => `KB-${s.toUpperCase()}-prod`).join(", ");
@@ -1032,8 +1040,19 @@ function PushTab({ store, reload }: { store: BucketStore; reload: (s?: KbScope) 
         <span>Promotion <strong>copies</strong> the tested dev document into prod (dev keeps the master). It writes production answers for real users — every promotion is audit-logged.</span>
       </div>
 
+      <div className="flex items-center justify-between gap-3 px-1">
+        <button onClick={toggleAll} className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: "var(--text-2)" }}>
+          <span className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0"
+            style={{ border: `1.5px solid ${allPicked ? "var(--green)" : "var(--border)"}`, background: allPicked ? "var(--green)" : "transparent", color: "#fff" }}>
+            {allPicked && <Check size={11} />}
+          </span>
+          {allPicked ? "Deselect all" : `Select all ${drafts.length} dev doc${drafts.length === 1 ? "" : "s"}`}
+        </button>
+        <span className="text-[11.5px] tabular-nums" style={{ color: "var(--text-4)" }}>{picked.size} selected</span>
+      </div>
+
       <div className="rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-        {drafts.map((d) => {
+        {shown.map((d) => {
           const res = results[d.key];
           return (
             <div key={d.key} className="flex items-center justify-between gap-3 px-3.5 py-2.5" style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-surface)" }}>
@@ -1054,6 +1073,12 @@ function PushTab({ store, reload }: { store: BucketStore; reload: (s?: KbScope) 
             </div>
           );
         })}
+        {drafts.length > shown.length && (
+          <button onClick={() => setVisible((v) => v + PAGE)} className="w-full py-2 text-[12px] font-medium"
+            style={{ color: "var(--green)", background: "var(--bg-surface)" }}>
+            Load more ({drafts.length - shown.length} more)
+          </button>
+        )}
       </div>
 
       <div className="rounded-lg p-3 space-y-2" style={{ background: "color-mix(in srgb, var(--green) 5%, transparent)", border: "1px solid color-mix(in srgb, var(--green) 28%, transparent)" }}>
