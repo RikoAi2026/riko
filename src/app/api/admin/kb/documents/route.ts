@@ -21,6 +21,8 @@ import {
   updateMetadata,
   deleteDocument,
   startIngestion,
+  startIngestionWhenIdle,
+  isOngoingIngestionConflict,
   normalizeEnvelope,
 } from "@/lib/server/bedrock-kb";
 
@@ -81,17 +83,20 @@ export async function POST(req: NextRequest) {
     });
     // The file is now in S3. Triggering ingestion can conflict if another job is
     // already running for this data source (Bedrock allows one at a time) — that
-    // happens with rapid/concurrent uploads. Treat that as non-fatal: the file is
-    // uploaded and the in-flight job (or the next one) will index it. Any other
-    // failure (incl. an exhausted Aurora resume) still surfaces via kbErrorResponse.
+    // happens with rapid/concurrent uploads. On conflict, hand off to a
+    // background wait-then-start (the persistent EC2 server keeps it running
+    // after this response): a running S3 sync only indexes objects present at
+    // its own scan time, so this file needs a FRESH job once the live one
+    // clears — it would NOT be picked up by the in-flight job. Any other failure
+    // (incl. an exhausted Aurora resume) still surfaces via kbErrorResponse.
     let job = null;
     let note: string | undefined;
     try {
       job = await startIngestion(env, scope, "S3");
     } catch (e) {
-      const m = e instanceof Error ? e.message : "";
-      if (/ongoing ingestion job|ConflictException|already.*in progress/i.test(m)) {
-        note = "An indexing job is already running — this file will be included by it.";
+      if (isOngoingIngestionConflict(e)) {
+        note = "An indexing job is already running — this file will be indexed automatically once it finishes.";
+        void startIngestionWhenIdle(env, scope, "S3").catch(() => {});
       } else {
         throw e;
       }

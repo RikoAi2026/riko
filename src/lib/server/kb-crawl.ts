@@ -1,7 +1,7 @@
 import "server-only";
 import {
   uploadDocument,
-  startIngestion,
+  startIngestionWhenIdle,
   normalizeEnvelope,
   listObjectBasenames,
   KbValidationError,
@@ -259,8 +259,11 @@ async function runCrawl(job: CrawlJob, limit: number, maxDepth: number, force: b
     job.status = "ingesting";
     const written = await ingestPages(job, pages, existing);
     // Only sync if something new actually landed (skip the ingestion churn when
-    // every fetched page was already present).
-    if (written > 0) await startIngestion(job.env, job.scope, "S3");
+    // every fetched page was already present). A big-sitemap crawl can finish
+    // while a prior sync is still embedding (Bedrock allows one job per data
+    // source), so wait-then-start a FRESH job instead of throwing on conflict —
+    // otherwise the pages we just uploaded would sit in S3 un-indexed.
+    if (written > 0) await startIngestionWhenIdle(job.env, job.scope, "S3");
     else if (job.skipped === 0) {
       job.status = "failed";
       job.error = "Pages were fetched but none had enough content to ingest.";

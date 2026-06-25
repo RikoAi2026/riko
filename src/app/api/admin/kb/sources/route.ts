@@ -16,6 +16,8 @@ import {
   listDataSources,
   uploadDocument,
   startIngestion,
+  startIngestionWhenIdle,
+  isOngoingIngestionConflict,
   normalizeEnvelope,
 } from "@/lib/server/bedrock-kb";
 
@@ -75,8 +77,23 @@ export async function POST(req: NextRequest) {
         contentType: file.type || undefined,
         envelope,
       });
-      const job = await startIngestion(env, scope, "S3");
-      return NextResponse.json({ env, scope, uploaded, job });
+      // One ingestion job per data source: if one is already live, hand off to a
+      // background wait-then-start so this upload still gets a fresh job (the
+      // running one won't pick up an object added after its scan) instead of
+      // failing the request.
+      let job = null;
+      let note: string | undefined;
+      try {
+        job = await startIngestion(env, scope, "S3");
+      } catch (e) {
+        if (isOngoingIngestionConflict(e)) {
+          note = "An indexing job is already running — this file will be indexed automatically once it finishes.";
+          void startIngestionWhenIdle(env, scope, "S3").catch(() => {});
+        } else {
+          throw e;
+        }
+      }
+      return NextResponse.json({ env, scope, uploaded, job, note });
     }
 
     // Web link / sitemap → DEFERRED. The native Web Crawler is unavailable on the

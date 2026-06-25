@@ -1,7 +1,7 @@
 import "server-only";
 import {
   uploadDocument,
-  startIngestion,
+  startIngestionWhenIdle,
   normalizeEnvelope,
   listObjectBasenames,
   KbValidationError,
@@ -194,8 +194,9 @@ async function runIngest(
     }
 
     // Only sync if something new landed; if everything was skipped that's a
-    // successful no-op, not a failure.
-    if (written > 0) await startIngestion(job.env, job.scope, "S3");
+    // successful no-op, not a failure. Wait-then-start a fresh job if a prior
+    // sync is still live (one job per data source) so nothing is left un-indexed.
+    if (written > 0) await startIngestionWhenIdle(job.env, job.scope, "S3");
     else if (job.skipped === 0) {
       job.status = "failed";
       job.error = "Files were selected but none had enough content to ingest.";

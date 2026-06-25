@@ -350,15 +350,56 @@ export async function kbRetrieveAndGenerate(opts: {
 }
 
 // ── Ingestion jobs ─────────────────────────────────────────────
+const AURORA_RESUMING = /resuming after being auto-paused|is resuming|auto-paused|paused/i;
+
+/** Ensure the KB's Aurora vector store is warm BEFORE kicking off an ingestion.
+ *  This is the critical guard for BULK syncs: Bedrock's managed ingestion has NO
+ *  per-document retry for an Aurora cold-start, so a big job against a paused DB
+ *  fails EVERY document — observed on job ZO1O31KEEB (723/723 failed, all
+ *  "Aurora … is resuming after being auto-paused").
+ *
+ *  Cold-check first, warm only if necessary: probe with ONE cheap Retrieve — if
+ *  Aurora is already running this returns immediately and we do no extra work.
+ *  We only enter the resume-wait loop when that probe reports the auto-pause
+ *  cold-start (~60s budget covers the typical 20-40s resume). Once warm, the
+ *  ingestion job's own activity keeps it up. Best-effort: a non-cold-start error
+ *  (or an unconfirmed resume) does NOT block the caller's ingestion, and no
+ *  metric is recorded for the probe. */
+async function warmVectorStore(env: KbEnv, scope: KbScope): Promise<void> {
+  const probe = () =>
+    runtimeClient().send(
+      new RetrieveCommand({
+        knowledgeBaseId: requireKbId(env, scope),
+        retrievalQuery: { text: "warmup" },
+        retrievalConfiguration: { vectorSearchConfiguration: { numberOfResults: 1 } },
+      }),
+    );
+  try {
+    await probe(); // already warm → return immediately, no warm-up needed
+    return;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    // Not a cold-start (e.g. transient/config) — don't gate ingestion on it.
+    if (!AURORA_RESUMING.test(msg)) return;
+  }
+  // Confirmed cold: wait for the resume to finish before we trigger ingestion.
+  try {
+    await withResumeRetry(probe, 15, 4000);
+  } catch {
+    // Couldn't confirm warm within budget; proceed anyway (job may still resume).
+  }
+}
+
 export async function startIngestion(env: KbEnv, scope: KbScope, type: DsType = "S3") {
+  // Resume Aurora FIRST — a sync against a paused store fails every document
+  // (Bedrock doesn't retry the cold-start mid-job). See warmVectorStore.
+  await warmVectorStore(env, scope);
   const cmd = new StartIngestionJobCommand({
     knowledgeBaseId: requireKbId(env, scope),
     dataSourceId: requireDataSourceId(env, scope, type),
   });
-  // Ingestion is the cold-start-sensitive path: an upload right after the KB has
-  // idled hits a paused Aurora, and a 5×3s window often isn't long enough to
-  // cover the full resume (~20-40s). Widen it here so cold-start uploads succeed
-  // instead of failing. (Kept under the nginx proxy_read_timeout — see nginx.conf.)
+  // The StartIngestionJob API call itself can also land mid-resume; keep the
+  // widened retry window (under nginx proxy_read_timeout — see nginx.conf).
   const out = await withResumeRetry(() => agentClient().send(cmd), 10, 4000);
   return out.ingestionJob;
 }
@@ -388,6 +429,64 @@ export async function getIngestionJob(
     }),
   );
   return out.ingestionJob;
+}
+
+// An ingestion job is "live" (still occupying the data source's one-job slot)
+// until it reaches a terminal state. STOPPING still blocks a new StartIngestion.
+const TERMINAL_INGESTION = new Set(["COMPLETE", "FAILED", "STOPPED"]);
+
+/** Is this the Bedrock "one ingestion job per data source" conflict?
+ *  A second StartIngestionJob while one is live throws this; it is recoverable
+ *  by waiting for the live job to finish, NOT a real failure. */
+export function isOngoingIngestionConflict(err: unknown): boolean {
+  const m = err instanceof Error ? err.message : String(err);
+  return /ongoing ingestion job|ConflictException|already.*in progress/i.test(m);
+}
+
+/** The currently-live ingestion job on a data source, if any (else null).
+ *  Bedrock permits only one at a time, so there is at most one. */
+async function liveIngestionJob(env: KbEnv, scope: KbScope, type: DsType) {
+  const jobs = await listIngestionJobs(env, scope, type);
+  return jobs.find((j) => !j.status || !TERMINAL_INGESTION.has(j.status)) ?? null;
+}
+
+/** Start an S3 ingestion sync, tolerating Bedrock's one-job-per-data-source
+ *  limit. If a job is already live (e.g. an earlier crawl's sync is still
+ *  embedding its docs — for hundreds of pages this runs for many minutes), this
+ *  waits for it to clear, then starts a FRESH job. A fresh job is required, not
+ *  just attaching to the live one: an S3 sync only indexes objects that exist at
+ *  its own scan time, so pages uploaded after the live job started would be
+ *  missed unless a new job runs. Bounded by `maxWaitMs` so it can never wait
+ *  forever — on timeout it makes a final attempt and surfaces any conflict.
+ *
+ *  This is the resilient trigger for BULK paths (large-sitemap crawls, GitHub
+ *  repo ingests) and for any upload that may race a running job. It can block
+ *  for many minutes, so callers that cannot wait (HTTP routes) should invoke it
+ *  fire-and-forget rather than awaiting it inline. */
+export async function startIngestionWhenIdle(
+  env: KbEnv,
+  scope: KbScope,
+  type: DsType = "S3",
+  opts: { maxWaitMs?: number; pollMs?: number } = {},
+) {
+  const maxWaitMs = opts.maxWaitMs ?? 30 * 60 * 1000; // 30 min budget
+  const pollMs = opts.pollMs ?? 10 * 1000;
+  const deadline = Date.now() + maxWaitMs;
+  for (;;) {
+    try {
+      return await startIngestion(env, scope, type);
+    } catch (err) {
+      // Only the one-job conflict is recoverable here; anything else (auth,
+      // exhausted Aurora resume, validation) propagates to the caller.
+      if (!isOngoingIngestionConflict(err) || Date.now() >= deadline) throw err;
+      // Wait for the live job to reach a terminal state, then retry the start.
+      for (;;) {
+        if (Date.now() >= deadline) break; // give up waiting; loop retries → throws
+        await new Promise((r) => setTimeout(r, pollMs));
+        if (!(await liveIngestionJob(env, scope, type))) break;
+      }
+    }
+  }
 }
 
 // ── Data sources ───────────────────────────────────────────────
@@ -503,7 +602,15 @@ export async function updateMetadata(
       ContentType: "application/json",
     }),
   );
-  return startIngestion(env, scope, "S3");
+  // One job per data source: if one is already live, re-index in the background
+  // once it clears (the sidecar is already written) rather than failing the edit.
+  try {
+    return await startIngestion(env, scope, "S3");
+  } catch (e) {
+    if (!isOngoingIngestionConflict(e)) throw e;
+    void startIngestionWhenIdle(env, scope, "S3").catch(() => {});
+    return null;
+  }
 }
 
 /** Delete a document (object + sidecar) and remove it from the index. */
@@ -545,7 +652,14 @@ export async function promoteDocuments(opts: {
       );
     },
     sync: async () => {
-      await startIngestion("prod", opts.scope, "S3");
+      // Copies are in prod S3; if a prod sync is already live, wait-then-start a
+      // fresh job in the background so the promoted docs aren't left un-indexed.
+      try {
+        await startIngestion("prod", opts.scope, "S3");
+      } catch (e) {
+        if (!isOngoingIngestionConflict(e)) throw e;
+        void startIngestionWhenIdle("prod", opts.scope, "S3").catch(() => {});
+      }
     },
   });
 }
