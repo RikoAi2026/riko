@@ -35,6 +35,8 @@ const RPC_ALLOWLIST = new Set([
   // Reports module — Tally's computed P&L / Balance Sheet snapshots (5 periods)
   "get_financial_snapshots",
   "get_financial_snapshot_lines",
+  // Header "Last synced" indicator — connector's last tally_sync_state stamp
+  "get_last_sync_time",
   "get_receivables_from_ledger",
   "get_payables_from_ledger",
   "get_prioritized_payables",
