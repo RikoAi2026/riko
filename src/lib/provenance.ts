@@ -10,6 +10,13 @@
    Honesty: illustrative trace on the demo's sample Tally data. The
    numbers tie out to banking-demo.ts so the chain is internally
    consistent (ICICI format, indicative figures).
+
+   SCOPE (post Phase 1): these hardcoded TRACES are now DEMO-ONLY — they
+   back the banking-demo workpapers/deliverables. The CHAT path no longer
+   uses them: it generates LIVE derivation traces from real tool output
+   (src/lib/ai/derivation-trace.ts → BrainTrace.derivations), rendered
+   through this same panel. The DSCR / drawing-power demo traces below
+   stay hardcoded until Phase 6 (loan-data spike) can compute them live.
    ═══════════════════════════════════════════════════════════════ */
 
 export interface ProvenanceSource {

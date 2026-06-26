@@ -11,8 +11,9 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight } from "lucide-react";
-import { askRikoBrain, type BrainAnswer, type BrainAction } from "@/lib/riko-brain";
+import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight, Check, ScanSearch, Globe, FileText, HelpCircle } from "lucide-react";
+import { askRikoBrain, type BrainAnswer, type BrainAction, type BrainStep, type KbHit } from "@/lib/riko-brain";
+import { TraceableValue } from "@/components/work/traceable-value";
 import { getActiveId } from "@/lib/use-chat-history";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visuals";
@@ -175,6 +176,23 @@ const PROGRESS_STEPS = [
   "Verifying every figure…",
 ];
 
+/** Status glyph for a live brain step: spinner (active), green check (done),
+ *  muted dot (skipped/not needed). */
+function StepGlyph({ status }: { status: BrainStep["status"] }) {
+  if (status === "active") {
+    return (
+      <span
+        className="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin flex-shrink-0"
+        style={{ borderColor: "var(--green)", borderTopColor: "transparent" }}
+      />
+    );
+  }
+  if (status === "skipped") {
+    return <span className="inline-block w-3.5 h-3.5 flex-shrink-0 text-center" style={{ color: "var(--text-4)" }}>–</span>;
+  }
+  return <Check size={14} style={{ color: "var(--green)", flexShrink: 0 }} />;
+}
+
 /* Contextual follow-up chips, keyed by the brain tool that actually ran on
    this answer. Each chip is itself a question the brain answers live (or
    honestly NAs) — so the chips stay relevant to what was just shown AND
@@ -219,6 +237,7 @@ export default function RikoBrainCard({
   const [result, setResult] = useState<BrainAnswer | null>(initialResult);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
+  const [steps, setSteps] = useState<BrainStep[]>([]);
   const [showTrace, setShowTrace] = useState(false);
   const ran = useRef(false);
   // keep the latest callbacks without re-running the one-shot effect
@@ -248,9 +267,20 @@ export default function RikoBrainCard({
       return;
     }
     const tick = setInterval(() => setStep((s) => Math.min(s + 1, PROGRESS_STEPS.length - 1)), 1700);
+    // Live step-log: the brain emits each analysis step as its phase completes,
+    // so the user watches the real work (plan → compute → check rules → write →
+    // verify) instead of a generic spinner. Update each step in place by id.
+    const onStep = (s: BrainStep) =>
+      setSteps((prev) => {
+        const i = prev.findIndex((p) => p.id === s.id);
+        if (i === -1) return [...prev, s];
+        const next = prev.slice();
+        next[i] = s;
+        return next;
+      });
     // conversationId lets the brain see this thread's prior turns, so
     // follow-ups ("and last month?") resolve against earlier questions.
-    askRikoBrain(question, { conversationId: getActiveId() ?? undefined })
+    askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep })
       .then((r) => {
         setResult(r);
         onResultRef.current?.(r); // cache on the chat message so reopening doesn't re-run
@@ -287,12 +317,50 @@ export default function RikoBrainCard({
   }
 
   if (!result) {
+    // Reveal the real analysis steps as each phase completes; until the first
+    // step arrives, fall back to the generic opener so the card never sits blank.
     return (
-      <div className="rounded-xl px-4 py-3 flex items-center gap-2.5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-        <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--green)", borderTopColor: "transparent" }} />
-        <p className="text-[12px] font-medium" style={{ color: "var(--text-2)" }}>
-          {PROGRESS_STEPS[step]}
-        </p>
+      <div className="rounded-xl px-4 py-3" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+        {steps.length === 0 ? (
+          <div className="flex items-center gap-2.5">
+            <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--green)", borderTopColor: "transparent" }} />
+            <p className="text-[12px] font-medium" style={{ color: "var(--text-2)" }}>
+              {PROGRESS_STEPS[step]}
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {steps.map((s) => (
+              <div key={s.id} className="flex items-center gap-2.5">
+                <StepGlyph status={s.status} />
+                <p
+                  className="text-[12px] font-medium"
+                  style={{ color: s.status === "active" ? "var(--text-1)" : "var(--text-3)" }}
+                >
+                  {s.label}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // The brain needs one more detail before it can answer (A3). Show the question
+  // as a clean prompt — no provenance strip / follow-up chips, which would read
+  // oddly on a question. The user's next message resumes the original ask (the
+  // brain pairs it with the pending plan by conversation id).
+  if (result.clarify) {
+    return (
+      <div className="rounded-xl px-4 py-3 flex items-start gap-2.5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+        <HelpCircle size={14} style={{ color: "var(--green)", marginTop: 2, flexShrink: 0 }} />
+        <div className="flex flex-col gap-1">
+          <BrainMarkdown text={result.clarify.question} />
+          <p className="text-[11px]" style={{ color: "var(--text-3)" }}>
+            Reply with the name and I&apos;ll pick up where we left off.
+          </p>
+        </div>
       </div>
     );
   }
@@ -312,7 +380,7 @@ export default function RikoBrainCard({
 
   const t = result.trace;
   const okTools = t.toolRuns.filter((r) => r.ok);
-  const kbCount = t.kbStatic.length + t.kbCustomer.length;
+  const kbCount = t.kbStatic.length + t.kbAdvisory.length + t.kbCustomer.length;
   const guard = t.validator;
 
   // Contextual follow-up chips, built from the tools that actually ran on
@@ -451,6 +519,22 @@ export default function RikoBrainCard({
       </button>
       {showTrace && (
         <div className="px-4 pb-3 pt-1 space-y-2" style={{ background: "var(--bg-primary)" }}>
+          {t.derivations && t.derivations.length > 0 && (
+            <div>
+              <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
+                How each figure was derived
+              </p>
+              <div className="flex flex-col gap-0.5">
+                {t.derivations.map((d, i) => (
+                  <p key={`d${i}`} className="text-[12px] leading-relaxed flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
+                    <ScanSearch size={11} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+                    <span style={{ color: "var(--text-3)" }}>{d.label}:</span>
+                    <TraceableValue value={d.value} trace={d} />
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
           {t.toolRuns.length > 0 && (
             <div>
               <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
@@ -464,21 +548,21 @@ export default function RikoBrainCard({
               ))}
             </div>
           )}
-          {(t.kbStatic.length > 0 || t.kbCustomer.length > 0) && (
+          {(t.kbStatic.length > 0 || t.kbAdvisory.length > 0 || t.kbCustomer.length > 0) && (
             <div>
               <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
                 Knowledge consulted (kept separate from your figures)
               </p>
-              {t.kbStatic.map((h, i) => (
-                <p key={`s${i}`} className="text-[12px]" style={{ color: "var(--text-2)" }}>
-                  📘 Accounting canon · {h.title} · {(h.similarity * 100).toFixed(0)}% match
-                </p>
-              ))}
-              {t.kbCustomer.map((h, i) => (
-                <p key={`c${i}`} className="text-[12px]" style={{ color: "var(--text-2)" }}>
-                  🗂 Your notes · {h.title} · {(h.similarity * 100).toFixed(0)}% match
-                </p>
-              ))}
+              {[...t.kbStatic, ...t.kbAdvisory, ...t.kbCustomer].map((h, i) => {
+                const isWeb = h.sourceUri?.startsWith("http") ?? false;
+                const Icon = isWeb ? Globe : FileText;
+                return (
+                  <p key={i} className="text-[12px] flex items-start gap-1.5" style={{ color: "var(--text-2)", wordBreak: "break-word" }}>
+                    <Icon size={12} className="shrink-0 mt-[3px]" style={{ color: "var(--text-3)" }} />
+                    <span><KbSourceLabel hit={h} /> · {(h.similarity * 100).toFixed(0)}% match</span>
+                  </p>
+                );
+              })}
             </div>
           )}
           <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
@@ -489,5 +573,25 @@ export default function RikoBrainCard({
       )}
       </>)}
     </div>
+  );
+}
+
+/** A KB hit's title, rendered as a link to the source document when one is
+ *  known (presign-redirect for S3 docs, the page URL for web sources), so the
+ *  user can open the actual source from "Why this answer". Falls back to plain
+ *  text when the source isn't fetchable (e.g. a custom-document note). */
+function KbSourceLabel({ hit }: { hit: KbHit }) {
+  if (!hit.sourceHref) return <>{hit.title}</>;
+  return (
+    <a
+      href={hit.sourceHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline cursor-pointer"
+      style={{ color: "var(--green)" }}
+      title="Open source document"
+    >
+      {hit.title}
+    </a>
   );
 }
