@@ -108,6 +108,65 @@
       "Effect": "Allow",
       "Action": ["secretsmanager:GetSecretValue"],
       "Resource": "arn:aws:secretsmanager:ap-south-1:033462815176:secret:riko/dev/app-keys-*"
+    },
+    {
+      "Sid": "V2QueueJobsTable",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:PutItem",
+        "dynamodb:GetItem",
+        "dynamodb:Query",
+        "dynamodb:UpdateItem"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:ap-south-1:033462815176:table/riko-kb-jobs",
+        "arn:aws:dynamodb:ap-south-1:033462815176:table/riko-kb-jobs/index/*"
+      ]
+    },
+    {
+      "Sid": "V2StartIngestQueue",
+      "Effect": "Allow",
+      "Action": ["states:StartExecution"],
+      "Resource": ["arn:aws:states:ap-south-1:033462815176:stateMachine:riko-kb-ingest"]
+    },
+    {
+      "Sid": "V2ReadKbs",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:Retrieve",
+        "bedrock:RetrieveAndGenerate",
+        "bedrock:GetKnowledgeBase",
+        "bedrock:ListKnowledgeBaseDocuments",
+        "bedrock:ListDataSources",
+        "bedrock:GetDataSource"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/9GWJQ7IHD6",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/9GWJQ7IHD6/data-source/*",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/FOEGJZI7GP",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/FOEGJZI7GP/data-source/*",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/XKLO53FCH2",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/XKLO53FCH2/data-source/*",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/VBQDYR97EU",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/VBQDYR97EU/data-source/*"
+      ]
+    },
+    {
+      "Sid": "V2DeleteProprietaryDocs",
+      "Effect": "Allow",
+      "Action": ["bedrock:DeleteKnowledgeBaseDocuments"],
+      "Resource": [
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/9GWJQ7IHD6",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/9GWJQ7IHD6/data-source/*",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/XKLO53FCH2",
+        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/XKLO53FCH2/data-source/*"
+      ]
+    },
+    {
+      "Sid": "DeleteProdProprietaryS3",
+      "Effect": "Allow",
+      "Action": ["s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::riko-kb-033462815176/prod/proprietary/*"
     }
   ]
 }

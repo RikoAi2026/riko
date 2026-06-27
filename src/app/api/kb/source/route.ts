@@ -25,8 +25,9 @@ export const runtime = "nodejs";
 /** How long a signed source link stays valid after the user clicks it. */
 const TTL_SECONDS = 300;
 
-/** Only global-canon objects, never a metadata sidecar or an arbitrary key. */
-const ALLOWED_KEY = /^(dev|prod)\/(static|advisory)\/[^?]+$/;
+/** Only global-canon objects (v2 layout: <env>/proprietary/<static|advisory>/…),
+ *  never a metadata sidecar or an arbitrary key. Customer scope stays out of reach. */
+const ALLOWED_KEY = /^(dev|prod)\/proprietary\/(static|advisory)\/[^?]+$/;
 
 export async function GET(req: NextRequest) {
   const key = req.nextUrl.searchParams.get("key")?.trim();

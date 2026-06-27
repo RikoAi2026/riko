@@ -23,7 +23,9 @@
    user_companies membership of companyId (mirroring the RPC gateway).
    ═══════════════════════════════════════════════════════════════ */
 import { NextRequest, NextResponse } from "next/server";
-import { kbRetrieve, parseEnv, type KbScope } from "@/lib/server/bedrock-kb";
+import type { KnowledgeBaseRetrievalResult } from "@aws-sdk/client-bedrock-agent-runtime";
+import { kbV2Retrieve, resolveChatRead, type KbV2Env, type ChatReadMode } from "@/lib/server/kb-v2";
+import { recordKbQuery } from "@/lib/server/kb-metrics";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -36,22 +38,10 @@ interface KbHit {
   sourceHref?: string;
 }
 
-/** The KB env chat retrieves from. "prod" = vetted/promoted knowledge. */
-const CHAT_KB_ENV = parseEnv(process.env.KB_CHAT_ENV, "prod");
-
 /** Shape one Bedrock retrieval result into the brain's KbHit. */
-function toKbHit(r: {
-  content?: { text?: string };
-  score?: number;
-  metadata?: Record<string, unknown>;
-  location?: {
-    s3Location?: { uri?: string };
-    customDocumentLocation?: { id?: string };
-    webLocation?: { url?: string };
-  };
-}): KbHit {
+function toKbHit(r: KnowledgeBaseRetrievalResult): KbHit {
   const content = r.content?.text?.trim() ?? "";
-  const meta = r.metadata ?? {};
+  const meta = (r.metadata ?? {}) as Record<string, unknown>;
   const str = (k: string) => (typeof meta[k] === "string" ? (meta[k] as string).trim() : "");
   // Web/GitHub pages (crawled → S3) carry their live origin URL in metadata —
   // the S3 location is just where the extracted markdown landed. Prefer that.
@@ -97,26 +87,67 @@ function toKbHit(r: {
   };
 }
 
-/** Retrieve one scope, swallowing config/runtime errors into [] so a single
- *  unconfigured or cold KB never sinks the whole answer. */
-async function retrieveScope(
-  scope: KbScope,
+type ChatScope = "static" | "advisory" | "customer";
+
+/** One scope against one env. static/advisory → proprietary KB (source_type
+ *  filter); customer → per-tenant customer KB (company_id filter). */
+function retrieveOneEnv(
+  env: KbV2Env,
+  scope: ChatScope,
   query: string,
   topK: number,
   companyId?: string,
+): Promise<KnowledgeBaseRetrievalResult[]> {
+  return scope === "customer"
+    ? kbV2Retrieve({ env, kind: "customer", query, numberOfResults: topK, companyId })
+    : kbV2Retrieve({ env, kind: "proprietary", sourceType: scope, query, numberOfResults: topK });
+}
+
+/** De-dup key: env-stripped source path + a content prefix, so the same doc
+ *  retrieved from both dev and prod collapses to one (rare under MOVE, where
+ *  dev ∩ prod = ∅, but kept so "both" mode never double-counts). */
+function hitKey(r: KnowledgeBaseRetrievalResult): string {
+  const uri =
+    r.location?.s3Location?.uri ??
+    r.location?.webLocation?.url ??
+    r.location?.customDocumentLocation?.id ??
+    "";
+  const path = uri.replace(/^s3:\/\/[^/]+\/(?:dev|prod)\//, "");
+  return `${path}|${(r.content?.text ?? "").slice(0, 80)}`;
+}
+
+/** Retrieve one scope across the configured env(s) — prod, or dev+prod merged in
+ *  "both" mode — and keep the top-K by score. Each env degrades independently, so
+ *  one cold/missing KB never sinks the scope. Scope labels + the response shape are
+ *  unchanged, so the brain is untouched. */
+async function retrieveScope(
+  scope: ChatScope,
+  query: string,
+  topK: number,
+  envs: KbV2Env[],
+  mode: ChatReadMode,
+  companyId?: string,
 ): Promise<KbHit[]> {
-  try {
-    const hits = await kbRetrieve({
-      env: CHAT_KB_ENV,
-      scope,
-      query,
-      numberOfResults: topK,
-      companyId,
-    });
-    return hits.map(toKbHit).filter((h) => h.content.length > 0);
-  } catch {
-    return [];
+  if (scope === "customer" && !companyId) return []; // never a cross-tenant read
+  const startedAt = Date.now();
+  const perEnv = await Promise.all(
+    envs.map((env) =>
+      retrieveOneEnv(env, scope, query, topK, companyId).catch(() => [] as KnowledgeBaseRetrievalResult[]),
+    ),
+  );
+  // Merge by score → top-K (a single ranked list, as a combined index would give).
+  const byKey = new Map<string, KnowledgeBaseRetrievalResult>();
+  for (const r of perEnv.flat()) {
+    const k = hitKey(r);
+    const prev = byKey.get(k);
+    if (!prev || (r.score ?? 0) > (prev.score ?? 0)) byKey.set(k, r);
   }
+  const merged = [...byKey.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, topK);
+  // Telemetry only from the prod deployment — keeps prod dashboards clean.
+  if (mode === "prod") {
+    recordKbQuery({ env: "prod", scope, operation: "Retrieve", latencyMs: Date.now() - startedAt, hitCount: merged.length });
+  }
+  return merged.map(toKbHit).filter((h) => h.content.length > 0);
 }
 
 export async function POST(req: NextRequest) {
@@ -133,11 +164,14 @@ export async function POST(req: NextRequest) {
   const topK = Math.min(Math.max(Number(body.topK) || 3, 1), 10);
   const companyId = body.companyId ?? body.tenantId;
 
+  // Resolve which env(s) to read once per request (secret-bound, per deployment).
+  const { mode, envs } = await resolveChatRead();
+
   // static + advisory are global canon; customer only when a tenant is given.
   const [staticHits, advisoryHits, customerHits] = await Promise.all([
-    retrieveScope("static", question, topK),
-    retrieveScope("advisory", question, topK),
-    companyId ? retrieveScope("customer", question, topK, companyId) : Promise.resolve([]),
+    retrieveScope("static", question, topK, envs, mode),
+    retrieveScope("advisory", question, topK, envs, mode),
+    companyId ? retrieveScope("customer", question, topK, envs, mode, companyId) : Promise.resolve([]),
   ]);
 
   return NextResponse.json({

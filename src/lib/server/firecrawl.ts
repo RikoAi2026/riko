@@ -176,6 +176,7 @@ export async function firecrawlStartCrawl(url: string, limit: number, maxDepth: 
 export async function firecrawlPollCrawl(
   jobId: string,
   maxMs: number,
+  onPoll?: (p: { status: string; completed: number; total: number }) => void,
 ): Promise<{ status: string; pages: CrawledPage[] }> {
   const deadline = Date.now() + maxMs;
   let pages: Array<Record<string, unknown>> = [];
@@ -194,6 +195,9 @@ export async function firecrawlPollCrawl(
     }
     status = (data.status as string) ?? status;
     pages = (data.data as Array<Record<string, unknown>>) ?? [];
+    const completed = typeof data.completed === "number" ? data.completed : pages.length;
+    const total = typeof data.total === "number" ? data.total : 0;
+    onPoll?.({ status, completed, total });
     if (status === "completed" || status === "failed") break;
   }
   const mapped = pages
