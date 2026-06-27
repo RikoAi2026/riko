@@ -10,6 +10,7 @@ import {
   TrendingUp,
   Package,
   FileText,
+  ScrollText,
   Users,
   Landmark,
   Receipt,
@@ -57,6 +58,7 @@ const navGroups: NavItem[][] = [
   [
     { id: "sales", label: "Sales", icon: TrendingUp },
     { id: "reports", label: "Reports", icon: FileText },
+    { id: "ledger-report", label: "Ledger Report", icon: ScrollText },
   ],
   // Compliance
   [

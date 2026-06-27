@@ -101,6 +101,9 @@ const RPC_ALLOWLIST = new Set([
   "get_product_sales_metrics",
   "get_monthly_revenue_breakdown",
   "get_credit_note_total",
+  // Ledger Report (dev) — searchable ledger list + per-ledger voucher report
+  "get_company_ledgers",
+  "get_ledger_transactions",
   // Day Book screen (live)
   "get_distinct_voucher_types",
   "get_voucher_types_data",

@@ -1,0 +1,216 @@
+"use client";
+
+/* ═══════════════════════════════════════════════════════════════
+   Ledger Report (DEV) — searchable, paginated ledger list; selecting a
+   ledger shows its opening balance, every voucher (with a running
+   balance) and the closing balance. Live from the migrated books via
+   get_company_ledgers + get_ledger_transactions. No mock fallback.
+   ═══════════════════════════════════════════════════════════════ */
+
+import { useEffect, useMemo, useState } from "react";
+import { Search, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, ScrollText } from "lucide-react";
+import {
+  useLedgerList,
+  useLedgerReport,
+  signedOpening,
+  fmtDrCr,
+  LEDGER_PAGE_SIZE,
+  type LedgerRow,
+} from "@/lib/ledger-report-live";
+
+const inr = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function LedgerReportScreen() {
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState(""); // debounced
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<LedgerRow | null>(null);
+
+  // Debounce the search box → AJAX query; reset to first page on a new term.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setSearch(searchInput);
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(id);
+  }, [searchInput]);
+
+  const { rows, total, loading, error } = useLedgerList(search, page);
+  const pageCount = Math.max(1, Math.ceil(total / LEDGER_PAGE_SIZE));
+
+  return (
+    <div className="px-4 py-4 max-w-6xl w-full">
+      <div className="flex items-center gap-2 mb-1">
+        <ScrollText size={18} style={{ color: "var(--text-1)" }} />
+        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>Ledger Report</h2>
+      </div>
+      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
+        Search a ledger, then view its opening balance, vouchers and closing balance — live from your books.
+      </p>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_1fr] gap-4">
+        {/* ── Left: searchable, paginated ledger list ── */}
+        <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", alignSelf: "start" }}>
+          <div className="p-2.5" style={{ borderBottom: "1px solid var(--border)" }}>
+            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
+              <Search size={13} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+              <input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search ledgers…"
+                className="w-full bg-transparent outline-none text-[13px]"
+                style={{ color: "var(--text-1)" }}
+              />
+              {loading && <RefreshCw size={12} className="animate-spin" style={{ color: "var(--text-4)" }} />}
+            </div>
+          </div>
+
+          {error ? (
+            <div className="p-3 flex items-start gap-2 text-[12px]" style={{ color: "var(--red)" }}>
+              <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} /> {error}
+            </div>
+          ) : rows && rows.length === 0 ? (
+            <p className="p-3 text-[12px]" style={{ color: "var(--text-4)" }}>
+              {search ? `No ledgers match “${search}”.` : "No ledgers found."}
+            </p>
+          ) : (
+            <ul className="max-h-[60vh] overflow-auto">
+              {(rows ?? []).map((r) => {
+                const active = selected?.ledger_tally_id === r.ledger_tally_id;
+                return (
+                  <li key={r.ledger_tally_id}>
+                    <button
+                      onClick={() => setSelected(r)}
+                      className="w-full text-left px-3 py-2 cursor-pointer transition-colors hover:[background-color:var(--bg-secondary)]"
+                      style={{ borderTop: "1px solid var(--border)", background: active ? "var(--bg-secondary)" : "transparent" }}
+                    >
+                      <div className="text-[13px] font-medium truncate" style={{ color: active ? "var(--green)" : "var(--text-1)" }}>{r.ledger_name}</div>
+                      <div className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>{r.primary_group}</div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {/* Pagination */}
+          {total > LEDGER_PAGE_SIZE && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2" style={{ borderTop: "1px solid var(--border)" }}>
+              <span className="text-[11px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                {page * LEDGER_PAGE_SIZE + 1}–{Math.min((page + 1) * LEDGER_PAGE_SIZE, total)} of {total.toLocaleString("en-IN")}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <PageBtn disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}><ChevronLeft size={13} /></PageBtn>
+                <span className="text-[11px] tabular-nums" style={{ color: "var(--text-3)" }}>{page + 1}/{pageCount}</span>
+                <PageBtn disabled={page >= pageCount - 1} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}><ChevronRight size={13} /></PageBtn>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ── Right: selected ledger report ── */}
+        <div className="min-w-0">
+          {selected ? <LedgerDetail ledger={selected} /> : (
+            <div className="rounded-md p-6 text-center text-[13px]" style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)", color: "var(--text-4)" }}>
+              Select a ledger from the list to view its report.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PageBtn({ children, disabled, onClick }: { children: React.ReactNode; disabled: boolean; onClick: () => void }) {
+  return (
+    <button onClick={onClick} disabled={disabled} aria-label="page"
+      className="flex items-center justify-center w-6 h-6 rounded-md"
+      style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", color: disabled ? "var(--text-4)" : "var(--text-2)", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1 }}>
+      {children}
+    </button>
+  );
+}
+
+function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
+  const { txns, loading, error } = useLedgerReport(ledger.ledger_tally_id);
+  const openingSigned = signedOpening(ledger);
+
+  const { totalDebit, totalCredit, closing } = useMemo(() => {
+    const td = (txns ?? []).reduce((s, t) => s + t.debit, 0);
+    const tc = (txns ?? []).reduce((s, t) => s + t.credit, 0);
+    const last = txns && txns.length ? txns[txns.length - 1].running_balance : openingSigned;
+    return { totalDebit: td, totalCredit: tc, closing: last };
+  }, [txns, openingSigned]);
+
+  return (
+    <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <div className="px-4 pt-3 pb-2" style={{ borderBottom: "1px solid var(--border)" }}>
+        <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
+        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          <span>{ledger.primary_group}</span>
+          <span>Opening: <span style={{ color: "var(--text-2)" }}>{fmtDrCr(openingSigned)}</span></span>
+        </div>
+      </div>
+
+      {error ? (
+        <div className="p-3 flex items-start gap-2 text-[12px]" style={{ color: "var(--red)" }}>
+          <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} /> {error}
+        </div>
+      ) : loading && !txns ? (
+        <div className="p-4 flex items-center gap-2 text-[12px]" style={{ color: "var(--text-4)" }}>
+          <RefreshCw size={13} className="animate-spin" /> Loading vouchers…
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr style={{ background: "var(--bg-secondary)" }}>
+                <th className="px-3 py-2 text-left font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Date</th>
+                <th className="px-3 py-2 text-left font-medium text-[11px]" style={{ color: "var(--text-4)" }}>Voucher</th>
+                <th className="px-3 py-2 text-left font-medium text-[11px]" style={{ color: "var(--text-4)" }}>Vch #</th>
+                <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Debit</th>
+                <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Credit</th>
+                <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style={{ borderTop: "1px solid var(--border)" }}>
+                <td className="px-3 py-2 text-[12px]" colSpan={5} style={{ color: "var(--text-3)", fontStyle: "italic" }}>Opening Balance</td>
+                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-2)" }}>{fmtDrCr(openingSigned)}</td>
+              </tr>
+              {(txns ?? []).map((t) => (
+                <tr key={t.seq} style={{ borderTop: "1px solid var(--border)" }}>
+                  <td className="px-3 py-2 text-[12px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{t.invoice_date?.slice(0, 10)}</td>
+                  <td className="px-3 py-2 text-[12px]" style={{ color: "var(--text-2)" }}>{t.voucher_type_name}</td>
+                  <td className="px-3 py-2 text-[12px]" style={{ color: "var(--text-3)" }}>{t.invoice_number}</td>
+                  <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-1)" }}>{t.debit ? inr(t.debit) : "—"}</td>
+                  <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-1)" }}>{t.credit ? inr(t.credit) : "—"}</td>
+                  <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>{fmtDrCr(t.running_balance)}</td>
+                </tr>
+              ))}
+              {txns && txns.length === 0 && (
+                <tr style={{ borderTop: "1px solid var(--border)" }}>
+                  <td className="px-3 py-3 text-[12px]" colSpan={6} style={{ color: "var(--text-4)" }}>No vouchers for this ledger.</td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr style={{ borderTop: "2px solid var(--border)", background: "var(--bg-secondary)" }}>
+                <td className="px-3 py-2 text-[12px] font-semibold" colSpan={3} style={{ color: "var(--text-2)" }}>Totals</td>
+                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(totalDebit)}</td>
+                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(totalCredit)}</td>
+                <td className="px-3 py-2"></td>
+              </tr>
+              <tr style={{ background: "var(--bg-secondary)" }}>
+                <td className="px-3 py-2 text-[12px] font-bold" colSpan={5} style={{ color: "var(--text-1)" }}>Closing Balance</td>
+                <td className="px-3 py-2 text-right text-[13px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{fmtDrCr(closing)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default LedgerReportScreen;
