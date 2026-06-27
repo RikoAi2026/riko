@@ -90,8 +90,9 @@ export function useLedgerList(search: string, page: number) {
   return { rows, total, loading, error };
 }
 
-/** The selected ledger's voucher report (opening already known from the list row). */
-export function useLedgerReport(ledgerTallyId: number | null) {
+/** The selected ledger's voucher report for a date window (NULL/NULL = All).
+ *  Row seq=0 is the period "Opening Balance"; closing = last row's running_balance. */
+export function useLedgerReport(ledgerTallyId: number | null, from: string | null, to: string | null) {
   const cid = useLiveCompany();
   const [txns, setTxns] = useState<LedgerTxn[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -105,7 +106,9 @@ export function useLedgerReport(ledgerTallyId: number | null) {
     let alive = true;
     setLoading(true);
     setError(null);
-    rpc<LedgerTxn>("get_ledger_transactions", { p_company_id: cid, p_ledger_tally_id: ledgerTallyId })
+    rpc<LedgerTxn>("get_ledger_transactions", {
+      p_company_id: cid, p_ledger_tally_id: ledgerTallyId, p_from: from, p_to: to,
+    })
       .then((r) => {
         if (!alive) return;
         setTxns(
@@ -130,9 +133,56 @@ export function useLedgerReport(ledgerTallyId: number | null) {
     return () => {
       alive = false;
     };
-  }, [ledgerTallyId, cid]);
+  }, [ledgerTallyId, cid, from, to]);
 
   return { txns, loading, error };
+}
+
+/* ── Period filter (anchored to the current date) ──────────────────
+   Months are calendar months; quarter is the previous calendar quarter;
+   year is the Indian financial year (Apr–Mar). "all" = no date bounds. */
+export type LedgerPeriodKey =
+  | "all" | "this-month" | "last-month" | "last-quarter" | "this-year" | "last-year" | "custom";
+
+export const LEDGER_PERIODS: { key: LedgerPeriodKey; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "this-month", label: "This Month" },
+  { key: "last-month", label: "Last Month" },
+  { key: "last-quarter", label: "Last Quarter" },
+  { key: "this-year", label: "This Year" },
+  { key: "last-year", label: "Last Year" },
+  { key: "custom", label: "Custom" },
+];
+
+const ymd = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+export function ledgerPeriodRange(
+  key: LedgerPeriodKey, customFrom?: string, customTo?: string,
+): { from: string | null; to: string | null } {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth(); // 0-based
+  const fyStart = m >= 3 ? y : y - 1; // FY starts in April
+  const fy = (start: number) => ({ from: `${start}-04-01`, to: `${start + 1}-03-31` });
+  switch (key) {
+    case "all":
+      return { from: null, to: null };
+    case "this-month":
+      return { from: ymd(new Date(y, m, 1)), to: ymd(new Date(y, m + 1, 0)) };
+    case "last-month":
+      return { from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) };
+    case "last-quarter": {
+      const lastQStart = Math.floor(m / 3) * 3 - 3; // start month of the previous quarter
+      return { from: ymd(new Date(y, lastQStart, 1)), to: ymd(new Date(y, lastQStart + 3, 0)) };
+    }
+    case "this-year":
+      return fy(fyStart);
+    case "last-year":
+      return fy(fyStart - 1);
+    case "custom":
+      return { from: customFrom || null, to: customTo || null };
+  }
 }
 
 /** Signed (Dr-positive) opening balance from a list row. */

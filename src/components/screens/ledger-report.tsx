@@ -14,8 +14,11 @@ import {
   useLedgerReport,
   signedOpening,
   fmtDrCr,
+  ledgerPeriodRange,
+  LEDGER_PERIODS,
   LEDGER_PAGE_SIZE,
   type LedgerRow,
+  type LedgerPeriodKey,
 } from "@/lib/ledger-report-live";
 
 const inr = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -132,15 +135,24 @@ function PageBtn({ children, disabled, onClick }: { children: React.ReactNode; d
 }
 
 function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
-  const { txns, loading, error } = useLedgerReport(ledger.ledger_tally_id);
-  const openingSigned = signedOpening(ledger);
+  const [periodKey, setPeriodKey] = useState<LedgerPeriodKey>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const { from, to } = ledgerPeriodRange(periodKey, customFrom, customTo);
+  const { txns, loading, error } = useLedgerReport(ledger.ledger_tally_id, from, to);
+
+  // seq=0 is the period "Opening Balance" row; seq>0 are the vouchers.
+  const openingRow = txns?.find((t) => t.seq === 0) ?? null;
+  const txnRows = (txns ?? []).filter((t) => t.seq > 0);
+  const opening = openingRow ? openingRow.running_balance : signedOpening(ledger);
 
   const { totalDebit, totalCredit, closing } = useMemo(() => {
-    const td = (txns ?? []).reduce((s, t) => s + t.debit, 0);
-    const tc = (txns ?? []).reduce((s, t) => s + t.credit, 0);
-    const last = txns && txns.length ? txns[txns.length - 1].running_balance : openingSigned;
+    const rows = (txns ?? []).filter((t) => t.seq > 0);
+    const td = rows.reduce((s, t) => s + t.debit, 0);
+    const tc = rows.reduce((s, t) => s + t.credit, 0);
+    const last = txns && txns.length ? txns[txns.length - 1].running_balance : opening;
     return { totalDebit: td, totalCredit: tc, closing: last };
-  }, [txns, openingSigned]);
+  }, [txns, opening]);
 
   return (
     <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
@@ -148,7 +160,37 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
         <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           <span>{ledger.primary_group}</span>
-          <span>Opening: <span style={{ color: "var(--text-2)" }}>{fmtDrCr(openingSigned)}</span></span>
+          <span>Opening: <span style={{ color: "var(--text-2)" }}>{fmtDrCr(opening)}</span></span>
+          {(from || to) && <span>Period: <span style={{ color: "var(--text-2)" }}>{from ?? "…"} → {to ?? "…"}</span></span>}
+        </div>
+        {/* Period filter — default All */}
+        <div className="flex flex-wrap items-center gap-1.5 mt-2">
+          {LEDGER_PERIODS.map((p) => {
+            const active = periodKey === p.key;
+            return (
+              <button
+                key={p.key}
+                onClick={() => setPeriodKey(p.key)}
+                className="text-[11px] font-medium px-2.5 py-1 rounded-md cursor-pointer"
+                style={{
+                  background: active ? "var(--bg-surface)" : "transparent",
+                  color: active ? "var(--text-1)" : "var(--text-3)",
+                  border: `1px solid ${active ? "var(--text-3)" : "var(--border)"}`,
+                }}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+          {periodKey === "custom" && (
+            <span className="flex items-center gap-1.5 ml-1">
+              <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)}
+                className="text-[11px] px-2 py-1 rounded-md" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", color: "var(--text-1)" }} />
+              <span className="text-[11px]" style={{ color: "var(--text-4)" }}>→</span>
+              <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)}
+                className="text-[11px] px-2 py-1 rounded-md" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", color: "var(--text-1)" }} />
+            </span>
+          )}
         </div>
       </div>
 
@@ -176,9 +218,9 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
             <tbody>
               <tr style={{ borderTop: "1px solid var(--border)" }}>
                 <td className="px-3 py-2 text-[12px]" colSpan={5} style={{ color: "var(--text-3)", fontStyle: "italic" }}>Opening Balance</td>
-                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-2)" }}>{fmtDrCr(openingSigned)}</td>
+                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-2)" }}>{fmtDrCr(opening)}</td>
               </tr>
-              {(txns ?? []).map((t) => (
+              {txnRows.map((t) => (
                 <tr key={t.seq} style={{ borderTop: "1px solid var(--border)" }}>
                   <td className="px-3 py-2 text-[12px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{t.invoice_date?.slice(0, 10)}</td>
                   <td className="px-3 py-2 text-[12px]" style={{ color: "var(--text-2)" }}>{t.voucher_type_name}</td>
@@ -188,9 +230,9 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
                   <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>{fmtDrCr(t.running_balance)}</td>
                 </tr>
               ))}
-              {txns && txns.length === 0 && (
+              {txns && txnRows.length === 0 && (
                 <tr style={{ borderTop: "1px solid var(--border)" }}>
-                  <td className="px-3 py-3 text-[12px]" colSpan={6} style={{ color: "var(--text-4)" }}>No vouchers for this ledger.</td>
+                  <td className="px-3 py-3 text-[12px]" colSpan={6} style={{ color: "var(--text-4)" }}>No vouchers in this period.</td>
                 </tr>
               )}
             </tbody>
