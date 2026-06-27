@@ -695,7 +695,7 @@ const pending = new Set<number>();
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 
-type BillAgg = { maxDays: number; count: number; oldestBill?: BillEvidence };
+type BillAgg = { maxDays: number; count: number; onAccount: number; oldestBill?: BillEvidence };
 
 /* Per-party OPEN bill rows, fetched LAZILY on drill-in (Party 360 Bills tab)
    and cached so re-opening a party doesn't refetch. The list no longer sweeps
@@ -732,7 +732,7 @@ export function getPartyBills(cid: number, party: string): BillRow[] {
  *  client-side. Returns max days overdue + open-bill count per party. */
 async function fetchBillSummary(summaryFn: string, cid: number): Promise<Map<string, BillAgg>> {
   const agg = new Map<string, BillAgg>();
-  const rows = await rpc<{ party_name: string; open_bills: number; max_days_overdue: number; total_open: number }>(
+  const rows = await rpc<{ party_name: string; open_bills: number; max_days_overdue: number; total_open: number; on_account: number }>(
     summaryFn,
     { p_company_id: cid },
   );
@@ -740,6 +740,7 @@ async function fetchBillSummary(summaryFn: string, cid: number): Promise<Map<str
     agg.set(r.party_name ?? "", {
       maxDays: Math.max(0, num(r.max_days_overdue)),
       count: num(r.open_bills),
+      onAccount: num(r.on_account),
     });
   }
   return agg;
@@ -816,7 +817,7 @@ async function fetchLiveOutstanding(): Promise<void> {
           priority: derivePriority(days),
           avgPayDays: avgMap.get(r.party_name) ?? null,
           lastPaymentDate: null,
-          onAccount: 0,
+          onAccount: bills?.onAccount ?? 0,
         };
       })
       .sort((a, b) => b.amount - a.amount);
@@ -835,6 +836,7 @@ async function fetchLiveOutstanding(): Promise<void> {
           msme: false, // not in the extract — stat card shows NA
           category: "NA",
           contact: p.contact_number || "",
+          onAccount: bills?.onAccount ?? 0,
         };
       })
       .sort((a, b) => b.amount - a.amount);

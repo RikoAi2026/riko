@@ -2733,6 +2733,8 @@ export interface Payable {
   msme: boolean;
   category: string;
   contact: string;
+  /** On-account payment sitting unallocated in the Tally party ledger. */
+  onAccount?: number;
   msmeDueDate?: string;
   /** Payment terms (days) — vendor-level default. Determines whether a
    *  bill is "early," "due," or "overdue." */

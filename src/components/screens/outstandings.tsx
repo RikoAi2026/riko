@@ -1486,6 +1486,18 @@ export default function OutstandingsScreen() {
                           >
                             {r.name}
                           </button>
+                          {/* On-account: unallocated receipts not matched to any
+                              bill (bill-wise outstanding − ledger closing). Live
+                              from get_billwise_receivables_summary.on_account. */}
+                          {r.onAccount && r.onAccount > 0 ? (
+                            <div
+                              className="text-[10px] leading-tight mt-0.5 font-medium"
+                              style={{ color: "var(--purple, #8b5cf6)" }}
+                              title="On account — receipts/credits sitting unallocated against bills (Tally)"
+                            >
+                              On acct: {fmt(r.onAccount)}
+                            </div>
+                          ) : null}
                           {/* Per-row Riko suggests — contextual chip
                               computed from aging + contact + promise
                               state. Returns null for clean rows so
