@@ -13,6 +13,9 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, Loader2, AlertTriangle, CheckCircle2, ShieldCheck } from "lucide-react";
 import { fetchVoucherDetail, type VoucherDetail } from "@/lib/drilldown-live";
+import { useCompany } from "@/lib/company-context";
+import { ExportMenu } from "@/components/reports/ExportMenu";
+import { type ReportDoc } from "@/lib/report-export";
 
 interface Props {
   open: boolean;
@@ -53,6 +56,35 @@ export function VoucherDetailSheet({ open, onClose, cid, tallyId }: Props) {
   }, [open, cid, tallyId]);
 
   const h = data?.header;
+  const company = useCompany().current?.name ?? "Your company";
+  // Build a downloadable/shareable doc from the posted ledger lines.
+  const voucherDoc: ReportDoc | null =
+    data && data.lines.length > 0
+      ? {
+          id: `voucher:${tallyId}`,
+          title: h ? `${h.voucher_type_name}${h.invoice_number ? ` ${h.invoice_number}` : ""}` : `Voucher #${tallyId ?? ""}`,
+          company,
+          periodLabel: h?.invoice_date ? new Date(h.invoice_date).toLocaleDateString("en-IN") : `Voucher #${tallyId ?? ""}`,
+          generatedAt: new Date().toLocaleString("en-IN"),
+          summary: [
+            ...(h?.party_name ? [{ label: "Party", value: h.party_name }] : []),
+            { label: "Date", value: h?.invoice_date ? new Date(h.invoice_date).toLocaleDateString("en-IN") : "—" },
+            { label: "Amount", value: inr(data.sumDebit) },
+            { label: "Status", value: data.balanced ? "Balanced (Dr = Cr)" : "Dr ≠ Cr" },
+          ],
+          sections: [
+            {
+              name: "Ledger lines",
+              columns: ["Ledger", "Debit", "Credit"],
+              rows: [
+                ...data.lines.map((l) => [l.ledger_name, l.debit ? inr(l.debit) : "—", l.credit ? inr(l.credit) : "—"]),
+                ["Total", inr(data.sumDebit), inr(data.sumCredit)],
+              ],
+              note: h?.remarks ? `Narration: ${h.remarks}` : undefined,
+            },
+          ],
+        }
+      : null;
 
   return (
     <AnimatePresence>
@@ -110,6 +142,11 @@ export function VoucherDetailSheet({ open, onClose, cid, tallyId }: Props) {
                   </div>
                 ) : data && data.lines.length > 0 ? (
                   <>
+                    {voucherDoc && (
+                      <div className="mb-3">
+                        <ExportMenu doc={voucherDoc} />
+                      </div>
+                    )}
                     {/* Dr/Cr ledger table */}
                     <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
                       <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 px-3 py-1.5 text-[12px] uppercase tracking-wider font-semibold" style={{ background: "var(--bg-primary)", color: "var(--text-4)" }}>
