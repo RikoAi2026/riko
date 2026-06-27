@@ -80,6 +80,8 @@ const RPC_ALLOWLIST = new Set([
   "get_stock_items_paginated",
   "get_inventory_forecasting_data",
   "get_stock_in_hand_balances",
+  // Closing stock from the Stock-in-Hand group ledgers via ledger_closing_balance
+  "get_stock_in_hand_closing",
   // Item drill-in sheet (rikoai parity)
   "get_item_overview",
   "get_item_transactions",
