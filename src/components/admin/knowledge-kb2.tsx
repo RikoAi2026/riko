@@ -275,14 +275,21 @@ function DocumentsTab() {
               <ArrowUpFromLine size={13} /> Move {selected.size} to prod
             </button>
           )}
-          {env === "dev" && (
-            <button onClick={onPromoteAll} disabled={promotingAll}
-              title="Enumerate every dev doc and move it all to prod (covers docs beyond this page)"
-              className="text-[13px] font-semibold px-3 py-2 rounded-md flex items-center gap-1.5"
-              style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)", opacity: promotingAll ? 0.6 : 1 }}>
-              {promotingAll ? <Loader2 size={13} className="animate-spin" /> : <ArrowUpFromLine size={13} />} Move all to prod
-            </button>
-          )}
+          {env === "dev" && (() => {
+            // No docs in dev → nothing to promote. Page 0 empty means the KB is
+            // empty (later pages only exist if page 0 had docs); also covers the
+            // initial loading state, where docs is still [].
+            const noDevDocs = docs.length === 0 && pageIndex === 0;
+            const disabled = promotingAll || noDevDocs;
+            return (
+              <button onClick={onPromoteAll} disabled={disabled}
+                title={noDevDocs ? "No dev docs to move" : "Enumerate every dev doc and move it all to prod (covers docs beyond this page)"}
+                className="text-[13px] font-semibold px-3 py-2 rounded-md flex items-center gap-1.5"
+                style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)", opacity: disabled ? 0.6 : 1, cursor: disabled ? "not-allowed" : "pointer" }}>
+                {promotingAll ? <Loader2 size={13} className="animate-spin" /> : <ArrowUpFromLine size={13} />} Move all to prod
+              </button>
+            );
+          })()}
           {env === "dev" && <button onClick={() => setAddOpen((v) => !v)} className="riko-btn-primary"><Plus size={14} /> Add knowledge</button>}
         </div>
       </div>
@@ -701,6 +708,31 @@ function useJobs(env: KbV2Env, pollMs = 4000) {
   return { jobs, loaded, reload: tick };
 }
 
+// Job errors arrive in two shapes: the worker writes plain sentences ("all
+// documents failed to index"), but a step that throws lands here as the raw
+// Step Functions Lambda failure Cause — a JSON blob
+// {errorType,errorMessage,trace[]}. Turn those blobs into one human sentence
+// (mapping the few we actually hit) and pass plain strings through untouched.
+function humanizeJobError(raw: string | undefined): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) return raw;
+  let parsed: { errorType?: string; errorMessage?: string };
+  try { parsed = JSON.parse(trimmed); } catch { return raw; }
+  const type = parsed.errorType ?? "";
+  const msg = parsed.errorMessage ?? "";
+  if (/NoSuchKey/i.test(type) || /specified key does not exist/i.test(msg))
+    return "A source file was missing in storage — it may have been moved or removed before the job ran.";
+  if (/Timedout|Timeout/i.test(type) || /timed out/i.test(msg))
+    return "The job timed out before finishing — retry; very large batches can exceed the time limit.";
+  if (/AccessDenied|Unauthorized/i.test(type) || /not authorized|access denied/i.test(msg))
+    return "Permission denied while accessing storage or the knowledge base.";
+  if (/Throttl|TooManyRequests/i.test(type) || /throttl|rate exceeded/i.test(msg))
+    return "The service was busy (rate-limited) — retry in a moment.";
+  // Unknown JSON error: show its message, never the stack trace.
+  return msg || type || "The job failed for an unknown reason.";
+}
+
 function QueueTab() {
   const [env, setEnv] = useState<KbV2Env>("dev");
   const { jobs, loaded, reload } = useJobs(env);
@@ -750,12 +782,24 @@ function QueueTab() {
                   {j.sourceType && <SourceTypeBadge st={j.sourceType} />}
                   <JobStatusBadge status={j.status} />
                 </div>
-                <div className="flex items-center gap-3 flex-shrink-0">
-                  {isTerminal(j.status) && (
-                    <span className="text-[11px] tabular-nums" style={{ color: failedDocs > 0 ? "#B45309" : "var(--text-4)" }}>
-                      {j.status === "succeeded" || j.status === "partial" ? `${indexed} indexed${failedDocs ? `, ${failedDocs} failed` : ""}` : j.error ? j.error.slice(0, 48) : ""}
-                    </span>
-                  )}
+                <div className="flex items-center gap-3 flex-shrink-0 min-w-0">
+                  {isTerminal(j.status) && (() => {
+                    const showsCount = j.status === "succeeded" || j.status === "partial";
+                    const errMsg = humanizeJobError(j.error);
+                    const text = showsCount
+                      ? `${indexed} indexed${failedDocs ? `, ${failedDocs} failed` : ""}`
+                      : errMsg;
+                    if (!text) return null;
+                    const isError = !showsCount && !!errMsg;
+                    return (
+                      <span
+                        className={`text-[11px] truncate ${showsCount ? "tabular-nums" : ""}`}
+                        title={isError ? errMsg : undefined}
+                        style={{ maxWidth: 280, color: isError || failedDocs > 0 ? "#B45309" : "var(--text-4)" }}>
+                        {text}
+                      </span>
+                    );
+                  })()}
                   <span className="text-[11px] tabular-nums" style={{ color: "var(--text-4)" }}>{(j.createdAt ?? "").slice(5, 16).replace("T", " ")}</span>
                   {j.status === "queued" && (
                     <button onClick={() => onCancel(j.jobId)} title="Cancel" className="p-1 rounded" style={{ color: "var(--text-4)" }}><X size={13} /></button>
