@@ -27,14 +27,19 @@ import { titanV2Arn } from "./shared-stack";
 const DATABASE_NAME = "riko_kb";
 const EMBEDDING_DIM = 1024;
 
-// Semantic chunking — all three sub-fields are required by CloudFormation.
-const SEMANTIC_CHUNKING: bedrock.CfnDataSource.VectorIngestionConfigurationProperty = {
+// Hierarchical chunking — match on the small child chunk (precise retrieval),
+// return the large parent chunk (rich context for the CFO assistant). Chosen over
+// SEMANTIC, which fails opaquely ("internal error") on some docs (uncorrelated with
+// size/sentence length) and adds per-doc embedding cost at ingest. Hierarchical is
+// deterministic + reliable and best fits our sectioned Tally-help + clause-based
+// accounting-standard content. levelConfigurations is [parent, child]; both well
+// under Titan Embed v2's 8192-token cap.
+const HIERARCHICAL_CHUNKING: bedrock.CfnDataSource.VectorIngestionConfigurationProperty = {
   chunkingConfiguration: {
-    chunkingStrategy: "SEMANTIC",
-    semanticChunkingConfiguration: {
-      maxTokens: 300,
-      bufferSize: 1,
-      breakpointPercentileThreshold: 95,
+    chunkingStrategy: "HIERARCHICAL",
+    hierarchicalChunkingConfiguration: {
+      levelConfigurations: [{ maxTokens: 1500 }, { maxTokens: 300 }],
+      overlapTokens: 60,
     },
   },
 };
@@ -164,6 +169,12 @@ export class KbV2EnvStack extends cdk.Stack {
     kb: bedrock.CfnKnowledgeBase,
     bucket: s3.Bucket
   ): void {
+    // Clean, descriptive, unique-per-KB name. GOTCHA: Bedrock data-source names are
+    // unique within a KB, and CloudFormation replaces a data source (forced by an
+    // immutable change like chunking) by CREATING the new one BEFORE deleting the old
+    // — so replacing while keeping the SAME name fails (409 AlreadyExists). To change
+    // an immutable prop in future, bounce through a temporary name in two deploys:
+    // (1) deploy with a suffix, (2) deploy back to the clean name (now freed).
     const name = `${kbKey.toLowerCase()}-${envName}-${type.toLowerCase()}`;
     let config: bedrock.CfnDataSource.DataSourceConfigurationProperty;
 
@@ -185,7 +196,11 @@ export class KbV2EnvStack extends cdk.Stack {
       name,
       knowledgeBaseId: kb.attrKnowledgeBaseId,
       dataSourceConfiguration: config,
-      vectorIngestionConfiguration: SEMANTIC_CHUNKING,
+      vectorIngestionConfiguration: HIERARCHICAL_CHUNKING,
+      // Replacing the (immutable) chunking config recreates the data source; DELETE
+      // so the old data source's vectors are removed on replacement (we also truncate
+      // the table before re-ingest for a guaranteed clean slate).
+      dataDeletionPolicy: "DELETE",
     });
 
     new cdk.CfnOutput(this, `Ds${kbKey}${type}Id`, {
