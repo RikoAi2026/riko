@@ -32,8 +32,7 @@ export interface ModelSpec {
 
 /* The model KEYS the bedrock-chat lambda understands. Nova Pro in ap-south-1
    is reached through the cross-region APAC inference profile (bare on-demand
-   throughput isn't supported) — mirrors KB_SYNTHESIS_MODEL_ARN in
-   src/lib/server/bedrock-kb.ts. deepseek-r1 is US-routed (no APAC profile). */
+   throughput isn't supported). deepseek-r1 is US-routed (no APAC profile). */
 export const MODELS = {
   "nova-pro": {
     provider: "bedrock",

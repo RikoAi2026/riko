@@ -11,8 +11,8 @@
     "synth": "cdk synth",
     "bootstrap": "cdk bootstrap",
     "deploy:shared": "cdk deploy KbShared",
-    "deploy:dev": "cdk deploy KbEnv-dev",
-    "deploy:prod": "cdk deploy KbEnv-prod",
+    "deploy:dev": "cdk deploy KbV2-dev",
+    "deploy:prod": "cdk deploy KbV2-prod",
     "deploy:all": "cdk deploy --all"
   },
   "devDependencies": {

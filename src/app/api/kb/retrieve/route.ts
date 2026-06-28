@@ -11,15 +11,16 @@
    advisory KB must never fail the whole answer). Shapes hits into the
    brain's KbHit { title, similarity, content }.
 
-   Env: KB_CHAT_ENV selects which KB env chat reads (default "prod" =
-   the vetted/promoted knowledge; set "dev" to test freshly-ingested
-   candidate content during a build).
+   Env: KB_CHAT_ENV selects which KB env(s) chat reads, resolved per box
+   (secret-bound; see resolveChatRead): "prod" (vetted/promoted), "dev"
+   (staged candidates), or "both" (dev + prod, merged by score). Default
+   "prod".
 
    SECURITY: static + advisory are global canon (no tenant boundary).
-   The customer scope is tenant-filtered by company_id inside kbRetrieve
-   (a missing id is a hard 400 there — never a silent cross-tenant read).
-   v1 defers customer KB content, so that scope is normally empty; before
-   it carries real per-tenant notes, this route MUST verify the caller's
+   The customer scope is tenant-filtered by company_id (retrieveScope
+   returns [] without an id — never a silent cross-tenant read). Customer
+   KB content is deferred, so that scope is normally empty; before it
+   carries real per-tenant notes, this route MUST verify the caller's
    user_companies membership of companyId (mirroring the RPC gateway).
    ═══════════════════════════════════════════════════════════════ */
 import { NextRequest, NextResponse } from "next/server";
