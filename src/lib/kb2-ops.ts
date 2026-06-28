@@ -104,8 +104,35 @@ async function sendForm<T>(url: string, form: FormData): Promise<Result<T>> {
 const BASE = "/api/admin/kb2";
 
 // ── Documents ──────────────────────────────────────────────────
+/** Full document list (drains every page server-side). Used for counts and the
+ *  bulk "move all to prod" enumeration — NOT for the admin table, which pages. */
 export function listDocumentsV2(env: KbV2Env, kind: KbKind) {
   return getJson<{ documents: KbV2DocumentDetail[] }>(`${BASE}/documents?env=${env}&kind=${kind}`);
+}
+
+export interface KbHealthV2 {
+  status: string;
+  embeddingModel: string | null;
+  vectorStore: string | null;
+  retrieval: { ok: boolean; latencyMs: number; error?: string };
+}
+
+/** KB health for the Overview: control-plane status + a live retrieval heartbeat.
+ *  Cheap (two calls, no doc drain) — replaces the throttling count cards. */
+export function kbHealthV2(env: KbV2Env) {
+  return getJson<KbHealthV2>(`${BASE}/health?env=${env}`);
+}
+
+/** One page of documents (lazy admin browsing). `cursor` is the previous page's
+ *  nextCursor; an absent nextCursor in the response means the last page. */
+export function listDocumentsPageV2(
+  env: KbV2Env,
+  kind: KbKind,
+  opts: { cursor?: string; limit?: number } = {},
+) {
+  const p = new URLSearchParams({ env, kind, limit: String(opts.limit ?? 50) });
+  if (opts.cursor) p.set("cursor", opts.cursor);
+  return getJson<{ documents: KbV2DocumentDetail[]; nextCursor?: string }>(`${BASE}/documents?${p.toString()}`);
 }
 
 export function addDocumentV2(

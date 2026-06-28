@@ -2,6 +2,7 @@ import "server-only";
 import {
   ListKnowledgeBaseDocumentsCommand,
   DeleteKnowledgeBaseDocumentsCommand,
+  GetKnowledgeBaseCommand,
 } from "@aws-sdk/client-bedrock-agent";
 import { RetrieveCommand } from "@aws-sdk/client-bedrock-agent-runtime";
 import { PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
@@ -243,6 +244,40 @@ export async function kbV2Retrieve(opts: RetrieveV2Options) {
   return out.retrievalResults ?? [];
 }
 
+// ── Health (Overview) ──────────────────────────────────────────
+export interface KbV2Health {
+  status: string;                 // GetKnowledgeBase status (ACTIVE / FAILED / …)
+  embeddingModel: string | null;  // short model name parsed from the ARN
+  vectorStore: string | null;     // storage type (RDS = Aurora)
+  retrieval: { ok: boolean; latencyMs: number; error?: string };
+}
+
+/** KB health for the Overview: control-plane status (GetKnowledgeBase) + a live
+ *  retrieval heartbeat (one tiny Retrieve, latency measured). proprietary only.
+ *  Cheap — two calls, NO document drain — so it can't throttle the list API. */
+export async function kbV2Health(env: KbV2Env): Promise<KbV2Health> {
+  const knowledgeBaseId = requireKbV2Id(env, "proprietary");
+  const kb = await agentClient().send(new GetKnowledgeBaseCommand({ knowledgeBaseId }));
+  const status = kb.knowledgeBase?.status ?? "UNKNOWN";
+  const modelArn = kb.knowledgeBase?.knowledgeBaseConfiguration?.vectorKnowledgeBaseConfiguration?.embeddingModelArn ?? null;
+  const embeddingModel = modelArn ? (modelArn.split("/").pop() ?? modelArn) : null;
+  const vectorStore = kb.knowledgeBase?.storageConfiguration?.type ?? null;
+
+  // Heartbeat: a tiny retrieve proves embeddings + vector search actually answer
+  // right now — the one thing a doc count can't tell you. Failures are reported,
+  // not thrown, so a down KB still renders the status/config above.
+  const start = Date.now();
+  try {
+    await kbV2Retrieve({ env, kind: "proprietary", query: "health check", numberOfResults: 1 });
+    return { status, embeddingModel, vectorStore, retrieval: { ok: true, latencyMs: Date.now() - start } };
+  } catch (err) {
+    return {
+      status, embeddingModel, vectorStore,
+      retrieval: { ok: false, latencyMs: Date.now() - start, error: err instanceof Error ? err.message : "retrieval failed" },
+    };
+  }
+}
+
 // ── Documents (direct read/delete; ingest goes through the queue) ─
 /** List ALL documents for an env+kind, draining Bedrock's nextToken. Uses the
  *  S3 data source (the only listable one — CUSTOM has no document listing). */
@@ -260,6 +295,28 @@ export async function listV2Documents(env: KbV2Env, kind: KbKind) {
     return { items: out.documentDetails ?? [], nextToken: out.nextToken };
   });
   return items;
+}
+
+/** List ONE page of documents (cursor-based) for lazy admin browsing. `cursor`
+ *  is Bedrock's nextToken; an absent `nextCursor` in the result means this was
+ *  the last page. This is the read path the admin table uses so it never bulk-
+ *  fetches the whole set on load — full-drain listV2Documents is reserved for
+ *  counts and the bulk "move all to prod" enumeration. */
+export async function listV2DocumentsPage(
+  env: KbV2Env,
+  kind: KbKind,
+  opts: { cursor?: string; limit?: number } = {},
+) {
+  if (kind === "customer") return { documents: [], nextCursor: undefined as string | undefined };
+  const knowledgeBaseId = requireKbV2Id(env, kind);
+  const dataSourceId = requireDataSourceV2Id(env, kind, "S3");
+  const maxResults = Math.min(Math.max(opts.limit ?? 50, 1), 100);
+  const out = await withResumeRetry(() =>
+    agentClient().send(
+      new ListKnowledgeBaseDocumentsCommand({ knowledgeBaseId, dataSourceId, maxResults, nextToken: opts.cursor }),
+    ),
+  );
+  return { documents: out.documentDetails ?? [], nextCursor: out.nextToken };
 }
 
 /** Upload a document + sidecar to the env/kind/source_type S3 prefix.

@@ -6,7 +6,7 @@
    legacy "Knowledge & RAG" tab during the parallel cutover.
 
    Sub-tabs:
-     Overview    KB health (doc counts per env) + a live queue strip
+     Overview    KB health (status + retrieval heartbeat per env) + a live queue strip
      Documents   fire-and-forget add (→ enqueue), list, delete, promote dev→prod
      Queue       the durable job log — status, retry (whole job), cancel
      Test        retrieval playground across dev / prod / dev+prod
@@ -26,10 +26,10 @@ import {
 import { EnvBadge } from "@/components/ui/env-badge";
 import { useRpc, type LiveCompanyRow } from "@/lib/live-data";
 import {
-  listDocumentsV2, addDocumentV2, deleteDocumentV2, listJobsV2, retryJobV2, cancelJobV2,
+  listDocumentsV2, listDocumentsPageV2, kbHealthV2, addDocumentV2, deleteDocumentV2, listJobsV2, retryJobV2, cancelJobV2,
   retrieveV2, promoteV2, keyFromUriV2, crawlPreview, startCrawl, githubPreview, startGithub, getChatConfig,
   type KbV2Env, type SourceType, type SearchType, type JobStatus, type KbJob,
-  type KbHit, type KbV2DocumentDetail, type CrawlMode, type RepoFile, type CrawlProgress,
+  type KbHit, type KbV2DocumentDetail, type KbHealthV2, type CrawlMode, type RepoFile, type CrawlProgress,
 } from "@/lib/kb2-ops";
 
 const toast = (msg: string) =>
@@ -102,7 +102,7 @@ function JobStatusBadge({ status }: { status: JobStatus }) {
 
 /* ═══════════════════════ Documents ═══════════════════════ */
 
-const DOCS_PAGE_SIZE = 25;
+const DOCS_PAGE_SIZE = 50;
 
 function DocumentsTab() {
   const [env, setEnv] = useState<KbV2Env>("dev");
@@ -113,41 +113,64 @@ function DocumentsTab() {
   const [stFilter, setStFilter] = useState<"all" | SourceType>("all");
   const [addOpen, setAddOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [page, setPage] = useState(1);
+  const [promotingAll, setPromotingAll] = useState(false);
+
+  // Lazy cursor pagination — one page is fetched per view, never the whole set
+  // on mount (the table is forward-only; Prev replays a stored token). Search
+  // and the source-type filter act on the loaded page only; the bulk "Move all
+  // to prod" action enumerates the full set server-side, on demand.
+  const [pageIndex, setPageIndex] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  // cursorsRef[i] is the Bedrock token that fetches page i (index 0 = first
+  // page = undefined). A ref, not state, so appending it never re-triggers the
+  // fetch effect — only env + pageIndex drive a fetch.
+  const cursorsRef = useRef<(string | undefined)[]>([undefined]);
 
   // setState happens in the async .then (not synchronously in the effect), so
-  // this is safe to call from the mount/env effect. Loading is flipped in the
-  // env handler (an event), never the effect.
-  const fetchDocs = useCallback(() => {
-    void listDocumentsV2(env, "proprietary").then((r) => {
-      if (r.ok && r.data) { setDocs(r.data.documents); setStatus("ready"); }
-      else { setStatus("error"); setError(r.error ?? "Failed to load documents"); }
+  // this is safe to call from the mount/page effect. Loading is flipped in the
+  // navigation handlers (events), never the effect.
+  const fetchPage = useCallback(() => {
+    void listDocumentsPageV2(env, "proprietary", { cursor: cursorsRef.current[pageIndex], limit: DOCS_PAGE_SIZE }).then((r) => {
+      if (r.ok && r.data) {
+        setDocs(r.data.documents);
+        // An empty page never advertises a next page, even if Bedrock hands back
+        // a trailing token — otherwise an empty KB shows a dead Next button.
+        setNextCursor(r.data.documents.length > 0 ? (r.data.nextCursor ?? null) : null);
+        setStatus("ready");
+      } else { setStatus("error"); setError(r.error ?? "Failed to load documents"); }
     });
-  }, [env]);
+  }, [env, pageIndex]);
 
-  useEffect(() => { fetchDocs(); }, [fetchDocs]);
+  useEffect(() => { fetchPage(); }, [fetchPage]);
 
   const changeEnv = (e: KbV2Env) => {
-    setEnv(e); setStatus("loading"); setError(null); setDocs([]); setSelected(new Set()); setPage(1);
+    setEnv(e); setStatus("loading"); setError(null); setDocs([]); setSelected(new Set());
+    cursorsRef.current = [undefined]; setPageIndex(0); setNextCursor(null);
   };
-  const changeFilter = (f: "all" | SourceType) => { setStFilter(f); setPage(1); };
-  const changeQuery = (v: string) => { setQ(v); setPage(1); };
+  const changeFilter = (f: "all" | SourceType) => setStFilter(f);
+  const changeQuery = (v: string) => setQ(v);
 
+  const goNext = () => {
+    if (nextCursor == null) return;
+    cursorsRef.current[pageIndex + 1] = nextCursor;
+    setStatus("loading"); setPageIndex((p) => p + 1);
+  };
+  const goPrev = () => {
+    if (pageIndex === 0) return;
+    setStatus("loading"); setPageIndex((p) => Math.max(0, p - 1));
+  };
+
+  // Search + source-type filter act on the LOADED page only (cursor listing
+  // can't filter server-side). Selection (a Set of keys) persists across pages.
   const rows = docs.map((d) => {
     const key = keyFromUriV2(d.identifier?.s3?.uri);
     return { key, status: d.status, updatedAt: d.updatedAt, ...parseProprietaryKey(key) };
   }).filter((r) => stFilter === "all" || r.sourceType === stFilter)
     .filter((r) => !q.trim() || r.fileName.toLowerCase().includes(q.trim().toLowerCase()));
 
-  // Pagination over the FILTERED rows. Selection (a Set of keys) is independent
-  // of the page, so "select all" spans every page of the current filter.
-  const totalPages = Math.max(1, Math.ceil(rows.length / DOCS_PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageRows = rows.slice((safePage - 1) * DOCS_PAGE_SIZE, safePage * DOCS_PAGE_SIZE);
-
-  const filteredKeys = rows.map((r) => r.key).filter((k): k is string => !!k);
-  const allFilteredSelected = filteredKeys.length > 0 && filteredKeys.every((k) => selected.has(k));
-  const someFilteredSelected = filteredKeys.some((k) => selected.has(k));
+  const pageKeys = rows.map((r) => r.key).filter((k): k is string => !!k);
+  const allPageSelected = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k));
+  const somePageSelected = pageKeys.some((k) => selected.has(k));
 
   const toggleSel = (key: string) =>
     setSelected((s) => {
@@ -156,13 +179,13 @@ function DocumentsTab() {
       return n;
     });
 
-  // Select / clear EVERY filtered doc (all pages), so the operator can grab the
-  // whole dev set at once to push to prod.
+  // Select / clear every doc on THIS page (the only docs loaded). To push the
+  // whole dev set, use "Move all to prod" — it enumerates server-side.
   const toggleSelectAll = () =>
     setSelected((s) => {
       const n = new Set(s);
-      if (allFilteredSelected) filteredKeys.forEach((k) => n.delete(k));
-      else filteredKeys.forEach((k) => n.add(k));
+      if (allPageSelected) pageKeys.forEach((k) => n.delete(k));
+      else pageKeys.forEach((k) => n.add(k));
       return n;
     });
 
@@ -173,15 +196,12 @@ function DocumentsTab() {
     if (!confirm(msg)) return;
     const r = await deleteDocumentV2(env, "proprietary", key);
     toast(r.ok ? `${env === "prod" ? "Removed from prod" : "Deleted"}: ${fileName}` : r.error ?? "Delete failed");
-    if (r.ok) fetchDocs();
+    if (r.ok) fetchPage();
   };
 
-  const onPromote = async () => {
-    const keys = [...selected];
-    if (keys.length === 0) return;
-    // Promote is per-source-type (different S3 prefixes), so group the selection
-    // and queue one promotion job per source_type — lets a mixed "select all"
-    // push everything to prod in one click.
+  // Promote is per-source-type (different S3 prefixes): group keys, queue one
+  // promotion job per source_type, and report the combined outcome.
+  const promoteKeys = async (keys: string[]) => {
     const groups = new Map<SourceType, string[]>();
     for (const k of keys) {
       const st = parseProprietaryKey(k).sourceType;
@@ -190,16 +210,46 @@ function DocumentsTab() {
       if (arr) arr.push(k);
       else groups.set(st, [k]);
     }
-    if (groups.size === 0) return toast("Could not determine source type for the selection.");
-    const summary = [...groups].map(([st, ks]) => `${ks.length} ${st}`).join(" + ");
-    if (!confirm(`Move ${keys.length} doc(s) (${summary}) to PROD? They're copied to prod and indexed, then removed from dev once prod is live.`)) return;
+    if (groups.size === 0) { toast("Could not determine source type for the selection."); return false; }
     const results = await Promise.all([...groups].map(([st, ks]) => promoteV2(st, ks, "promote")));
     const ok = results.filter((r) => r.ok).length;
     const failed = results.find((r) => !r.ok);
     toast(ok === results.length
-      ? `Queued ${groups.size} move job(s) → prod · dev clears once each is live`
+      ? `Queued ${groups.size} move job(s) (${keys.length} docs) → prod · dev clears once each is live`
       : `${ok}/${results.length} moves queued · ${failed?.error ?? "some failed"}`);
-    if (ok > 0) setSelected(new Set());
+    return ok > 0;
+  };
+
+  const onPromote = async () => {
+    const keys = [...selected];
+    if (keys.length === 0) return;
+    const groups = new Map<SourceType, string[]>();
+    for (const k of keys) {
+      const st = parseProprietaryKey(k).sourceType;
+      if (st) groups.set(st, [...(groups.get(st) ?? []), k]);
+    }
+    const summary = [...groups].map(([st, ks]) => `${ks.length} ${st}`).join(" + ");
+    if (!confirm(`Move ${keys.length} doc(s) (${summary}) to PROD? They're copied to prod and indexed, then removed from dev once prod is live.`)) return;
+    if (await promoteKeys(keys)) setSelected(new Set());
+  };
+
+  // Bulk "move EVERY dev doc to prod". Enumerates the full set server-side ON
+  // DEMAND (one fetch, only on this click — never on page load), so it covers
+  // docs beyond the loaded page.
+  const onPromoteAll = async () => {
+    if (!confirm("Move EVERY dev proprietary doc to prod? All docs are copied to prod and indexed, then removed from dev once prod is live.")) return;
+    setPromotingAll(true);
+    try {
+      const r = await listDocumentsV2("dev", "proprietary");
+      if (!r.ok || !r.data) { toast(r.error ?? "Could not list documents to promote"); return; }
+      const keys = r.data.documents
+        .map((d) => keyFromUriV2(d.identifier?.s3?.uri))
+        .filter((k): k is string => !!k);
+      if (keys.length === 0) { toast("No promotable documents found in dev."); return; }
+      if (await promoteKeys(keys)) setSelected(new Set());
+    } finally {
+      setPromotingAll(false);
+    }
   };
 
   return (
@@ -225,11 +275,19 @@ function DocumentsTab() {
               <ArrowUpFromLine size={13} /> Move {selected.size} to prod
             </button>
           )}
+          {env === "dev" && (
+            <button onClick={onPromoteAll} disabled={promotingAll}
+              title="Enumerate every dev doc and move it all to prod (covers docs beyond this page)"
+              className="text-[13px] font-semibold px-3 py-2 rounded-md flex items-center gap-1.5"
+              style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)", opacity: promotingAll ? 0.6 : 1 }}>
+              {promotingAll ? <Loader2 size={13} className="animate-spin" /> : <ArrowUpFromLine size={13} />} Move all to prod
+            </button>
+          )}
           {env === "dev" && <button onClick={() => setAddOpen((v) => !v)} className="riko-btn-primary"><Plus size={14} /> Add knowledge</button>}
         </div>
       </div>
 
-      {addOpen && env === "dev" && <AddPanel onQueued={() => fetchDocs()} />}
+      {addOpen && env === "dev" && <AddPanel onQueued={() => fetchPage()} />}
 
       {env === "prod" && (
         <p className="text-[11.5px] flex items-center gap-1.5" style={{ color: "var(--text-4)" }}>
@@ -245,24 +303,28 @@ function DocumentsTab() {
         <div className="rounded-lg p-3 text-[12.5px]" style={{ background: "color-mix(in srgb, var(--yellow) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--yellow) 30%, transparent)", color: "var(--text-2)" }}>
           {error}
         </div>
-      ) : rows.length === 0 ? (
-        <p className="text-[12px] py-6 text-center" style={{ color: "var(--text-4)" }}>
-          {docs.length === 0 ? `No documents in ${env} proprietary yet.` : "No matches for this filter."}
-        </p>
       ) : (
         <>
+          {rows.length === 0 && (
+            <p className="text-[12px] py-6 text-center" style={{ color: "var(--text-4)" }}>
+              {docs.length === 0
+                ? (pageIndex > 0 ? "No documents on this page." : `No documents in ${env} proprietary yet.`)
+                : "No matches on this page (search/filter only see the current page)."}
+            </p>
+          )}
           {env === "dev" && rows.length > 0 && (
             <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-lg" style={{ border: "1px solid var(--border)", background: "var(--bg-secondary)" }}>
-              <input type="checkbox" checked={allFilteredSelected}
-                ref={(el) => { if (el) el.indeterminate = someFilteredSelected && !allFilteredSelected; }}
-                onChange={toggleSelectAll} title="Select every filtered doc (all pages)" />
+              <input type="checkbox" checked={allPageSelected}
+                ref={(el) => { if (el) el.indeterminate = somePageSelected && !allPageSelected; }}
+                onChange={toggleSelectAll} title="Select every doc on this page" />
               <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
-                {selected.size > 0 ? `${selected.size} selected` : `Select all ${rows.length}`}
+                {selected.size > 0 ? `${selected.size} selected` : `Select all on this page (${rows.length})`}
               </span>
             </div>
           )}
+          {rows.length > 0 && (
           <div className="rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-          {pageRows.map((r) => (
+          {rows.map((r) => (
             <div key={r.key} className="flex items-center justify-between gap-3 px-3.5 py-2.5"
               style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-surface)" }}>
               <div className="flex items-center gap-2.5 min-w-0">
@@ -289,13 +351,14 @@ function DocumentsTab() {
             </div>
           ))}
           </div>
-          {totalPages > 1 && (
+          )}
+          {(pageIndex > 0 || nextCursor != null) && (
             <div className="flex items-center justify-center gap-3 pt-1">
-              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1}
-                className="text-[12px] px-2.5 py-1 rounded-md" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)", opacity: safePage <= 1 ? 0.5 : 1 }}>Prev</button>
-              <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>Page {safePage} of {totalPages} · {rows.length} docs</span>
-              <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages}
-                className="text-[12px] px-2.5 py-1 rounded-md" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)", opacity: safePage >= totalPages ? 0.5 : 1 }}>Next</button>
+              <button onClick={goPrev} disabled={pageIndex === 0}
+                className="text-[12px] px-2.5 py-1 rounded-md" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)", opacity: pageIndex === 0 ? 0.5 : 1 }}>Prev</button>
+              <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>Page {pageIndex + 1}</span>
+              <button onClick={goNext} disabled={nextCursor == null}
+                className="text-[12px] px-2.5 py-1 rounded-md" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)", opacity: nextCursor == null ? 0.5 : 1 }}>Next</button>
             </div>
           )}
         </>
@@ -878,17 +941,21 @@ function TestTab() {
 /* ═══════════════════════ Overview ═══════════════════════ */
 
 function OverviewTab({ go }: { go: (s: Sub) => void }) {
-  const [counts, setCounts] = useState<{ dev: number | null; prod: number | null }>({ dev: null, prod: null });
+  const [health, setHealth] = useState<{ dev: KbHealthV2 | null; prod: KbHealthV2 | null }>({ dev: null, prod: null });
+  const [healthLoaded, setHealthLoaded] = useState(false);
   const [chatMode, setChatMode] = useState<"dev" | "prod" | "both" | null>(null);
   const { jobs, loaded } = useJobs("dev");
 
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
-    // setState in the .then, not synchronously in the effect.
-    void Promise.all([listDocumentsV2("dev", "proprietary"), listDocumentsV2("prod", "proprietary")]).then(([d, p]) => {
+    // setState in the .then, not synchronously in the effect. Health = KB status
+    // (GetKnowledgeBase) + a live retrieval heartbeat — two cheap calls per env,
+    // no document drain, so it can't throttle the list API like the old counts.
+    void Promise.all([kbHealthV2("dev"), kbHealthV2("prod")]).then(([d, p]) => {
       if (!alive.current) return;
-      setCounts({ dev: d.ok && d.data ? d.data.documents.length : null, prod: p.ok && p.data ? p.data.documents.length : null });
+      setHealth({ dev: d.ok ? d.data : null, prod: p.ok ? p.data : null });
+      setHealthLoaded(true);
     });
     void getChatConfig().then((r) => {
       if (alive.current && r.ok && r.data) setChatMode(r.data.chatReadMode);
@@ -917,8 +984,8 @@ function OverviewTab({ go }: { go: (s: Sub) => void }) {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-        <Stat label="Proprietary · dev" value={counts.dev} suffix="docs" />
-        <Stat label="Proprietary · prod" value={counts.prod} suffix="docs" />
+        <HealthCard dev={health.dev} prod={health.prod} loaded={healthLoaded} />
+        <HeartbeatCard dev={health.dev} prod={health.prod} loaded={healthLoaded} />
         <Stat label="Active jobs · dev" value={loaded ? active.length : null} suffix="in flight" tone={active.length > 0 ? "var(--blue)" : undefined} />
       </div>
 
@@ -948,6 +1015,57 @@ function Stat({ label, value, suffix, tone }: { label: string; value: number | n
       <p className="text-[11px]" style={{ color: "var(--text-4)" }}>{label}</p>
       <p className="text-[22px] font-bold tabular-nums mt-0.5" style={{ color: tone ?? "var(--text-1)" }}>{value ?? "—"}</p>
       <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>{suffix}</p>
+    </div>
+  );
+}
+
+function HealthDot({ color }: { color: string }) {
+  return <span style={{ width: 6, height: 6, borderRadius: "50%", background: color, flexShrink: 0 }} />;
+}
+
+/** KB control-plane status per env — green ● ACTIVE means the KB is healthy. */
+function HealthCard({ dev, prod, loaded }: { dev: KbHealthV2 | null; prod: KbHealthV2 | null; loaded: boolean }) {
+  const row = (env: string, h: KbHealthV2 | null) => {
+    const color = h == null ? "var(--text-4)" : h.status === "ACTIVE" ? "var(--green)" : "var(--red)";
+    return (
+      <div className="flex items-center justify-between" key={env}>
+        <span className="text-[11px] uppercase" style={{ color: "var(--text-4)" }}>{env}</span>
+        <span className="text-[12px] font-semibold flex items-center gap-1.5" style={{ color }}>
+          <HealthDot color={color} /> {h?.status ?? (loaded ? "unreachable" : "…")}
+        </span>
+      </div>
+    );
+  };
+  const model = dev?.embeddingModel ?? prod?.embeddingModel;
+  return (
+    <div className="rounded-lg p-3" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
+      <p className="text-[11px] mb-1.5" style={{ color: "var(--text-4)" }}>KB status</p>
+      <div className="space-y-1">{row("dev", dev)}{row("prod", prod)}</div>
+      <p className="text-[10.5px] mt-1.5 truncate" style={{ color: "var(--text-4)" }}>{model ?? "embedding model"}</p>
+    </div>
+  );
+}
+
+/** Live retrieval heartbeat per env — proves the KB actually answers right now,
+ *  with round-trip latency. A failed retrieve shows "down" instead of a time. */
+function HeartbeatCard({ dev, prod, loaded }: { dev: KbHealthV2 | null; prod: KbHealthV2 | null; loaded: boolean }) {
+  const row = (env: string, h: KbHealthV2 | null) => {
+    const r = h?.retrieval;
+    const color = r == null ? "var(--text-4)" : r.ok ? "var(--green)" : "var(--red)";
+    return (
+      <div className="flex items-center justify-between" key={env}>
+        <span className="text-[11px] uppercase" style={{ color: "var(--text-4)" }}>{env}</span>
+        <span className="text-[12px] font-semibold tabular-nums flex items-center gap-1.5" style={{ color }}>
+          {r == null ? (loaded ? <><X size={11} /> down</> : "…") : r.ok ? <><Check size={11} /> {r.latencyMs}ms</> : <><X size={11} /> down</>}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <div className="rounded-lg p-3" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}>
+      <p className="text-[11px] mb-1.5" style={{ color: "var(--text-4)" }}>Retrieval heartbeat</p>
+      <div className="space-y-1">{row("dev", dev)}{row("prod", prod)}</div>
+      <p className="text-[10.5px] mt-1.5" style={{ color: "var(--text-4)" }}>live query latency</p>
     </div>
   );
 }
