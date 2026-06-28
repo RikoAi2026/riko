@@ -10,33 +10,42 @@ AWS SDK picks them up via the default credential provider chain.
 | `riko-aws-dev` | `riko-ux-prototype` EC2 (dev) — already live (plan §0.2) | `riko-aws-dev.policy.json` |
 | `riko-aws-prod` | the prod EC2 (deferred until confirmed) | `riko-aws-prod.policy.json` |
 
-## The promote boundary
+## The promote boundary (v2 move model)
 
-The **dev box runs the promote route** (it holds the prod KB IDs). So `riko-aws-dev`
-can *read* prod (impact-test baseline) and perform exactly the **narrow promote
-writes** — copy tested objects into the `prod/` S3 prefix + `StartIngestionJob` to
-sync prod. It has **no** `s3:DeleteObject` on `prod/`, no prod document delete, and
-no prod data-source reconfig. That is the entire "can read prod, can't write prod
-outside promote" invariant (plan §0.2), expressed in IAM.
+The **dev box runs the promote route** (it holds the prod KB IDs and enqueues the
+durable ingest job). Promotion is a **move**: the Step Functions worker ingests the
+doc into the prod KB, then deletes the dev original (S3 + vectors). So `riko-aws-dev`
+can *read* prod (the "dev+prod" compare baseline) and perform the promote + rollback
+writes on the **prod proprietary** KB — ingest via the queue/worker, plus
+`DeleteKnowledgeBaseDocuments` and `s3:DeleteObject` on `prod/proprietary/*` for the
+move cleanup and prod rollback. Tenant (customer) prod data is not a promote target.
 
-`riko-aws-prod` is the prod deployment's own runtime role (retrieve + the same narrow
-promote-target writes); recreate + attach it when the prod box is confirmed (§6.1).
+`riko-aws-prod` is the prod deployment's own runtime role; recreate + attach it when
+the prod box is confirmed (see below). Under v2 the prod box is **read-only chat**
+(promote/ingest run on the dev box + the worker), so its policy is effectively
+retrieve-only — the `StartIngestionJob` / S3-write statements carried over from v1
+are trimmable at that point.
 
-## P4 hardening — applied to these files (✅)
+## KB topology + scoping (v2)
 
-Both policies are now **ARN-scoped to the live KBs** (no more `knowledge-base/*`):
+Policies are ARN-scoped to the live **v2** KBs (4 total; the legacy 6-KB stacks were
+torn down — KbEnvStack removed):
 
-- dev KBs `Y813RIVLW8` / `3NVBYI5NMY` / `GKTIE9QPYY`; prod KBs `7RIVVXXNTW` / `EVWHDI6JI4` / `EALJ1YJTHQ`
-  (each with its `…/data-source/*` sub-resource).
-- `riko-aws-dev`: read on **all six** KBs (prod read = impact-test baseline), full write on the
-  **two dev** writable KBs, `StartIngestionJob` only on the **two prod** writable KBs (promote sync),
-  S3 `dev/*` read-write + `prod/*` read-write-no-delete.
-- `riko-aws-prod`: read + `StartIngestionJob` on the **prod** KBs only; S3 `prod/*`; no dev access.
-- Both gained `cloudwatch:PutMetricData` (namespace `Riko/KB`, P3) and `logs:CreateLogStream` +
+- dev KBs `9GWJQ7IHD6` (proprietary) / `FOEGJZI7GP` (customer); prod KBs `XKLO53FCH2`
+  (proprietary) / `VBQDYR97EU` (customer) — each with its `…/data-source/*` sub-resource.
+- `riko-aws-dev`: retrieve on the v2 KBs (dev + prod read = compare baseline); the v2
+  ingest queue (DynamoDB `riko-kb-jobs` + Step Functions `riko-kb-ingest`); delete on the
+  proprietary KBs (dev de-index + move/rollback); S3 `dev/*` read-write, `prod/*`
+  read-write, `prod/proprietary/*` delete.
+- `riko-aws-prod`: retrieve on the prod KBs; S3 `prod/*` (read-only chat under v2).
+- Both: `cloudwatch:PutMetricData` (namespace `Riko/KB`, P3) and `logs:CreateLogStream` +
   `logs:PutLogEvents` on `/riko/kb/promote-audit:*` (P4.4 audit).
 - `bedrock:ListKnowledgeBases` is account-level (`Resource:"*"`) — it can't be ARN-scoped.
 
-Validated clean with `aws accessanalyzer validate-policy` (no ERROR / SECURITY_WARNING findings).
+Validated clean with `aws accessanalyzer validate-policy` (no ERROR findings). The
+`riko-aws-dev` policy is **applied live** (role `riko-aws-dev`, inline `kb-content-ops`);
+`riko-aws-prod` is a **dormant file** — that role does not exist yet (the prod box
+currently uses `riko-cognito-viewer`, and master has no KB code).
 
 ## Apply (from the provisioning machine, via `riko-deploy`)
 
