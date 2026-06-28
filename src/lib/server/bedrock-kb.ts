@@ -30,6 +30,14 @@ export class KbValidationError extends Error {}
  *  message; the crawl UI detects this (status 402 / code) to prompt an upgrade
  *  instead of showing a generic failure. */
 export class FirecrawlCreditError extends Error {}
+/** A non-credit Firecrawl HTTP failure. Carries the status (and Retry-After when
+ *  the response gave one) so the scrape layer can decide whether to retry: 429
+ *  and 5xx are transient (retry with backoff); other 4xx are fatal. */
+export class FirecrawlHttpError extends Error {
+  constructor(message: string, readonly status: number, readonly retryAfterMs?: number) {
+    super(message);
+  }
+}
 
 export function kbErrorResponse(err: unknown): NextResponse {
   if (err instanceof KbConfigError) {

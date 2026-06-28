@@ -11,10 +11,10 @@ import {
 import { ghListTree, ghFetchRaw, type RepoFile } from "./github";
 import { crawlKeyFromUrl } from "@/lib/web-crawl";
 import { githubKeyFromPath, filterDocPaths, type RepoRef } from "@/lib/github-src";
-import { KbValidationError } from "./bedrock-kb";
+import { KbValidationError, FirecrawlCreditError } from "./bedrock-kb";
 import {
   uploadV2Document,
-  listV2ObjectBasenames,
+  listV2ObjectBasenamesAllEnvs,
   type KbV2Env,
   type SourceType,
 } from "./kb-v2";
@@ -53,6 +53,8 @@ export interface FetchResult {
   ingested: number; // pages/files written to S3 (new/refreshed)
   skipped: number; // already present (cost/compute saved)
   discovered: number; // URLs/files found
+  failed: number; // pages/files that could not be fetched (scrape errors)
+  failureReason?: string; // why fetches failed (credit exhaustion / last error) — surfaced to the operator
 }
 
 /** Live progress for a crawl run (streamed to the UI). */
@@ -61,6 +63,7 @@ export interface CrawlProgress {
   done?: number; // pages handled so far
   total?: number; // pages expected (0/undefined if unknown)
   url?: string; // the page just handled
+  failed?: number; // running count of fetch failures so far
 }
 
 /* ───────────── Web crawl ───────────── */
@@ -86,17 +89,21 @@ export async function runCrawlV2(opts: {
   const emit = (e: CrawlProgress) => opts.onProgress?.(e);
   await assertFirecrawlConfigured();
   const limit = crawlMaxPages();
-  const existing = opts.force ? new Set<string>() : await listV2ObjectBasenames(opts.env, opts.sourceType);
+  // Dedup against BOTH envs (see listV2ObjectBasenamesAllEnvs) so already-promoted
+  // pages aren't re-fetched/re-staged. `force` re-fetches everything (refresh).
+  const existing = opts.force ? new Set<string>() : await listV2ObjectBasenamesAllEnvs(opts.sourceType);
 
   let pages: CrawledPage[] = [];
   let discovered = 0;
   let preSkipped = 0;
+  let failed = 0; // pages discovered that we tried (or would have tried) but couldn't fetch
+  let failureReason: string | undefined; // surfaced to the operator so failures aren't silent
 
   if (opts.mode === "single") {
     discovered = 1;
-    if (existing.has(crawlKeyFromUrl(opts.url))) return { jobId: null, ingested: 0, skipped: 1, discovered: 1 };
+    if (existing.has(crawlKeyFromUrl(opts.url))) return { jobId: null, ingested: 0, skipped: 1, discovered: 1, failed: 0 };
     emit({ phase: "scraping", done: 0, total: 1, url: opts.url });
-    pages = await firecrawlScrape(opts.url);
+    pages = await firecrawlScrape(opts.url); // single page: a failure throws and surfaces directly
     emit({ phase: "scraping", done: 1, total: 1 });
   } else if (opts.mode === "sitemap") {
     emit({ phase: "discovering" });
@@ -105,10 +112,12 @@ export async function runCrawlV2(opts: {
     if (all.length === 0) throw new KbValidationError("Sitemap returned 0 URLs.");
     const toScrape = all.filter((u) => !existing.has(crawlKeyFromUrl(u)));
     preSkipped = all.length - toScrape.length;
-    if (toScrape.length === 0) return { jobId: null, ingested: 0, skipped: preSkipped, discovered };
-    // One scrape per URL, no retry (a retry loop multiplies Firecrawl cost). A
-    // failed page is skipped — but if the first several all fail it's systemic
-    // (bad key/site down), so abort rather than hammer the whole sitemap.
+    if (toScrape.length === 0) return { jobId: null, ingested: 0, skipped: preSkipped, discovered, failed: 0 };
+    // One scrape per URL (firecrawlScrape retries transient 429/5xx internally). A
+    // failed page is COUNTED (not silently dropped) and the reason is surfaced. Two
+    // early exits stop us hammering a doomed run: (a) credit exhaustion — pointless
+    // to continue once the plan is dry; (b) the first several all failing — systemic
+    // (bad key / site down). Otherwise we fetch every URL and report what failed.
     let consecutiveFailures = 0;
     let done = 0;
     for (const u of toScrape) {
@@ -116,15 +125,31 @@ export async function runCrawlV2(opts: {
         pages.push(...(await firecrawlScrape(u)));
         consecutiveFailures = 0;
       } catch (e) {
+        failed += 1;
+        const msg = e instanceof Error ? e.message : "scrape error";
+        if (!failureReason) failureReason = msg;
+        // Credit exhaustion: every remaining URL will fail the same way. Stop here,
+        // keep what we already fetched, and report it. (If NOTHING was fetched yet,
+        // rethrow so the UI shows the actionable "out of credits" upgrade prompt.)
+        if (e instanceof FirecrawlCreditError) {
+          if (pages.length === 0) throw e;
+          failed += toScrape.length - (done + 1); // the URLs we won't even attempt
+          failureReason = "Firecrawl ran out of credits mid-crawl — re-run the same URL after topping up to fetch the rest.";
+          break;
+        }
         consecutiveFailures += 1;
         if (pages.length === 0 && consecutiveFailures >= 5) {
           throw new Error(
-            `Aborted after ${consecutiveFailures} consecutive scrape failures (${e instanceof Error ? e.message : "scrape error"}). Check the Firecrawl key / target site.`,
+            `Aborted after ${consecutiveFailures} consecutive scrape failures (${msg}). Check the Firecrawl key / target site.`,
           );
         }
       }
       done += 1;
-      emit({ phase: "scraping", done, total: toScrape.length, url: u });
+      emit({ phase: "scraping", done, total: toScrape.length, url: u, failed });
+    }
+    if (failed > 0 && !failureReason) failureReason = "Some pages could not be fetched.";
+    if (failureReason && !/credits/i.test(failureReason)) {
+      failureReason = `${failed} of ${toScrape.length} page(s) failed to fetch (last error: ${failureReason}). Re-run the same URL to retry them.`;
     }
   } else {
     // Domain crawl: Firecrawl scrapes up to `limit` pages server-side; we poll
@@ -160,7 +185,11 @@ export async function runCrawlV2(opts: {
   }
 
   if (keys.length === 0) {
-    if (skipped > 0) return { jobId: null, ingested: 0, skipped, discovered };
+    // Nothing to ingest. If fetches failed, that's the real story — surface it
+    // instead of a generic "no content" error so the operator can act (top up
+    // credits / retry) rather than assume the site was empty.
+    if (failed > 0) throw new Error(failureReason ?? `All ${failed} page(s) failed to fetch.`);
+    if (skipped > 0) return { jobId: null, ingested: 0, skipped, discovered, failed };
     throw new Error("No usable content was returned from the crawl.");
   }
   emit({ phase: "ingesting", done: keys.length, total: keys.length });
@@ -172,7 +201,7 @@ export async function runCrawlV2(opts: {
     label: `${opts.mode}: ${opts.url}`,
     requestedBy: opts.requestedBy,
   });
-  return { jobId, ingested: keys.length, skipped, discovered };
+  return { jobId, ingested: keys.length, skipped, discovered, failed, failureReason };
 }
 
 /* ───────────── GitHub repo ───────────── */
@@ -205,10 +234,12 @@ export async function runGithubV2(opts: {
     .slice(0, limit);
   if (chosen.length === 0) throw new KbValidationError("No matching doc files to ingest.");
 
-  const existing = opts.force ? new Set<string>() : await listV2ObjectBasenames(opts.env, opts.sourceType);
+  const existing = opts.force ? new Set<string>() : await listV2ObjectBasenamesAllEnvs(opts.sourceType);
   const repo = `${opts.ref.owner}/${opts.ref.repo}`;
   const keys: string[] = [];
   let skipped = 0;
+  let failed = 0;
+  let failureReason: string | undefined;
 
   for (const path of chosen) {
     const fileName = githubKeyFromPath(opts.ref.owner, opts.ref.repo, path);
@@ -216,8 +247,10 @@ export async function runGithubV2(opts: {
     let text = "";
     try {
       text = await ghFetchRaw(opts.ref.owner, opts.ref.repo, branch, path);
-    } catch {
-      continue; // skip an unreadable file rather than failing the whole job
+    } catch (e) {
+      failed += 1; // count an unreadable file rather than dropping it silently
+      if (!failureReason) failureReason = e instanceof Error ? e.message : "fetch error";
+      continue;
     }
     if (!text || text.trim().length < MIN_CONTENT) continue;
     const { key } = await uploadV2Document({
@@ -241,7 +274,8 @@ export async function runGithubV2(opts: {
   }
 
   if (keys.length === 0) {
-    if (skipped > 0) return { jobId: null, ingested: 0, skipped, discovered: chosen.length };
+    if (failed > 0) throw new Error(`${failed} file(s) could not be fetched${failureReason ? ` (last error: ${failureReason})` : ""}.`);
+    if (skipped > 0) return { jobId: null, ingested: 0, skipped, discovered: chosen.length, failed };
     throw new Error("Files were selected but none had enough content to ingest.");
   }
   const { jobId } = await enqueueIngestKeys({
@@ -252,5 +286,5 @@ export async function runGithubV2(opts: {
     label: `${repo}@${branch}`,
     requestedBy: opts.requestedBy,
   });
-  return { jobId, ingested: keys.length, skipped, discovered: chosen.length };
+  return { jobId, ingested: keys.length, skipped, discovered: chosen.length, failed, failureReason };
 }

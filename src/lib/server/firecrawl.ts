@@ -1,5 +1,5 @@
 import "server-only";
-import { KbConfigError, FirecrawlCreditError } from "./bedrock-kb";
+import { KbConfigError, FirecrawlCreditError, FirecrawlHttpError } from "./bedrock-kb";
 import { loadAppSecrets, secretValue } from "./secrets";
 import { extractSitemapLocs, isSitemapIndex, dedupeUrls } from "@/lib/web-crawl";
 
@@ -46,8 +46,9 @@ const CREDIT_HINTS =
 
 /** Turn a failed Firecrawl HTTP response into the right error: a typed
  *  FirecrawlCreditError (so the UI can prompt a plan upgrade) when the response
- *  signals an exhausted plan, otherwise a plain Error carrying the status + body. */
-function firecrawlHttpError(op: string, status: number, data: Record<string, unknown>): Error {
+ *  signals an exhausted plan, otherwise a FirecrawlHttpError carrying the status
+ *  (+ Retry-After) + body so callers can decide whether to retry. */
+function firecrawlHttpError(op: string, status: number, data: Record<string, unknown>, retryAfterMs?: number): Error {
   const detail = (data.error as string) || (data.message as string) || JSON.stringify(data);
   if (status === 402 || (typeof detail === "string" && CREDIT_HINTS.test(detail))) {
     return new FirecrawlCreditError(
@@ -56,7 +57,25 @@ function firecrawlHttpError(op: string, status: number, data: Record<string, unk
         "All other knowledge-base features are unaffected.",
     );
   }
-  return new Error(`Firecrawl ${op} failed [${status}]: ${detail}`);
+  return new FirecrawlHttpError(`Firecrawl ${op} failed [${status}]: ${detail}`, status, retryAfterMs);
+}
+
+/** Parse a Retry-After header (seconds, or an HTTP-date) into ms, capped at 30s. */
+function retryAfterMs(resp: Response): number | undefined {
+  const h = resp.headers.get("retry-after");
+  if (!h) return undefined;
+  const secs = Number(h);
+  const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(h) - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? Math.min(ms, 30_000) : undefined;
+}
+
+/** True when an error is worth retrying: rate-limits (429), server errors (5xx),
+ *  and network/parse failures (no status). Credit exhaustion and other 4xx are
+ *  fatal — retrying just burns time/credits. */
+function isTransientFirecrawlError(e: unknown): boolean {
+  if (e instanceof FirecrawlCreditError) return false;
+  if (e instanceof FirecrawlHttpError) return e.status === 429 || e.status >= 500;
+  return true; // fetch threw (DNS/connreset/timeout) — transient
 }
 
 /** Throw early (before any billed call / loop) if Firecrawl isn't configured. */
@@ -65,15 +84,15 @@ export async function assertFirecrawlConfigured(): Promise<void> {
   firecrawlKey();
 }
 
-/** Scrape a single page → one CrawledPage (main content as markdown). */
-export async function firecrawlScrape(url: string): Promise<CrawledPage[]> {
+/** One scrape attempt → one CrawledPage (main content as markdown). */
+async function firecrawlScrapeOnce(url: string): Promise<CrawledPage[]> {
   const resp = await fetch(`${FIRECRAWL_BASE}/scrape`, {
     method: "POST",
     headers: { Authorization: `Bearer ${firecrawlKey()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: true }),
   });
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!resp.ok) throw firecrawlHttpError("scrape", resp.status, data);
+  if (!resp.ok) throw firecrawlHttpError("scrape", resp.status, data, retryAfterMs(resp));
   const doc = (data.data as Record<string, unknown>) ?? data;
   const meta = (doc.metadata as Record<string, unknown> | undefined) ?? undefined;
   return [
@@ -83,6 +102,27 @@ export async function firecrawlScrape(url: string): Promise<CrawledPage[]> {
       title: (meta?.title as string) || url,
     },
   ];
+}
+
+/** Scrape a single page, retrying transient failures (429/5xx/network) with
+ *  exponential backoff (honouring Retry-After). Credit exhaustion and other 4xx
+ *  throw immediately — retrying them only wastes time/credits. A *failed* request
+ *  isn't billed by Firecrawl, so retrying transient errors is cost-safe and
+ *  materially lifts the first-pass success rate on big sitemaps. */
+export async function firecrawlScrape(url: string, opts?: { retries?: number }): Promise<CrawledPage[]> {
+  const retries = opts?.retries ?? 2;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await firecrawlScrapeOnce(url);
+    } catch (e) {
+      if (attempt >= retries || !isTransientFirecrawlError(e)) throw e;
+      const wait =
+        e instanceof FirecrawlHttpError && e.retryAfterMs
+          ? e.retryAfterMs
+          : Math.min(8_000, 400 * 2 ** attempt);
+      await sleep(wait);
+    }
+  }
 }
 
 /** Map a site → discovered URLs (preview only, no ingestion). */

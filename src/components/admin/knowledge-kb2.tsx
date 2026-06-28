@@ -401,7 +401,9 @@ function FileAdd({ sourceType, onQueued }: { sourceType: SourceType; onQueued: (
 function crawlProgressLabel(p: CrawlProgress): string {
   switch (p.phase) {
     case "discovering": return "Discovering URLs…";
-    case "scraping": return p.total ? `Scraping pages — ${p.done ?? 0}/${p.total}` : "Scraping…";
+    case "scraping": return p.total
+      ? `Scraping pages — ${p.done ?? 0}/${p.total}${p.failed ? ` · ${p.failed} failed` : ""}`
+      : "Scraping…";
     case "crawling": return p.total ? `Crawling domain — ${p.done ?? 0}/${p.total} pages` : `Crawling domain — ${p.done ?? 0} pages found…`;
     case "writing": return `Saving ${p.total ?? 0} page(s)…`;
     case "ingesting": return `Queueing ${p.total ?? 0} page(s) for indexing…`;
@@ -436,9 +438,13 @@ function WebAdd({ sourceType, onQueued }: { sourceType: SourceType; onQueued: ()
     const r = await startCrawl("dev", sourceType, url.trim(), mode, { maxDepth, force }, setProgress);
     setBusy(false); setProgress(null);
     if (r.ok && r.data) {
-      toast(r.data.jobId
-        ? `Queued ${r.data.ingested} page(s)${r.data.skipped ? `, skipped ${r.data.skipped}` : ""} · indexing`
-        : `Nothing new — ${r.data.skipped} page(s) already ingested`);
+      const d = r.data;
+      toast(d.jobId
+        ? `Queued ${d.ingested} page(s)${d.skipped ? `, skipped ${d.skipped}` : ""}${d.failed ? `, ${d.failed} failed` : ""} · indexing`
+        : `Nothing new — ${d.skipped} page(s) already ingested`);
+      // Surface partial failures (e.g. credits ran out mid-crawl) instead of
+      // letting a "success" toast hide that most of the sitemap wasn't fetched.
+      setError(d.failed ? (d.failureReason ?? `${d.failed} page(s) failed to fetch. Re-run the same URL to retry them.`) : null);
       setPreview(null); onQueued();
     } else setError(r.error ?? "Crawl failed");
   };
@@ -538,9 +544,11 @@ function GithubAdd({ sourceType, onQueued }: { sourceType: SourceType; onQueued:
     const r = await startGithub("dev", sourceType, repo.trim(), { branch: branch.trim(), subpath: subpath.trim(), paths: [...selected], force });
     setBusy(false);
     if (r.ok && r.data) {
-      toast(r.data.jobId
-        ? `Queued ${r.data.ingested} file(s)${r.data.skipped ? `, skipped ${r.data.skipped}` : ""} · indexing`
-        : `Nothing new — ${r.data.skipped} file(s) already ingested`);
+      const d = r.data;
+      toast(d.jobId
+        ? `Queued ${d.ingested} file(s)${d.skipped ? `, skipped ${d.skipped}` : ""}${d.failed ? `, ${d.failed} failed` : ""} · indexing`
+        : `Nothing new — ${d.skipped} file(s) already ingested`);
+      setError(d.failed ? (d.failureReason ?? `${d.failed} file(s) could not be fetched.`) : null);
       onQueued();
     } else setError(r.error ?? "Ingest failed");
   };

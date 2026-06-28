@@ -313,6 +313,22 @@ export async function listV2ObjectBasenames(env: KbV2Env, sourceType: SourceType
   return names;
 }
 
+/** Basenames present in EITHER env for a source_type. Crawl/github dedup against
+ *  this (not just the target env) so a page already promoted to prod — which the
+ *  move-on-promote flow deletes from dev — isn't re-fetched and re-staged in dev.
+ *  That both saves the Firecrawl re-fetch and preserves the dev ∩ prod = ∅ delta
+ *  invariant the Test/promote model relies on. Keys are env-independent
+ *  (crawlKeyFromUrl/githubKeyFromPath), so a basename match across envs is the
+ *  same document. */
+export async function listV2ObjectBasenamesAllEnvs(sourceType: SourceType): Promise<Set<string>> {
+  const [dev, prod] = await Promise.all([
+    listV2ObjectBasenames("dev", sourceType),
+    listV2ObjectBasenames("prod", sourceType),
+  ]);
+  for (const n of prod) dev.add(n);
+  return dev;
+}
+
 /** Delete a document (object + sidecar) and de-index it. Direct (not queued) —
  *  it doesn't contend for the one-ingestion-job-per-data-source slot. */
 export async function deleteV2Document(env: KbV2Env, kind: KbKind, key: string) {

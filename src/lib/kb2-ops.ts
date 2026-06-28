@@ -174,8 +174,9 @@ export interface CrawlProgress {
   done?: number;
   total?: number;
   url?: string;
+  failed?: number;
 }
-export interface CrawlDone { queued: boolean; jobId: string | null; ingested: number; skipped: number; discovered: number }
+export interface CrawlDone { queued: boolean; jobId: string | null; ingested: number; skipped: number; discovered: number; failed: number; failureReason?: string }
 
 /** Streams NDJSON progress from the crawl route. onProgress fires per event;
  *  resolves with the final result (or { ok:false } on error), like the others. */
@@ -239,7 +240,7 @@ export function startGithub(
   env: KbV2Env, sourceType: SourceType, repo: string,
   opts: { branch?: string; subpath?: string; paths: string[]; force?: boolean },
 ) {
-  return sendJson<{ queued: boolean; jobId: string | null; ingested: number; skipped: number; discovered: number }>(
+  return sendJson<{ queued: boolean; jobId: string | null; ingested: number; skipped: number; discovered: number; failed: number; failureReason?: string }>(
     `${BASE}/github`, "POST", { env, sourceType, repo, ...opts },
   );
 }
