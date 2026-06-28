@@ -8,66 +8,12 @@
       "Resource": "*"
     },
     {
-      "Sid": "ReadDevAndProdKbs",
-      "Effect": "Allow",
-      "Action": [
-        "bedrock:Retrieve",
-        "bedrock:RetrieveAndGenerate",
-        "bedrock:GetKnowledgeBase",
-        "bedrock:ListKnowledgeBaseDocuments",
-        "bedrock:ListDataSources",
-        "bedrock:GetDataSource",
-        "bedrock:ListIngestionJobs",
-        "bedrock:GetIngestionJob"
-      ],
-      "Resource": [
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/Y813RIVLW8",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/Y813RIVLW8/data-source/*",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/3NVBYI5NMY",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/3NVBYI5NMY/data-source/*",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/GKTIE9QPYY",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/GKTIE9QPYY/data-source/*",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW/data-source/*",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4/data-source/*",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EALJ1YJTHQ",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EALJ1YJTHQ/data-source/*"
-      ]
-    },
-    {
       "Sid": "InvokeSynthesisModel",
       "Effect": "Allow",
       "Action": ["bedrock:InvokeModel"],
       "Resource": [
         "arn:aws:bedrock:ap-south-1:033462815176:inference-profile/apac.amazon.nova-pro-v1:0",
         "arn:aws:bedrock:*::foundation-model/amazon.nova-pro-v1:0"
-      ]
-    },
-    {
-      "Sid": "DevKbWrite",
-      "Effect": "Allow",
-      "Action": [
-        "bedrock:StartIngestionJob",
-        "bedrock:IngestKnowledgeBaseDocuments",
-        "bedrock:DeleteKnowledgeBaseDocuments"
-      ],
-      "Resource": [
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/Y813RIVLW8",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/Y813RIVLW8/data-source/*",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/3NVBYI5NMY",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/3NVBYI5NMY/data-source/*"
-      ]
-    },
-    {
-      "Sid": "PromoteProdIngest",
-      "Effect": "Allow",
-      "Action": ["bedrock:StartIngestionJob"],
-      "Resource": [
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/7RIVVXXNTW/data-source/*",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4",
-        "arn:aws:bedrock:ap-south-1:033462815176:knowledge-base/EVWHDI6JI4/data-source/*"
       ]
     },
     {
