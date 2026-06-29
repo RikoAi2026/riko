@@ -2751,6 +2751,18 @@ export default function OutstandingsScreen() {
                             style={{ color: "var(--text-2)", background: "inherit" }}
                           >
                             {p.name}
+                            {/* On-account: payments/advances to the vendor sitting
+                                unallocated against bills. Live from
+                                get_billwise_payables_summary.on_account. */}
+                            {p.onAccount && p.onAccount > 0 ? (
+                              <div
+                                className="text-[10px] leading-tight mt-0.5 font-medium"
+                                style={{ color: "var(--purple, #8b5cf6)" }}
+                                title="On account — payments/advances sitting unallocated against bills (Tally)"
+                              >
+                                On acct: {fmt(p.onAccount)}
+                              </div>
+                            ) : null}
                           </td>
 
                           <td
