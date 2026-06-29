@@ -7,11 +7,39 @@
    Five periods (This Month / Last Month / This Quarter / This Year / Last
    Year), default This Year. Each group expands to its ledger lines. */
 
-import { useState } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ChevronRight, ChevronDown, FileText, AlertCircle, Loader2 } from "lucide-react";
+import {
+  ChevronRight,
+  ChevronDown,
+  FileText,
+  AlertCircle,
+  Loader2,
+  Radio,
+  Info,
+} from "lucide-react";
 import { formatINR } from "@/lib/data";
-import { useReportsModule, type ReportGroup, type ReportHeader } from "@/lib/reports-live";
+import { useReportsModule, useReportsData, computePeriodWindow, DEFAULT_PERIOD, type PeriodKey, type ReportGroup, type ReportHeader, type ReportsData } from "@/lib/reports-live";
+import { useOutstandingData } from "@/lib/outstanding-live";
+import { useInventoryData } from "@/lib/inventory-live";
+import { useCompany } from "@/lib/company-context";
+import { useLiveCompany } from "@/lib/live-data";
+import { type ReportDoc, type ReportKV, type ReportSection } from "@/lib/report-export";
+import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
+import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
+import { useLedgerList, type LedgerRef } from "@/lib/ledger-statement-live";
+import { LedgerDrillSheet } from "@/components/reports/LedgerDrillSheet";
+import { LedgerStatementView } from "@/components/reports/LedgerStatementView";
+import { ExportMenu } from "@/components/reports/ExportMenu";
+
+/** A statement's selected period window (label = the period key). */
+interface ReportWindow {
+  label: string;
+  from: string;
+  to: string;
+}
+/** Callback fired when a ledger line in a statement is tapped. */
+type DrillLedger = (name: string, closing: number) => void;
 
 const money = (v: number | null | undefined) =>
   v == null ? "—" : formatINR(v, { raw: true });
@@ -30,13 +58,27 @@ interface BalancingRow {
 const toEntries = (groups: ReportGroup[]): ColEntry[] =>
   groups.map((g) => ({ name: g.name, value: g.display, lines: g.lines.map((l) => ({ name: l.name, value: l.display })) }));
 
-/* ── one expandable group: header row + (on click) its ledger lines ── */
-function GroupRow({ entry, accent }: { entry: ColEntry; accent?: string }) {
+/* ── one expandable group: header row + (on click) its ledger lines.
+   Group header rows keep expand/collapse; the ledger lines themselves
+   drill (onDrillLedger) into the shared Ledger statement. ── */
+function GroupRow({ entry, accent, onDrillLedger }: { entry: ColEntry; accent?: string; onDrillLedger?: DrillLedger }) {
   const [open, setOpen] = useState(false);
   const hasLines = entry.lines.length > 0;
   return (
     <>
-      <tr onClick={() => hasLines && setOpen((o) => !o)} style={{ cursor: hasLines ? "pointer" : "default" }}>
+      <tr
+        onClick={() => hasLines && setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (hasLines && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            setOpen((o) => !o);
+          }
+        }}
+        role={hasLines ? "button" : undefined}
+        tabIndex={hasLines ? 0 : undefined}
+        aria-expanded={hasLines ? open : undefined}
+        style={{ cursor: hasLines ? "pointer" : "default" }}
+      >
         <td className="py-2 pl-3 pr-2 align-top" style={{ borderTop: "1px solid var(--border)" }}>
           <span className="inline-flex items-start gap-1.5">
             {hasLines ? (
@@ -60,16 +102,41 @@ function GroupRow({ entry, accent }: { entry: ColEntry; accent?: string }) {
       </tr>
       <AnimatePresence initial={false}>
         {open &&
-          entry.lines.map((l, i) => (
-            <motion.tr key={`${l.name}-${i}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <td className="py-1 pl-10 pr-2 text-[13px]" style={{ color: "var(--text-3)" }}>
-                {l.name}
-              </td>
-              <td className="py-1 pr-3 text-right text-[13px] tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>
-                {money(l.value)}
-              </td>
-            </motion.tr>
-          ))}
+          entry.lines.map((l, i) => {
+            const drillable = !!onDrillLedger;
+            return (
+              <motion.tr
+                key={`${l.name}-${i}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={drillable ? () => onDrillLedger!(l.name, l.value) : undefined}
+                onKeyDown={
+                  drillable
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onDrillLedger!(l.name, l.value);
+                        }
+                      }
+                    : undefined
+                }
+                role={drillable ? "button" : undefined}
+                tabIndex={drillable ? 0 : undefined}
+                style={{ cursor: drillable ? "pointer" : "default" }}
+              >
+                <td className="py-1 pl-10 pr-2 text-[13px]" style={{ color: "var(--text-3)" }}>
+                  <span className="inline-flex items-center gap-1">
+                    {l.name}
+                    {drillable && <ChevronRight size={12} className="shrink-0" style={{ color: "var(--text-4)" }} />}
+                  </span>
+                </td>
+                <td className="py-1 pr-3 text-right text-[13px] tabular-nums whitespace-nowrap" style={{ color: "var(--text-3)" }}>
+                  {money(l.value)}
+                </td>
+              </motion.tr>
+            );
+          })}
       </AnimatePresence>
     </>
   );
@@ -81,12 +148,14 @@ function StatementColumn({
   accent,
   balancing,
   total,
+  onDrillLedger,
 }: {
   title: string;
   entries: ColEntry[];
   accent?: string;
   balancing?: BalancingRow;
   total: number;
+  onDrillLedger?: DrillLedger;
 }) {
   return (
     <div className="rounded-xl overflow-hidden flex flex-col" style={{ border: "1px solid var(--border)", background: "var(--bg-secondary)" }}>
@@ -99,7 +168,7 @@ function StatementColumn({
       <table className="w-full text-sm flex-1">
         <tbody>
           {entries.map((e) => (
-            <GroupRow key={e.name} entry={e} accent={accent} />
+            <GroupRow key={e.name} entry={e} accent={accent} onDrillLedger={onDrillLedger} />
           ))}
           {balancing && (
             <tr>
@@ -145,8 +214,74 @@ function StatementColumn({
   );
 }
 
+/* ── statement → ReportDoc (so P&L / Balance Sheet export & share like the
+   rest). Each column becomes a ReportSection: group total rows interleaved
+   with their ledger lines, then the balancing row (Net Profit/Loss or the
+   books Difference). `money` keeps the statements' raw-INR formatting. ── */
+function sectionFromColumn(name: string, entries: ColEntry[], balancing: BalancingRow | undefined, total: number): ReportSection {
+  const rows: (string | number)[][] = [];
+  for (const e of entries) {
+    rows.push([e.name, money(e.value)]);
+    for (const l of e.lines) rows.push([`    ${l.name}`, money(l.value)]);
+  }
+  if (balancing) rows.push([balancing.label, money(balancing.value)]);
+  rows.push(["Total", money(total)]);
+  return { name, columns: ["Particulars", "Amount"], rows };
+}
+
+function pnlDoc(groups: ReportGroup[], header: ReportHeader, company: string, periodLabel: string): ReportDoc {
+  const sideOf = (g: ReportGroup): "income" | "expense" =>
+    /closing stock/i.test(g.name) ? "income" : g.amount >= 0 ? "income" : "expense";
+  const income = groups.filter((g) => sideOf(g) === "income");
+  const expense = groups.filter((g) => sideOf(g) === "expense");
+  const incomeTotal = income.reduce((s, g) => s + g.display, 0);
+  const expenseTotal = expense.reduce((s, g) => s + g.display, 0);
+  const net = header.netProfit ?? incomeTotal - expenseTotal;
+  const showNet = Math.abs(net) >= 1;
+  const grand = Math.max(incomeTotal, expenseTotal);
+  return {
+    id: "profit_and_loss",
+    title: "Profit & Loss",
+    company,
+    periodLabel,
+    generatedAt: new Date().toLocaleString("en-IN"),
+    summary: [
+      { label: "Gross Profit", value: money(header.grossProfit ?? 0) },
+      { label: "Net Profit", value: money(header.netProfit ?? net) },
+    ],
+    sections: [
+      sectionFromColumn("Expenses", toEntries(expense), showNet && net >= 0 ? { label: "Net Profit", value: net } : undefined, grand),
+      sectionFromColumn("Income", toEntries(income), showNet && net < 0 ? { label: "Net Loss", value: -net } : undefined, grand),
+    ],
+  };
+}
+
+function bsDoc(groups: ReportGroup[], header: ReportHeader, company: string, periodLabel: string): ReportDoc {
+  const liab = groups.filter((g) => g.side === "liability");
+  const asset = groups.filter((g) => g.side === "asset");
+  const totalLiab = header.totalLiabilities ?? liab.reduce((s, g) => s + g.display, 0);
+  const totalAsset = header.totalAssets ?? asset.reduce((s, g) => s + g.display, 0);
+  const diff = header.difference ?? totalAsset - totalLiab;
+  const grand = Math.max(totalLiab, totalAsset);
+  return {
+    id: "balance_sheet",
+    title: "Balance Sheet",
+    company,
+    periodLabel,
+    generatedAt: new Date().toLocaleString("en-IN"),
+    summary: [
+      { label: "Total Assets", value: money(totalAsset) },
+      { label: "Total Liabilities", value: money(totalLiab) },
+    ],
+    sections: [
+      sectionFromColumn("Liabilities", toEntries(liab), diff > 0 ? { label: "Difference in Books", value: diff } : undefined, grand),
+      sectionFromColumn("Assets", toEntries(asset), diff < 0 ? { label: "Difference in Books", value: -diff } : undefined, grand),
+    ],
+  };
+}
+
 /* ── Profit & Loss (Expenses | Income) ── */
-function PnlView({ groups, header }: { groups: ReportGroup[]; header: ReportHeader }) {
+function PnlView({ groups, header, onDrillLedger }: { groups: ReportGroup[]; header: ReportHeader; onDrillLedger?: DrillLedger }) {
   // Place each group by its closing-balance type, like Tally's T-format: a credit
   // balance (amount ≥ 0) sits on Income, a debit (amount < 0) on Expenses — so e.g.
   // an Indirect Income with a net debit shows on the Expenses side. Closing Stock is
@@ -162,22 +297,24 @@ function PnlView({ groups, header }: { groups: ReportGroup[]; header: ReportHead
   const grand = Math.max(incomeTotal, expenseTotal);
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <StatementColumn
           title="Expenses"
           entries={toEntries(expense)}
           accent="var(--red)"
           balancing={showNet && net >= 0 ? { label: "Net Profit", value: net } : undefined}
           total={grand}
+          onDrillLedger={onDrillLedger}
         />
         <StatementColumn
           title="Income"
           entries={toEntries(income)}
           balancing={showNet && net < 0 ? { label: "Net Loss", value: -net } : undefined}
           total={grand}
+          onDrillLedger={onDrillLedger}
         />
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <SummaryStat label="Gross Profit" value={header.grossProfit ?? 0} />
         <SummaryStat label="Net Profit" value={header.netProfit ?? net} highlight />
       </div>
@@ -186,7 +323,7 @@ function PnlView({ groups, header }: { groups: ReportGroup[]; header: ReportHead
 }
 
 /* ── Balance Sheet (Liabilities | Assets) ── */
-function BsView({ groups, header }: { groups: ReportGroup[]; header: ReportHeader }) {
+function BsView({ groups, header, onDrillLedger }: { groups: ReportGroup[]; header: ReportHeader; onDrillLedger?: DrillLedger }) {
   const liab = groups.filter((g) => g.side === "liability");
   const asset = groups.filter((g) => g.side === "asset");
   const totalLiab = header.totalLiabilities ?? liab.reduce((s, g) => s + g.display, 0);
@@ -195,18 +332,20 @@ function BsView({ groups, header }: { groups: ReportGroup[]; header: ReportHeade
   const grand = Math.max(totalLiab, totalAsset);
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <StatementColumn
           title="Liabilities"
           entries={toEntries(liab)}
           balancing={diff > 0 ? { label: "Difference in Books", value: diff, italic: true } : undefined}
           total={grand}
+          onDrillLedger={onDrillLedger}
         />
         <StatementColumn
           title="Assets"
           entries={toEntries(asset)}
           balancing={diff < 0 ? { label: "Difference in Books", value: -diff, italic: true } : undefined}
           total={grand}
+          onDrillLedger={onDrillLedger}
         />
       </div>
       {Math.abs(diff) >= 1 && (
@@ -263,16 +402,672 @@ const fmtRange = (from?: string | null, to?: string | null) => {
   return a && b ? `${a} – ${b}` : "";
 };
 
-export function ReportsScreen() {
-  const rep = useReportsModule();
-  const tab = rep.report;
-  const selectedPeriod = rep.periods.find((p) => p.key === rep.selectedKey);
-  const pFrom = rep.header?.periodFrom ?? selectedPeriod?.from;
-  const pTo = capToday(rep.header?.periodTo ?? selectedPeriod?.to);
+/* ════════════════════════════════════════════════════════
+   "More reports" section — graduated live reports + honest
+   "coming soon" panels for the gateway-gated ones (bank / tds /
+   gst). Ported from dev-ip-migration's reports screen, trimmed to
+   the reports that have verified live data on the master gateway.
+
+   `cmoney` is the compact Cr/L formatter the report views use (kept
+   separate from the module-level `money`, which renders raw INR for
+   the headline P&L / Balance Sheet statements).
+   ════════════════════════════════════════════════════════ */
+function cmoney(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "—";
+  const s = n < 0 ? "-" : "";
+  const a = Math.abs(n);
+  if (a >= 1e7) return `${s}₹${(a / 1e7).toFixed(2)}Cr`;
+  if (a >= 1e5) return `${s}₹${(a / 1e5).toFixed(2)}L`;
+  return `${s}₹${Math.round(a).toLocaleString("en-IN")}`;
+}
+function pct(n: number | null | undefined, dp = 1): string {
+  if (n == null || Number.isNaN(n)) return "—";
+  return `${n.toFixed(dp)}%`;
+}
+function monthLabel(raw: string): string {
+  const m = raw?.match(/^(\d{4})-(\d{1,2})/);
+  if (m) {
+    const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1];
+    return `${mon} ${m[1]}`;
+  }
+  return raw || "—";
+}
+function windowLabel(rep: ReportsData): string {
+  if (!rep.windowFrom || !rep.windowTo) return "live books";
+  const d = (isoStr: string) => {
+    const m = isoStr.match(/^(\d{4})-(\d{2})/);
+    if (!m) return isoStr;
+    const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1];
+    return `${mon} ${m[1]}`;
+  };
+  return `${d(rep.windowFrom)} – ${d(rep.windowTo)}`;
+}
+
+/** Honest "no source" panel — shown when a section has no live RPC. */
+function NaPanel({ title, reason }: { title: string; reason: string }) {
+  return (
+    <div className="rounded-lg p-4" style={{ background: "#fffbeb", border: "1px solid #fde68a" }}>
+      <div className="flex items-start gap-2">
+        <Info size={15} style={{ color: "#b45309", marginTop: 1, flexShrink: 0 }} />
+        <div>
+          <p className="text-xs font-bold" style={{ color: "#92400e" }}>{title}</p>
+          <p className="text-[12px] mt-0.5" style={{ color: "#b45309" }}>{reason}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Reports whose RPCs take no date — they're a balance "as of now", so the period
+   picker doesn't scope them. We say so instead of showing a misleading window. */
+const POINT_IN_TIME = new Set(["receivables", "payables", "stock", "bank"]);
+const todayLabel = () =>
+  new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
+function LivePreviewHeader({ rep, title, pointInTime }: { rep: ReportsData; title: string; pointInTime?: boolean }) {
+  return (
+    <div className="text-center py-5 border-b" style={{ borderColor: "#e5e7eb" }}>
+      <p className="text-xs uppercase tracking-widest text-gray-400 mb-2">{title}</p>
+      <span
+        className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full"
+        style={{ color: "#15803d", background: "#dcfce7" }}
+      >
+        <Radio size={9} /> Live from your Tally
+      </span>
+      <p className="text-xs text-gray-500 mt-2">
+        {pointInTime ? `As of ${todayLabel()} · period filter doesn’t apply` : `Books window: ${windowLabel(rep)}`}
+      </p>
+    </div>
+  );
+}
+
+function LoadingPreview() {
+  return (
+    <div className="flex flex-col items-center justify-center py-12">
+      <span className="inline-block w-5 h-5 rounded-full border-2 border-gray-300 border-t-transparent animate-spin" />
+      <p className="text-xs text-gray-400 mt-3">Reading your live books…</p>
+    </div>
+  );
+}
+
+/* ── Shared report-document view + real export toolbar ── */
+function mkDoc(id: string, title: string, rep: ReportsData, company: string, summary: ReportKV[], sections: ReportSection[]): ReportDoc {
+  const periodLabel = POINT_IN_TIME.has(id) ? `As of ${todayLabel()}` : windowLabel(rep);
+  return { id, title, company, periodLabel, generatedAt: new Date().toLocaleString("en-IN"), summary, sections };
+}
+
+function ReportToolbar({ doc }: { doc: ReportDoc }) {
+  return <ExportMenu doc={doc} />;
+}
+
+function ReportView({ doc, rep, children }: { doc: ReportDoc; rep: ReportsData; children?: ReactNode }) {
+  return (
+    <div className="space-y-5">
+      <LivePreviewHeader rep={rep} title={doc.title} pointInTime={POINT_IN_TIME.has(doc.id)} />
+      <ReportToolbar doc={doc} />
+      {doc.summary.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {doc.summary.map((k) => (
+            <div key={k.label} className="rounded-lg px-3 py-2 bg-gray-50 border border-gray-100">
+              <p className="text-[12px] text-gray-400 uppercase tracking-wider">{k.label}</p>
+              <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{k.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {children}
+      {doc.sections.map((s) => (
+        <div key={s.name}>
+          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">{s.name}</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-gray-400 text-[12px]">
+                  {s.columns.map((c, i) => (
+                    <th key={c} className={`py-2 font-medium ${i === 0 ? "text-left" : "text-right"}`}>{c}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {s.rows.map((r, ri) => (
+                  <tr key={ri} className="border-b" style={{ borderColor: "#f3f4f6" }}>
+                    {r.map((c, ci) => (
+                      <td key={ci} className={`py-1.5 text-xs ${ci === 0 ? "text-gray-700" : "text-right font-mono text-gray-900"}`}>{c}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {s.note && <p className="text-[12px] text-gray-400 mt-1">{s.note}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ── Graduated live reports (verified data on the master gateway) ── */
+function PnLLive({ rep }: { rep: ReportsData }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const p = rep.pnl;
+  if (!p) return <NaPanel title="P&L not available" reason="The profit-and-loss function returned no rows for this window." />;
+  const topExp = rep.expenseLedgers.slice(0, 10);
+  const steps = [
+    { label: "Revenue", value: p.revenue, color: "#22c55e" },
+    { label: "(-) COGS", value: -p.cogs, color: "#94a3b8" },
+    { label: "= Gross Profit", value: p.grossProfit, color: p.grossProfit >= 0 ? "#22c55e" : "#ef4444" },
+    ...topExp.slice(0, 5).map((e, i) => ({ label: `(-) ${e.ledger_name}`, value: -e.total_amount, color: i === 0 ? "#f97316" : "#94a3b8" })),
+    { label: "= Net Result", value: p.netProfit, color: p.netProfit >= 0 ? "#22c55e" : "#ef4444" },
+  ];
+  const maxVal = Math.max(...steps.map((s) => Math.abs(s.value)), 1);
+  const doc = mkDoc("pnl", "P&L Deep Dive", rep, company, [
+    { label: "Revenue", value: cmoney(p.revenue) },
+    { label: "Gross profit", value: cmoney(p.grossProfit) },
+    { label: "Net result", value: cmoney(p.netProfit) },
+    { label: "Net margin", value: pct(p.netMarginPct) },
+  ], [
+    {
+      name: "P&L bridge",
+      columns: ["Step", "Amount"],
+      rows: [
+        ["Revenue", cmoney(p.revenue)],
+        ["Less: COGS", cmoney(-p.cogs)],
+        ["Gross profit", cmoney(p.grossProfit)],
+        ["Less: Indirect expenses", cmoney(-p.indirectExpenses)],
+        ["Net result", cmoney(p.netProfit)],
+      ],
+    },
+    {
+      name: "Top expense heads",
+      columns: ["Ledger", "Amount"],
+      rows: topExp.map((e) => [e.ledger_name, cmoney(e.total_amount)]),
+      note: topExp.length ? undefined : "Per-ledger expense breakdown returned no rows.",
+    },
+  ]);
+  return (
+    <ReportView doc={doc} rep={rep}>
+      <div>
+        <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Revenue &rarr; Net (top {Math.min(5, topExp.length)} expense heads)</p>
+        <div className="space-y-2">
+          {steps.map((step, i) => {
+            const w = (Math.abs(step.value) / maxVal) * 100;
+            return (
+              <div key={`${step.label}-${i}`} className="flex items-center gap-3">
+                <span className="text-[12px] w-28 sm:w-40 flex-shrink-0 text-gray-600 text-right truncate" title={step.label}>{step.label}</span>
+                <div className="flex-1 h-5 bg-gray-50 rounded overflow-hidden">
+                  <div className="h-full rounded transition-all" style={{ width: `${w}%`, background: step.color }} />
+                </div>
+                <span className="text-[12px] font-mono text-gray-700 w-16 sm:w-20 text-right flex-shrink-0">{cmoney(step.value)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </ReportView>
+  );
+}
+
+function ReceivablesLive({ rep }: { rep: ReportsData }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const { stats } = useOutstandingData();
+  const buckets = stats.agingDetailed ?? [];
+  const top = rep.receivablesTop;
+  if (!buckets.length && !top.length) return <NaPanel title="No receivables" reason="The receivables ledger returned no outstanding parties for this company." />;
+  const doc = mkDoc("receivables", "Receivables Ageing", rep, company, [
+    { label: "Total outstanding", value: cmoney(stats.totalOutstanding) },
+    { label: "DSO", value: rep.dsoDays != null ? `${Math.round(rep.dsoDays)}d` : "—" },
+    { label: "Parties shown", value: String(top.length) },
+  ], [
+    { name: "Ageing buckets", columns: ["Bucket", "Amount", "% of total"], rows: buckets.map((b) => [b.label, b.amount, `${b.pct}%`]) },
+    { name: "Top outstanding parties", columns: ["#", "Party", "Outstanding"], rows: top.map((r, i) => [i + 1, r.name, cmoney(r.amount)]) },
+  ]);
+  return (
+    <ReportView doc={doc} rep={rep}>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {buckets.map((b) => (
+          <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "#f9fafb", border: `1px solid ${b.border}` }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: b.color }}>{b.label}</p>
+            <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{b.amount}</p>
+            <p className="text-[12px] text-gray-400">{b.pct}% of total</p>
+          </div>
+        ))}
+      </div>
+    </ReportView>
+  );
+}
+
+function PayablesAgeingLive({ rep }: { rep: ReportsData }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const { stats } = useOutstandingData();
+  if (!stats.payAgingAvailable) {
+    const doc = mkDoc("payables", "Payables Ageing", rep, company, [
+      { label: "Total payable", value: cmoney(stats.totalPayable) },
+    ], [
+      { name: "Payables", columns: ["Line", "Amount"], rows: [["Total payable", cmoney(stats.totalPayable)]], note: "Ageing buckets need a bill-wise payable trail, which this company's books don't expose — only the total is shown." },
+    ]);
+    return <ReportView doc={doc} rep={rep} />;
+  }
+  const buckets = stats.payableBuckets ?? [];
+  const doc = mkDoc("payables", "Payables Ageing", rep, company, [
+    { label: "Total payable", value: cmoney(stats.totalPayable) },
+    { label: "Buckets", value: String(buckets.length) },
+  ], [
+    { name: "Ageing buckets", columns: ["Bucket", "Amount", "% of total"], rows: buckets.map((b) => [b.label, cmoney(b.amount), `${b.pct}%`]) },
+  ]);
+  return (
+    <ReportView doc={doc} rep={rep}>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {buckets.map((b) => (
+          <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "#f9fafb", border: "1px solid #e5e7eb" }}>
+            <p className="text-[12px] uppercase tracking-wider" style={{ color: b.color }}>{b.label}</p>
+            <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{cmoney(b.amount)}</p>
+            <p className="text-[12px] text-gray-400">{b.pct}% of total</p>
+          </div>
+        ))}
+      </div>
+    </ReportView>
+  );
+}
+
+function DailyCashLive({ rep }: { rep: ReportsData }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const flow = rep.monthlyFlow.slice(-12);
+  const maxF = Math.max(...flow.map((f) => Math.max(f.inflow, f.outflow)), 1);
+  const net = rep.receipts != null && rep.payments != null ? rep.receipts - rep.payments : null;
+  const doc = mkDoc("daily_cash", "Daily Cash", rep, company, [
+    { label: "Cash + bank", value: cmoney(rep.cash) },
+    { label: "Money in (window)", value: cmoney(rep.receipts) },
+    { label: "Money out (window)", value: cmoney(rep.payments) },
+    { label: "Net", value: net != null ? cmoney(net) : "—" },
+  ], [
+    {
+      name: "Monthly cash in / out",
+      columns: ["Month", "In", "Out", "Net"],
+      rows: flow.map((f) => [monthLabel(f.label), cmoney(f.inflow), cmoney(f.outflow), cmoney(f.inflow - f.outflow)]),
+      note: "Per-day running cash balance + cash expense/income sorting is a fast-follow (needs a daily-cash function).",
+    },
+  ]);
+  return (
+    <ReportView doc={doc} rep={rep}>
+      {flow.length > 0 && (
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Monthly cash in (green) vs out (red)</p>
+          <div className="space-y-1.5">
+            {flow.map((f) => (
+              <div key={f.label} className="flex items-center gap-2 text-[12px]">
+                <span className="w-16 flex-shrink-0 text-gray-500 text-right">{monthLabel(f.label)}</span>
+                <div className="flex-1 flex gap-1 items-center">
+                  <div className="h-3 rounded-sm" style={{ width: `${(f.inflow / maxF) * 100}%`, background: "#22c55e", minWidth: f.inflow > 0 ? 2 : 0 }} title={`In ${cmoney(f.inflow)}`} />
+                  <div className="h-3 rounded-sm" style={{ width: `${(f.outflow / maxF) * 100}%`, background: "#ef4444", minWidth: f.outflow > 0 ? 2 : 0 }} title={`Out ${cmoney(f.outflow)}`} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </ReportView>
+  );
+}
+
+function SalesProfitLive({ rep }: { rep: ReportsData }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const p = rep.pnl;
+  if (!p) return <NaPanel title="P&L not available" reason="The profit-and-loss function returned no rows for this window." />;
+  const months = rep.salesMonths.slice(-12);
+  const maxRev = Math.max(...months.map((m) => m.revenue), 1);
+  const topExp = rep.expenseLedgers.slice(0, 10);
+  const doc = mkDoc("sales_profit", "Sales, Expense & Profit", rep, company, [
+    { label: "Revenue", value: cmoney(p.revenue) },
+    { label: "Gross profit", value: `${cmoney(p.grossProfit)} · ${pct(p.grossMarginPct)}` },
+    { label: "Indirect expenses", value: cmoney(p.indirectExpenses) },
+    { label: "Net result", value: `${cmoney(p.netProfit)} · ${pct(p.netMarginPct)}` },
+  ], [
+    {
+      name: "P&L bridge",
+      columns: ["Line", "Amount"],
+      rows: [
+        ["Revenue", cmoney(p.revenue)],
+        ["Less: COGS", cmoney(-p.cogs)],
+        ["Gross profit", cmoney(p.grossProfit)],
+        ["Less: Indirect expenses", cmoney(-p.indirectExpenses)],
+        ["Net result", cmoney(p.netProfit)],
+      ],
+    },
+    { name: "Monthly revenue & net", columns: ["Month", "Revenue", "Net"], rows: months.map((m) => [monthLabel(m.label), cmoney(m.revenue), cmoney(m.net)]) },
+    { name: "Top expense heads", columns: ["Ledger", "Amount"], rows: topExp.map((e) => [e.ledger_name, cmoney(e.total_amount)]) },
+  ]);
+  return (
+    <ReportView doc={doc} rep={rep}>
+      {months.length > 0 && (
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Monthly revenue (last {months.length}) · bar colour = net +/−</p>
+          <div className="flex items-end gap-1 h-24">
+            {months.map((m) => (
+              <div key={m.label} className="flex-1 flex flex-col items-center justify-end" title={`${monthLabel(m.label)}: rev ${cmoney(m.revenue)} · net ${cmoney(m.net)}`}>
+                <div className="w-full rounded-t" style={{ height: `${Math.max(2, (m.revenue / maxRev) * 100)}%`, background: m.net >= 0 ? "#22c55e" : "#ef4444" }} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </ReportView>
+  );
+}
+
+function StockLive({ rep }: { rep: ReportsData }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const { data } = useInventoryData();
+  if (!data) return <NaPanel title="Stock not available" reason="The inventory functions returned no rows for this company." />;
+  const dead = data.dead.items.slice(0, 25);
+  const doc = mkDoc("stock", "Stock & Slow-Moving", rep, company, [
+    { label: "Stock value", value: cmoney(data.sumItemValue) },
+    { label: "SKUs", value: String(data.totalSkus) },
+    { label: "Out of stock", value: String(data.outOfStock) },
+    { label: "Dead / slow", value: `${data.dead.count} · ${cmoney(data.dead.totalValue)}` },
+  ], [
+    {
+      name: "Stock position",
+      columns: ["Line", "Value"],
+      rows: [
+        ["Closing stock value", cmoney(data.sumItemValue)],
+        ["Books closing (signed)", cmoney(data.booksClosing)],
+        ["SKUs in stock", String(data.inStock)],
+        ["Low stock", String(data.lowStock)],
+        ["Out of stock", String(data.outOfStock)],
+      ],
+    },
+    {
+      name: `Slow-moving / dead stock (${data.dead.count})`,
+      columns: ["Item", "Qty", "Value"],
+      rows: dead.map((it) => [it.name, it.qty, cmoney(it.value)]),
+      note: "Dead = positive qty with no sale on record / no monthly movement.",
+    },
+  ]);
+  return <ReportView doc={doc} rep={rep} />;
+}
+
+/** Deferred reports — gateway access not available on this client. No mock data. */
+function ComingSoonPanel({ title, reason }: { title: string; reason: string }) {
+  return (
+    <div className="space-y-4 py-2">
+      <NaPanel title={title} reason={reason} />
+    </div>
+  );
+}
+
+/* ── Unified report catalogue ──────────────────────────────────────────
+   ONE ordered list of every report the section offers. The two Tally
+   statements (P&L, Balance Sheet) lead and are first-class members of the
+   same set as the rest; the gateway-gated ones trail as disabled "coming
+   soon" entries. No emoji — `kind` decides how the selected report renders
+   (statement view vs ReportView), `status` gates selectability. */
+type ReportStatus = "live" | "soon";
+type ReportKind = "statement" | "rich";
+interface ReportTemplate {
+  id: string;
+  name: string;
+  kind: ReportKind;
+  status: ReportStatus;
+}
+const REPORT_TEMPLATES: ReportTemplate[] = [
+  { id: "profit_and_loss", name: "Profit & Loss", kind: "statement", status: "live" },
+  { id: "balance_sheet", name: "Balance Sheet", kind: "statement", status: "live" },
+  { id: "ledger", name: "Ledger Report", kind: "rich", status: "live" },
+  { id: "receivables", name: "Receivables Ageing", kind: "rich", status: "live" },
+  { id: "payables", name: "Payables Ageing", kind: "rich", status: "live" },
+  { id: "daily_cash", name: "Daily Cash", kind: "rich", status: "live" },
+  { id: "pnl", name: "P&L Deep Dive", kind: "rich", status: "live" },
+  { id: "sales_profit", name: "Sales/Expense & Profit", kind: "rich", status: "live" },
+  { id: "stock", name: "Stock & Slow-Moving", kind: "rich", status: "live" },
+  { id: "bank", name: "Bank Balances", kind: "rich", status: "soon" },
+  { id: "tds", name: "TDS Liability", kind: "rich", status: "soon" },
+  { id: "gst", name: "GST Summary", kind: "rich", status: "soon" },
+];
+
+/* ── Ledger Report: a searchable catalogue of every ledger/party →
+   the shared LedgerStatementView inline (download + share like other
+   reports), with each transaction drilling to the voucher sheet. ── */
+function LedgerReportLive({ window, cid, company }: { window: ReportWindow; cid: number; company: string }) {
+  const { ledgers, loading } = useLedgerList(window);
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<LedgerRef | null>(null);
+
+  if (picked) {
+    return (
+      <div className="space-y-4">
+        <button
+          onClick={() => setPicked(null)}
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+          style={{ background: "#fff", border: "1px solid #e5e7eb", color: "#374151" }}
+        >
+          ← All ledgers
+        </button>
+        <LedgerStatementView
+          cid={cid}
+          ledgerName={picked.name}
+          group={picked.group}
+          side={picked.side}
+          window={window}
+          closing={picked.closing}
+          company={company}
+        />
+      </div>
+    );
+  }
+
+  const q = query.trim().toLowerCase();
+  const filtered = ledgers
+    .filter((l) => !q || l.name.toLowerCase().includes(q) || (l.group ?? "").toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <div className="space-y-4">
+      <div className="text-center py-5 border-b" style={{ borderColor: "#e5e7eb" }}>
+        <p className="text-xs uppercase tracking-widest text-gray-400 mb-2">Ledger Report</p>
+        <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: "#15803d", background: "#dcfce7" }}>
+          <Radio size={9} /> Live from your Tally
+        </span>
+        <p className="text-xs text-gray-500 mt-2">Pick a ledger or party to see its statement.</p>
+      </div>
+
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search ledgers or parties…"
+        className="w-full text-base px-3 py-2 rounded-lg"
+        style={{ background: "#fff", border: "1px solid #e5e7eb", color: "#111827" }}
+      />
+
+      {loading ? (
+        <LoadingPreview />
+      ) : filtered.length === 0 ? (
+        <NaPanel title="No ledgers" reason={ledgers.length ? "No ledger matches your search." : "Tally's statements returned no ledger lines for this period."} />
+      ) : (
+        <>
+          <p className="text-[12px] text-gray-400">{filtered.length} ledger{filtered.length === 1 ? "" : "s"}</p>
+          <div className="divide-y" style={{ borderColor: "#f3f4f6" }}>
+            {filtered.map((l) => (
+              <button
+                key={l.name}
+                onClick={() => setPicked(l)}
+                className="w-full flex items-center justify-between gap-3 py-2.5 px-1 text-left cursor-pointer hover:bg-gray-50"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-gray-800 truncate">{l.name}</span>
+                  {l.group && <span className="block text-[12px] text-gray-400 truncate">{l.group}</span>}
+                </span>
+                <span className="flex items-center gap-1 flex-shrink-0">
+                  <span className="text-xs font-mono text-gray-700">{money(l.closing)}</span>
+                  <ChevronRight size={14} className="text-gray-300" />
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function renderMoreReport(id: string, rep: ReportsData, ctx: { cid: number; company: string; window: ReportWindow }): ReactNode {
+  switch (id) {
+    case "ledger": return <LedgerReportLive window={ctx.window} cid={ctx.cid} company={ctx.company} />;
+    case "receivables": return <ReceivablesLive rep={rep} />;
+    case "payables": return <PayablesAgeingLive rep={rep} />;
+    case "daily_cash": return <DailyCashLive rep={rep} />;
+    case "pnl": return <PnLLive rep={rep} />;
+    case "sales_profit": return <SalesProfitLive rep={rep} />;
+    case "stock": return <StockLive rep={rep} />;
+    case "bank":
+      return <ComingSoonPanel title="Bank Balances — coming soon" reason="Per-bank closing balances need gateway access that isn't enabled on this client yet. No mock numbers are shown until the bank-ledger function is connected." />;
+    case "tds":
+      return <ComingSoonPanel title="TDS Liability — coming soon" reason="TDS ledgers need gateway access that isn't enabled on this client yet. No mock numbers are shown until the TDS function is connected." />;
+    case "gst":
+      return <ComingSoonPanel title="GST Summary — coming soon" reason="GST bifurcation needs gateway access that isn't enabled on this client yet. No mock numbers are shown until the GST function is connected." />;
+    default: return null;
+  }
+}
+
+/* ── Statement panel: P&L / Balance Sheet rendered inside the SAME white
+   card + header + export toolbar as every other report, so the section reads
+   as one module. The T-format statement view sits where a ReportView's body
+   would. ── */
+function StatementPanel({
+  mod,
+  periodLabel,
+  onDrillLedger,
+}: {
+  mod: ReturnType<typeof useReportsModule>;
+  periodLabel: string;
+  onDrillLedger?: DrillLedger;
+}) {
+  const company = useCompany().current?.name ?? "Your company";
+  const tab = mod.report;
+  const selectedPeriod = mod.periods.find((p) => p.key === mod.selectedKey);
+  const pTo = capToday(mod.header?.periodTo ?? selectedPeriod?.to);
   const isBs = tab === "balance_sheet";
-  // Balance Sheet is a point-in-time statement → "as at <date>"; P&L is for a period → a range.
-  const when = isBs ? (fmtDate(pTo) ? `as at ${fmtDate(pTo)}` : "") : fmtRange(pFrom, pTo);
-  const reportTitle = isBs ? "Balance Sheet" : "Profit & Loss";
+  const title = isBs ? "Balance Sheet" : "Profit & Loss";
+  const when = isBs ? (fmtDate(pTo) ? `As at ${fmtDate(pTo)}` : periodLabel) : periodLabel;
+
+  if (mod.loading) return <LoadingPreview />;
+  if (mod.error) return <NaPanel title={`${title} unavailable`} reason={mod.error} />;
+  if (!mod.available || !mod.groups || !mod.header) {
+    return (
+      <NaPanel
+        title={`No ${title}`}
+        reason={
+          isBs
+            ? `No Balance Sheet for ${selectedPeriod?.label ?? "this period"} yet — run a sync from the desktop app.`
+            : `No Profit & Loss activity for ${selectedPeriod?.label ?? "this period"}.`
+        }
+      />
+    );
+  }
+
+  const doc = isBs
+    ? bsDoc(mod.groups, mod.header, company, when)
+    : pnlDoc(mod.groups, mod.header, company, when);
+
+  return (
+    <div className="space-y-5">
+      <div className="text-center py-5 border-b" style={{ borderColor: "#e5e7eb" }}>
+        <p className="text-xs uppercase tracking-widest mb-2" style={{ color: "#6b7280" }}>{title}</p>
+        <span
+          className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full"
+          style={{ color: "#15803d", background: "#dcfce7" }}
+        >
+          <Radio size={9} /> Tally&apos;s own computed report
+        </span>
+        <p className="text-xs mt-2" style={{ color: "#6b7280" }}>{when}</p>
+      </div>
+      <ReportToolbar doc={doc} />
+      {/* statement view (uses the app theme tokens, inside the white card) */}
+      <div className="riko-statement">
+        {isBs ? (
+          <BsView groups={mod.groups} header={mod.header} onDrillLedger={onDrillLedger} />
+        ) : (
+          <PnlView groups={mod.groups} header={mod.header} onDrillLedger={onDrillLedger} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ReportsScreen() {
+  const mod = useReportsModule();
+  const cid = useLiveCompany();
+  const companyName = useCompany().current?.name ?? "Your company";
+  const companyId = useCompany().current?.id;
+  // ONE selector drives the whole section: the selected report id.
+  const [selectedReport, setSelectedReport] = useState<string>("profit_and_loss");
+  // Ledger drill (a P&L / Balance Sheet ledger line was tapped).
+  const [ledgerDrill, setLedgerDrill] = useState<{ name: string; closing: number } | null>(null);
+  const template = REPORT_TEMPLATES.find((t) => t.id === selectedReport) ?? REPORT_TEMPLATES[0];
+  const isStatement = template.kind === "statement";
+  // Point-in-time reports (ageing, stock, bank) are an "as of today" snapshot —
+  // their RPCs take no date range, so no period control is shown for them.
+  const isPointInTime = POINT_IN_TIME.has(selectedReport);
+
+  // FY picker for non-statement reports. We hold the pick in LOCAL state (NOT
+  // the dashboard store) so the data layer stays decoupled — DashboardDateRange
+  // fires onPick with the default FY on mount, so fyWindow self-seeds.
+  const [fyWindow, setFyWindow] = useState<{ label: string; from: string; to: string } | null>(null);
+  // FY options present in the books, fetched on mount + when the company changes.
+  const [periods, setPeriods] = useState<DashboardPeriod[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setPeriods(null);
+    fetchDashboardPeriods()
+      .then((r) => { if (alive) setPeriods(r?.periods ?? []); })
+      .catch(() => { if (alive) setPeriods([]); });
+    return () => { alive = false; };
+  }, [companyId]);
+
+  // The statement PERIOD (from/to) drives the statements (via
+  // useReportsModule.selectedKey) and, when a statement is active, the rich reports.
+  const selectedPeriod = mod.periods.find((p) => p.key === mod.selectedKey);
+  const periodLabel = selectedPeriod?.label ?? "This Year";
+  // Every period now carries a window (snapshot dates, else computed), so the
+  // rich reports always refetch for the selected period. Compute as a last-
+  // resort guard in case the period list hasn't populated yet.
+  const win =
+    selectedPeriod?.from && selectedPeriod?.to
+      ? { from: selectedPeriod.from, to: selectedPeriod.to }
+      : computePeriodWindow(mod.selectedKey as PeriodKey);
+  const statementWindow = { label: mod.selectedKey, from: win.from, to: win.to };
+
+  // The window that feeds the NON-statement reports (rich + ledger). Statements
+  // use the 5-period select; everything else follows the FY picker (fyWindow),
+  // falling back to the default-period window until onPick seeds fyWindow.
+  const fallbackFy = computePeriodWindow(DEFAULT_PERIOD);
+  const reportWindow = isStatement
+    ? statementWindow
+    : fyWindow ?? { label: "This Year", from: fallbackFy.from, to: fallbackFy.to };
+  const rep = useReportsData(reportWindow);
+
+  // When the active report is a statement, keep useReportsModule pointed at it
+  // so its snapshot (P&L vs Balance Sheet) loads.
+  useEffect(() => {
+    if (isStatement && mod.report !== selectedReport) {
+      mod.setReport(selectedReport as "profit_and_loss" | "balance_sheet");
+    }
+  }, [isStatement, selectedReport, mod]);
+
+  const pFrom = mod.header?.periodFrom ?? selectedPeriod?.from;
+  const pTo = capToday(mod.header?.periodTo ?? selectedPeriod?.to);
+  const when = isStatement
+    ? selectedReport === "balance_sheet"
+      ? fmtDate(pTo) ? `as at ${fmtDate(pTo)}` : ""
+      : fmtRange(pFrom, pTo)
+    : fmtRange(reportWindow.from, capToday(reportWindow.to));
+
+  const controlStyle = {
+    background: "var(--bg-secondary)",
+    border: "1px solid var(--border)",
+    color: "var(--text-2)",
+    fontWeight: 600,
+  } as const;
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-5">
@@ -282,73 +1077,109 @@ export function ReportsScreen() {
           Reports
         </h1>
       </div>
-      <p className="text-[13px] mb-4" style={{ color: "var(--text-4)" }}>
-        {reportTitle}, straight from Tally{when ? ` · ${when}` : ""}.
+      <p className="text-sm mb-4" style={{ color: "var(--text-3)" }}>
+        {template.name}, straight from Tally{when ? ` · ${when}` : ""}.
       </p>
 
-      {/* controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="inline-flex rounded-lg p-0.5" style={{ background: "var(--bg-hover)", border: "1px solid var(--border)" }}>
-          {(
-            [
-              ["profit_and_loss", "Profit & Loss"],
-              ["balance_sheet", "Balance Sheet"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => rep.setReport(key)}
-              className="px-3.5 py-1.5 rounded-md text-[13px] transition-colors cursor-pointer"
-              style={{ background: tab === key ? "var(--green)" : "transparent", color: tab === key ? "#fff" : "var(--text-3)", fontWeight: 600 }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      {/* unified controls: ONE report selector + ONE period picker */}
+      <div className="flex flex-wrap items-center gap-2 mb-5">
+        <label className="flex items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-4)" }}>Report</span>
+          <select
+            value={selectedReport}
+            onChange={(e) => setSelectedReport(e.target.value)}
+            className="text-base px-3 py-2 rounded-lg cursor-pointer"
+            style={controlStyle}
+          >
+            {REPORT_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id} disabled={t.status === "soon"}>
+                {t.name}{t.status === "soon" ? " — coming soon" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
 
-        <select
-          value={rep.selectedKey}
-          onChange={(e) => rep.setSelectedKey(e.target.value)}
-          className="px-3 py-1.5 rounded-lg text-[13px] cursor-pointer"
-          style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", color: "var(--text-2)", fontWeight: 600 }}
-        >
-          {rep.periods.map((p) => (
-            <option key={p.key} value={p.key}>
-              {p.label}
-            </option>
-          ))}
-        </select>
+        {!isPointInTime && (
+        <label className="flex items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-4)" }}>Period</span>
+          {isStatement ? (
+            <select
+              value={mod.selectedKey}
+              onChange={(e) => mod.setSelectedKey(e.target.value)}
+              className="text-base px-3 py-2 rounded-lg cursor-pointer"
+              style={controlStyle}
+            >
+              {mod.periods.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          ) : periods && periods.length > 0 ? (
+            <DashboardDateRange key={companyId} periods={periods} onPick={(p) => setFyWindow(p)} />
+          ) : (
+            // periods still loading / none in books → fall back to the 5-period select.
+            <select
+              value={mod.selectedKey}
+              onChange={(e) => mod.setSelectedKey(e.target.value)}
+              className="text-base px-3 py-2 rounded-lg cursor-pointer"
+              style={controlStyle}
+            >
+              {mod.periods.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </label>
+        )}
       </div>
 
-      {/* states */}
-      {rep.isLive === false && <Empty text="Reports are available on live data only." />}
-      {rep.isLive && rep.loading && (
-        <div className="flex items-center gap-2 py-16 justify-center" style={{ color: "var(--text-4)" }}>
-          <Loader2 size={18} className="animate-spin" />
-          <span className="text-sm">Loading {tab === "profit_and_loss" ? "Profit & Loss" : "Balance Sheet"}…</span>
-        </div>
-      )}
-      {rep.isLive && !rep.loading && rep.error && <Empty text={rep.error} />}
-      {rep.isLive && !rep.loading && !rep.error && !rep.available && (
-        <Empty
-          text={
-            tab === "profit_and_loss"
-              ? `No Profit & Loss activity for ${selectedPeriod?.label ?? "this period"}.`
-              : `No Balance Sheet for ${selectedPeriod?.label ?? "this period"} yet — run a sync from the desktop app.`
-          }
-        />
+      {/* non-live (demo) mode */}
+      {mod.isLive === false && <Empty text="Reports are available on live data only." />}
+
+      {/* ONE consistent container for EVERY report */}
+      {mod.isLive && (
+        <motion.div
+          key={selectedReport}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25 }}
+          className="rounded-xl p-4 sm:p-6 shadow-lg"
+          style={{ background: "#ffffff", border: "1px solid #e5e7eb", color: "#111827" }}
+        >
+          {isStatement ? (
+            <StatementPanel
+              mod={mod}
+              periodLabel={periodLabel}
+              onDrillLedger={(name, closing) => setLedgerDrill({ name, closing })}
+            />
+          ) : selectedReport === "ledger" ? (
+            // The Ledger Report has its own source (useLedgerList) — don't gate
+            // it on the rich-extras (rep) loading state.
+            renderMoreReport(selectedReport, rep, { cid, company: companyName, window: reportWindow })
+          ) : rep.loading ? (
+            <LoadingPreview />
+          ) : (
+            renderMoreReport(selectedReport, rep, { cid, company: companyName, window: reportWindow })
+          )}
+        </motion.div>
       )}
 
-      {/* statements */}
-      {rep.isLive && !rep.loading && !rep.error && rep.available && rep.groups && rep.header && (
-        <>
-          {tab === "profit_and_loss" && <PnlView groups={rep.groups} header={rep.header} />}
-          {tab === "balance_sheet" && <BsView groups={rep.groups} header={rep.header} />}
-        </>
-      )}
+      {/* Ledger drill-down sheet (opened from a statement ledger line) */}
+      <LedgerDrillSheet
+        open={!!ledgerDrill}
+        onClose={() => setLedgerDrill(null)}
+        cid={cid}
+        ledgerName={ledgerDrill?.name ?? null}
+        window={reportWindow}
+        closing={ledgerDrill?.closing ?? 0}
+        company={companyName}
+      />
 
-      <p className="mt-6 text-[11px] leading-relaxed" style={{ color: "var(--text-4)" }}>
-        Figures are Tally&apos;s own computed reports, synced by the desktop connector. Tap any group to see its ledgers.
+      <p className="mt-6 text-xs leading-relaxed" style={{ color: "var(--text-4)" }}>
+        Figures are Tally&apos;s own computed reports, synced by the desktop connector. Tap any group in a statement to see its ledgers, then any ledger to see its transactions.
       </p>
     </div>
   );

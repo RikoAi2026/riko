@@ -1,0 +1,75 @@
+name: Deploy master → app.rikoai.in (client box 13.204.101.4)
+
+# Any push to master builds the CLIENT-mode bundle and ships it to the
+# production EC2 box (riko-proto-client) that serves app.rikoai.in.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch: {}
+
+# Never let two prod deploys race; a newer push supersedes an in-flight one.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (CLIENT mode — app.rikoai.in)
+        # The client box hides not-yet-ready features. NEXT_PUBLIC_RIKO_MODE=client
+        # is baked into the bundle at build time so it reaches client components.
+        # This is the ONLY build-time difference from the dev pipeline.
+        env:
+          NEXT_PUBLIC_RIKO_MODE: client
+        run: npm run build
+
+      - name: Package standalone bundle
+        # Next.js output:"standalone" puts server.js at .next/standalone/ (or under
+        # a package subdir if a workspace root is detected). Locate it, fold in the
+        # static assets + public/, then tar from that root.
+        run: |
+          set -e
+          APP=$(dirname "$(find .next/standalone -maxdepth 2 -name server.js | head -1)")
+          echo "standalone app root: $APP"
+          test -n "$APP" && test -f "$APP/server.js"
+          cp -r .next/static "$APP/.next/static"
+          cp -r public "$APP/public"
+          tar -czf riko-bundle.tar.gz -C "$APP" .
+
+      - name: Deploy to client box over SSH
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: 13.204.101.4
+          PROD_USER: ec2-user
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_prod
+          chmod 600 ~/.ssh/id_prod
+          ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHOPTS="-i ~/.ssh/id_prod -o StrictHostKeyChecking=no -o ConnectTimeout=20"
+          scp $SSHOPTS riko-bundle.tar.gz "$PROD_USER@$PROD_HOST:/tmp/riko-bundle.tar.gz"
+          scp $SSHOPTS deploy/remote-deploy.sh "$PROD_USER@$PROD_HOST:/tmp/remote-deploy.sh"
+          ssh $SSHOPTS "$PROD_USER@$PROD_HOST" "bash /tmp/remote-deploy.sh && rm -f /tmp/remote-deploy.sh"
+
+      - name: Verify app.rikoai.in is serving
+        run: |
+          sleep 3
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://app.rikoai.in/ || echo 000)
+          echo "app.rikoai.in returned HTTP $code"
+          # 200 or 401 (nginx basic-auth gate) both mean the app is up.
+          [ "$code" = "200" ] || [ "$code" = "401" ]
