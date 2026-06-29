@@ -31,6 +31,7 @@ import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 
 type MetricKey =
   | "revenue" | "purchases" | "receipts" | "payments"
+  | "sales_order" | "purchase_order"
   | "gross_margin" | "net_pl" | "cash_bank" | "receipts_payments";
 
 interface DrillDetail { metric: MetricKey; label: string; windowFrom?: string; windowTo?: string }
@@ -446,6 +447,19 @@ async function buildOverview(
       sections,
       mom,
       momColor: metric === "receipts" ? "var(--green)" : "var(--red)",
+    };
+  }
+
+  if (metric === "sales_order" || metric === "purchase_order") {
+    const vt = metric === "sales_order" ? "Sales Order" : "Purchase Order";
+    const total = await fetchVoucherTypeTotal(cid, vt, from, to);
+    return {
+      headline: { label: `${vt}s (window)`, value: total, sub: `Booked value · ${vt} vouchers` },
+      sections: [{
+        title: "Vouchers",
+        rows: [{ label: `View all ${vt.toLowerCase()} vouchers`, value: total, onTap: txns(`${vt} vouchers`, { k: "type", voucherType: vt, from, to }) }],
+      }],
+      momColor: metric === "sales_order" ? "var(--green)" : "var(--orange)",
     };
   }
 
