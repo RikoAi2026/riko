@@ -8,7 +8,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, ScrollText } from "lucide-react";
+import { Search, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   useLedgerList,
   useLedgerReport,
@@ -22,21 +22,6 @@ import {
 } from "@/lib/ledger-report-live";
 
 const inr = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-export function LedgerReportScreen() {
-  return (
-    <div className="px-4 py-4 max-w-6xl w-full">
-      <div className="flex items-center gap-2 mb-1">
-        <ScrollText size={18} style={{ color: "var(--text-1)" }} />
-        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>Ledger Report</h2>
-      </div>
-      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-        Search a ledger, then view its opening balance, vouchers and closing balance — live from your books.
-      </p>
-      <LedgerReportBody />
-    </div>
-  );
-}
 
 /* The searchable, AJAX-paginated ledger list + selected-ledger detail. Kept
    as a standalone, company-context-driven body (no props) so it can be reused
@@ -259,5 +244,3 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
     </div>
   );
 }
-
-export default LedgerReportScreen;

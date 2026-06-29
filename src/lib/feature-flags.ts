@@ -44,7 +44,6 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "work",             // Procedures / Jobs / Skills hub — not complete yet
   "gst",              // GST agent — not complete yet
   "reports",          // MIS / report templates — not complete yet
-  "ledger-report",    // Ledger Report — dev-only review (see DEV_VISIBLE_WIP_TABS)
   "entries",          // voucher entry + maker-checker queue — WIP, kept on dev only
   "upload-templates", // "Imports" — OCR/batch-import pipeline still WIP (live OCR is debug-only)
   "icici",            // "ICICI Desk" — bank-partner-specific demo scenario, not general-client
@@ -90,7 +89,6 @@ export const WIP_TABS_HIDDEN: boolean =
    ───────────────────────────────────────────────────────────────── */
 export const DEV_VISIBLE_WIP_TABS: ReadonlySet<string> = new Set<string>([
   "reports",          // Reports / MIS — surfaced on dev for review (still hidden from clients)
-  "ledger-report",    // Ledger Report — surfaced on dev for review (hidden from clients)
 ]);
 
 /** Is a nav tab / screen visible right now? Tabs outside the WIP set are

@@ -14,7 +14,6 @@ import { DaybookScreen as DayBook } from "@/components/screens/daybook";
 import { SalesScreen as Sales } from "@/components/screens/sales";
 import { InventoryScreen as Inventory } from "@/components/screens/inventory";
 import { ReportsScreen as Reports } from "@/components/screens/reports";
-import { LedgerReportScreen as LedgerReport } from "@/components/screens/ledger-report";
 import { ClientsScreen as Clients } from "@/components/screens/clients";
 import { GstScreen as Gst } from "@/components/screens/gst";
 import { TdsScreen as Tds } from "@/components/screens/tds";
@@ -332,7 +331,6 @@ export default function Home() {
               {tab === "sales" && <Sales />}
               {tab === "inventory" && <Inventory />}
               {tab === "reports" && <Reports />}
-              {tab === "ledger-report" && <LedgerReport />}
               {tab === "settings" && <Settings />}
               {tab === "access" && <Access />}
               {tab === "templates" && <Templates />}
