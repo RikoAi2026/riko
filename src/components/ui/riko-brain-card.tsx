@@ -223,6 +223,7 @@ export default function RikoBrainCard({
   initialResult = null,
   onResult,
   onAction,
+  dataOnly = false,
 }: {
   question: string;
   /** cached answer from a restored conversation — when present the card renders
@@ -233,6 +234,9 @@ export default function RikoBrainCard({
   /** when the router recognises a report/workflow request, the card hands it
    *  back so chat can launch the real procedure instead of showing a data answer */
   onAction?: (a: BrainAction) => void;
+  /** force a DATA answer, skipping the router's action routing — used by chat's
+   *  "Just answer in chat" so a run-command resolves to data instead of stalling */
+  dataOnly?: boolean;
 }) {
   const [result, setResult] = useState<BrainAnswer | null>(initialResult);
   const [error, setError] = useState<string | null>(null);
@@ -280,7 +284,7 @@ export default function RikoBrainCard({
       });
     // conversationId lets the brain see this thread's prior turns, so
     // follow-ups ("and last month?") resolve against earlier questions.
-    askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep })
+    askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly })
       .then((r) => {
         setResult(r);
         onResultRef.current?.(r); // cache on the chat message so reopening doesn't re-run

@@ -3771,11 +3771,11 @@ async function executeSteps(
  *  then records this turn so the NEXT question can refer back. */
 export async function askRikoBrain(
   question: string,
-  opts?: { conversationId?: string; onStep?: BrainStepHandler },
+  opts?: { conversationId?: string; onStep?: BrainStepHandler; dataOnly?: boolean },
 ): Promise<BrainAnswer> {
   const convoId = opts?.conversationId ?? "_default";
   const recentTurns = getRecentTurns(convoId);
-  const result = await runBrain(question, recentTurns, opts?.onStep ?? (() => {}), convoId);
+  const result = await runBrain(question, recentTurns, opts?.onStep ?? (() => {}), convoId, opts?.dataOnly ?? false);
   // A clarify turn is a QUESTION, not a fact — don't record it (the resume turn
   // records the real answer). Everything else records its proven canonicals + the
   // window it covered, so the next question can refer back.
@@ -3796,6 +3796,7 @@ async function runBrain(
   recentTurns: BrainTurn[],
   emit: BrainStepHandler = () => {},
   convoId?: string,
+  dataOnly = false,
 ): Promise<BrainAnswer> {
   const t0 = Date.now();
   const convo = convoContext(recentTurns);
@@ -3857,7 +3858,7 @@ async function runBrain(
     emit({ id: "plan", kind: "plan", label: "Got it — continuing", status: "done" });
   } else {
     emit({ id: "plan", kind: "plan", label: "Planning the analysis", status: "active" });
-    plan = patternPlan(question) ?? (await llmPlan(question, convo));
+    plan = patternPlan(question) ?? (await llmPlan(question, convo, dataOnly));
     emit({
       id: "plan",
       kind: "plan",

@@ -254,6 +254,9 @@ export type ChatMessage =
       voucherSpec?: ChatVoucherSpec;
       /** Live-brain answer: the question riko-brain should run. */
       brainQuestion?: string;
+      /** Force a DATA answer (skip skill routing) — set when the user picks
+       *  "Just answer in chat" so a run-command resolves to data, not a stall. */
+      brainDataOnly?: boolean;
       /** Live OCR scan: the attached file's name (the File object
        *  itself is stashed non-persistently, keyed by message id). */
       ocrFileName?: string;
@@ -6262,7 +6265,7 @@ export function ChatScreen({
                                 setMessages((prev) =>
                                   prev.map((x) =>
                                     x.id === m.id
-                                      ? { ...x, intent: "riko-brain", offer: false }
+                                      ? { ...x, intent: "riko-brain", offer: false, brainDataOnly: true }
                                       : x,
                                   ),
                                 )
@@ -6359,6 +6362,7 @@ export function ChatScreen({
                   <RikoMsg key={m.id}>
                     <RikoBrainCard
                       question={q}
+                      dataOnly={m.brainDataOnly}
                       initialResult={m.brainResult ?? null}
                       onResult={(result) => {
                         setMessages((prev) =>
@@ -6368,9 +6372,33 @@ export function ChatScreen({
                         );
                       }}
                       onAction={(a) => {
-                        // LLM router recognised a report/workflow → launch the real
-                        // procedure (typo/phrasing-proof routing). Fresh runs only.
-                        if (a.type === "procedure") launchProcedure(a.slug, a.period || extractPeriod(q), q);
+                        // Brain recognised a run-command. Don't auto-launch (and don't
+                        // leave a dead "Starting…"): turn THIS message into the same
+                        // Run / Just-answer offer the classifier shows. Not-yet-live
+                        // skills aren't offered in chat (8-only gate) — re-run the brain
+                        // in data-only mode (new id forces a remount) so it answers
+                        // instead of stalling.
+                        if (a.type !== "procedure") return;
+                        setMessages((prev) =>
+                          prev.map((msg) => {
+                            if (msg.id !== m.id) return msg;
+                            if (CHAT_LIVE_SLUGS.has(a.slug)) {
+                              return {
+                                ...msg,
+                                intent: "run-procedure",
+                                procedureSpec: {
+                                  slug: a.slug,
+                                  period: a.period || extractPeriod(q),
+                                  company: liveCompanyName ?? COMPANY.shortName,
+                                },
+                                offer: true,
+                                offerMode: "ask",
+                                brainQuestion: q,
+                              };
+                            }
+                            return { ...msg, id: nextId("a"), brainDataOnly: true, brainResult: undefined };
+                          }),
+                        );
                       }}
                     />
                   </RikoMsg>
