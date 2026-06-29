@@ -169,7 +169,6 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
         <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           <span>{ledger.primary_group}</span>
-          <span>Opening: <span style={{ color: "var(--text-2)" }}>{fmtDrCr(opening)}</span></span>
           {(from || to) && <span>Period: <span style={{ color: "var(--text-2)" }}>{from ?? "…"} → {to ?? "…"}</span></span>}
         </div>
         {/* Period filter — default All */}
@@ -224,6 +223,10 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
               </tr>
             </thead>
             <tbody>
+              <tr style={{ borderTop: "1px solid var(--border)" }}>
+                <td className="px-3 py-2 text-[12px] font-bold" colSpan={4} style={{ color: "var(--text-1)" }}>Opening Balance</td>
+                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{fmtDrCr(opening)}</td>
+              </tr>
               {txnRows.map((t) => (
                 <tr key={t.seq} style={{ borderTop: "1px solid var(--border)" }}>
                   <td className="px-3 py-2 text-[12px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{t.invoice_date?.slice(0, 10)}</td>
