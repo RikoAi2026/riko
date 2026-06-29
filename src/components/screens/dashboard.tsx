@@ -205,6 +205,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             <Kpi label="Purchase Orders" value={data.purchaseOrderTotal !== null ? `₹${fL(data.purchaseOrderTotal)}L` : "NA"} color="var(--orange)" sub="Booked · Purchase Order vouchers" delta={pctDelta(data.purchaseOrderTotal, data.prev?.purchaseOrderTotal, false)} onClick={() => drill("purchase_order", "Purchase Orders")} drillLabel="Drill: purchase order vouchers" />
             <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fL(data.receiptsTotal)}L` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" delta={pctDelta(data.receiptsTotal, data.prev?.receiptsTotal, true)} onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
             <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fL(data.paymentsTotal)}L` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" delta={pctDelta(data.paymentsTotal, data.prev?.paymentsTotal, false)} onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
+            <Kpi label="Total Vouchers" value={data.totalVouchers !== null ? data.totalVouchers.toLocaleString("en-IN") : "NA"} color="var(--blue)" sub="All voucher types · this window" delta={pctDelta(data.totalVouchers, data.prev?.totalVouchers, true)} />
             <Kpi
               label="Cash + bank (net)"
               value={data.cashBankNet !== null ? inr(data.cashBankNet) : "NA"}
