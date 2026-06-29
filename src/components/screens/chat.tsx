@@ -18,6 +18,7 @@ import {
   ChatProcedureLaunch,
   type ChatProcedureSpec,
 } from "@/components/ui/chat-procedure-launch";
+import { getProcedure } from "@/lib/procedures";
 import { ChatFinancingFlow } from "@/components/ui/chat-financing-flow";
 import { ChatHistoryPanel } from "@/components/chat/chat-history-panel";
 import { ChatContextStrip } from "@/components/chat/chat-context-strip";
@@ -237,6 +238,14 @@ export type ChatMessage =
       /** Mirrors the upstream user message's procedure spec so the
        *  ChatProcedureLaunch widget renders the right run. */
       procedureSpec?: ChatProcedureSpec;
+      /** When set, a matched skill is OFFERED (run it vs. keep chatting)
+       *  instead of auto-launching: the offer card clears this to run, or
+       *  flips intent to "riko-brain" to just answer the question in chat. */
+      offer?: boolean;
+      /** Which offer card to show: "ask" (keyword classifier — no answer yet,
+       *  so "Run vs. just answer in chat") or "also" (after a live brain answer
+       *  — so "Run vs. No thanks"). Defaults to "ask". */
+      offerMode?: "ask" | "also";
       /** Mirrors the upstream user message's attachment so the
        *  Exchange renderer + desktop result panel can read it. */
       attachment?: { fileName: string; kind: UploadKind };
@@ -413,6 +422,22 @@ function extractPeriod(text: string): string {
 }
 
 
+/* Only the 8 live-wired skills are reachable from chat for now — the customer
+   sees only what actually runs on their data. A matched-but-not-yet-live skill
+   falls through to a normal chat answer instead of launching a mock. As the
+   🟡/🔴 skills go live (wired in startLiveRunFetch / LIVE_ONLY_SLUGS), add their
+   slug here to surface them in chat too. */
+const CHAT_LIVE_SLUGS = new Set<string>([
+  "daily-founder-briefing",
+  "monthly-mis",
+  "cash-runway-scenarios",
+  "gstr-1-outward-prep",
+  "gstr-2b-recon",
+  "gstr-3b-summary-prep",
+  "top-customer-health-scan",
+  "monthly-receivables-dunning",
+]);
+
 function classifyProcedureIntent(
   text: string,
 ): { slug: string; period: string } | null {
@@ -428,6 +453,10 @@ function classifyProcedureIntent(
   if (!hasImperative && !hasForPeriod && !hasRequest) return null;
   for (const p of PROCEDURE_PATTERNS) {
     if (p.rx.test(q)) {
+      // Gate: only the live-wired skills are offered in chat right now, so the
+      // customer sees only what actually runs on their data. A matched-but-not-
+      // yet-live skill returns null → falls through to a normal chat answer.
+      if (!CHAT_LIVE_SLUGS.has(p.slug)) return null;
       // Drawing Power is a point-in-time snapshot, not a monthly statement —
       // stamp it with the as-of date so it doesn't read like a period report.
       const period =
@@ -709,6 +738,84 @@ function UserBubble({
         <div className="px-4 py-2.5">{text}</div>
       </div>
     </motion.div>
+  );
+}
+
+/** Skill offer — when a message matches a skill, ask whether to run it instead
+ *  of auto-launching. Two modes:
+ *   - "ask"  (keyword classifier, no answer yet): Run vs. "Just answer in chat".
+ *   - "also" (after a live brain answer): Run vs. "No thanks" (dismiss). */
+function ChatSkillOffer({
+  skillName,
+  mode = "ask",
+  onRun,
+  onChat,
+  onDismiss,
+}: {
+  skillName: string;
+  mode?: "ask" | "also";
+  onRun: () => void;
+  onChat?: () => void;
+  onDismiss?: () => void;
+}) {
+  return (
+    <div
+      className="rounded-lg p-3"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      <div className="flex items-start gap-2">
+        <Sparkles size={14} style={{ color: "var(--green)", flexShrink: 0, marginTop: 1 }} />
+        <p className="text-[13px] leading-relaxed" style={{ color: "var(--text-1)" }}>
+          {mode === "also" ? (
+            <>
+              Want the full <span style={{ fontWeight: 700 }}>{skillName}</span> skill for
+              this too? I&apos;ll run it and produce the workpapers — or just carry on in chat.
+            </>
+          ) : (
+            <>
+              This looks like a job for the{" "}
+              <span style={{ fontWeight: 700 }}>{skillName}</span> skill. Want me to run it,
+              or just answer here in chat?
+            </>
+          )}
+        </p>
+      </div>
+      <div className="flex items-center gap-2 mt-3 flex-wrap">
+        <button
+          onClick={onRun}
+          className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+          style={{ background: "var(--green)", color: "#fff" }}
+        >
+          Run {skillName} →
+        </button>
+        {onChat && (
+          <button
+            onClick={onChat}
+            className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+            style={{
+              background: "var(--bg-primary)",
+              color: "var(--text-2)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            Just answer in chat
+          </button>
+        )}
+        {onDismiss && (
+          <button
+            onClick={onDismiss}
+            className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer"
+            style={{
+              background: "var(--bg-primary)",
+              color: "var(--text-3)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            No thanks
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -5396,13 +5503,27 @@ export function ChatScreen({
      ChatProcedureLaunch widget). Used by the LLM router's action hand-off from
      RikoBrainCard so a typo'd/rephrased report request still reaches the real
      pipeline (e.g. monthly-mis → fetchLiveMis). */
-  const launchProcedure = (slug: string, period: string) => {
+  const launchProcedure = (slug: string, period: string, question?: string) => {
+    // Same gate as the classifier: never surface a not-yet-live skill in chat,
+    // even via the brain's action hand-off. A non-live slug is a no-op — the
+    // brain's text answer already stands on its own. (Add slugs to
+    // CHAT_LIVE_SLUGS as the 🟡/🔴 skills go live.)
+    if (!CHAT_LIVE_SLUGS.has(slug)) return;
     const procedureSpec: ChatProcedureSpec = { slug, period, company: liveCompanyName ?? COMPANY.shortName };
-    // Append the procedure card immediately — the brain card already showed its
-    // "thinking" + "Starting …" hand-off, so no extra delay/timer is needed here.
+    // Don't auto-launch — the brain already answered in chat, so OFFER the full
+    // skill (Run vs. No thanks) instead of forcing the job on the user. "Run"
+    // flips the offer off → the launcher; "No thanks" removes the card.
     setMessages((prev) => [
       ...prev,
-      { id: nextId("a"), role: "assistant", intent: "run-procedure", procedureSpec },
+      {
+        id: nextId("a"),
+        role: "assistant",
+        intent: "run-procedure",
+        procedureSpec,
+        offer: true,
+        offerMode: "also",
+        brainQuestion: question,
+      },
     ]);
   };
 
@@ -5516,6 +5637,11 @@ export function ChatScreen({
             intent: "run-procedure",
             thinkingDurationMs: elapsed,
             procedureSpec,
+            // Offer the skill (run vs. just answer in chat) instead of
+            // auto-launching. brainQuestion carries the original command so
+            // "Just answer in chat" can run riko-brain on it.
+            offer: true,
+            brainQuestion: text,
           },
         ]);
       }, delayFor("run-procedure"));
@@ -6112,6 +6238,46 @@ export function ChatScreen({
               // chip + analytical exchange renderer — the widget is the
               // whole response.
               if (m.intent === "run-procedure" && m.procedureSpec) {
+                // Ask first — run the skill, or just answer in chat — instead
+                // of auto-launching. "Run" clears the offer (→ the launcher);
+                // "Just answer in chat" switches the message to a live brain
+                // answer so the user can keep the conversation going.
+                if (m.offer) {
+                  const mode = m.offerMode ?? "ask";
+                  return (
+                    <RikoMsg key={m.id}>
+                      <ChatSkillOffer
+                        skillName={getProcedure(m.procedureSpec.slug)?.name ?? "this skill"}
+                        mode={mode}
+                        onRun={() =>
+                          setMessages((prev) =>
+                            prev.map((x) => (x.id === m.id ? { ...x, offer: false } : x)),
+                          )
+                        }
+                        // "ask" (keyword classifier — no answer yet): route the
+                        // question to a live brain answer instead of the skill.
+                        onChat={
+                          mode === "ask"
+                            ? () =>
+                                setMessages((prev) =>
+                                  prev.map((x) =>
+                                    x.id === m.id
+                                      ? { ...x, intent: "riko-brain", offer: false }
+                                      : x,
+                                  ),
+                                )
+                            : undefined
+                        }
+                        // "also" (after a brain answer): just dismiss the offer.
+                        onDismiss={
+                          mode === "also"
+                            ? () => setMessages((prev) => prev.filter((x) => x.id !== m.id))
+                            : undefined
+                        }
+                      />
+                    </RikoMsg>
+                  );
+                }
                 return (
                   <RikoMsg key={m.id}>
                     <ChatProcedureLaunch spec={m.procedureSpec} />
@@ -6204,7 +6370,7 @@ export function ChatScreen({
                       onAction={(a) => {
                         // LLM router recognised a report/workflow → launch the real
                         // procedure (typo/phrasing-proof routing). Fresh runs only.
-                        if (a.type === "procedure") launchProcedure(a.slug, a.period || extractPeriod(q));
+                        if (a.type === "procedure") launchProcedure(a.slug, a.period || extractPeriod(q), q);
                       }}
                     />
                   </RikoMsg>
