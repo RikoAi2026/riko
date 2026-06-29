@@ -24,6 +24,25 @@ import {
 const inr = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function LedgerReportScreen() {
+  return (
+    <div className="px-4 py-4 max-w-6xl w-full">
+      <div className="flex items-center gap-2 mb-1">
+        <ScrollText size={18} style={{ color: "var(--text-1)" }} />
+        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>Ledger Report</h2>
+      </div>
+      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
+        Search a ledger, then view its opening balance, vouchers and closing balance — live from your books.
+      </p>
+      <LedgerReportBody />
+    </div>
+  );
+}
+
+/* The searchable, AJAX-paginated ledger list + selected-ledger detail. Kept
+   as a standalone, company-context-driven body (no props) so it can be reused
+   verbatim inside the Reports menu — both call get_company_ledgers (paged) and
+   get_ledger_transactions (detail). */
+export function LedgerReportBody() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState(""); // debounced
   const [page, setPage] = useState(0);
@@ -42,16 +61,7 @@ export function LedgerReportScreen() {
   const pageCount = Math.max(1, Math.ceil(total / LEDGER_PAGE_SIZE));
 
   return (
-    <div className="px-4 py-4 max-w-6xl w-full">
-      <div className="flex items-center gap-2 mb-1">
-        <ScrollText size={18} style={{ color: "var(--text-1)" }} />
-        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>Ledger Report</h2>
-      </div>
-      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-        Search a ledger, then view its opening balance, vouchers and closing balance — live from your books.
-      </p>
-
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_1fr] gap-4">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_1fr] gap-4">
         {/* ── Left: searchable, paginated ledger list ── */}
         <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", alignSelf: "start" }}>
           <div className="p-2.5" style={{ borderBottom: "1px solid var(--border)" }}>
@@ -120,7 +130,6 @@ export function LedgerReportScreen() {
           )}
         </div>
       </div>
-    </div>
   );
 }
 

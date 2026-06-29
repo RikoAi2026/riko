@@ -27,9 +27,8 @@ import { useLiveCompany } from "@/lib/live-data";
 import { type ReportDoc, type ReportKV, type ReportSection } from "@/lib/report-export";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
-import { useLedgerList, type LedgerRef } from "@/lib/ledger-statement-live";
 import { LedgerDrillSheet } from "@/components/reports/LedgerDrillSheet";
-import { LedgerStatementView } from "@/components/reports/LedgerStatementView";
+import { LedgerReportBody } from "@/components/screens/ledger-report";
 import { ExportMenu } from "@/components/reports/ExportMenu";
 
 /** A statement's selected period window (label = the period key). */
@@ -824,42 +823,11 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
   { id: "gst", name: "GST Summary", kind: "rich", status: "soon" },
 ];
 
-/* ── Ledger Report: a searchable catalogue of every ledger/party →
-   the shared LedgerStatementView inline (download + share like other
-   reports), with each transaction drilling to the voucher sheet. ── */
-function LedgerReportLive({ window, cid, company }: { window: ReportWindow; cid: number; company: string }) {
-  const { ledgers, loading } = useLedgerList(window);
-  const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<LedgerRef | null>(null);
-
-  if (picked) {
-    return (
-      <div className="space-y-4">
-        <button
-          onClick={() => setPicked(null)}
-          className="text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
-          style={{ background: "#fff", border: "1px solid #e5e7eb", color: "#374151" }}
-        >
-          ← All ledgers
-        </button>
-        <LedgerStatementView
-          cid={cid}
-          ledgerName={picked.name}
-          group={picked.group}
-          side={picked.side}
-          window={window}
-          closing={picked.closing}
-          company={company}
-        />
-      </div>
-    );
-  }
-
-  const q = query.trim().toLowerCase();
-  const filtered = ledgers
-    .filter((l) => !q || l.name.toLowerCase().includes(q) || (l.group ?? "").toLowerCase().includes(q))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
+/* ── Ledger Report: the same searchable, AJAX-paginated ledger list + detail
+   as the standalone Ledger Report menu. Both render <LedgerReportBody/>, which
+   calls get_company_ledgers (paged) and get_ledger_transactions (detail) for
+   the active company — no snapshot-line approximation. ── */
+function LedgerReportLive() {
   return (
     <div className="space-y-4">
       <div className="text-center py-5 border-b" style={{ borderColor: "#e5e7eb" }}>
@@ -867,52 +835,16 @@ function LedgerReportLive({ window, cid, company }: { window: ReportWindow; cid:
         <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: "#15803d", background: "#dcfce7" }}>
           <Radio size={9} /> Live from your Tally
         </span>
-        <p className="text-xs text-gray-500 mt-2">Pick a ledger or party to see its statement.</p>
+        <p className="text-xs text-gray-500 mt-2">Search a ledger, then view its opening balance, vouchers and closing balance.</p>
       </div>
-
-      <input
-        type="text"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search ledgers or parties…"
-        className="w-full text-base px-3 py-2 rounded-lg"
-        style={{ background: "#fff", border: "1px solid #e5e7eb", color: "#111827" }}
-      />
-
-      {loading ? (
-        <LoadingPreview />
-      ) : filtered.length === 0 ? (
-        <NaPanel title="No ledgers" reason={ledgers.length ? "No ledger matches your search." : "Tally's statements returned no ledger lines for this period."} />
-      ) : (
-        <>
-          <p className="text-[12px] text-gray-400">{filtered.length} ledger{filtered.length === 1 ? "" : "s"}</p>
-          <div className="divide-y" style={{ borderColor: "#f3f4f6" }}>
-            {filtered.map((l) => (
-              <button
-                key={l.name}
-                onClick={() => setPicked(l)}
-                className="w-full flex items-center justify-between gap-3 py-2.5 px-1 text-left cursor-pointer hover:bg-gray-50"
-              >
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-gray-800 truncate">{l.name}</span>
-                  {l.group && <span className="block text-[12px] text-gray-400 truncate">{l.group}</span>}
-                </span>
-                <span className="flex items-center gap-1 flex-shrink-0">
-                  <span className="text-xs font-mono text-gray-700">{money(l.closing)}</span>
-                  <ChevronRight size={14} className="text-gray-300" />
-                </span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      <LedgerReportBody />
     </div>
   );
 }
 
 function renderMoreReport(id: string, rep: ReportsData, ctx: { cid: number; company: string; window: ReportWindow }): ReactNode {
   switch (id) {
-    case "ledger": return <LedgerReportLive window={ctx.window} cid={ctx.cid} company={ctx.company} />;
+    case "ledger": return <LedgerReportLive />;
     case "receivables": return <ReceivablesLive rep={rep} />;
     case "payables": return <PayablesAgeingLive rep={rep} />;
     case "daily_cash": return <DailyCashLive rep={rep} />;
@@ -1156,8 +1088,9 @@ export function ReportsScreen() {
               onDrillLedger={(name, closing) => setLedgerDrill({ name, closing })}
             />
           ) : selectedReport === "ledger" ? (
-            // The Ledger Report has its own source (useLedgerList) — don't gate
-            // it on the rich-extras (rep) loading state.
+            // The Ledger Report has its own source (get_company_ledgers /
+            // get_ledger_transactions via LedgerReportBody) — don't gate it on
+            // the rich-extras (rep) loading state.
             renderMoreReport(selectedReport, rep, { cid, company: companyName, window: reportWindow })
           ) : rep.loading ? (
             <LoadingPreview />
