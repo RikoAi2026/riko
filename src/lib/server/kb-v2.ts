@@ -3,6 +3,7 @@ import {
   ListKnowledgeBaseDocumentsCommand,
   DeleteKnowledgeBaseDocumentsCommand,
   GetKnowledgeBaseCommand,
+  type KnowledgeBaseDocumentDetail,
 } from "@aws-sdk/client-bedrock-agent";
 import { RetrieveCommand } from "@aws-sdk/client-bedrock-agent-runtime";
 import { PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
@@ -15,7 +16,7 @@ import {
   KbValidationError,
 } from "./bedrock-kb";
 import { loadAppSecrets, secretValue } from "./secrets";
-import { collectAllPages } from "@/lib/kb-paginate";
+import { collectAllPages, collectUntilFilled } from "@/lib/kb-paginate";
 
 /* ═══════════════════════════════════════════════════════════════
    kb-v2 (server-only) — the seam for the NEW 4-KB topology
@@ -286,14 +287,19 @@ export async function listV2Documents(env: KbV2Env, kind: KbKind) {
   // customer is CUSTOM-only (no S3 listing); proprietary lists via its S3 DS.
   if (kind === "customer") return [];
   const dataSourceId = requireDataSourceV2Id(env, kind, "S3");
+  // maxResults 1000 (the API max) examines the widest window per call, so the
+  // empty leading pages Bedrock returns on an Aurora KB are traversed in a
+  // handful of fetches instead of dozens. maxPages is a generous backstop —
+  // collectAllPages defaults to 50, which silently truncated this KB (its docs
+  // only start after ~40 empty pages at the old maxResults of 100).
   const { items } = await collectAllPages(async (nextToken) => {
     const out = await withResumeRetry(() =>
       agentClient().send(
-        new ListKnowledgeBaseDocumentsCommand({ knowledgeBaseId, dataSourceId, maxResults: 100, nextToken }),
+        new ListKnowledgeBaseDocumentsCommand({ knowledgeBaseId, dataSourceId, maxResults: 1000, nextToken }),
       ),
     );
     return { items: out.documentDetails ?? [], nextToken: out.nextToken };
-  });
+  }, 200);
   return items;
 }
 
@@ -310,13 +316,25 @@ export async function listV2DocumentsPage(
   if (kind === "customer") return { documents: [], nextCursor: undefined as string | undefined };
   const knowledgeBaseId = requireKbV2Id(env, kind);
   const dataSourceId = requireDataSourceV2Id(env, kind, "S3");
-  const maxResults = Math.min(Math.max(opts.limit ?? 50, 1), 100);
-  const out = await withResumeRetry(() =>
-    agentClient().send(
-      new ListKnowledgeBaseDocumentsCommand({ knowledgeBaseId, dataSourceId, maxResults, nextToken: opts.cursor }),
-    ),
+  const minItems = Math.min(Math.max(opts.limit ?? 50, 1), 100);
+  // Bedrock returns many EMPTY pages (each WITH a nextToken) before the real
+  // documents on this Aurora KB, so a single fetch per UI page renders an empty
+  // first page as "no documents". Drain empty/sparse pages until we've filled a
+  // page or the listing is exhausted (absent token = the only end signal). The
+  // wide 1000-row window keeps that drain to a few round-trips; the returned
+  // nextCursor resumes the next UI page. A page may hold more than `minItems`.
+  const { items, nextCursor } = await collectUntilFilled<KnowledgeBaseDocumentDetail>(
+    async (nextToken) => {
+      const out = await withResumeRetry(() =>
+        agentClient().send(
+          new ListKnowledgeBaseDocumentsCommand({ knowledgeBaseId, dataSourceId, maxResults: 1000, nextToken }),
+        ),
+      );
+      return { items: out.documentDetails ?? [], nextToken: out.nextToken };
+    },
+    { cursor: opts.cursor, minItems, maxPages: 200 },
   );
-  return { documents: out.documentDetails ?? [], nextCursor: out.nextToken };
+  return { documents: items, nextCursor };
 }
 
 /** Upload a document + sidecar to the env/kind/source_type S3 prefix.

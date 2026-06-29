@@ -236,17 +236,22 @@ async function verifyDocs(job) {
     );
     for (const d of out.documentDetails ?? []) details.push(d);
   }
-  let indexed = 0, failed = 0, pending = 0;
+  let failed = 0, pending = 0;
   const reasons = [];
+  // Track WHICH docs verified INDEXED (not just how many) so promote cleanup can
+  // delete the dev originals per-document instead of all-or-nothing.
+  const indexedUris = [];
   for (const d of details) {
     const s = d.status ?? "";
-    if (DOC_INDEXED.has(s)) indexed += 1;
-    else if (DOC_FAILED.has(s)) {
+    if (DOC_INDEXED.has(s)) {
+      const uri = d.identifier?.s3?.uri;
+      if (uri) indexedUris.push(uri);
+    } else if (DOC_FAILED.has(s)) {
       failed += 1;
       if (d.statusReason) reasons.push(`${s}: ${d.statusReason}`);
     } else pending += 1;
   }
-  return { requested: keys.length, returned: details.length, indexed, failed, pending, reasons };
+  return { requested: keys.length, returned: details.length, indexed: indexedUris.length, failed, pending, reasons, indexedUris };
 }
 
 async function finalize(job, input) {
@@ -292,13 +297,16 @@ async function finalize(job, input) {
     status = failedDocs > 0 ? "partial" : "succeeded";
   }
 
-  // MOVE: a promote becomes a move only once prod is fully live. Delete the dev
-  // originals (object + sidecar + vector) — but ONLY on full success, so a
-  // failed/partial promote leaves dev intact to retry. Best-effort per doc; a
-  // cleanup hiccup leaves the doc in BOTH (recoverable) and never fails the
-  // promote, which already succeeded in prod.
-  if (job.kind === "promote" && status === "succeeded") {
-    const r = await moveCleanupDev(job);
+  // MOVE: delete each dev original whose PROD counterpart is confirmed indexed —
+  // per-document, not all-or-nothing. A partial promote (some docs still pending
+  // in prod's eventually-consistent Aurora index) still moves the docs that DID
+  // land, instead of leaving the whole batch duplicated in dev ∩ prod; the docs
+  // not yet indexed stay in dev for the retry. Gating cleanup on the whole batch
+  // being "succeeded" was the source of the dev∩prod overlap. Best-effort per
+  // doc; a cleanup hiccup leaves that doc in BOTH (recoverable) and never fails
+  // the promote, which already landed in prod.
+  if (job.kind === "promote" && (status === "succeeded" || status === "partial") && verify) {
+    const r = await moveCleanupDev(job, verify.indexedUris ?? []);
     if (r) {
       stats.devMoved = r.moved;
       if (r.failed) {
@@ -313,13 +321,20 @@ async function finalize(job, input) {
 }
 
 /** Remove the dev originals after a promote is confirmed live in prod. */
-async function moveCleanupDev(job) {
+async function moveCleanupDev(job, indexedProdUris = []) {
   const devKeys = Array.isArray(job.payload?.devKeys) ? job.payload.devKeys : [];
   const devKbId = job.payload?.devKbId;
   const devDataSourceId = job.payload?.devDataSourceId;
   if (devKeys.length === 0 || !S3_BUCKET) return null;
+  // Clean a dev original ONLY once its prod counterpart is confirmed indexed.
+  // dev/<x> promotes to prod/<x>, so a dev key is cleanable iff its prod URI is
+  // in the verified-indexed set. Docs still pending in prod are left for retry.
+  const indexed = new Set(indexedProdUris);
+  const cleanable = devKeys.filter(
+    (dk) => indexed.has(`s3://${S3_BUCKET}/${dk.replace(/^dev\//, "prod/")}`),
+  );
   let moved = 0, failed = 0;
-  for (const dk of devKeys) {
+  for (const dk of cleanable) {
     try {
       await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: dk }));
       await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: `${dk}.metadata.json` }));
