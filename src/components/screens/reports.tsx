@@ -1031,7 +1031,9 @@ export function ReportsScreen() {
           </select>
         </label>
 
-        {!isPointInTime && (
+        {/* The Ledger Report has its own per-ledger period filter (inside the
+            detail view), so the top-level period picker is hidden for it. */}
+        {!isPointInTime && selectedReport !== "ledger" && (
         <label className="flex items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-4)" }}>Period</span>
           {isStatement ? (

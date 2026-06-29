@@ -221,14 +221,9 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
                 <th className="px-3 py-2 text-left font-medium text-[11px]" style={{ color: "var(--text-4)" }}>Vch #</th>
                 <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Debit</th>
                 <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Credit</th>
-                <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Balance</th>
               </tr>
             </thead>
             <tbody>
-              <tr style={{ borderTop: "1px solid var(--border)" }}>
-                <td className="px-3 py-2 text-[12px]" colSpan={5} style={{ color: "var(--text-3)", fontStyle: "italic" }}>Opening Balance</td>
-                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-2)" }}>{fmtDrCr(opening)}</td>
-              </tr>
               {txnRows.map((t) => (
                 <tr key={t.seq} style={{ borderTop: "1px solid var(--border)" }}>
                   <td className="px-3 py-2 text-[12px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{t.invoice_date?.slice(0, 10)}</td>
@@ -236,12 +231,11 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
                   <td className="px-3 py-2 text-[12px]" style={{ color: "var(--text-3)" }}>{t.invoice_number}</td>
                   <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-1)" }}>{t.debit ? inr(t.debit) : "—"}</td>
                   <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-1)" }}>{t.credit ? inr(t.credit) : "—"}</td>
-                  <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>{fmtDrCr(t.running_balance)}</td>
                 </tr>
               ))}
               {txns && txnRows.length === 0 && (
                 <tr style={{ borderTop: "1px solid var(--border)" }}>
-                  <td className="px-3 py-3 text-[12px]" colSpan={6} style={{ color: "var(--text-4)" }}>No vouchers in this period.</td>
+                  <td className="px-3 py-3 text-[12px]" colSpan={5} style={{ color: "var(--text-4)" }}>No vouchers in this period.</td>
                 </tr>
               )}
             </tbody>
@@ -250,10 +244,9 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
                 <td className="px-3 py-2 text-[12px] font-semibold" colSpan={3} style={{ color: "var(--text-2)" }}>Totals</td>
                 <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(totalDebit)}</td>
                 <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(totalCredit)}</td>
-                <td className="px-3 py-2"></td>
               </tr>
               <tr style={{ background: "var(--bg-secondary)" }}>
-                <td className="px-3 py-2 text-[12px] font-bold" colSpan={5} style={{ color: "var(--text-1)" }}>Closing Balance</td>
+                <td className="px-3 py-2 text-[12px] font-bold" colSpan={4} style={{ color: "var(--text-1)" }}>Closing Balance</td>
                 <td className="px-3 py-2 text-right text-[13px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{fmtDrCr(closing)}</td>
               </tr>
             </tfoot>
