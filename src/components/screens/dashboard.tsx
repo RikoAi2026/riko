@@ -456,7 +456,7 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
   const net = num2(pnl.net_profit);
   // Bar spans: abs bars run 0→value; delta bars float from the running total.
   const steps = [
-    { label: "Revenue", from: 0, to: rev, color: "var(--blue)", bold: true, value: rev },
+    { label: "Sales", from: 0, to: rev, color: "var(--blue)", bold: true, value: rev },
     { label: "− COGS", from: rev, to: rev - cogs, color: "var(--red)", bold: false, value: -cogs },
     { label: "= Gross profit", from: 0, to: gp, color: "var(--green)", bold: true, value: gp },
     { label: "− Indirect", from: gp, to: gp - ind, color: "var(--red)", bold: false, value: -ind },

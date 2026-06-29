@@ -345,7 +345,7 @@ async function buildOverview(
       sections.push({
         title: "How gross margin is built",
         rows: [
-          { label: "Revenue", value: num(pnl.total_revenue), onTap: txns("Sales vouchers", { k: "sales", from, to }) },
+          { label: "Sales", value: num(pnl.total_revenue), onTap: txns("Sales vouchers", { k: "sales", from, to }) },
           { label: "− Cost of goods sold", value: -num(pnl.total_cogs) },
           { label: "Gross profit", value: num(pnl.gross_profit), sub: `${num(pnl.gross_margin_percent).toFixed(1)}% margin` },
         ],
@@ -371,7 +371,7 @@ async function buildOverview(
       headline: {
         label: metric === "gross_margin" ? "Gross margin" : "Sales (window)",
         value: revenue,
-        sub: metric === "gross_margin" && pnl ? `${num(pnl.gross_margin_percent).toFixed(1)}% of revenue` : (metric === "revenue" ? "Gross sales · before returns" : undefined),
+        sub: metric === "gross_margin" && pnl ? `${num(pnl.gross_margin_percent).toFixed(1)}% of sales` : (metric === "revenue" ? "Gross sales · before returns" : undefined),
       },
       note: metric === "revenue" && cnTotal > 0
         ? { label: "− Credit notes (returns)", value: -cnTotal, onTap: txns("Credit notes", { k: "type", voucherType: "Credit Note", from, to }) }
@@ -500,7 +500,7 @@ async function buildOverview(
     sections.push({
       title: "P&L bridge",
       rows: [
-        { label: "Revenue", value: num(pnl.total_revenue), onTap: txns("Sales vouchers", { k: "sales", from, to }) },
+        { label: "Sales", value: num(pnl.total_revenue), onTap: txns("Sales vouchers", { k: "sales", from, to }) },
         { label: "− Cost of goods sold", value: -num(pnl.total_cogs) },
         { label: "Gross profit", value: num(pnl.gross_profit) },
         { label: "− Indirect expenses", value: -num(pnl.indirect_expenses) },
