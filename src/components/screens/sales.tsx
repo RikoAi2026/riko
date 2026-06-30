@@ -20,7 +20,7 @@ import {
   CalendarClock,
   ChevronRight,
 } from "lucide-react";
-import { fL, formatINR } from "@/lib/data";
+import { fLC, formatINR } from "@/lib/data";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import {
   useSalesData,
@@ -287,7 +287,7 @@ function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
           Credit notes → get_credit_note_total (or Σ party_wise credit col)
           Avg invoice  → get_monthly_sales_breakdown.avg_invoice_value (latest month) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi label="Window sales" value={`₹${fL(d.fyTotal)}L`} color="var(--green)" sub={fnCite("get_sales_total")} />
+        <Kpi label="Window sales" value={`₹${fLC(d.fyTotal)}`} color="var(--green)" sub={fnCite("get_sales_total")} />
         <Kpi label="Sales vouchers" value={d.fyInvoices.toLocaleString("en-IN")} color="var(--blue)" sub="record_count" />
         <Kpi
           label="Credit notes (returns)"

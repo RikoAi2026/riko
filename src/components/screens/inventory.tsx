@@ -19,7 +19,7 @@ import {
   Package,
   RefreshCw,
 } from "lucide-react";
-import { fL, formatINR } from "@/lib/data";
+import { fLC, formatINR } from "@/lib/data";
 import { Pill } from "@/components/ui/pill";
 import { PhysicalStockModal } from "@/components/ui/physical-stock-modal";
 import {
@@ -241,7 +241,7 @@ export function InventoryScreen() {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
               <KpiCard
                 label="Σ Item values"
-                value={`₹${fL(data.sumItemValue)}L`}
+                value={`₹${fLC(data.sumItemValue)}`}
                 color="var(--green)"
                 sub={`${data.totalSkus} SKUs`}
               />
