@@ -2687,20 +2687,18 @@ Question: ${JSON.stringify(question)}`;
       compare?: { base?: unknown; vs?: unknown };
       conceptual?: boolean;
     };
-    // Action route wins — the user asked to run a report/workflow. Validate the
-    // slug against the real registry so a hallucinated slug can't break launch.
-    if (!dataOnly && parsed.action && typeof parsed.action.slug === "string" && PROCEDURE_SLUGS.has(parsed.action.slug)) {
-      // A procedure must be asked for by name. If its trigger words aren't in the
-      // prompt (the LLM force-matched an analysis/advice question to the nearest
-      // report), re-plan as a DATA question instead of launching it.
-      if (actionTriggered(parsed.action.slug, question)) {
-        const period = typeof parsed.action.period === "string" && parsed.action.period.trim()
-          ? parsed.action.period.trim()
-          : undefined;
-        return { tools: [], conceptual: false, planner: "llm", action: { type: "procedure", slug: parsed.action.slug, period } };
-      }
-      return llmPlan(question, convo, true);
-    }
+    // Skill hand-off DISABLED in chat. Launching a procedure from a chat answer
+    // rendered a "Starting…" card that never resolved (the chat-answer path does
+    // not execute the procedure), so the brain now ALWAYS answers with DATA here —
+    // a graceful chat answer, never a stall. Skills launch from the classifier
+    // offer / Library instead. To re-enable, restore the action route that read:
+    //   if (!dataOnly && parsed.action && typeof parsed.action.slug === "string"
+    //       && PROCEDURE_SLUGS.has(parsed.action.slug)) {
+    //     if (actionTriggered(parsed.action.slug, question)) return { tools: [],
+    //       conceptual: false, planner: "llm", action: { type: "procedure", slug,
+    //       period } };
+    //     return llmPlan(question, convo, true);
+    //   }
     const specs = parsed.tools ?? [];
     const tools = buildPlanEntries(question, specs);
     const compare = resolveCompare(parsed.compare, question);

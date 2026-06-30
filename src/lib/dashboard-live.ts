@@ -130,6 +130,9 @@ export interface LiveDashboard {
     purchasesTotal: number | null;
     receiptsTotal: number | null;
     paymentsTotal: number | null;
+    salesOrderTotal: number | null;
+    purchaseOrderTotal: number | null;
+    totalVouchers: number | null;
     netProfit: number | null;
     grossMarginPct: number | null;
     from: string;
@@ -155,6 +158,13 @@ export interface LiveDashboard {
   purchasesTotal: number | null;
   receiptsTotal: number | null;
   paymentsTotal: number | null;
+  /** Booked order value over the window (get_voucher_total_amount with
+   *  voucher_type 'Sales Order' / 'Purchase Order'). */
+  salesOrderTotal: number | null;
+  purchaseOrderTotal: number | null;
+  /** Count of ALL vouchers in the window (get_voucher_count — distinct
+   *  vouchers excl. cancelled/deleted/optional; ties to the daybook count). */
+  totalVouchers: number | null;
   /** get_monthly_profit_breakdown rows inside the window, in order. */
   profitMonths: ProfitMonthRow[];
   /** get_comprehensive_cash_flow monthly rows. */
@@ -366,7 +376,8 @@ async function fetchLiveDashboard(force = false): Promise<void> {
     };
 
     const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast, purchTot, rcptTot, payTot,
-           prevSales, prevPurch, prevRcpt, prevPay, prevPnl, cashBankAccts] =
+           prevSales, prevPurch, prevRcpt, prevPay, prevPnl, cashBankAccts,
+           soTot, poTot, prevSo, prevPo, vchCount, prevVchCount] =
       await Promise.all([
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: windowFrom, end_date: windowTo, p_company_id: cid })),
         safe(rpc<{ total_sales: number; record_count: number }>("get_sales_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
@@ -390,6 +401,14 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         // Final net (Assets − Liabilities) across bank/cash ledgers — the drill
         // RPC now returns signed per-ledger balances; we sum them for the headline.
         safe(rpc<{ balance: number }>("get_drill_cash_bank_accounts", { p_company_id: cid })),
+        // Booked order value over the window + prior-year window (YoY delta).
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Sales Order", p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Purchase Order", p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Sales Order", p_start_date: prevFrom, p_end_date: prevTo })),
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Purchase Order", p_start_date: prevFrom, p_end_date: prevTo })),
+        // Total voucher count (all types) over the window + prior-year window.
+        safe(rpc<number>("get_voucher_count", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_count", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
       ]);
 
     // Window filter on the per-year profit rows (fn is calendar-year).
@@ -434,6 +453,9 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         purchasesTotal: prevPurch.length ? num(prevPurch[0]) : null,
         receiptsTotal: prevRcpt.length ? num(prevRcpt[0]) : null,
         paymentsTotal: prevPay.length ? num(prevPay[0]) : null,
+        salesOrderTotal: prevSo.length ? num(prevSo[0]) : null,
+        purchaseOrderTotal: prevPo.length ? num(prevPo[0]) : null,
+        totalVouchers: prevVchCount.length ? num(prevVchCount[0]) : null,
         netProfit: prevPnl[0] ? num(prevPnl[0].net_profit) : null,
         grossMarginPct: prevPnl[0] ? num(prevPnl[0].gross_margin_percent) : null,
         from: prevFrom,
@@ -454,6 +476,9 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       purchasesTotal: purchTot.length ? num(purchTot[0]) : null,
       receiptsTotal: rcptTot.length ? num(rcptTot[0]) : null,
       paymentsTotal: payTot.length ? num(payTot[0]) : null,
+      salesOrderTotal: soTot.length ? num(soTot[0]) : null,
+      purchaseOrderTotal: poTot.length ? num(poTot[0]) : null,
+      totalVouchers: vchCount.length ? num(vchCount[0]) : null,
       profitMonths,
       cashFlow,
       expenses: expenses[0]

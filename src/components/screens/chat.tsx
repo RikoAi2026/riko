@@ -6362,7 +6362,12 @@ export function ChatScreen({
                   <RikoMsg key={m.id}>
                     <RikoBrainCard
                       question={q}
-                      dataOnly={m.brainDataOnly}
+                      // Always answer in chat — never let the router hand off to a
+                      // (hanging) skill from a chat answer. Skills launch from the
+                      // classifier offer / Library instead. This is the graceful
+                      // fallback: a run-command that isn't caught by the classifier
+                      // resolves to a real data answer, not a dead "Starting…".
+                      dataOnly={true}
                       initialResult={m.brainResult ?? null}
                       onResult={(result) => {
                         setMessages((prev) =>

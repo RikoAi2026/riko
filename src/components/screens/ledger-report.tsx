@@ -8,7 +8,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, ScrollText } from "lucide-react";
+import { Search, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   useLedgerList,
   useLedgerReport,
@@ -23,7 +23,11 @@ import {
 
 const inr = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function LedgerReportScreen() {
+/* The searchable, AJAX-paginated ledger list + selected-ledger detail. Kept
+   as a standalone, company-context-driven body (no props) so it can be reused
+   verbatim inside the Reports menu — both call get_company_ledgers (paged) and
+   get_ledger_transactions (detail). */
+export function LedgerReportBody() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState(""); // debounced
   const [page, setPage] = useState(0);
@@ -42,16 +46,7 @@ export function LedgerReportScreen() {
   const pageCount = Math.max(1, Math.ceil(total / LEDGER_PAGE_SIZE));
 
   return (
-    <div className="px-4 py-4 max-w-6xl w-full">
-      <div className="flex items-center gap-2 mb-1">
-        <ScrollText size={18} style={{ color: "var(--text-1)" }} />
-        <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>Ledger Report</h2>
-      </div>
-      <p className="text-[12px] mb-4" style={{ color: "var(--text-4)" }}>
-        Search a ledger, then view its opening balance, vouchers and closing balance — live from your books.
-      </p>
-
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_1fr] gap-4">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,360px)_1fr] gap-4">
         {/* ── Left: searchable, paginated ledger list ── */}
         <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", alignSelf: "start" }}>
           <div className="p-2.5" style={{ borderBottom: "1px solid var(--border)" }}>
@@ -120,7 +115,6 @@ export function LedgerReportScreen() {
           )}
         </div>
       </div>
-    </div>
   );
 }
 
@@ -160,7 +154,6 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
         <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           <span>{ledger.primary_group}</span>
-          <span>Opening: <span style={{ color: "var(--text-2)" }}>{fmtDrCr(opening)}</span></span>
           {(from || to) && <span>Period: <span style={{ color: "var(--text-2)" }}>{from ?? "…"} → {to ?? "…"}</span></span>}
         </div>
         {/* Period filter — default All */}
@@ -212,13 +205,12 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
                 <th className="px-3 py-2 text-left font-medium text-[11px]" style={{ color: "var(--text-4)" }}>Vch #</th>
                 <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Debit</th>
                 <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Credit</th>
-                <th className="px-3 py-2 text-right font-medium text-[11px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Balance</th>
               </tr>
             </thead>
             <tbody>
               <tr style={{ borderTop: "1px solid var(--border)" }}>
-                <td className="px-3 py-2 text-[12px]" colSpan={5} style={{ color: "var(--text-3)", fontStyle: "italic" }}>Opening Balance</td>
-                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-2)" }}>{fmtDrCr(opening)}</td>
+                <td className="px-3 py-2 text-[12px] font-bold" colSpan={4} style={{ color: "var(--text-1)" }}>Opening Balance</td>
+                <td className="px-3 py-2 text-right text-[12px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{fmtDrCr(opening)}</td>
               </tr>
               {txnRows.map((t) => (
                 <tr key={t.seq} style={{ borderTop: "1px solid var(--border)" }}>
@@ -227,12 +219,11 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
                   <td className="px-3 py-2 text-[12px]" style={{ color: "var(--text-3)" }}>{t.invoice_number}</td>
                   <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-1)" }}>{t.debit ? inr(t.debit) : "—"}</td>
                   <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-1)" }}>{t.credit ? inr(t.credit) : "—"}</td>
-                  <td className="px-3 py-2 text-right text-[12px] tabular-nums" style={{ color: "var(--text-3)" }}>{fmtDrCr(t.running_balance)}</td>
                 </tr>
               ))}
               {txns && txnRows.length === 0 && (
                 <tr style={{ borderTop: "1px solid var(--border)" }}>
-                  <td className="px-3 py-3 text-[12px]" colSpan={6} style={{ color: "var(--text-4)" }}>No vouchers in this period.</td>
+                  <td className="px-3 py-3 text-[12px]" colSpan={5} style={{ color: "var(--text-4)" }}>No vouchers in this period.</td>
                 </tr>
               )}
             </tbody>
@@ -241,10 +232,9 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
                 <td className="px-3 py-2 text-[12px] font-semibold" colSpan={3} style={{ color: "var(--text-2)" }}>Totals</td>
                 <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(totalDebit)}</td>
                 <td className="px-3 py-2 text-right text-[12px] tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>{inr(totalCredit)}</td>
-                <td className="px-3 py-2"></td>
               </tr>
               <tr style={{ background: "var(--bg-secondary)" }}>
-                <td className="px-3 py-2 text-[12px] font-bold" colSpan={5} style={{ color: "var(--text-1)" }}>Closing Balance</td>
+                <td className="px-3 py-2 text-[12px] font-bold" colSpan={4} style={{ color: "var(--text-1)" }}>Closing Balance</td>
                 <td className="px-3 py-2 text-right text-[13px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{fmtDrCr(closing)}</td>
               </tr>
             </tfoot>
@@ -254,5 +244,3 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
     </div>
   );
 }
-
-export default LedgerReportScreen;

@@ -31,7 +31,7 @@ import { FollowUpModal } from "@/components/ui/follow-up-modal";
 import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import {
   K,
-  fL,
+  fLC,
   type Receivable,
   formatINR,
   formatDate,
@@ -2635,7 +2635,7 @@ export default function OutstandingsScreen() {
                       className="text-lg font-bold tabular-nums"
                       style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
                     >
-                      {"\u20B9"}{fL(b.amount)}L
+                      {"\u20B9"}{fLC(b.amount)}
                     </p>
                     <p className="text-[12px] font-semibold mt-0.5" style={{ color: b.color }}>
                       {b.pct}% of total
@@ -3214,7 +3214,7 @@ export default function OutstandingsScreen() {
               <span className="font-bold">⚠️ MSME Payment Rule Alert:</span>{" "}
               {payableMsmeCount !== null && payableMsmeTotal !== null ? (
                 <>
-                  {payableMsmeCount} MSME suppliers due under 45-day rule. {"\u20B9"}{fL(payableMsmeTotal)}L must be paid
+                  {payableMsmeCount} MSME suppliers due under 45-day rule. {"\u20B9"}{fLC(payableMsmeTotal)} must be paid
                   by 28 Apr 2026 to avoid interest penalty under Section 15 of MSMED Act.
                 </>
               ) : (

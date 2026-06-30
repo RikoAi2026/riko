@@ -286,17 +286,33 @@ export default function RikoBrainCard({
     // follow-ups ("and last month?") resolve against earlier questions.
     askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly })
       .then((r) => {
-        setResult(r);
-        onResultRef.current?.(r); // cache on the chat message so reopening doesn't re-run
-        // Router action (e.g. "create an MIS report") → hand off to chat, which
-        // launches the real procedure. No data answer to publish.
+        // Graceful fallback: if the router decides this is a skill/workflow, DON'T
+        // hand off to a hanging "Starting…" card. Skills launch from the classifier
+        // offer / Library — never from a chat answer. Re-run the same question in
+        // data-only mode so the user always gets a real answer in chat instead of
+        // a stall. (onAction kept for callers that still want the signal.)
         if (r.action) {
           onActionRef.current?.(r.action);
+          askRikoBrain(question, { conversationId: getActiveId() ?? undefined, dataOnly: true })
+            .then((r2) => {
+              setResult(r2);
+              onResultRef.current?.(r2);
+              if (!r2.action) {
+                publishBrainResult({
+                  question,
+                  answer: r2.answer,
+                  insights: r2.insights,
+                  visuals: r2.visuals,
+                  deterministic: r2.deterministic,
+                });
+              }
+            })
+            .catch((e) => setError(e instanceof Error ? e.message : "Something went wrong"));
           return;
         }
-        // Publish to the desktop canvas (BrainResultPanel) + canvas-gating
-        // in chat.tsx. Caches the result so the panel — which mounts only
-        // after this fires — can seed from it. hasVisuals opens the canvas.
+        setResult(r);
+        onResultRef.current?.(r); // cache on the chat message so reopening doesn't re-run
+        // Publish to the desktop canvas (BrainResultPanel) + canvas-gating in chat.
         publishBrainResult({
           question,
           answer: r.answer,
