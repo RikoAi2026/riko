@@ -238,8 +238,13 @@ export async function fetchDashboardPeriods(): Promise<
   return { company, periods, defaultLabel: "Latest 12 months" };
 }
 
-const fmtAmt = (v: number): string =>
-  `${v < 0 ? "−" : ""}${Math.abs(v) >= 100000 ? `₹${(Math.abs(v) / 100000).toFixed(1)}L` : `₹${Math.round(Math.abs(v)).toLocaleString("en-IN")}`}`;
+const fmtAmt = (v: number): string => {
+  const a = Math.abs(v), sign = v < 0 ? "−" : "";
+  // ≥ 1 crore (100 lakh) → crores; ≥ 1 lakh → lakhs; else full rupees.
+  if (a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(2)}Cr`;
+  if (a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(1)}L`;
+  return `${sign}₹${Math.round(a).toLocaleString("en-IN")}`;
+};
 
 /** Owner-facing proposals derived from fn outputs only — every number
  *  in the copy is traceable to a row already in the cache. */
@@ -325,7 +330,28 @@ async function fetchLiveDashboard(force = false): Promise<void> {
     const windowFrom = selectedPeriod ? selectedPeriod.from : iso(addDays(latest!.p.end, -364));
     const yearTo = new Date(windowTo).getFullYear();
     const yearFrom = new Date(windowFrom).getFullYear();
-    const years = yearFrom === yearTo ? [yearTo] : [yearFrom, yearTo];
+    // Calendar years to pull the monthly profit breakdown for. The fn is
+    // per-year, so a window spanning N calendar years needs N calls — not
+    // just the two endpoints, which would drop every year in between for a
+    // wide window like "All time" (2000→2027). Derive strictly from the
+    // months actually on the books (`parsed`) within the window, so empty
+    // boundary years like 2000/2027 aren't fetched — the fn would return
+    // zero-filled rows for them and paint flat placeholder bars on the chart.
+    const years = (() => {
+      const set = new Set<number>();
+      for (const x of parsed) {
+        const y = x.p.end.getFullYear();
+        if (y >= yearFrom && y <= yearTo) set.add(y);
+      }
+      // Fall back to the endpoints only when the window has no parsed sales
+      // months at all (e.g. a freshly-picked range over a data gap), so the
+      // fetch isn't empty.
+      if (set.size === 0) {
+        set.add(yearFrom);
+        if (yearTo !== yearFrom) set.add(yearTo);
+      }
+      return [...set].sort((a, b) => a - b);
+    })();
     // Prior-year comparison window — shift both ends back exactly one year.
     const prevYrStr = (s: string) => `${Number(s.slice(0, 4)) - 1}${s.slice(4)}`;
     const prevFrom = prevYrStr(windowFrom);

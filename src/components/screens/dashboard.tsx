@@ -15,7 +15,7 @@
    forward view where the fn returns rows).
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -24,7 +24,7 @@ import {
   ArrowRight,
   ArrowUpRight,
 } from "lucide-react";
-import { fL } from "@/lib/data";
+import { fL, fCr } from "@/lib/data";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { fnCite, clientSafe, IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { useDashboardWow } from "@/lib/dashboard-wow";
@@ -50,8 +50,10 @@ interface DashboardScreenProps {
   onAskRiko?: (q: string) => void;
 }
 
-/** Indian-grouped rupees (1,23,45,678 — never 12,345,678). */
-const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
+/** Indian-grouped rupees (1,23,45,678 — never 12,345,678). At/above 1 crore
+ *  (100 lakh) it switches to a compact crore figure (₹1.23Cr). */
+const inr = (v: number) =>
+  Math.abs(v) >= 1e7 ? `${v < 0 ? "−" : ""}₹${fCr(v)}Cr` : "₹" + Math.round(v).toLocaleString("en-IN");
 /** Signed variant — credit balances stay negative, never abs()'d. */
 const inrSigned = (v: number) => (v < 0 ? `−${inr(Math.abs(v))}` : inr(v));
 
@@ -199,10 +201,10 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               voucher (BizAnalyst-style). Receivables/Payables keep their deep
               Outstanding screen. */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Sale" value={data.salesTotal !== null ? `₹${fL(data.salesTotal)}L` : "NA"} color="var(--green)" sub="Net sales this window" delta={pctDelta(data.salesTotal, data.prev?.salesTotal, true)} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
-            <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fL(data.purchasesTotal)}L` : "NA"} color="var(--orange)" sub="Purchase − Debit Note" delta={pctDelta(data.purchasesTotal, data.prev?.purchasesTotal, false)} onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
-            <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fL(data.receiptsTotal)}L` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" delta={pctDelta(data.receiptsTotal, data.prev?.receiptsTotal, true)} onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
-            <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fL(data.paymentsTotal)}L` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" delta={pctDelta(data.paymentsTotal, data.prev?.paymentsTotal, false)} onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
+            <Kpi label="Sale" value={data.salesTotal !== null ? lOrCr(data.salesTotal) : "NA"} color="var(--green)" sub="Net sales this window" delta={pctDelta(data.salesTotal, data.prev?.salesTotal, true)} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
+            <Kpi label="Purchases" value={data.purchasesTotal !== null ? lOrCr(data.purchasesTotal) : "NA"} color="var(--orange)" sub="Purchase − Debit Note" delta={pctDelta(data.purchasesTotal, data.prev?.purchasesTotal, false)} onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
+            <Kpi label="Receipts" value={data.receiptsTotal !== null ? lOrCr(data.receiptsTotal) : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" delta={pctDelta(data.receiptsTotal, data.prev?.receiptsTotal, true)} onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
+            <Kpi label="Payments" value={data.paymentsTotal !== null ? lOrCr(data.paymentsTotal) : "NA"} color="var(--red)" sub="Money out · Payment vouchers" delta={pctDelta(data.paymentsTotal, data.prev?.paymentsTotal, false)} onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
             <Kpi
               label="Cash + bank (net)"
               value={data.cashBankNet !== null ? inr(data.cashBankNet) : "NA"}
@@ -229,43 +231,10 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             />
           </div>
 
-          {/* Monthly revenue + net profit — get_monthly_profit_breakdown
-              (per calendar year, window-filtered), bar = revenue,
-              dot = net_profit sign. */}
-          {data.profitMonths.length > 0 && (
-            <div id="dash-monthly" className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", scrollMarginTop: 16 }}>
-              <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
-                Monthly sales & net result
-              </p>
-              <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
-                {fnCite("get_monthly_profit_breakdown(p_year, p_company_id) · ")}bar = total_revenue · dot = net_profit sign
-              </p>
-              <div className="flex items-end gap-1.5 h-32">
-                {(() => {
-                  const maxRev = Math.max(1, ...data.profitMonths.map((m) => m.total_revenue));
-                  return data.profitMonths.map((m) => (
-                    <div key={m.period_start} className="flex-1 flex flex-col items-center gap-1 min-w-0">
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ background: m.net_profit >= 0 ? "var(--green)" : "var(--red)" }}
-                        title={`Net ${inrSigned(m.net_profit)} (${m.net_margin_percent.toFixed(1)}%)`}
-                      />
-                      <div className="w-full flex items-end justify-center h-20">
-                        <div
-                          className="w-2/3 rounded-t"
-                          style={{ height: `${Math.max(2, (m.total_revenue / maxRev) * 100)}%`, background: "var(--blue)" }}
-                          title={`${m.month}: sales ${inr(m.total_revenue)} · COGS ${inr(m.total_cogs)} · net ${inrSigned(m.net_profit)}`}
-                        />
-                      </div>
-                      <span className="text-[12px] truncate w-full text-center" style={{ color: "var(--text-4)" }}>
-                        {m.month.split(" ")[0]}
-                      </span>
-                    </div>
-                  ));
-                })()}
-              </div>
-            </div>
-          )}
+          {/* Revenue bars + net-result line — get_monthly_profit_breakdown
+              (per calendar year, window-filtered), summed to years for wide
+              windows. Styled hover tooltip lives in the component. */}
+          {data.profitMonths.length > 0 && <ProfitChart profitMonths={data.profitMonths} />}
 
           {/* Cash flow by month — get_comprehensive_cash_flow(window, month).
               Mirrored bars: inflow up (green), outflow down (red), net line
@@ -372,13 +341,207 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
 /* ════ chart helpers (formatting only — every value is an fn output) ════ */
 
 const num2 = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+/** Compact ₹: crores at/above 1 crore (₹1.23Cr), lakhs above 1 lakh
+ *  (₹4.5L), full rupees below that. */
 const lakh = (v: number): string =>
-  Math.abs(v) >= 100000 ? `${v < 0 ? "−" : ""}₹${(Math.abs(v) / 100000).toFixed(1)}L` : `${v < 0 ? "−" : ""}₹${Math.round(Math.abs(v)).toLocaleString("en-IN")}`;
+  Math.abs(v) >= 1e7
+    ? `${v < 0 ? "−" : ""}₹${fCr(v)}Cr`
+    : Math.abs(v) >= 100000
+      ? `${v < 0 ? "−" : ""}₹${(Math.abs(v) / 100000).toFixed(1)}L`
+      : `${v < 0 ? "−" : ""}₹${Math.round(Math.abs(v)).toLocaleString("en-IN")}`;
+/** Always-compact ₹ for the KPI tiles — keeps the lakh display for sub-crore
+ *  figures, but rolls to crores at/above 1 crore (100 lakh). */
+const lOrCr = (v: number): string => (Math.abs(v) >= 1e7 ? `₹${fCr(v)}Cr` : `₹${fL(v)}L`);
 const monthLabel = (period: string): string => {
   const [y, m] = period.split("-").map(Number);
   const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return m >= 1 && m <= 12 ? `${names[m - 1]} ${String(y).slice(2)}` : period;
 };
+
+/* ── Shared chart hover tooltip ─────────────────────────────────────────
+   A styled, animated popup that replaces the browser's native <title>
+   tooltips on every dashboard chart. useChartTip() tracks the hovered point
+   plus a cursor-anchored position (px relative to a `relative` wrapper);
+   <ChartTip> renders the card. To wire a chart up: put the SVG/bars inside
+   the wrapRef div, call show() on element onMouseMove, clear() when the
+   pointer leaves the chart, and drop a <ChartTip tip={tip} /> in the wrapper. */
+type ChartTipRow = { label: string; value: string; color?: string; swatch?: string; round?: boolean };
+
+function useChartTip() {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ left: number; top: number; title: string; rows: ChartTipRow[] } | null>(null);
+  const show = (e: ReactMouseEvent, title: string, rows: ChartTipRow[]) => {
+    const r = wrapRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const left = Math.min(Math.max(e.clientX - r.left, 84), r.width - 84);
+    setTip({ left, top: e.clientY - r.top, title, rows });
+  };
+  return { wrapRef, tip, show, clear: () => setTip(null) };
+}
+
+function ChartTip({ tip }: { tip: { left: number; top: number; title: string; rows: ChartTipRow[] } | null }) {
+  if (!tip) return null;
+  return (
+    <div
+      className="pointer-events-none absolute z-30"
+      style={{ left: tip.left, top: tip.top, transform: "translate(-50%, calc(-100% - 14px))" }}
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 4 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.12, ease: "easeOut" }}
+        style={{ transformOrigin: "bottom center" }}
+      >
+        <div
+          className="rounded-lg px-3 py-2 text-[12px] min-w-[150px]"
+          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", boxShadow: "0 10px 30px rgba(0,0,0,0.28)" }}
+        >
+          <div className="font-semibold mb-1.5" style={{ color: "var(--text-1)" }}>{tip.title}</div>
+          {tip.rows.map((row, i) => (
+            <div key={i} className="flex items-center justify-between gap-5" style={{ marginTop: i ? 3 : 0 }}>
+              <span className="inline-flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
+                {row.swatch && <span className={`inline-block w-2 h-2 ${row.round ? "rounded-full" : "rounded-sm"}`} style={{ background: row.swatch }} />}
+                {row.label}
+              </span>
+              <span className="font-semibold tabular-nums" style={{ color: row.color ?? "var(--text-1)" }}>{row.value}</span>
+            </div>
+          ))}
+        </div>
+        {/* caret pointing down at the hovered point */}
+        <div
+          className="absolute left-1/2"
+          style={{ bottom: -4, width: 9, height: 9, background: "var(--bg-surface)", borderRight: "1px solid var(--border)", borderBottom: "1px solid var(--border)", transform: "translateX(-50%) rotate(45deg)" }}
+        />
+      </motion.div>
+    </div>
+  );
+}
+
+/** Revenue bars + net-result line with a styled, animated hover tooltip.
+ *  Rolls the monthly profit rows up to one bar per calendar year once the
+ *  window spans > ~15 months (All time / wide custom ranges) — 60 month-bars
+ *  are unreadable, one bar per year is not. Same SVG grammar as CashFlowChart. */
+type ProfitBar = { key: string; label: string; full: string; revenue: number; net: number };
+
+function ProfitChart({ profitMonths }: { profitMonths: LiveDashboard["profitMonths"] }) {
+  const byYear = profitMonths.length > 15;
+  const bars: ProfitBar[] = byYear
+    ? Object.values(
+        profitMonths.reduce<Record<string, { year: string; revenue: number; net: number }>>((acc, m) => {
+          const y = m.period_start.slice(0, 4);
+          (acc[y] ??= { year: y, revenue: 0, net: 0 });
+          acc[y].revenue += m.total_revenue;
+          acc[y].net += m.net_profit;
+          return acc;
+        }, {}),
+      )
+        .sort((a, b) => a.year.localeCompare(b.year))
+        .map((y) => ({
+          key: y.year,
+          label: y.year,
+          full: y.year,
+          revenue: y.revenue,
+          net: y.net,
+        }))
+    : profitMonths.map((m) => ({
+        key: m.period_start,
+        label: m.month.split(" ")[0],
+        full: m.month,
+        revenue: m.total_revenue,
+        net: m.net_profit,
+      }));
+
+  // SVG combo geometry — bars on the primary scale (up from the baseline),
+  // net-result line on its own scale around a dashed zero through the middle.
+  const W = 760, H = 240, padL = 8, padR = 8, topPad = 18, botPad = 40;
+  const plotTop = topPad, plotBot = H - botPad, plotH = plotBot - plotTop;
+  const colW = (W - padL - padR) / bars.length;
+  const barW = Math.min(40, colW * 0.5);
+  const maxRev = Math.max(1, ...bars.map((b) => b.revenue));
+  const barMax = plotH * 0.74; // a little headroom above the tallest bar
+  const revH = (v: number) => (v / maxRev) * barMax;
+  const maxAbsNet = Math.max(1, ...bars.map((b) => Math.abs(b.net)));
+  const netZeroY = plotTop + plotH * 0.5; // centre the net line through the middle of the bars
+  const netAmp = plotH * 0.11;
+  const netY = (v: number) => netZeroY - (v / maxAbsNet) * netAmp;
+  const cx = (i: number) => padL + colW * i + colW / 2;
+  const netPts = bars.map((b, i) => `${cx(i)},${netY(b.net)}`).join(" ");
+
+  // Styled hover tooltip — cleared only on leaving the whole SVG, so it
+  // slides smoothly between bars instead of re-animating on each one.
+  const { wrapRef, tip, show, clear } = useChartTip();
+  const rowsFor = (b: ProfitBar): ChartTipRow[] => [
+    { label: "Sales", value: inr(b.revenue), swatch: "var(--blue)" },
+    { label: b.net >= 0 ? "Net profit" : "Net loss", value: inrSigned(b.net), color: b.net >= 0 ? "var(--green)" : "var(--red)", swatch: b.net >= 0 ? "var(--green)" : "var(--red)", round: true },
+  ];
+
+  return (
+    <div id="dash-monthly" className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", scrollMarginTop: 16 }}>
+      <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+        {byYear ? "Yearly" : "Monthly"} sales & net result
+      </p>
+      <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
+        {fnCite("get_monthly_profit_breakdown(p_year, p_company_id) · ")}bar = total_revenue · line = net result{byYear ? " · summed by year" : ""}
+      </p>
+      <div ref={wrapRef} className="relative">
+        <div className="overflow-x-auto">
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            className="w-full min-w-[560px] sm:min-w-0"
+            role="img"
+            aria-label={`${byYear ? "Yearly" : "Monthly"} revenue bars with net-result line`}
+            onMouseLeave={clear}
+          >
+            {/* net-result zero reference (dashed) + bar baseline */}
+            <line x1={padL} x2={W - padR} y1={netZeroY} y2={netZeroY} stroke="var(--border)" strokeWidth="1" strokeDasharray="3 3" />
+            <line x1={padL} x2={W - padR} y1={plotBot} y2={plotBot} stroke="var(--border)" strokeWidth="1" />
+            {bars.map((b, i) => {
+              const h = Math.max(2, revH(b.revenue));
+              return (
+                <g key={b.key}>
+                  <rect
+                    x={cx(i) - barW / 2}
+                    y={plotBot - h}
+                    width={barW}
+                    height={h}
+                    rx="3"
+                    fill="var(--blue)"
+                    className="opacity-90 hover:opacity-100 hover:brightness-110 transition-all duration-200 ease-out cursor-default"
+                    onMouseMove={(e) => show(e, b.full, rowsFor(b))}
+                  />
+                  <text x={cx(i)} y={H - 24} textAnchor="middle" fontSize="10" fill="var(--text-4)">{b.label}</text>
+                  <text x={cx(i)} y={H - 10} textAnchor="middle" fontSize="9" fontWeight="700" fill={b.net >= 0 ? "var(--green)" : "var(--red)"}>
+                    {lakh(b.net)}
+                  </text>
+                </g>
+              );
+            })}
+            {/* net-result line + sign-coloured dots */}
+            <polyline points={netPts} fill="none" stroke="var(--blue)" strokeWidth="1.8" strokeLinejoin="round" />
+            {bars.map((b, i) => (
+              <circle
+                key={`n-${b.key}`}
+                cx={cx(i)}
+                cy={netY(b.net)}
+                r="2.8"
+                fill={b.net >= 0 ? "var(--green)" : "var(--red)"}
+                className="transition-all duration-200 ease-out hover:[transform:scale(1.9)] cursor-default"
+                style={{ transformBox: "fill-box", transformOrigin: "center" }}
+                onMouseMove={(e) => show(e, b.full, rowsFor(b))}
+              />
+            ))}
+          </svg>
+        </div>
+        <ChartTip tip={tip} />
+      </div>
+      <p className="text-[12px] mt-1 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
+        <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--blue)" }} />Revenue</span>
+        <span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "var(--green)" }} />Net profit</span>
+        <span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "var(--red)" }} />Net loss</span>
+      </p>
+    </div>
+  );
+}
 
 /** Inflow up / outflow down mirrored bars + net line. SVG, no chart lib. */
 function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
@@ -391,6 +554,15 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
   const barW = Math.min(34, colW * 0.52);
   const y = (v: number) => yZero - (v / max) * span;
   const netPts = months.map((m, i) => `${padL + colW * i + colW / 2},${y(num2(m.net_cash_flow))}`).join(" ");
+  const { wrapRef, tip, show, clear } = useChartTip();
+  const monthRows = (m: LiveDashboard["cashFlow"][number]): ChartTipRow[] => {
+    const net = num2(m.net_cash_flow);
+    return [
+      { label: "Money in", value: lakh(num2(m.total_inflows)), color: "var(--green)", swatch: "var(--green)" },
+      { label: "Money out", value: lakh(num2(m.total_outflows)), color: "var(--red)", swatch: "var(--red)" },
+      { label: "Net", value: lakh(net), color: net >= 0 ? "var(--green)" : "var(--red)", swatch: "var(--blue)", round: true },
+    ];
+  };
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Cash flow by month</p>
@@ -399,8 +571,9 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
       </p>
       {/* Mobile: keep SVG text readable by letting the chart scroll
           sideways instead of shrinking to ~50%. */}
+      <div ref={wrapRef} className="relative">
       <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Monthly cash inflows, outflows and net">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Monthly cash inflows, outflows and net" onMouseLeave={clear}>
         <line x1={padL} x2={W - padR} y1={yZero} y2={yZero} stroke="var(--border)" strokeWidth="1" />
         {months.map((m, i) => {
           const cx = padL + colW * i + colW / 2;
@@ -409,14 +582,21 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
           const net = num2(m.net_cash_flow);
           const hIn = (inflow / max) * span;
           const hOut = (outflow / max) * span;
+          const onMove = (e: ReactMouseEvent) => show(e, monthLabel(String(m.period)), monthRows(m));
           return (
             <g key={String(m.period)}>
-              <rect x={cx - barW / 2} y={yZero - hIn} width={barW} height={Math.max(1, hIn)} rx="3" fill="var(--green)" opacity="0.85">
-                <title>{`${monthLabel(String(m.period))}: in ${lakh(inflow)} · out ${lakh(outflow)} · net ${lakh(net)}`}</title>
-              </rect>
-              <rect x={cx - barW / 2} y={yZero} width={barW} height={Math.max(1, hOut)} rx="3" fill="var(--red)" opacity="0.8">
-                <title>{`${monthLabel(String(m.period))}: out ${lakh(outflow)}`}</title>
-              </rect>
+              <rect
+                x={cx - barW / 2} y={yZero - hIn} width={barW} height={Math.max(1, hIn)} rx="3"
+                fill="var(--green)"
+                className="opacity-[0.85] hover:opacity-100 hover:brightness-110 transition-all duration-200 ease-out"
+                onMouseMove={onMove}
+              />
+              <rect
+                x={cx - barW / 2} y={yZero} width={barW} height={Math.max(1, hOut)} rx="3"
+                fill="var(--red)"
+                className="opacity-80 hover:opacity-100 hover:brightness-110 transition-all duration-200 ease-out"
+                onMouseMove={onMove}
+              />
               <text x={cx} y={H - 14} textAnchor="middle" fontSize="9.5" fill="var(--text-4)">{monthLabel(String(m.period))}</text>
               <text x={cx} y={H - 2} textAnchor="middle" fontSize="9" fontWeight="700" fill={net >= 0 ? "var(--green)" : "var(--red)"}>
                 {lakh(net)}
@@ -432,9 +612,14 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
             cy={y(num2(m.net_cash_flow))}
             r="2.6"
             fill="var(--blue)"
+            className="transition-all duration-200 ease-out hover:[transform:scale(1.9)]"
+            style={{ transformBox: "fill-box", transformOrigin: "center" }}
+            onMouseMove={(e) => show(e, monthLabel(String(m.period)), monthRows(m))}
           />
         ))}
       </svg>
+      </div>
+      <ChartTip tip={tip} />
       </div>
       <p className="text-[12px] mt-1 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--green)" }} />Money in</span>
@@ -457,7 +642,7 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
     { label: "Revenue", from: 0, to: rev, color: "var(--blue)", bold: true, value: rev },
     { label: "− COGS", from: rev, to: rev - cogs, color: "var(--red)", bold: false, value: -cogs },
     { label: "= Gross profit", from: 0, to: gp, color: "var(--green)", bold: true, value: gp },
-    { label: "− Indirect", from: gp, to: gp - ind, color: "var(--red)", bold: false, value: -ind },
+    { label: "− Indirect expenses", from: gp, to: gp - ind, color: "var(--red)", bold: false, value: -ind },
     { label: "= Net result", from: 0, to: net, color: net >= 0 ? "var(--green)" : "var(--red)", bold: true, value: net },
   ];
   const minV = Math.min(0, ...steps.map((s) => Math.min(s.from, s.to)));
@@ -467,25 +652,33 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
   const y = (v: number) => top + ((maxV - v) / (maxV - minV)) * plotH;
   const colW = (W - padL * 2) / steps.length;
   const barW = Math.min(86, colW * 0.6);
+  const { wrapRef, tip, show, clear } = useChartTip();
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Where the money went (window P&amp;L)</p>
       <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
         {fnCite("get_profit_and_loss_statement — ")}each step is the fn&apos;s own column; revenue is voucher-gross (labeled caveat)
       </p>
+      <div ref={wrapRef} className="relative">
       <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Profit and loss waterfall">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Profit and loss waterfall" onMouseLeave={clear}>
         <line x1={padL} x2={W - padL} y1={y(0)} y2={y(0)} stroke="var(--border)" strokeWidth="1" />
         {steps.map((s, i) => {
           const cx = padL + colW * i + colW / 2;
           const yTop = Math.min(y(s.from), y(s.to));
           const h = Math.max(2, Math.abs(y(s.from) - y(s.to)));
           const next = steps[i + 1];
+          const rows: ChartTipRow[] = [{ label: "Amount", value: lakh(s.value), color: s.color, swatch: s.color }];
+          if (!s.bold) rows.push({ label: "Running total", value: lakh(s.to), color: "var(--text-2)" });
+          if (s.label === "= Net result") rows.push({ label: "Net margin", value: `${num2(pnl.net_margin_percent).toFixed(1)}%`, color: "var(--text-4)" });
           return (
             <g key={s.label}>
-              <rect x={cx - barW / 2} y={yTop} width={barW} height={h} rx="3" fill={s.color} opacity={s.bold ? 0.92 : 0.75}>
-                <title>{`${s.label}: ${lakh(s.value)}`}</title>
-              </rect>
+              <rect
+                x={cx - barW / 2} y={yTop} width={barW} height={h} rx="3"
+                fill={s.color} opacity={s.bold ? 0.92 : 0.75}
+                className="transition-all duration-200 ease-out hover:brightness-110"
+                onMouseMove={(e) => show(e, s.label, rows)}
+              />
               {next && (
                 <line
                   x1={cx + barW / 2}
@@ -511,6 +704,8 @@ function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
         </text>
       </svg>
       </div>
+      <ChartTip tip={tip} />
+      </div>
     </div>
   );
 }
@@ -520,6 +715,7 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
   const top = rows.slice(0, 8);
   const max = Math.max(1, ...top.map((r) => r.total_amount));
   const shownSum = top.reduce((s, r) => s + r.total_amount, 0);
+  const { wrapRef, tip, show, clear } = useChartTip();
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Where expenses go — top ledgers</p>
@@ -530,16 +726,27 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
       {/* Column widths shrink below sm — the fixed name+amount+share
           columns must never exceed the card width, or the % pokes past
           the card edge on phones. */}
-      <div className="space-y-2">
+      <div ref={wrapRef} className="relative">
+      <div className="space-y-2" onMouseLeave={clear}>
         {top.map((r) => (
-          <div key={r.ledger_name} className="flex items-center gap-1.5 sm:gap-2">
-            <span className="text-[12px] w-28 sm:w-44 truncate flex-shrink-0" style={{ color: "var(--text-2)" }} title={`${r.ledger_name} · ${r.transaction_count} transactions`}>
+          <div
+            key={r.ledger_name}
+            className="group flex items-center gap-1.5 sm:gap-2 cursor-default"
+            onMouseMove={(e) =>
+              show(e, r.ledger_name, [
+                { label: "Amount", value: lakh(r.total_amount), color: "var(--text-1)", swatch: "var(--orange)" },
+                { label: "Share", value: total > 0 ? `${Math.round((r.total_amount / total) * 100)}%` : "—", color: "var(--text-2)" },
+                { label: "Transactions", value: r.transaction_count.toLocaleString("en-IN"), color: "var(--text-2)" },
+              ])
+            }
+          >
+            <span className="text-[12px] w-28 sm:w-44 truncate flex-shrink-0" style={{ color: "var(--text-2)" }}>
               {r.ledger_name}
             </span>
             <div className="flex-1 min-w-[24px] h-3.5 rounded-sm overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
               <div
-                className="h-full rounded-sm"
-                style={{ width: `${Math.max(2, (r.total_amount / max) * 100)}%`, background: "var(--orange)", opacity: 0.85 }}
+                className="h-full rounded-sm opacity-[0.85] group-hover:opacity-100 group-hover:brightness-110 transition-all duration-200 ease-out"
+                style={{ width: `${Math.max(2, (r.total_amount / max) * 100)}%`, background: "var(--orange)" }}
               />
             </div>
             <span className="text-[12px] tabular-nums w-14 sm:w-16 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>
@@ -550,6 +757,8 @@ function ExpenseBars({ rows, total, direct, indirect }: { rows: ExpenseLedger[];
             </span>
           </div>
         ))}
+      </div>
+      <ChartTip tip={tip} />
       </div>
       {rows.length > top.length && (
         <p className="text-[12px] mt-2" style={{ color: "var(--text-4)" }}>

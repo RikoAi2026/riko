@@ -3,17 +3,19 @@
   "configurations": [
     {
       "name": "riko-ux",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--", "--port", "3100"],
+      "runtimeExecutable": "C:\\Program Files\\nodejs\\node.exe",
+      "runtimeArgs": ["node_modules/next/dist/bin/next", "dev"],
       "port": 3100,
-      "cwd": "C:\\Users\\Seth\\Downloads\\riko-ux-prototype"
+      "autoPort": true,
+      "cwd": "C:\\Users\\marke\\OneDrive\\Desktop\\riko-ux-prototype",
+      "env": { "Path": "C:\\Program Files\\nodejs;C:\\Windows\\System32;C:\\Windows" }
     },
     {
       "name": "riko-prod",
       "runtimeExecutable": "node",
       "runtimeArgs": ["start-prod.cjs"],
       "port": 3101,
-      "cwd": "C:\\Users\\Seth\\Downloads\\riko-ux-prototype"
+      "cwd": "C:\\Users\\marke\\OneDrive\\Desktop\\riko-ux-prototype"
     }
   ]
 }
