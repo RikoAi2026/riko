@@ -41,6 +41,8 @@
   --status-info: #2563EB;
 
   /* ── Semantic aliases (theme-dependent — light defaults) ── */
+  color-scheme: light;             /* native controls (select option lists, date
+                                      pickers, scrollbars) render light to match */
   --bg-primary: #FFFFFF;           /* page background */
   --bg-secondary: #F6F9F6;         /* soft section bg (Tint) */
   --bg-surface: #FFFFFF;           /* cards default to white */
@@ -80,6 +82,7 @@
    Re-pin the theme tokens to their light values within that subtree so the
    T-format tables stay dark-on-white even when the app is in dark mode. */
 .riko-statement {
+  color-scheme: light;
   --bg-secondary: #F6F9F6;
   --bg-surface: #FFFFFF;
   --bg-hover: #EEF3EF;
@@ -92,6 +95,9 @@
 
 [data-theme="dark"] {
   /* Dark theme — uses Ink as primary surface (per manual: "White on ink") */
+  color-scheme: dark;              /* native controls render dark — without this
+                                      the <select> option list is light-on-light
+                                      and the chosen company is invisible */
   --bg-primary: #0B1F12;           /* Ink */
   --bg-secondary: #243329;         /* Ink Two */
   --bg-surface: #102B1A;           /* slightly raised from Ink */

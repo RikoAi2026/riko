@@ -3,14 +3,15 @@
 /* ═══════════════════════════════════════════════════════════════
    Day Book — LIVE screen. Per-type voucher totals trace to curated
    DB functions via src/lib/daybook-live.ts. The day-wise voucher
-   TABLE covers the listable types (Sales via
-   get_sales_bills_data_paginated, Purchase via
-   get_purchase_with_inventory_details) with an in-UI cross-check
-   that the listed bills sum to the same fn totals shown above.
-   Receipt/Payment/Journal/Contra lists + per-voucher Dr/Cr legs
-   remain a flagged gap (needs get_daybook_vouchers). Date filtering
-   happens inside the functions on the DATE column (no client-side
-   timezone arithmetic). No mock fallback.
+   TABLE now covers EVERY voucher type: Sales (get_sales_bills_data_
+   paginated) and Purchase (get_purchase_with_inventory_details) keep
+   their dedicated per-bill/per-line fns with an in-UI cross-check that
+   the listed bills sum to the fn totals shown above; Receipt / Payment
+   / Journal / Contra / Credit·Debit Note are listed from
+   get_drill_vouchers_by_type (per-voucher rows for any type). Only the
+   per-voucher Dr/Cr ledger legs remain unsurfaced (voucher-level here).
+   Date filtering happens inside the functions on the DATE column (no
+   client-side timezone arithmetic). No mock fallback.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState, useEffect, useRef } from "react";
@@ -458,7 +459,7 @@ function VoucherTable({
   salesTotal,
   purchaseTotal,
 }: {
-  vouchers: { date: string; invoice: string; type: "Sales" | "Purchase"; party: string; amount: number }[];
+  vouchers: { date: string; invoice: string; type: string; party: string; amount: number }[];
   query: string;
   rangeLabel: string;
   salesTotal: number;
@@ -495,10 +496,10 @@ function VoucherTable({
   return (
     <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
-        Vouchers — {rangeLabel} <span className="font-normal" style={{ color: "var(--text-4)" }}>(Sales + Purchase — the types with list functions)</span>
+        Vouchers — {rangeLabel} <span className="font-normal" style={{ color: "var(--text-4)" }}>(all voucher types)</span>
       </p>
       <p className="text-[12px] px-4 pb-2 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
-        {clientSafe(<span>get_sales_bills_data_paginated + get_purchase_with_inventory_details</span>, null)}
+        {clientSafe(<span>get_sales_bills_data_paginated + get_purchase_with_inventory_details + get_drill_vouchers_by_type</span>, null)}
         <span style={{ color: tie(listedSales, salesTotal) ? "var(--green)" : "var(--red)" }}>
           Σ sales bills {inr(listedSales)} {tie(listedSales, salesTotal) ? "= type total ✓" : `≠ type total ${inr(salesTotal)} — flagged`}
         </span>
@@ -514,8 +515,8 @@ function VoucherTable({
       {matched.length === 0 ? (
         <p className="px-4 pb-3 text-[12px]" style={{ color: "var(--text-4)" }}>
           {q
-            ? `Nothing matches “${query.trim()}” in this window's Sales + Purchase vouchers.`
-            : "No Sales or Purchase vouchers in this window."}
+            ? `Nothing matches “${query.trim()}” in this window's vouchers.`
+            : "No vouchers in this window."}
         </p>
       ) : (
         /* Mobile (<sm): 3 columns — date + type fold under party so the
@@ -640,7 +641,7 @@ function VoucherDetailModal({
   v,
   onClose,
 }: {
-  v: { date: string; invoice: string; type: "Sales" | "Purchase"; party: string; amount: number };
+  v: { date: string; invoice: string; type: string; party: string; amount: number };
   onClose: () => void;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
