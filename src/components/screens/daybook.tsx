@@ -30,6 +30,7 @@ import {
   ChevronDown,
   Check,
   FileText,
+  Loader2,
 } from "lucide-react";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -43,7 +44,8 @@ import {
 } from "@/lib/daybook-live";
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
-import { useLiveCompanyName } from "@/lib/live-data";
+import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
+import { fetchVoucherDetail, type VoucherDetail } from "@/lib/drilldown-live";
 
 const TYPE_COLORS: Record<string, string> = {
   Sales: "var(--green)",
@@ -662,7 +664,7 @@ function VoucherTable({
   query,
   rangeLabel,
 }: {
-  vouchers: { date: string; invoice: string; type: string; party: string; amount: number }[];
+  vouchers: { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number }[];
   query: string;
   rangeLabel: string;
 }) {
@@ -834,11 +836,12 @@ function VoucherTable({
 }
 
 /* ── Invoice preview ──────────────────────────────────────────────
-   Clicking a voucher row opens a full TallyPrime-style tax invoice.
-   The voucher header (party / invoice no. / date / value) is the REAL
-   figure from the books; line items, HSN/SAC, the GST split and the
-   party's GSTIN/address are deterministically simulated from the
-   voucher so the preview reads like a real invoice (hybrid demo). */
+   Clicking a voucher row opens a full TallyPrime-style invoice. The
+   header (party / invoice no. / date / value / company name) AND the
+   posted Dr/Cr ledger particulars are REAL — the particulars are
+   fetched per voucher via get_drill_voucher_ledger_lines (the exact
+   lines as in Tally). Only the parties' GSTIN/address and the bank
+   block are illustrative, seeded deterministically (hybrid demo). */
 
 const INV_STATES = [
   { name: "Maharashtra", code: "27", city: "Mumbai" },
@@ -848,12 +851,6 @@ const INV_STATES = [
   { name: "Tamil Nadu", code: "33", city: "Chennai" },
   { name: "Telangana", code: "36", city: "Hyderabad" },
 ];
-const INV_DESCS = [
-  "Consulting services", "Software subscription", "Professional fees",
-  "Office supplies", "Freight & logistics", "Annual maintenance",
-  "Hardware components", "Marketing services", "Raw materials", "Packaging material",
-];
-const INV_HSN = ["998314", "997212", "998311", "482010", "996511", "998719", "847130", "998365", "390760", "481910"];
 const SELLER = {
   name: "Riko Technologies Pvt Ltd",
   addr: ["402, Trade Centre, Bandra Kurla Complex", "Mumbai, Maharashtra - 400051"],
@@ -869,7 +866,6 @@ function invHash(s: string): number {
   return Math.abs(h);
 }
 const money2 = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /** Whole-rupee amount → Indian-system words. */
 function amountWords(value: number): string {
@@ -911,7 +907,7 @@ function VoucherInvoice({
   v,
   onClose,
 }: {
-  v: { date: string; invoice: string; type: string; party: string; amount: number };
+  v: { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number };
   onClose: () => void;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
@@ -929,33 +925,24 @@ function VoucherInvoice({
   const other = invParty(v.party, seed);
   const seller = purchaseSide ? other : company;
   const buyer = purchaseSide ? company : other;
-  const interState = seller.state.code !== buyer.state.code;
 
-  // Self-consistent tax breakup derived from the (real) voucher value.
-  const gstRate = [5, 12, 18, 28][seed % 4];
-  const taxable = round2(v.amount / (1 + gstRate / 100));
-  const taxTotal = round2(v.amount - taxable);
-  const cgst = interState ? 0 : round2(taxTotal / 2);
-  const sgst = interState ? 0 : round2(taxTotal - cgst);
-  const igst = interState ? taxTotal : 0;
-  const roundOff = round2(v.amount - round2(taxable + taxTotal));
-
-  // Line items summing exactly to the taxable value.
-  const nItems = (seed % 3) + 1;
-  const items: { desc: string; hsn: string; qty: number; rate: number; amount: number }[] = [];
-  let remaining = taxable;
-  for (let i = 0; i < nItems; i++) {
-    const amount = i === nItems - 1 ? round2(remaining) : round2(taxable / nItems);
-    remaining = round2(remaining - amount);
-    const qty = ((seed >> (i * 2)) % 8) + 1;
-    items.push({
-      desc: INV_DESCS[(seed + i * 7) % INV_DESCS.length],
-      hsn: INV_HSN[(seed + i * 3) % INV_HSN.length],
-      qty,
-      rate: round2(amount / qty),
-      amount,
-    });
-  }
+  // Real posted ledger legs (Dr/Cr particulars) for THIS voucher, fetched by
+  // tally_id — the exact lines as in Tally, the same source the dashboard's
+  // verifiable voucher sheet uses. No more fabricated goods / GST split.
+  const cid = useLiveCompany();
+  const [ledger, setLedger] = useState<VoucherDetail | null>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [ledgerError, setLedgerError] = useState(false);
+  useEffect(() => {
+    if (cid <= 0 || !v.tallyId) { setLedgerLoading(false); return; }
+    let alive = true;
+    setLedgerLoading(true);
+    setLedgerError(false);
+    fetchVoucherDetail(cid, v.tallyId)
+      .then((d) => { if (alive) { setLedger(d); setLedgerLoading(false); } })
+      .catch(() => { if (alive) { setLedgerError(true); setLedgerLoading(false); } });
+    return () => { alive = false; };
+  }, [cid, v.tallyId]);
 
   const title =
     v.type === "Purchase" ? "Purchase Invoice"
@@ -1014,109 +1001,75 @@ function VoucherInvoice({
             </div>
           </div>
 
-          {/* Line items */}
+          {/* Particulars — the REAL posted Dr/Cr ledger legs for this
+              voucher, exactly as in Tally (get_drill_voucher_ledger_lines). */}
           <div className="mt-3 rounded-md overflow-hidden" style={{ border: b }}>
             <table className="w-full text-[12px]">
               <thead>
                 <tr style={{ background: "var(--bg-secondary)" }}>
-                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Sl</th>
-                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Description of Goods/Services</th>
-                  <th className="px-2 py-1.5 text-left font-semibold whitespace-nowrap" style={{ color: "var(--text-4)" }}>HSN/SAC</th>
-                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Qty</th>
-                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Rate</th>
-                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Amount</th>
+                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Particulars</th>
+                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Debit</th>
+                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Credit</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map((it, i) => (
-                  <tr key={i} style={{ borderTop: b }}>
-                    <td className="px-2 py-1.5" style={{ color: "var(--text-3)" }}>{i + 1}</td>
-                    <td className="px-2 py-1.5">{it.desc}</td>
-                    <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-3)" }}>{it.hsn}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-2)" }}>{it.qty} Nos</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(it.rate)}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums font-medium">{money2(it.amount)}</td>
+                {ledgerLoading ? (
+                  <tr style={{ borderTop: b }}>
+                    <td colSpan={3} className="px-2 py-5 text-center" style={{ color: "var(--text-4)" }}>
+                      <span className="inline-flex items-center gap-2"><Loader2 size={13} className="animate-spin" /> Reading the posted ledger lines from your books…</span>
+                    </td>
                   </tr>
-                ))}
-                <tr style={{ borderTop: b }}>
-                  <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>Taxable Value</td>
-                  <td className="px-2 py-1 text-right tabular-nums font-medium">{money2(taxable)}</td>
-                </tr>
-                {interState ? (
-                  <tr>
-                    <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>IGST @ {gstRate}%</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{money2(igst)}</td>
-                  </tr>
+                ) : ledger && ledger.lines.length > 0 ? (
+                  <>
+                    {ledger.lines.map((l, i) => (
+                      <tr key={`${l.ledger_name}-${i}`} style={{ borderTop: b }}>
+                        <td className="px-2 py-1.5">
+                          {l.ledger_name}
+                          {l.group_name ? <span className="ml-1 text-[11px]" style={{ color: "var(--text-4)" }}>({l.group_name})</span> : null}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.debit ? "var(--text-1)" : "var(--text-4)" }}>{l.debit ? money2(l.debit) : "—"}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.credit ? "var(--text-1)" : "var(--text-4)" }}>{l.credit ? money2(l.credit) : "—"}</td>
+                      </tr>
+                    ))}
+                    <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
+                      <td className="px-2 py-1.5 text-right font-bold">Total</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(ledger.sumDebit)}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(ledger.sumCredit)}</td>
+                    </tr>
+                  </>
                 ) : (
                   <>
-                    <tr>
-                      <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>CGST @ {gstRate / 2}%</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{money2(cgst)}</td>
+                    <tr style={{ borderTop: b }}>
+                      <td colSpan={3} className="px-2 py-3 text-center" style={{ color: "var(--text-4)" }}>
+                        {ledgerError ? "Couldn't load the posted ledger lines for this voucher." : "No posted ledger lines returned for this voucher."}
+                      </td>
                     </tr>
-                    <tr>
-                      <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>SGST @ {gstRate / 2}%</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{money2(sgst)}</td>
+                    <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
+                      <td className="px-2 py-1.5 text-right font-bold" colSpan={2}>Voucher Total</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{inr(v.amount)}</td>
                     </tr>
                   </>
                 )}
-                {roundOff !== 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>Round Off</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{money2(roundOff)}</td>
-                  </tr>
-                )}
-                <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
-                  <td colSpan={5} className="px-2 py-1.5 text-right font-bold">Total</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums font-bold">{inr(v.amount)}</td>
-                </tr>
               </tbody>
             </table>
           </div>
+          {ledger && ledger.lines.length > 0 && (
+            <div
+              className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-md"
+              style={{
+                color: ledger.balanced ? "var(--green)" : "var(--orange)",
+                background: `color-mix(in srgb, ${ledger.balanced ? "var(--green)" : "var(--orange)"} 12%, transparent)`,
+              }}
+            >
+              <Check size={11} /> {ledger.balanced ? "Balanced · Dr = Cr" : "Dr ≠ Cr (partial lines)"} — straight from your Tally books
+            </div>
+          )}
 
           {/* Amount in words */}
           <div className="mt-3 rounded-md p-3" style={{ border: b }}>
             {lab("Amount Chargeable (in words)")}
             <p className="font-semibold">INR {amountWords(v.amount)} Only</p>
           </div>
-
-          {/* HSN/SAC tax summary */}
-          <div className="mt-3 rounded-md overflow-hidden" style={{ border: b }}>
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr style={{ background: "var(--bg-secondary)" }}>
-                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>HSN/SAC</th>
-                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Taxable Value</th>
-                  {interState ? (
-                    <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>IGST</th>
-                  ) : (
-                    <>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>CGST</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>SGST</th>
-                    </>
-                  )}
-                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Total Tax</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr style={{ borderTop: b }}>
-                  <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-2)" }}>{items[0].hsn}{items.length > 1 ? " +" : ""}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(taxable)}</td>
-                  {interState ? (
-                    <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(igst)}</td>
-                  ) : (
-                    <>
-                      <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(cgst)}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(sgst)}</td>
-                    </>
-                  )}
-                  <td className="px-2 py-1.5 text-right tabular-nums font-medium">{money2(taxTotal)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2" style={{ color: "var(--text-3)" }}>
-            Tax Amount (in words): <span style={{ color: "var(--text-1)" }}>INR {amountWords(taxTotal)} Only</span>
-          </p>
 
           {/* Bank + declaration + signatory */}
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1143,7 +1096,7 @@ function VoucherInvoice({
           <div className="mt-3 flex items-start gap-1.5 rounded-md p-2.5" style={{ background: "var(--bg-primary)", border: b }}>
             <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0, marginTop: 5 }} />
             <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
-              Voucher header (party, invoice no., date, value) and the company name are read live from your Tally books. Line items, HSN/SAC, the GST split and both parties' GSTIN/address are illustrative for this preview.
+              Read live from your Tally books: the party, invoice no., date, value, company name, and the posted Dr/Cr ledger particulars below. Only the GSTIN, address and bank details are illustrative for this preview.
             </p>
           </div>
           <p className="mt-2 text-center text-[10px]" style={{ color: "var(--text-4)" }}>This is a computer-generated invoice.</p>

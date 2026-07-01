@@ -98,6 +98,9 @@ export interface DaybookVoucherRow {
   type: string;
   party: string;
   amount: number;
+  /** Voucher identity — lets the invoice fetch the real posted ledger
+   *  legs (get_drill_voucher_ledger_lines) for this exact voucher. */
+  tallyId: number;
 }
 
 export interface LiveDaybook {
@@ -260,6 +263,7 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
               type,
               party: vr.party_name ?? "(no party)",
               amount: num(vr.total_amount),
+              tallyId: num(vr.tally_id),
             }));
         return { type, amount: scalarOf(amtRes) ?? 0, count: num(vchRows[0]?.total_count ?? 0), rows };
       }),
@@ -288,6 +292,7 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
       type: "Sales",
       party: b.party_name ?? "(no party)",
       amount: num(b.total_amount),
+      tallyId: num(b.tally_id),
     }));
     // One purchase voucher can repeat per item line — dedupe on
     // tally_id (the voucher identity; invoice numbers are NOT unique:
@@ -302,6 +307,7 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
           type: "Purchase",
           party: l.supplier_name ?? "(no party)",
           amount: num(l.total_amount),
+          tallyId: l.tally_id,
         });
       }
     }
