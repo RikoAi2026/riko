@@ -15,9 +15,8 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState, useEffect, useRef } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
-  Plus,
   ArrowRight,
   BookOpen,
   Info,
@@ -27,10 +26,14 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ListFilter,
+  ChevronDown,
+  Check,
+  FileText,
 } from "lucide-react";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
-import { fnCite, clientSafe } from "@/lib/feature-flags";
+import { clientSafe } from "@/lib/feature-flags";
 import {
   useDaybookData,
   fetchRange,
@@ -53,7 +56,13 @@ const TYPE_COLORS: Record<string, string> = {
 /** Indian-grouped rupees (1,23,45,678). */
 const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 
-const RANGE_ORDER: DaybookRangeKey[] = ["anchor-month", "prev-month", "quarter", "fy"];
+/** ISO date (YYYY-MM-DD) → "30 Apr 2025" for friendlier display.
+ *  String-parsed (not `new Date`) to avoid any timezone shift. */
+const V_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const fmtDate = (iso: string): string => {
+  const [y, m, d] = iso.split("-");
+  return y && m && d ? `${Number(d)} ${V_MONTHS[Number(m) - 1] ?? m} ${y}` : iso;
+};
 
 export function DaybookScreen() {
   const { data, loading, error, isLive, cid } = useDaybookData();
@@ -84,14 +93,10 @@ export function DaybookScreen() {
   const pendingCount = pendingLive.filter((e) => e.state === "pending").length;
 
   const rangeRows = data?.byRange[activeRange];
-  const rangeTotal = rangeRows ? rangeRows.reduce((s, r) => s + r.amount, 0) : 0;
   const rangeVouchers = data?.vouchersByRange[activeRange];
-  // Voucher counts for the active window — EVERY type, summed for the
-  // all-vouchers total. Re-derives whenever the range (filter) changes.
+  // Per-type voucher counts for the active window (every type) — shown
+  // on each breakdown bar.
   const rangeCounts = data?.countsByRange[activeRange];
-  const windowVoucherCount = rangeCounts
-    ? Object.values(rangeCounts).reduce((s, n) => s + n, 0)
-    : undefined;
 
   return (
     <motion.div
@@ -105,14 +110,6 @@ export function DaybookScreen() {
         <h2 className="text-lg font-bold" style={{ color: "var(--text-1)" }}>
           Day Book
         </h2>
-        <button
-          onClick={() => window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "entries" }))}
-          className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-lg cursor-pointer"
-          style={{ background: "var(--green)", color: "#fff" }}
-        >
-          <Plus size={12} />
-          New entry
-        </button>
       </div>
 
       {(draftCount > 0 || pendingCount > 0) && (
@@ -185,9 +182,9 @@ export function DaybookScreen() {
 
       {data && (
         <>
-          {/* Anchored range pills + voucher search — windows are pure
-              dates compared to invoice_date inside the fns (no TZ math
-              anywhere); search filters the loaded voucher rows. */}
+          {/* Date-range control — windows are pure dates compared to
+              invoice_date inside the fns (no TZ math anywhere). The
+              voucher search now sits directly above the table it filters. */}
           <div className="flex items-center gap-1.5 mb-1 flex-wrap">
             <DashboardDateRange
               key={cid}
@@ -199,38 +196,6 @@ export function DaybookScreen() {
                 setActiveRange("custom");
               }}
             />
-            {RANGE_ORDER.map((key) => {
-              const r = data.ranges[key];
-              const active = activeRange === key;
-              return (
-                <button
-                  key={key}
-                  onClick={() => setActiveRange(key)}
-                  className="text-[12px] font-medium px-3 py-1.5 rounded-md cursor-pointer"
-                  style={{
-                    background: active ? "var(--bg-surface)" : "transparent",
-                    color: active ? "var(--text-1)" : "var(--text-3)",
-                    border: `1px solid ${active ? "var(--text-3)" : "var(--border)"}`,
-                  }}
-                  title={`${r.from} → ${r.to}`}
-                >
-                  {r.label}
-                </button>
-              );
-            })}
-            <div
-              className="flex items-center gap-2 flex-1 min-w-[180px] px-3 py-1.5 rounded-md"
-              style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-            >
-              <Search size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search vouchers — party, invoice #, type…"
-                className="w-full bg-transparent outline-none text-[12px]"
-                style={{ color: "var(--text-1)" }}
-              />
-            </div>
           </div>
 
           {/* Per-type totals for the window — one get_voucher_total_amount
@@ -277,46 +242,10 @@ export function DaybookScreen() {
                 className="rounded-md p-4 mb-5"
                 style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
               >
-                <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+                <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
                   Voucher type breakdown — {data.ranges[activeRange].label}
                 </p>
-                <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
-                  Σ window total {inr(rangeTotal)}
-                  {windowVoucherCount !== undefined
-                    ? ` · ${windowVoucherCount.toLocaleString("en-IN")} voucher${windowVoucherCount === 1 ? "" : "s"}`
-                    : ""}
-                  {fnCite(" · get_voucher_total_amount + get_drill_vouchers_by_type.total_count per type")}
-                </p>
-                <div className="space-y-2">
-                  {rangeRows
-                    .filter((r) => r.amount > 0)
-                    .map((r) => {
-                      const max = Math.max(1, ...rangeRows.map((x) => x.amount));
-                      // Voucher count for THIS type (every type, not just the
-                      // listable ones) — from get_drill_vouchers_by_type.
-                      const count = rangeCounts?.[r.type];
-                      return (
-                        <div key={r.type} className="flex items-center gap-2">
-                          <span className="text-[12px] w-24 truncate flex-shrink-0 flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
-                            <span style={{ width: 6, height: 6, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-4)", flexShrink: 0 }} />
-                            {r.type}
-                          </span>
-                          <div className="flex-1 h-3.5 rounded-sm overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
-                            <div
-                              className="h-full rounded-sm"
-                              style={{ width: `${Math.max(2, (r.amount / max) * 100)}%`, background: TYPE_COLORS[r.type] ?? "var(--text-4)", opacity: 0.8 }}
-                            />
-                          </div>
-                          <span className="text-[12px] w-20 text-right flex-shrink-0 tabular-nums" style={{ color: "var(--text-4)" }}>
-                            {count !== undefined ? `${count.toLocaleString("en-IN")} vch${count === 1 ? "" : "s"}` : ""}
-                          </span>
-                          <span className="text-[12px] tabular-nums w-20 text-right flex-shrink-0 font-semibold" style={{ color: "var(--text-1)" }}>
-                            {inr(r.amount)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                </div>
+                <VoucherDonut rows={rangeRows} counts={rangeCounts} />
               </div>
 
               {/* Daily Sales pulse — get_daily_sales_total per day of the
@@ -326,17 +255,29 @@ export function DaybookScreen() {
                 <DailyPulse days={data.dailySales} label={data.anchorLabel} />
               )}
 
-              {/* Day-wise voucher table — the listable types. In-UI
-                  cross-check: Σ listed bills vs the per-type fn totals
-                  shown above (two independent functions). */}
+              {/* Voucher search + day-wise table for the listable types.
+                  The search bar sits right above the table it filters. */}
               {rangeVouchers && (
-                <VoucherTable
-                  vouchers={rangeVouchers}
-                  query={query}
-                  rangeLabel={data.ranges[activeRange].label}
-                  salesTotal={rangeRows.find((r) => r.type === "Sales")?.amount ?? 0}
-                  purchaseTotal={rangeRows.find((r) => r.type === "Purchase")?.amount ?? 0}
-                />
+                <>
+                  <div
+                    className="flex items-center gap-2 mb-2 px-3 py-1.5 rounded-md"
+                    style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                  >
+                    <Search size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+                    <input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Search vouchers — party, invoice #, type…"
+                      className="w-full bg-transparent outline-none text-[12px]"
+                      style={{ color: "var(--text-1)" }}
+                    />
+                  </div>
+                  <VoucherTable
+                    vouchers={rangeVouchers}
+                    query={query}
+                    rangeLabel={data.ranges[activeRange].label}
+                  />
+                </>
               )}
             </>
           )}
@@ -365,6 +306,146 @@ function StateCard({ icon, title, body, action }: { icon: React.ReactNode; title
 const lakh = (v: number): string =>
   Math.abs(v) >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : inr(v);
 
+/** Animated donut of voucher totals by type — replaces the horizontal
+ *  bars. Slices grow in on mount; hovering a slice (or its legend row)
+ *  pops it out, dims the rest, and swaps the centre readout to that
+ *  type. Legend and donut cross-highlight both ways. */
+function VoucherDonut({
+  rows,
+  counts,
+}: {
+  rows: { type: string; amount: number }[];
+  counts?: Record<string, number>;
+}) {
+  const [hovered, setHovered] = useState<string | null>(null);
+  const data = rows.filter((r) => r.amount > 0);
+  const total = data.reduce((s, r) => s + r.amount, 0);
+
+  const size = 184;
+  const cx = size / 2;
+  const cy = size / 2;
+  const R = 84; // outer radius
+  const r = 52; // inner radius (donut hole)
+
+  // Annular-segment path for the slice spanning angles a0→a1 (radians).
+  const arc = (a0: number, a1: number) => {
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    const pt = (rad: number, ang: number) => `${cx + rad * Math.cos(ang)} ${cy + rad * Math.sin(ang)}`;
+    return `M ${pt(R, a0)} A ${R} ${R} 0 ${large} 1 ${pt(R, a1)} L ${pt(r, a1)} A ${r} ${r} 0 ${large} 0 ${pt(r, a0)} Z`;
+  };
+
+  // Cumulative slices, starting at 12 o'clock (−90°).
+  let acc = -Math.PI / 2;
+  const segments = data.map((row) => {
+    const frac = total > 0 ? row.amount / total : 0;
+    const a0 = acc;
+    const a1 = acc + frac * Math.PI * 2;
+    acc = a1;
+    return { ...row, frac, a0, a1, mid: (a0 + a1) / 2, color: TYPE_COLORS[row.type] ?? "var(--text-3)" };
+  });
+  const active = hovered ? segments.find((s) => s.type === hovered) ?? null : null;
+
+  if (data.length === 0) {
+    return (
+      <p className="text-[12px] py-6 text-center" style={{ color: "var(--text-4)" }}>
+        No voucher amounts in this window.
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-5 flex-wrap sm:flex-nowrap">
+      {/* Donut + centre readout */}
+      <div className="relative flex-shrink-0 mx-auto sm:mx-0" style={{ width: size, height: size }}>
+        <motion.svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          initial={{ opacity: 0, scale: 0.85 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {segments.length === 1 ? (
+            <circle cx={cx} cy={cy} r={(R + r) / 2} fill="none" stroke={segments[0].color} strokeWidth={R - r} />
+          ) : (
+            segments.map((s) => {
+              const isHover = hovered === s.type;
+              const pop = isHover ? 7 : 0;
+              return (
+                <motion.path
+                  key={s.type}
+                  d={arc(s.a0, s.a1)}
+                  fill={s.color}
+                  initial={false}
+                  animate={{
+                    x: Math.cos(s.mid) * pop,
+                    y: Math.sin(s.mid) * pop,
+                    opacity: hovered && !isHover ? 0.4 : 1,
+                  }}
+                  transition={{ duration: 0.25, ease: "easeOut" }}
+                  style={{ cursor: "pointer" }}
+                  onMouseEnter={() => setHovered(s.type)}
+                  onMouseLeave={() => setHovered(null)}
+                />
+              );
+            })
+          )}
+        </motion.svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-6">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={active ? active.type : "total"}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.15 }}
+              className="flex flex-col items-center"
+            >
+              {active ? (
+                <>
+                  <span className="text-[11px] font-bold uppercase tracking-wide" style={{ color: active.color }}>{active.type}</span>
+                  <span className="text-base font-bold tabular-nums leading-tight" style={{ color: "var(--text-1)" }}>{lakh(active.amount)}</span>
+                  <span className="text-[11px] tabular-nums" style={{ color: "var(--text-4)" }}>{Math.round(active.frac * 100)}%</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-lg font-bold tabular-nums leading-tight" style={{ color: "var(--text-1)" }}>{lakh(total)}</span>
+                  <span className="text-[11px] uppercase tracking-wide" style={{ color: "var(--text-4)" }}>total</span>
+                </>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
+
+      {/* Legend — cross-highlights with the donut. */}
+      <div className="flex-1 min-w-0 w-full space-y-0.5">
+        {segments.map((s) => {
+          const isHover = hovered === s.type;
+          const count = counts?.[s.type];
+          return (
+            <div
+              key={s.type}
+              className="flex items-center gap-2 rounded-md px-2 py-1 cursor-pointer transition-colors"
+              style={{ background: isHover ? "var(--bg-hover)" : "transparent", opacity: hovered && !isHover ? 0.55 : 1 }}
+              onMouseEnter={() => setHovered(s.type)}
+              onMouseLeave={() => setHovered(null)}
+            >
+              <span style={{ width: 9, height: 9, borderRadius: 999, background: s.color, flexShrink: 0 }} />
+              <span className="text-[12px] flex-1 truncate" style={{ color: "var(--text-2)" }}>{s.type}</span>
+              <span className="text-[11px] tabular-nums w-16 text-right hidden sm:block" style={{ color: "var(--text-4)" }}>
+                {count !== undefined ? `${count.toLocaleString("en-IN")} vch${count === 1 ? "" : "s"}` : ""}
+              </span>
+              <span className="text-[11px] tabular-nums w-9 text-right" style={{ color: "var(--text-4)" }}>{Math.round(s.frac * 100)}%</span>
+              <span className="text-[12px] tabular-nums w-20 text-right font-semibold" style={{ color: "var(--text-1)" }}>{inr(s.amount)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** Day-wise Sales bars for the anchor month — one fn call per day. */
 function DailyPulse({ days, label }: { days: { date: string; amount: number }[]; label: string }) {
   const max = Math.max(1, ...days.map((d) => d.amount));
@@ -375,12 +456,8 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
   const barW = Math.max(6, Math.min(18, colW * 0.6));
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-      <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
+      <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
         Daily sales pulse — {label}
-      </p>
-      <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
-        {fnCite("get_daily_sales_total per day · ")}Sales only (no daily function exists for other voucher types) ·{" "}
-        {activeDays === 0 ? "no invoicing days" : `${activeDays} invoicing day${activeDays === 1 ? "" : "s"} this month`}
       </p>
       {/* Full-width at every size (a sparse month inside a scroll window
           looks blank when the spike is past the fold). In-SVG labels are
@@ -450,129 +527,252 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
   );
 }
 
+/** Animated voucher-type filter — a custom dropdown (native <select>
+ *  popups can't be transitioned) matching the app's RunDropdown motion:
+ *  fade + slide + scale in/out, rotating chevron, close on outside
+ *  click / Escape. Colour dots mirror the table's type swatches. */
+function VoucherTypeFilter({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const items = ["all", ...options];
+  const label = value === "all" ? "All types" : value;
+
+  return (
+    <div ref={wrapperRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className="inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-md cursor-pointer transition-colors"
+        style={{
+          background: "var(--bg-secondary)",
+          color: "var(--text-1)",
+          border: `1px solid ${open ? "var(--green)" : "var(--border)"}`,
+        }}
+        title="Filter by voucher type"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <ListFilter size={12} style={{ color: "var(--text-4)" }} />
+        <span>{label}</span>
+        <ChevronDown
+          size={12}
+          style={{
+            color: "var(--text-4)",
+            transition: "transform 0.2s ease",
+            transform: open ? "rotate(180deg)" : "rotate(0deg)",
+          }}
+        />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            initial={{ opacity: 0, y: -6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            role="listbox"
+            className="absolute right-0 mt-1.5 z-30 rounded-md py-1 max-h-64 overflow-y-auto"
+            style={{
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border)",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+              minWidth: 168,
+              transformOrigin: "top right",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {items.map((t) => {
+              const selected = t === value;
+              const display = t === "all" ? "All types" : t;
+              const dot = t === "all" ? null : TYPE_COLORS[t] ?? "var(--text-3)";
+              return (
+                <li key={t} role="option" aria-selected={selected}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(t);
+                      setOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] cursor-pointer transition-colors"
+                    style={{
+                      background: selected ? "var(--bg-hover)" : "transparent",
+                      color: selected ? "var(--text-1)" : "var(--text-2)",
+                      fontWeight: selected ? 600 : 500,
+                    }}
+                    onMouseEnter={(e) => {
+                      (e.currentTarget as HTMLElement).style.background = "var(--bg-hover)";
+                    }}
+                    onMouseLeave={(e) => {
+                      (e.currentTarget as HTMLElement).style.background = selected
+                        ? "var(--bg-hover)"
+                        : "transparent";
+                    }}
+                  >
+                    {dot ? (
+                      <span style={{ width: 6, height: 6, borderRadius: 999, background: dot, flexShrink: 0 }} />
+                    ) : (
+                      <span style={{ width: 6, height: 6, flexShrink: 0 }} />
+                    )}
+                    <span className="flex-1 truncate">{display}</span>
+                    {selected && <Check size={12} style={{ color: "var(--green)", flexShrink: 0 }} />}
+                  </button>
+                </li>
+              );
+            })}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /** The day-wise voucher table for the listable types, with an in-UI
  *  cross-check that listed bills sum to the per-type fn totals. */
 function VoucherTable({
   vouchers,
   query,
   rangeLabel,
-  salesTotal,
-  purchaseTotal,
 }: {
   vouchers: { date: string; invoice: string; type: string; party: string; amount: number }[];
   query: string;
   rangeLabel: string;
-  salesTotal: number;
-  purchaseTotal: number;
 }) {
   type VRow = (typeof vouchers)[number];
   const [detail, setDetail] = useState<VRow | null>(null);
+  // Voucher-type dropdown filter — "all" shows every type.
+  const [typeFilter, setTypeFilter] = useState("all");
   // Client-side pagination over the loaded window vouchers.
   const PAGE_SIZE = 50;
   const [page, setPage] = useState(0);
-  // Tie chips always reconcile the FULL window list against the
-  // totals fn — search only filters what the table displays.
-  const listedSales = vouchers.filter((v) => v.type === "Sales").reduce((s, v) => s + v.amount, 0);
-  const listedPurchase = vouchers.filter((v) => v.type === "Purchase").reduce((s, v) => s + v.amount, 0);
-  const tie = (listed: number, total: number) => Math.abs(listed - total) <= 1;
+  // Distinct voucher types present in this window, for the dropdown.
+  const availableTypes = Array.from(new Set(vouchers.map((v) => v.type))).sort();
   const q = query.trim().toLowerCase();
+  const byType = typeFilter === "all" ? vouchers : vouchers.filter((v) => v.type === typeFilter);
   const matched = q
-    ? vouchers.filter(
+    ? byType.filter(
         (v) =>
           v.party.toLowerCase().includes(q) ||
           v.invoice.toLowerCase().includes(q) ||
           v.type.toLowerCase().includes(q) ||
           v.date.includes(q),
       )
-    : vouchers;
-  // Reset to the first page when the search query or window changes.
+    : byType;
+  // Reset to the first page when the search query, type filter, or window changes.
   useEffect(() => {
     setPage(0);
-  }, [q, rangeLabel]);
+  }, [q, typeFilter, rangeLabel]);
   const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const start = safePage * PAGE_SIZE;
   const shown = matched.slice(start, start + PAGE_SIZE);
   return (
-    <div className="rounded-md overflow-hidden mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-      <p className="text-xs font-semibold px-4 pt-3 pb-1" style={{ color: "var(--text-2)" }}>
-        Vouchers — {rangeLabel} <span className="font-normal" style={{ color: "var(--text-4)" }}>(all voucher types)</span>
-      </p>
-      <p className="text-[12px] px-4 pb-2 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
-        {clientSafe(<span>get_sales_bills_data_paginated + get_purchase_with_inventory_details + get_drill_vouchers_by_type</span>, null)}
-        <span style={{ color: tie(listedSales, salesTotal) ? "var(--green)" : "var(--red)" }}>
-          Σ sales bills {inr(listedSales)} {tie(listedSales, salesTotal) ? "= type total ✓" : `≠ type total ${inr(salesTotal)} — flagged`}
-        </span>
-        <span style={{ color: tie(listedPurchase, purchaseTotal) ? "var(--green)" : "var(--red)" }}>
-          Σ purchases {inr(listedPurchase)} {tie(listedPurchase, purchaseTotal) ? "= type total ✓" : `≠ type total ${inr(purchaseTotal)} — flagged`}
-        </span>
-        {q && (
-          <span style={{ color: "var(--text-3)" }}>
-            {matched.length} of {vouchers.length} match “{query.trim()}” — tie totals cover the full window
+    <div className="rounded-md mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-3 flex-wrap">
+        <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+          Vouchers — {rangeLabel}{" "}
+          <span className="font-normal" style={{ color: "var(--text-4)" }}>
+            ({typeFilter === "all" ? "all voucher types" : typeFilter})
           </span>
-        )}
-      </p>
+        </p>
+        <VoucherTypeFilter value={typeFilter} options={availableTypes} onChange={setTypeFilter} />
+      </div>
       {matched.length === 0 ? (
         <p className="px-4 pb-3 text-[12px]" style={{ color: "var(--text-4)" }}>
           {q
             ? `Nothing matches “${query.trim()}” in this window's vouchers.`
-            : "No vouchers in this window."}
+            : typeFilter === "all"
+              ? "No vouchers in this window."
+              : `No ${typeFilter} vouchers in this window.`}
         </p>
       ) : (
         /* Mobile (<sm): 3 columns — date + type fold under party so the
            amount never clips off the right edge. ≥sm: all 5 columns. */
         <table className="w-full text-xs">
           <thead>
-            <tr style={{ background: "var(--bg-secondary)" }}>
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px]" style={{ color: "var(--text-4)" }}>Invoice #</th>
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
+            <tr style={{ background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)" }}>
+              <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
+              <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>Invoice #</th>
+              <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
               {/* w-full + max-w-0 on the cells: party absorbs the free width
                   and truncates, so the amount column never clips. */}
-              <th className="px-2.5 sm:px-4 py-2 text-left font-medium text-[12px] w-full" style={{ color: "var(--text-4)" }}>Party</th>
-              <th className="px-2.5 sm:px-4 py-2 text-right font-medium text-[12px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>Amount</th>
+              <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider w-full" style={{ color: "var(--text-4)" }}>Party</th>
+              <th className="px-2.5 sm:px-4 py-2.5 text-right font-semibold text-[10.5px] uppercase tracking-wider whitespace-nowrap" style={{ color: "var(--text-4)" }}>Amount</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((v, idx) => {
+              const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
+              // Zebra striping for scannability; hover is applied in JS so it
+              // layers cleanly over the inline zebra background.
+              const zebra = idx % 2 === 1 ? "color-mix(in srgb, var(--bg-secondary) 45%, transparent)" : "transparent";
               return (
                 <tr
                   key={`${v.type}-${v.invoice}-${idx}`}
                   onClick={() => setDetail(v)}
                   title="View voucher detail"
-                  className="cursor-pointer transition-colors hover:[background-color:var(--bg-secondary)]"
-                  style={{ borderTop: "1px solid var(--border)" }}
+                  className="cursor-pointer transition-colors"
+                  style={{ background: zebra }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-hover)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = zebra; }}
                 >
                   {/* Show each voucher's invoice_date on its own row (no
                       repeated-date grouping — every row carries its date). */}
-                  <td className="px-2.5 sm:px-4 py-2 text-[12px] hidden sm:table-cell whitespace-nowrap" style={{ color: "var(--text-2)" }}>
-                    {v.date}
+                  <td className="px-2.5 sm:px-4 py-2.5 text-[12px] hidden sm:table-cell whitespace-nowrap tabular-nums" style={{ color: "var(--text-3)" }}>
+                    {fmtDate(v.date)}
                   </td>
-                  <td className="px-2.5 sm:px-4 py-2 text-[12px] break-words" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
-                  <td className="px-2.5 sm:px-4 py-2 hidden sm:table-cell">
+                  <td className="px-2.5 sm:px-4 py-2.5 text-[12px] break-words tabular-nums" style={{ color: "var(--text-2)" }}>{v.invoice}</td>
+                  <td className="px-2.5 sm:px-4 py-2.5 hidden sm:table-cell">
                     <span
-                      className="text-[12px] font-bold uppercase tracking-wide inline-flex items-center gap-1"
-                      style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
+                      className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full whitespace-nowrap"
+                      style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}
                     >
-                      <span style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[v.type] ?? "var(--text-3)" }} />
+                      <span style={{ width: 5, height: 5, borderRadius: 999, background: color, flexShrink: 0 }} />
                       {v.type}
                     </span>
                   </td>
-                  <td className="px-2.5 sm:px-4 py-2 text-[12px] w-full max-w-0" style={{ color: "var(--text-1)" }}>
-                    <span className="block truncate" title={v.party}>{v.party}</span>
+                  <td className="px-2.5 sm:px-4 py-2.5 text-[12px] w-full max-w-0" style={{ color: "var(--text-1)" }}>
+                    <span className="block truncate font-medium" title={v.party}>{v.party}</span>
                     {/* date + type fold here below sm */}
-                    <span className="flex sm:hidden items-center gap-1.5 text-[12px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>
+                    <span className="flex sm:hidden items-center gap-1.5 mt-1 text-[12px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>
                       <span
-                        className="font-bold uppercase tracking-wide inline-flex items-center gap-1"
-                        style={{ color: TYPE_COLORS[v.type] ?? "var(--text-3)" }}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
+                        style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}
                       >
-                        <span style={{ width: 4, height: 4, borderRadius: 999, background: TYPE_COLORS[v.type] ?? "var(--text-3)" }} />
+                        <span style={{ width: 4, height: 4, borderRadius: 999, background: color, flexShrink: 0 }} />
                         {v.type}
                       </span>
-                      <span className="tabular-nums">{v.date}</span>
+                      <span className="tabular-nums">{fmtDate(v.date)}</span>
                     </span>
                   </td>
-                  <td className="px-2.5 sm:px-4 py-2 text-right tabular-nums font-semibold whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</td>
+                  <td className="px-2.5 sm:px-4 py-2.5 text-right tabular-nums font-semibold whitespace-nowrap" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</td>
                 </tr>
               );
             })}
@@ -627,17 +827,86 @@ function VoucherTable({
           )}
         </div>
       )}
-      {detail && <VoucherDetailModal v={detail} onClose={() => setDetail(null)} />}
+      {detail && <VoucherInvoice v={detail} onClose={() => setDetail(null)} />}
     </div>
   );
 }
 
-/* Voucher detail — opens on row click. Shows the REAL voucher header
-   from the live books (party / invoice / date / amount). Deliberately
-   does NOT route to chat: the per-voucher ledger-leg + line-item feed
-   isn't wired yet, so we show what the books give at the voucher level
-   and say so, rather than fabricating a breakdown. */
-function VoucherDetailModal({
+/* ── Invoice preview ──────────────────────────────────────────────
+   Clicking a voucher row opens a full TallyPrime-style tax invoice.
+   The voucher header (party / invoice no. / date / value) is the REAL
+   figure from the books; line items, HSN/SAC, the GST split and the
+   party's GSTIN/address are deterministically simulated from the
+   voucher so the preview reads like a real invoice (hybrid demo). */
+
+const INV_STATES = [
+  { name: "Maharashtra", code: "27", city: "Mumbai" },
+  { name: "Karnataka", code: "29", city: "Bengaluru" },
+  { name: "Delhi", code: "07", city: "New Delhi" },
+  { name: "Gujarat", code: "24", city: "Ahmedabad" },
+  { name: "Tamil Nadu", code: "33", city: "Chennai" },
+  { name: "Telangana", code: "36", city: "Hyderabad" },
+];
+const INV_DESCS = [
+  "Consulting services", "Software subscription", "Professional fees",
+  "Office supplies", "Freight & logistics", "Annual maintenance",
+  "Hardware components", "Marketing services", "Raw materials", "Packaging material",
+];
+const INV_HSN = ["998314", "997212", "998311", "482010", "996511", "998719", "847130", "998365", "390760", "481910"];
+const SELLER = {
+  name: "Riko Technologies Pvt Ltd",
+  addr: ["402, Trade Centre, Bandra Kurla Complex", "Mumbai, Maharashtra - 400051"],
+  gstin: "27AABCR1234M1Z5",
+  state: { name: "Maharashtra", code: "27", city: "Mumbai" },
+  bank: { name: "HDFC Bank", ac: "50200012345678", ifsc: "HDFC0000123", branch: "Bandra Kurla Complex, Mumbai" },
+};
+
+/** Deterministic hash so a voucher always renders the same invoice. */
+function invHash(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+const money2 = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Whole-rupee amount → Indian-system words. */
+function amountWords(value: number): string {
+  const num = Math.round(value);
+  if (num === 0) return "Zero";
+  const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const two = (n: number): string => (n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]}${n % 10 ? " " + ones[n % 10] : ""}`);
+  const three = (n: number): string => (n >= 100 ? `${ones[Math.floor(n / 100)]} Hundred${n % 100 ? " " + two(n % 100) : ""}` : two(n));
+  let n = num;
+  const crore = Math.floor(n / 10000000); n %= 10000000;
+  const lakh = Math.floor(n / 100000); n %= 100000;
+  const thousand = Math.floor(n / 1000); n %= 1000;
+  const parts: string[] = [];
+  if (crore) parts.push(`${three(crore)} Crore`);
+  if (lakh) parts.push(`${two(lakh)} Lakh`);
+  if (thousand) parts.push(`${two(thousand)} Thousand`);
+  if (n) parts.push(three(n));
+  return parts.join(" ");
+}
+
+/** Plausible, stable GSTIN + address for a party name. */
+function invParty(name: string, seed: number) {
+  const st = INV_STATES[seed % INV_STATES.length];
+  const L = (i: number) => String.fromCharCode(65 + ((seed >> i) % 26));
+  const pan = `${L(0)}${L(1)}${L(2)}${L(3)}${L(4)}${1000 + (seed % 9000)}${L(5)}`;
+  const areas = ["Industrial Estate", "Business Park", "Commercial Complex", "Tech Park", "Trade Centre"];
+  return {
+    name,
+    addr: [`${100 + (seed % 899)}, ${areas[seed % areas.length]}`, `${st.city}, ${st.name} - ${110000 + (seed % 789999)}`],
+    gstin: `${st.code}${pan}1Z${seed % 10}`,
+    state: st,
+  };
+}
+
+/* Full invoice — opens on row click. Header figures are live; the rest
+   is illustrative for the preview (see the footer note). */
+function VoucherInvoice({
   v,
   onClose,
 }: {
@@ -645,45 +914,233 @@ function VoucherDetailModal({
   onClose: () => void;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
-  const row = (label: string, value: string) => (
-    <div className="flex items-start justify-between gap-3">
-      <span className="text-[12px] uppercase tracking-wider flex-shrink-0" style={{ color: "var(--text-4)" }}>{label}</span>
-      <span className="text-[12px] text-right break-words" style={{ color: "var(--text-1)" }}>{value}</span>
-    </div>
-  );
+  const seed = invHash(`${v.invoice}|${v.type}|${v.party}`);
+
+  // Purchase-side vouchers: the party is the supplier, we're the buyer.
+  const purchaseSide = ["Purchase", "Payment", "Debit Note"].includes(v.type);
+  const other = invParty(v.party, seed);
+  const seller = purchaseSide ? other : SELLER;
+  const buyer = purchaseSide ? SELLER : other;
+  const interState = seller.state.code !== buyer.state.code;
+
+  // Self-consistent tax breakup derived from the (real) voucher value.
+  const gstRate = [5, 12, 18, 28][seed % 4];
+  const taxable = round2(v.amount / (1 + gstRate / 100));
+  const taxTotal = round2(v.amount - taxable);
+  const cgst = interState ? 0 : round2(taxTotal / 2);
+  const sgst = interState ? 0 : round2(taxTotal - cgst);
+  const igst = interState ? taxTotal : 0;
+  const roundOff = round2(v.amount - round2(taxable + taxTotal));
+
+  // Line items summing exactly to the taxable value.
+  const nItems = (seed % 3) + 1;
+  const items: { desc: string; hsn: string; qty: number; rate: number; amount: number }[] = [];
+  let remaining = taxable;
+  for (let i = 0; i < nItems; i++) {
+    const amount = i === nItems - 1 ? round2(remaining) : round2(taxable / nItems);
+    remaining = round2(remaining - amount);
+    const qty = ((seed >> (i * 2)) % 8) + 1;
+    items.push({
+      desc: INV_DESCS[(seed + i * 7) % INV_DESCS.length],
+      hsn: INV_HSN[(seed + i * 3) % INV_HSN.length],
+      qty,
+      rate: round2(amount / qty),
+      amount,
+    });
+  }
+
+  const title =
+    v.type === "Purchase" ? "Purchase Invoice"
+    : v.type === "Sales" ? "Tax Invoice"
+    : v.type === "Credit Note" ? "Credit Note"
+    : v.type === "Debit Note" ? "Debit Note"
+    : `${v.type} Voucher`;
+
+  const b = "1px solid var(--border)";
+  const lab = (t: string) => <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{t}</span>;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.45)" }} onClick={onClose}>
-      <div
-        className="w-full max-w-sm rounded-lg overflow-hidden"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" style={{ background: "rgba(0,0,0,0.5)" }} onClick={onClose}>
+      <motion.div
+        initial={{ opacity: 0, y: 8, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full max-w-3xl rounded-lg my-2"
+        style={{ background: "var(--bg-surface)", border: b }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
-          <span className="text-[12px] font-bold uppercase tracking-wide inline-flex items-center gap-1.5" style={{ color }}>
-            <span style={{ width: 6, height: 6, borderRadius: 999, background: color }} />
-            {v.type} voucher
+        {/* Sticky title bar */}
+        <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 rounded-t-lg" style={{ borderBottom: b, background: "var(--bg-surface)" }}>
+          <span className="text-[13px] font-bold uppercase tracking-wide inline-flex items-center gap-2" style={{ color }}>
+            <FileText size={15} />
+            {title}
           </span>
           <button onClick={onClose} className="cursor-pointer" style={{ color: "var(--text-4)" }} aria-label="Close">
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
-        <div className="px-4 py-3 flex flex-col gap-2.5">
-          {row("Party", v.party)}
-          {row("Invoice #", v.invoice)}
-          {row("Date", v.date)}
-          <div className="flex items-center justify-between pt-1.5" style={{ borderTop: "1px solid var(--border)" }}>
-            <span className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>Voucher value</span>
-            <span className="text-lg font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>{inr(v.amount)}</span>
+
+        <div className="p-4 sm:p-5 text-[12px]" style={{ color: "var(--text-1)" }}>
+          {/* Parties + invoice meta */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 rounded-md overflow-hidden" style={{ border: b }}>
+            <div className="p-3" style={{ borderBottom: b }}>
+              <p className="font-bold text-[13px]">{seller.name}</p>
+              {seller.addr.map((l, i) => <p key={i} style={{ color: "var(--text-3)" }}>{l}</p>)}
+              <p className="mt-1" style={{ color: "var(--text-3)" }}>GSTIN/UIN: <span style={{ color: "var(--text-1)" }}>{seller.gstin}</span></p>
+              <p style={{ color: "var(--text-3)" }}>State: {seller.state.name}, Code: {seller.state.code}</p>
+            </div>
+            <div className="p-3 grid grid-cols-2 gap-x-3 gap-y-1.5 content-start" style={{ borderBottom: b, borderLeft: b }}>
+              <div>{lab("Invoice No.")}<p className="font-semibold">{v.invoice}</p></div>
+              <div>{lab("Dated")}<p className="font-semibold">{fmtDate(v.date)}</p></div>
+              <div>{lab("Voucher Type")}<p className="font-semibold">{v.type}</p></div>
+              <div>{lab("Place of Supply")}<p className="font-semibold">{buyer.state.name}</p></div>
+              <div>{lab("Terms of Payment")}<p className="font-semibold">{["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4]}</p></div>
+              <div>{lab("Reference No.")}<p className="font-semibold">REF/{String(seed % 9999).padStart(4, "0")}</p></div>
+            </div>
+            <div className="p-3 sm:col-span-2">
+              {lab("Buyer (Bill to)")}
+              <p className="font-bold text-[13px]">{buyer.name}</p>
+              {buyer.addr.map((l, i) => <p key={i} style={{ color: "var(--text-3)" }}>{l}</p>)}
+              <p className="mt-1" style={{ color: "var(--text-3)" }}>GSTIN/UIN: <span style={{ color: "var(--text-1)" }}>{buyer.gstin}</span></p>
+              <p style={{ color: "var(--text-3)" }}>State: {buyer.state.name}, Code: {buyer.state.code}</p>
+            </div>
           </div>
+
+          {/* Line items */}
+          <div className="mt-3 rounded-md overflow-hidden" style={{ border: b }}>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr style={{ background: "var(--bg-secondary)" }}>
+                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Sl</th>
+                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Description of Goods/Services</th>
+                  <th className="px-2 py-1.5 text-left font-semibold whitespace-nowrap" style={{ color: "var(--text-4)" }}>HSN/SAC</th>
+                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Qty</th>
+                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Rate</th>
+                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((it, i) => (
+                  <tr key={i} style={{ borderTop: b }}>
+                    <td className="px-2 py-1.5" style={{ color: "var(--text-3)" }}>{i + 1}</td>
+                    <td className="px-2 py-1.5">{it.desc}</td>
+                    <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-3)" }}>{it.hsn}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap" style={{ color: "var(--text-2)" }}>{it.qty} Nos</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(it.rate)}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums font-medium">{money2(it.amount)}</td>
+                  </tr>
+                ))}
+                <tr style={{ borderTop: b }}>
+                  <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>Taxable Value</td>
+                  <td className="px-2 py-1 text-right tabular-nums font-medium">{money2(taxable)}</td>
+                </tr>
+                {interState ? (
+                  <tr>
+                    <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>IGST @ {gstRate}%</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{money2(igst)}</td>
+                  </tr>
+                ) : (
+                  <>
+                    <tr>
+                      <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>CGST @ {gstRate / 2}%</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{money2(cgst)}</td>
+                    </tr>
+                    <tr>
+                      <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>SGST @ {gstRate / 2}%</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{money2(sgst)}</td>
+                    </tr>
+                  </>
+                )}
+                {roundOff !== 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-2 py-1 text-right" style={{ color: "var(--text-3)" }}>Round Off</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{money2(roundOff)}</td>
+                  </tr>
+                )}
+                <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
+                  <td colSpan={5} className="px-2 py-1.5 text-right font-bold">Total</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums font-bold">{inr(v.amount)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Amount in words */}
+          <div className="mt-3 rounded-md p-3" style={{ border: b }}>
+            {lab("Amount Chargeable (in words)")}
+            <p className="font-semibold">INR {amountWords(v.amount)} Only</p>
+          </div>
+
+          {/* HSN/SAC tax summary */}
+          <div className="mt-3 rounded-md overflow-hidden" style={{ border: b }}>
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr style={{ background: "var(--bg-secondary)" }}>
+                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>HSN/SAC</th>
+                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Taxable Value</th>
+                  {interState ? (
+                    <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>IGST</th>
+                  ) : (
+                    <>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>CGST</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>SGST</th>
+                    </>
+                  )}
+                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Total Tax</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderTop: b }}>
+                  <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-2)" }}>{items[0].hsn}{items.length > 1 ? " +" : ""}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(taxable)}</td>
+                  {interState ? (
+                    <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(igst)}</td>
+                  ) : (
+                    <>
+                      <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(cgst)}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-2)" }}>{money2(sgst)}</td>
+                    </>
+                  )}
+                  <td className="px-2 py-1.5 text-right tabular-nums font-medium">{money2(taxTotal)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2" style={{ color: "var(--text-3)" }}>
+            Tax Amount (in words): <span style={{ color: "var(--text-1)" }}>INR {amountWords(taxTotal)} Only</span>
+          </p>
+
+          {/* Bank + declaration + signatory */}
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-md p-3" style={{ border: b }}>
+              {lab("Company's Bank Details")}
+              <p style={{ color: "var(--text-2)" }}>Bank: <span style={{ color: "var(--text-1)" }}>{SELLER.bank.name}</span></p>
+              <p style={{ color: "var(--text-2)" }}>A/c No: <span className="tabular-nums" style={{ color: "var(--text-1)" }}>{SELLER.bank.ac}</span></p>
+              <p style={{ color: "var(--text-2)" }}>IFSC: <span style={{ color: "var(--text-1)" }}>{SELLER.bank.ifsc}</span></p>
+              <p style={{ color: "var(--text-2)" }}>Branch: <span style={{ color: "var(--text-1)" }}>{SELLER.bank.branch}</span></p>
+            </div>
+            <div className="rounded-md p-3 flex flex-col justify-between" style={{ border: b }}>
+              <div>
+                {lab("Declaration")}
+                <p style={{ color: "var(--text-3)" }}>We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct.</p>
+              </div>
+              <div className="mt-4 text-right">
+                <p className="font-semibold">for {seller.name}</p>
+                <p className="mt-5" style={{ color: "var(--text-4)" }}>Authorised Signatory</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Honest footer for the hybrid demo */}
+          <div className="mt-3 flex items-start gap-1.5 rounded-md p-2.5" style={{ background: "var(--bg-primary)", border: b }}>
+            <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0, marginTop: 5 }} />
+            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+              Voucher header — party, invoice no., date and value — is read live from your Tally books. Line items, HSN/SAC, the GST split and party GSTIN are illustrative for this preview.
+            </p>
+          </div>
+          <p className="mt-2 text-center text-[10px]" style={{ color: "var(--text-4)" }}>This is a computer-generated invoice.</p>
         </div>
-        <div className="px-4 py-2.5 flex items-center gap-1.5" style={{ borderTop: "1px solid var(--border)", background: "var(--bg-primary)" }}>
-          <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0 }} />
-          <span className="text-[12px]" style={{ color: "var(--text-4)" }}>Read live from your Tally books · read-only</span>
-        </div>
-        <p className="text-[12px] px-4 pb-3 pt-2" style={{ color: "var(--text-4)" }}>
-          Line items and ledger legs (Dr/Cr, GST split) aren&apos;t in this view yet.
-        </p>
-      </div>
+      </motion.div>
     </div>
   );
 }
