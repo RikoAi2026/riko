@@ -355,7 +355,7 @@ function VoucherDonut({
   }
 
   return (
-    <div className="flex items-center gap-5 flex-wrap sm:flex-nowrap">
+    <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
       {/* Donut + centre readout */}
       <div className="relative flex-shrink-0 mx-auto sm:mx-0" style={{ width: size, height: size }}>
         <motion.svg
