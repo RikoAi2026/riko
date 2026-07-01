@@ -43,6 +43,7 @@ import {
 } from "@/lib/daybook-live";
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
+import { useLiveCompanyName } from "@/lib/live-data";
 
 const TYPE_COLORS: Record<string, string> = {
   Sales: "var(--green)",
@@ -916,11 +917,18 @@ function VoucherInvoice({
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
   const seed = invHash(`${v.invoice}|${v.type}|${v.party}`);
 
+  // Our own company — the NAME is read live from the books; its GSTIN,
+  // address and bank aren't exposed by the API, so those stay illustrative
+  // (seeded from the name so they're stable per company, not a hardcoded
+  // "Riko" placeholder). Falls back to a neutral label when live mode is off.
+  const liveName = useLiveCompanyName()?.trim() || "Your Company";
+  const company = { ...invParty(liveName, invHash(`co|${liveName}`)), bank: SELLER.bank };
+
   // Purchase-side vouchers: the party is the supplier, we're the buyer.
   const purchaseSide = ["Purchase", "Payment", "Debit Note"].includes(v.type);
   const other = invParty(v.party, seed);
-  const seller = purchaseSide ? other : SELLER;
-  const buyer = purchaseSide ? SELLER : other;
+  const seller = purchaseSide ? other : company;
+  const buyer = purchaseSide ? company : other;
   const interState = seller.state.code !== buyer.state.code;
 
   // Self-consistent tax breakup derived from the (real) voucher value.
@@ -1135,7 +1143,7 @@ function VoucherInvoice({
           <div className="mt-3 flex items-start gap-1.5 rounded-md p-2.5" style={{ background: "var(--bg-primary)", border: b }}>
             <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0, marginTop: 5 }} />
             <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
-              Voucher header — party, invoice no., date and value — is read live from your Tally books. Line items, HSN/SAC, the GST split and party GSTIN are illustrative for this preview.
+              Voucher header (party, invoice no., date, value) and the company name are read live from your Tally books. Line items, HSN/SAC, the GST split and both parties' GSTIN/address are illustrative for this preview.
             </p>
           </div>
           <p className="mt-2 text-center text-[10px]" style={{ color: "var(--text-4)" }}>This is a computer-generated invoice.</p>
