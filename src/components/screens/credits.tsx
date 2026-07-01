@@ -8,58 +8,22 @@
    Every action is wired to lib/credits.ts (real client-side ledger).
    ═══════════════════════════════════════════════════════════════ */
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   Coins, Check, Zap, Gift, Users, Copy, TrendingUp, AlertTriangle,
-  MessageSquare, ScanLine, Bell, Phone, Sparkles, Crown,
+  MessageSquare, ScanLine, Bell, Phone, Sparkles, Crown, RotateCcw,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
   useCredits, fmtCredits, CREDIT_PACKS, CREDIT_COSTS, TIER_LIMITS,
-  REFERRAL_CONSTANTS, createPackOrder, verifyPackPayment, type PlanType,
+  REFERRAL_CONSTANTS, type PlanType,
 } from "@/lib/credits";
+import {
+  startPayment, restorePurchases, detectPaymentRuntime, type PaymentRuntime,
+} from "@/billing";
 
 const toast = (message: string) =>
   window.dispatchEvent(new CustomEvent("riko:toast", { detail: { message } }));
-
-/* Razorpay Checkout — loaded on demand (Stage C live payments). */
-interface RazorpayResponse {
-  razorpay_payment_id: string;
-  razorpay_order_id: string;
-  razorpay_signature: string;
-}
-interface RazorpayOptions {
-  key: string;
-  order_id: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description?: string;
-  prefill?: { email?: string; name?: string };
-  theme?: { color?: string };
-  handler: (r: RazorpayResponse) => void;
-  modal?: { ondismiss?: () => void };
-}
-interface RazorpayInstance {
-  open: () => void;
-}
-declare global {
-  interface Window {
-    Razorpay?: new (o: RazorpayOptions) => RazorpayInstance;
-  }
-}
-
-function loadRazorpay(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === "undefined") return resolve(false);
-    if (window.Razorpay) return resolve(true);
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => resolve(true);
-    s.onerror = () => resolve(false);
-    document.body.appendChild(s);
-  });
-}
 
 const COST_ROWS: { feature: keyof typeof CREDIT_COSTS; label: string; icon: typeof MessageSquare }[] = [
   { feature: "AI_CHAT", label: "AI chat message", icon: MessageSquare },
@@ -86,51 +50,58 @@ export function CreditsScreen() {
   const { balance, usage, bonuses, referral } = credits;
   const [redeemCode, setRedeemCode] = useState("");
 
+  // The payment runtime depends on the native bridge / user-agent, which
+  // only exist client-side. useSyncExternalStore renders "UNKNOWN" on the
+  // server + first hydration, then swaps to the real runtime — no hydration
+  // mismatch, no setState-in-effect. It never changes within a session.
+  const runtime = useSyncExternalStore<PaymentRuntime>(
+    () => () => {},
+    () => detectPaymentRuntime(),
+    () => "UNKNOWN",
+  );
+  const isIosApp = runtime === "IOS_APP";
+
   const low = balance.total <= 3;
 
+  // One entry point — the billing router decides Apple IAP (iOS app) vs
+  // Razorpay (everywhere else). This component no longer knows either.
   const buy = async (packId: string, _name: string) => {
-    // Step 1 — backend creates a Razorpay order (returns the public key + a
-    // signed grant token binding this order to the pack's credit count).
-    const ord = await createPackOrder(packId);
-    if (!ord.ok) {
-      toast(ord.error);
+    if (!user?.id) {
+      toast("Please sign in to buy credits.");
       return;
     }
-    const ready = await loadRazorpay();
-    if (!ready || !window.Razorpay) {
-      toast("Couldn't open the payment window. Please try again.");
+    const res = await startPayment({ planId: packId, userId: user.id, email: user.email });
+    switch (res.status) {
+      case "success":
+        toast(`Added ${res.creditsAdded ?? ""} credits — balance ${res.newTotal ?? "updated"}.`);
+        void credits.refresh();
+        break;
+      case "pending":
+        toast("Purchase pending — we'll unlock access once it's confirmed.");
+        break;
+      case "cancelled":
+        toast("Payment cancelled.");
+        break;
+      case "failed":
+        toast(res.error);
+        break;
+    }
+  };
+
+  // iOS App Store only — StoreKit restore of prior purchases.
+  const restore = async () => {
+    if (!user?.id) {
+      toast("Please sign in to restore purchases.");
       return;
     }
-    const o = ord.order;
-    // Step 2 — Razorpay's hosted Checkout collects the payment.
-    const rzp = new window.Razorpay({
-      key: o.key_id,
-      order_id: o.order_id,
-      amount: o.amount,
-      currency: o.currency,
-      name: "Riko",
-      description: `${o.pack.name} · ${o.pack.credits} credits`,
-      prefill: { email: user?.email },
-      theme: { color: "#16A34A" },
-      // Step 3 — verify the signature server-side, then credits are granted.
-      handler: async (resp) => {
-        const v = await verifyPackPayment({
-          razorpay_payment_id: resp.razorpay_payment_id,
-          razorpay_order_id: resp.razorpay_order_id,
-          razorpay_signature: resp.razorpay_signature,
-          pack_id: packId,
-          grant_token: o.grant_token,
-        });
-        if (v.ok) {
-          toast(`Added ${v.creditsAdded} credits — balance ${v.newTotal ?? "updated"}.`);
-          void credits.refresh();
-        } else {
-          toast(v.error ?? "Payment couldn't be confirmed.");
-        }
-      },
-      modal: { ondismiss: () => toast("Payment cancelled.") },
-    });
-    rzp.open();
+    toast("Restoring purchases…");
+    const res = await restorePurchases(user.id);
+    if (res.status === "success") {
+      toast("Purchases restored.");
+      void credits.refresh();
+    } else if (res.status === "failed") {
+      toast(res.error);
+    }
   };
   const switchPlan = async (p: PlanType, name: string) => {
     await credits.setPlan(p);
@@ -243,9 +214,24 @@ export function CreditsScreen() {
             </div>
           ))}
         </div>
-        <p className="text-[12px] mt-2.5" style={{ color: "var(--text-4)" }}>
-          Demo: purchase tops up instantly. Real Razorpay checkout flips on with payment keys.
-        </p>
+        {isIosApp ? (
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
+              Purchases are handled securely by the App Store.
+            </p>
+            <button
+              onClick={restore}
+              className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1 flex-shrink-0"
+              style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-2)" }}
+            >
+              <RotateCcw size={12} /> Restore Purchases
+            </button>
+          </div>
+        ) : (
+          <p className="text-[12px] mt-2.5" style={{ color: "var(--text-4)" }}>
+            Payments are processed securely. Credits are added once your payment is confirmed.
+          </p>
+        )}
       </Card>
 
       {/* Subscription tiers */}
