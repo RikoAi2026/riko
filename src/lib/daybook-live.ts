@@ -158,15 +158,15 @@ async function fetchLiveDaybook(force = false): Promise<void> {
       .filter((x): x is { p: NonNullable<ReturnType<typeof parseMonthLabel>>; total: number } => x.p !== null)
       .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
     const latest = parsed.filter((x) => x.total > 0).pop();
-    if (!latest) {
-      errors.set(cid, "No voucher months on the books for this company");
-      notify();
-      return;
-    }
-    const end = latest.p.end;
-    const start = latest.p.start;
+    // Accounting-only companies (no Sales vouchers) still have a Day Book of
+    // journals / payments / receipts — anchor to the latest sales month when
+    // one exists, else to the current month, instead of hard-failing.
+    const nowD = new Date();
+    const start = latest ? latest.p.start : new Date(nowD.getFullYear(), nowD.getMonth(), 1);
+    const end = latest ? latest.p.end : new Date(nowD.getFullYear(), nowD.getMonth() + 1, 0);
+    const anchorPretty = latest ? latest.p.pretty : nowD.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
     const ranges: LiveDaybook["ranges"] = {
-      "anchor-month": { from: iso(start), to: iso(end), label: latest.p.pretty },
+      "anchor-month": { from: iso(start), to: iso(end), label: anchorPretty },
       "prev-month": {
         from: iso(addDays(start, -31)).slice(0, 8) + "01",
         to: iso(addDays(start, -1)),
@@ -186,7 +186,7 @@ async function fetchLiveDaybook(force = false): Promise<void> {
     ]);
 
     cache.set(cid, {
-      anchorLabel: latest.p.pretty,
+      anchorLabel: anchorPretty,
       ranges,
       types: types.filter((t): t is string => typeof t === "string" && t.length > 0),
       lifetime: lifetime
