@@ -137,6 +137,83 @@ export async function fetchVoucherDetail(cid: number, tallyId: number): Promise<
   };
 }
 
+/* ---------- L4b: the voucher's real stock-item lines (Sales) ---------- */
+/** One posted stock-item line on a sales voucher (get_sales_voucher_by_name). */
+export interface VoucherItemLine {
+  stock_item_name: string;
+  billed_qty: number;
+  unit_name: string | null; // the "per" unit (nos / kg / …)
+  rate: number;
+  line_amount: number;
+  hsn_code: string | null;
+  tax_rate: number | null;
+  discount: number | null;
+}
+/** The item lines + voucher-level tax/total for one sales voucher.
+ *  cgst/sgst/igst/total are voucher-level (repeated on each row by the fn). */
+export interface VoucherItems {
+  items: VoucherItemLine[];
+  cgst: number;
+  sgst: number;
+  igst: number;
+  taxable: number; // Σ line_amount
+  total: number;   // grand total incl. GST + rounding
+  placeOfSupply: string | null;
+  partyGstin: string | null;
+}
+
+/** Real stock-item lines for a SALES voucher, looked up by its invoice
+ *  number (get_sales_voucher_by_name). Invoice numbers aren't guaranteed
+ *  unique, so we disambiguate on the expected grand total + party when
+ *  given, and return null when nothing matches (caller falls back to the
+ *  reconciled ledger particulars). */
+export async function fetchSalesVoucherItems(
+  cid: number, voucherName: string, expectTotal?: number, expectParty?: string,
+): Promise<VoucherItems | null> {
+  if (cid <= 0 || !voucherName) return null;
+  const rows = await rpc<Record<string, unknown>>("get_sales_voucher_by_name", {
+    p_company_id: cid, p_voucher_name: voucherName,
+  }).catch(() => [] as Record<string, unknown>[]);
+  if (!rows.length) return null;
+
+  // Keep only the rows belonging to the intended voucher.
+  let picked = rows;
+  if (expectTotal != null) {
+    const near = picked.filter((r) => Math.abs(num(r.total_amount) - expectTotal) < 1);
+    if (near.length) picked = near;
+  }
+  if (expectParty) {
+    const p = picked.filter((r) => String(r.party_name ?? "") === expectParty);
+    if (p.length) picked = p;
+  }
+
+  const items: VoucherItemLine[] = picked
+    .map((r) => ({
+      stock_item_name: String(r.stock_item_name ?? ""),
+      billed_qty: num(r.billed_qty),
+      unit_name: r.unit_name != null ? String(r.unit_name) : null,
+      rate: num(r.rate),
+      line_amount: num(r.line_amount),
+      hsn_code: r.hsn_code != null ? String(r.hsn_code) : null,
+      tax_rate: r.tax_rate != null ? num(r.tax_rate) : null,
+      discount: r.discount != null ? num(r.discount) : null,
+    }))
+    .filter((it) => it.stock_item_name);
+  if (!items.length) return null;
+
+  const h = picked[0];
+  return {
+    items,
+    cgst: num(h.cgst_amount),
+    sgst: num(h.sgst_amount),
+    igst: num(h.igst_amount),
+    taxable: items.reduce((s, it) => s + it.line_amount, 0),
+    total: num(h.total_amount),
+    placeOfSupply: h.place_of_supply != null ? String(h.place_of_supply) : null,
+    partyGstin: h.party_gstin != null ? String(h.party_gstin) : null,
+  };
+}
+
 /* ---------- Cash/Bank L2: account-wise ---------- */
 export async function fetchCashBankAccounts(cid: number): Promise<CashBankAccount[]> {
   const rows = await rpc<Record<string, unknown>>("get_drill_cash_bank_accounts", { p_company_id: cid });

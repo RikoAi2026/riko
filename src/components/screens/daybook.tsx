@@ -28,9 +28,12 @@ import {
   ChevronRight,
   ListFilter,
   ChevronDown,
+  ChevronUp,
   Check,
   FileText,
   Loader2,
+  Download,
+  Share2,
 } from "lucide-react";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -45,7 +48,9 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, type VoucherDetail } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, type VoucherDetail, type VoucherLine, type VoucherItems } from "@/lib/drilldown-live";
+import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
+import type { InvoicePdfData } from "@/lib/invoice-pdf";
 
 const TYPE_COLORS: Record<string, string> = {
   Sales: "var(--green)",
@@ -77,6 +82,14 @@ export function DaybookScreen() {
   // Search filters the loaded voucher rows (party / invoice / type /
   // date) — display filtering only; window totals stay untouched.
   const [query, setQuery] = useState("");
+  // Voucher-type filter is lifted here so the pie chart can set it (and scroll
+  // to the table) as well as the table's own dropdown.
+  const [voucherTypeFilter, setVoucherTypeFilter] = useState("all");
+  const tableRef = useRef<HTMLDivElement>(null);
+  const selectVoucherType = (type: string) => {
+    setVoucherTypeFilter(type);
+    requestAnimationFrame(() => tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   const pendingLive = usePendingEntries();
 
   useEffect(() => {
@@ -248,7 +261,7 @@ export function DaybookScreen() {
                 <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
                   Voucher type breakdown — {data.ranges[activeRange].label}
                 </p>
-                <VoucherDonut rows={rangeRows} counts={rangeCounts} />
+                <VoucherDonut rows={rangeRows} counts={rangeCounts} onSelectType={selectVoucherType} />
               </div>
 
               {/* Daily Sales pulse — get_daily_sales_total per day of the
@@ -261,7 +274,7 @@ export function DaybookScreen() {
               {/* Voucher search + day-wise table for the listable types.
                   The search bar sits right above the table it filters. */}
               {rangeVouchers && (
-                <>
+                <div ref={tableRef} style={{ scrollMarginTop: 12 }}>
                   <div
                     className="flex items-center gap-2 mb-2 px-3 py-1.5 rounded-md"
                     style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
@@ -279,8 +292,10 @@ export function DaybookScreen() {
                     vouchers={rangeVouchers}
                     query={query}
                     rangeLabel={data.ranges[activeRange].label}
+                    typeFilter={voucherTypeFilter}
+                    onTypeFilterChange={setVoucherTypeFilter}
                   />
-                </>
+                </div>
               )}
             </>
           )}
@@ -316,9 +331,12 @@ const lakh = (v: number): string =>
 function VoucherDonut({
   rows,
   counts,
+  onSelectType,
 }: {
   rows: { type: string; amount: number }[];
   counts?: Record<string, number>;
+  // Clicking a slice / legend row filters the table to that type + scrolls to it.
+  onSelectType?: (type: string) => void;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const data = rows.filter((r) => r.amount > 0);
@@ -389,7 +407,10 @@ function VoucherDonut({
                   style={{ cursor: "pointer" }}
                   onMouseEnter={() => setHovered(s.type)}
                   onMouseLeave={() => setHovered(null)}
-                />
+                  onClick={() => onSelectType?.(s.type)}
+                >
+                  <title>{`Filter table to ${s.type}`}</title>
+                </motion.path>
               );
             })
           )}
@@ -433,6 +454,8 @@ function VoucherDonut({
               style={{ background: isHover ? "var(--bg-hover)" : "transparent", opacity: hovered && !isHover ? 0.55 : 1 }}
               onMouseEnter={() => setHovered(s.type)}
               onMouseLeave={() => setHovered(null)}
+              onClick={() => onSelectType?.(s.type)}
+              title={`Filter table to ${s.type}`}
             >
               <span style={{ width: 9, height: 9, borderRadius: 999, background: s.color, flexShrink: 0 }} />
               <span className="text-[12px] flex-1 truncate" style={{ color: "var(--text-2)" }}>{s.type}</span>
@@ -451,6 +474,8 @@ function VoucherDonut({
 
 /** Day-wise Sales bars for the anchor month — one fn call per day. */
 function DailyPulse({ days, label }: { days: { date: string; amount: number }[]; label: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const monthAbbr = label.split(" ")[0].slice(0, 3);
   const max = Math.max(1, ...days.map((d) => d.amount));
   const activeDays = days.filter((d) => d.amount > 0).length;
   const W = 760, H = 150, padL = 8, top = 26, bottom = 26;
@@ -465,40 +490,80 @@ function DailyPulse({ days, label }: { days: { date: string; amount: number }[];
       {/* Full-width at every size (a sparse month inside a scroll window
           looks blank when the spike is past the fold). In-SVG labels are
           unreadable at phone scale, so they hide below sm and the chips
-          underneath carry the values instead. */}
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Daily sales for the month">
-        <line x1={padL} x2={W - padL} y1={H - bottom} y2={H - bottom} stroke="var(--border)" strokeWidth="1" />
-        {days.map((d, i) => {
-          const cx = padL + colW * i + colW / 2;
-          const h = (d.amount / max) * plotH;
-          const dayNo = Number(d.date.slice(8, 10));
+          underneath carry the values instead. Hover highlights the day's
+          column and floats a popup with the exact date + amount. */}
+      <div className="relative">
+        {hover !== null && days[hover] && (() => {
+          const d = days[hover];
+          const barH = Math.max(d.amount > 0 ? 3 : 1, (d.amount / max) * plotH);
+          const cxPct = ((padL + colW * hover + colW / 2) / W) * 100;
+          const topPct = ((H - bottom - barH) / H) * 100;
           return (
-            <g key={d.date}>
-              <rect
-                x={cx - barW / 2}
-                y={H - bottom - Math.max(d.amount > 0 ? 3 : 1, h)}
-                width={barW}
-                height={Math.max(d.amount > 0 ? 3 : 1, h)}
-                rx="2"
-                fill={d.amount > 0 ? "var(--green)" : "var(--border)"}
-                opacity={d.amount > 0 ? 0.9 : 0.6}
+            <div
+              className="absolute z-10 pointer-events-none"
+              style={{ left: `${cxPct}%`, top: `${topPct}%`, transform: "translate(-50%, -100%)", paddingBottom: 6 }}
+            >
+              <div
+                className="rounded-md px-2.5 py-1.5 text-center whitespace-nowrap"
+                style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", boxShadow: "0 6px 18px rgba(0,0,0,0.16)" }}
               >
-                <title>{`${d.date}: ${inr(d.amount)}`}</title>
-              </rect>
-              {d.amount > 0 && (
-                <text className="hidden sm:block" x={cx} y={H - bottom - h - 6} textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--green)">
-                  {lakh(d.amount)}
-                </text>
-              )}
-              {(dayNo === 1 || dayNo % 5 === 0) && (
-                <text className="hidden sm:block" x={cx} y={H - 8} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
-                  {dayNo}
-                </text>
-              )}
-            </g>
+                <div className="text-[11px] font-semibold" style={{ color: "var(--text-3)" }}>
+                  {Number(d.date.slice(8, 10))} {monthAbbr}
+                </div>
+                <div className="text-[13px] font-bold tabular-nums" style={{ color: d.amount > 0 ? "var(--green)" : "var(--text-4)" }}>
+                  {inr(d.amount)}
+                </div>
+              </div>
+            </div>
           );
-        })}
-      </svg>
+        })()}
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Daily sales for the month" onMouseLeave={() => setHover(null)}>
+          <line x1={padL} x2={W - padL} y1={H - bottom} y2={H - bottom} stroke="var(--border)" strokeWidth="1" />
+          {days.map((d, i) => {
+            const cx = padL + colW * i + colW / 2;
+            const h = (d.amount / max) * plotH;
+            const dayNo = Number(d.date.slice(8, 10));
+            const isHover = hover === i;
+            return (
+              <g key={d.date}>
+                {isHover && (
+                  <rect x={padL + colW * i} y={top - 4} width={colW} height={H - top - bottom + 4} fill="var(--green)" opacity={0.07} />
+                )}
+                <rect
+                  x={cx - barW / 2}
+                  y={H - bottom - Math.max(d.amount > 0 ? 3 : 1, h)}
+                  width={barW}
+                  height={Math.max(d.amount > 0 ? 3 : 1, h)}
+                  rx="2"
+                  fill={d.amount > 0 ? "var(--green)" : "var(--border)"}
+                  opacity={d.amount > 0 ? (isHover ? 1 : 0.9) : 0.6}
+                />
+                {d.amount > 0 && (
+                  <text className="hidden sm:block" x={cx} y={H - bottom - h - 6} textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--green)">
+                    {lakh(d.amount)}
+                  </text>
+                )}
+                {(dayNo === 1 || dayNo % 5 === 0) && (
+                  <text className="hidden sm:block" x={cx} y={H - 8} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
+                    {dayNo}
+                  </text>
+                )}
+                {/* Full-column hover hit area, on top so hovering anywhere in
+                    the day's column shows its popup. */}
+                <rect
+                  x={padL + colW * i}
+                  y={0}
+                  width={colW}
+                  height={H}
+                  fill="transparent"
+                  style={{ cursor: "pointer", pointerEvents: "all" }}
+                  onMouseEnter={() => setHover(i)}
+                />
+              </g>
+            );
+          })}
+        </svg>
+      </div>
       {/* Invoicing-day chips — the mobile labels (and a desktop summary):
           same fn rows as the bars, biggest day first. */}
       {activeDays > 0 && (
@@ -663,18 +728,25 @@ function VoucherTable({
   vouchers,
   query,
   rangeLabel,
+  typeFilter,
+  onTypeFilterChange,
 }: {
   vouchers: { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number }[];
   query: string;
   rangeLabel: string;
+  // Voucher-type filter is lifted to the parent so the pie chart can set it too.
+  typeFilter: string;
+  onTypeFilterChange: (v: string) => void;
 }) {
   type VRow = (typeof vouchers)[number];
   const [detail, setDetail] = useState<VRow | null>(null);
-  // Voucher-type dropdown filter — "all" shows every type.
-  const [typeFilter, setTypeFilter] = useState("all");
   // Client-side pagination over the loaded window vouchers.
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = 25;
   const [page, setPage] = useState(0);
+  // Column sort — click the Date / Amount headers to change it. Default: newest first.
+  const [sort, setSort] = useState<{ key: "date" | "amount"; dir: "asc" | "desc" }>({ key: "date", dir: "desc" });
+  const toggleSort = (key: "date" | "amount") =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
   // Distinct voucher types present in this window, for the dropdown.
   const availableTypes = Array.from(new Set(vouchers.map((v) => v.type))).sort();
   const q = query.trim().toLowerCase();
@@ -688,14 +760,21 @@ function VoucherTable({
           v.date.includes(q),
       )
     : byType;
-  // Reset to the first page when the search query, type filter, or window changes.
+  // Apply the chosen column sort; the other key breaks ties for a stable order.
+  const sortDir = sort.dir === "asc" ? 1 : -1;
+  const sorted = [...matched].sort((a, b) =>
+    sort.key === "amount"
+      ? (a.amount - b.amount) * sortDir || b.date.localeCompare(a.date)
+      : a.date.localeCompare(b.date) * sortDir || b.amount - a.amount,
+  );
+  // Reset to the first page when the search, type filter, sort or window changes.
   useEffect(() => {
     setPage(0);
-  }, [q, typeFilter, rangeLabel]);
-  const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+  }, [q, typeFilter, rangeLabel, sort.key, sort.dir]);
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const start = safePage * PAGE_SIZE;
-  const shown = matched.slice(start, start + PAGE_SIZE);
+  const shown = sorted.slice(start, start + PAGE_SIZE);
   return (
     <div className="rounded-md mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-3 flex-wrap">
@@ -705,7 +784,7 @@ function VoucherTable({
             ({typeFilter === "all" ? "all voucher types" : typeFilter})
           </span>
         </p>
-        <VoucherTypeFilter value={typeFilter} options={availableTypes} onChange={setTypeFilter} />
+        <VoucherTypeFilter value={typeFilter} options={availableTypes} onChange={onTypeFilterChange} />
       </div>
       {matched.length === 0 ? (
         <p className="px-4 pb-3 text-[12px]" style={{ color: "var(--text-4)" }}>
@@ -721,13 +800,21 @@ function VoucherTable({
         <table className="w-full text-xs">
           <thead>
             <tr style={{ background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)" }}>
-              <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Date</th>
+              <th className="px-2.5 sm:px-4 py-2.5 text-left text-[10.5px] hidden sm:table-cell" style={{ color: "var(--text-4)" }}>
+                <button type="button" onClick={() => toggleSort("date")} className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider cursor-pointer p-0 bg-transparent" style={{ color: sort.key === "date" ? "var(--text-2)" : "inherit" }} title="Sort by date">
+                  Date{sort.key === "date" && (sort.dir === "asc" ? <ChevronUp size={11} /> : <ChevronDown size={11} />)}
+                </button>
+              </th>
               <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>Invoice #</th>
               <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider hidden sm:table-cell" style={{ color: "var(--text-4)" }}>Type</th>
               {/* w-full + max-w-0 on the cells: party absorbs the free width
                   and truncates, so the amount column never clips. */}
               <th className="px-2.5 sm:px-4 py-2.5 text-left font-semibold text-[10.5px] uppercase tracking-wider w-full" style={{ color: "var(--text-4)" }}>Party</th>
-              <th className="px-2.5 sm:px-4 py-2.5 text-right font-semibold text-[10.5px] uppercase tracking-wider whitespace-nowrap" style={{ color: "var(--text-4)" }}>Amount</th>
+              <th className="px-2.5 sm:px-4 py-2.5 text-right text-[10.5px] whitespace-nowrap" style={{ color: "var(--text-4)" }}>
+                <button type="button" onClick={() => toggleSort("amount")} className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider cursor-pointer p-0 bg-transparent" style={{ color: sort.key === "amount" ? "var(--text-2)" : "inherit" }} title="Sort by amount">
+                  Amount{sort.key === "amount" && (sort.dir === "asc" ? <ChevronUp size={11} /> : <ChevronDown size={11} />)}
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -901,6 +988,95 @@ function invParty(name: string, seed: number) {
   };
 }
 
+/* ── Particulars reconciliation ──────────────────────────────────────
+   get_drill_voucher_ledger_lines returns the posted ledger legs, but on
+   an ITEM invoice (Sales / Purchase) the base ledger (Sales A/c /
+   Purchase A/c) is carried on the inventory allocation, so it's absent
+   from the ledger-lines fn — which leaves the party + taxes only, Dr≠Cr,
+   and the goods value missing from the invoice.
+
+   When the posted legs DON'T balance we complete them: keep the real
+   party + tax legs, add the base (goods/services) value — taken from the
+   voucher's net-of-GST figure (get_order_gross_profit, the same source
+   the Sales invoice sheet uses) when it reconciles, else total − tax —
+   and post the small rounding residual so the statement ties to the
+   voucher total, exactly as Tally's accounting view shows it. Vouchers
+   whose legs already balance (Journal / Contra / Receipt / Payment) are
+   shown verbatim. */
+export interface DisplayLine {
+  ledger_name: string;
+  group_name: string | null;
+  debit: number;
+  credit: number;
+  synthetic?: boolean;
+}
+export interface ReconciledLedger {
+  lines: DisplayLine[];
+  sumDebit: number;
+  sumCredit: number;
+  balanced: boolean;
+  /** true when we added the inventory-allocated base leg the fn omits. */
+  completed: boolean;
+}
+const TAX_RE = /\b(c?gst|sgst|igst|cess|tax|duty|tcs|tds)\b/i;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+function reconcileVoucherLedger(
+  ledger: VoucherDetail,
+  gp: VoucherGP | null,
+  v: { amount: number; party: string; type: string },
+): ReconciledLedger {
+  const legs = ledger.lines;
+  const asDisplay = (l: VoucherLine): DisplayLine => ({
+    ledger_name: l.ledger_name, group_name: l.group_name, debit: l.debit, credit: l.credit,
+  });
+  // Already balanced (pure ledger vouchers) → show exactly as posted.
+  if (ledger.balanced || legs.length === 0) {
+    return { lines: legs.map(asDisplay), sumDebit: ledger.sumDebit, sumCredit: ledger.sumCredit, balanced: ledger.balanced, completed: false };
+  }
+
+  const isParty = (l: VoucherLine) =>
+    l.ledger_name === v.party || ["yes", "true", "1"].includes(String(l.is_party_ledger ?? "").toLowerCase());
+  const party = legs.find(isParty) ?? null;
+  const taxLegs = legs.filter((l) => !isParty(l) && TAX_RE.test(l.ledger_name));
+  const taxTotal = r2(taxLegs.reduce((s, l) => s + (l.debit || l.credit), 0));
+  const purchaseSide = ["Purchase", "Payment", "Debit Note"].includes(v.type);
+  const partyOnDebit = party ? party.debit >= party.credit : !purchaseSide;
+  const partyAmt = party ? party.debit || party.credit : v.amount;
+
+  // Base (goods/services) value: the real net-of-GST figure when it ties
+  // out within a rounding tolerance, else (total − tax) so it still
+  // reconciles to the voucher amount.
+  const tol = Math.max(5, v.amount * 0.005);
+  let baseAmt: number, roundoff: number;
+  if (gp && Math.abs(partyAmt - gp.total_sales_amount - taxTotal) <= tol) {
+    baseAmt = r2(gp.total_sales_amount);
+    roundoff = r2(partyAmt - baseAmt - taxTotal);
+  } else {
+    baseAmt = r2(partyAmt - taxTotal);
+    roundoff = 0;
+  }
+
+  const baseLabel = purchaseSide ? "Purchase A/c" : ["Sales", "Credit Note"].includes(v.type) ? "Sales A/c" : "Value of Supply";
+  const oppDebit = !partyOnDebit; // base + taxes sit opposite the party
+
+  const lines: DisplayLine[] = [];
+  lines.push(party
+    ? asDisplay(party)
+    : { ledger_name: v.party, group_name: partyOnDebit ? "Sundry Debtors" : "Sundry Creditors", debit: partyOnDebit ? partyAmt : 0, credit: partyOnDebit ? 0 : partyAmt });
+  lines.push({ ledger_name: baseLabel, group_name: partyOnDebit ? "Sales Accounts" : "Purchase Accounts", debit: oppDebit ? baseAmt : 0, credit: oppDebit ? 0 : baseAmt, synthetic: true });
+  for (const t of taxLegs) lines.push(asDisplay(t));
+  if (Math.abs(roundoff) >= 0.01) {
+    const onOpp = roundoff >= 0; // +residual sits with base/taxes; −residual lands on the party side
+    const amt = Math.abs(roundoff);
+    const debitSide = onOpp ? oppDebit : partyOnDebit;
+    lines.push({ ledger_name: "Rounding Off", group_name: "Indirect Expenses", debit: debitSide ? amt : 0, credit: debitSide ? 0 : amt, synthetic: true });
+  }
+  const sumDebit = r2(lines.reduce((s, l) => s + l.debit, 0));
+  const sumCredit = r2(lines.reduce((s, l) => s + l.credit, 0));
+  return { lines, sumDebit, sumCredit, balanced: Math.abs(sumDebit - sumCredit) < 1, completed: true };
+}
+
 /* Full invoice — opens on row click. Header figures are live; the rest
    is illustrative for the preview (see the footer note). */
 function VoucherInvoice({
@@ -933,16 +1109,47 @@ function VoucherInvoice({
   const [ledger, setLedger] = useState<VoucherDetail | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState(false);
+  // The voucher's net-of-GST value (get_order_gross_profit) — used to fill
+  // the inventory-allocated base leg the ledger-lines fn omits on item
+  // invoices, so the particulars complete and tie to the voucher total.
+  const [gp, setGp] = useState<VoucherGP | null>(null);
+  const [gpLoading, setGpLoading] = useState(true);
+  // Real posted STOCK-ITEM lines (get_sales_voucher_by_name) — the actual
+  // goods with quantity / rate, exactly as billed in Tally. Sales-side only;
+  // everything else falls back to the reconciled ledger particulars.
+  const wantItems = ["Sales", "Credit Note"].includes(v.type);
+  const [items, setItems] = useState<VoucherItems | null>(null);
+  const [itemsLoading, setItemsLoading] = useState(true);
   useEffect(() => {
-    if (cid <= 0 || !v.tallyId) { setLedgerLoading(false); return; }
+    if (cid <= 0 || !v.tallyId) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
     let alive = true;
     setLedgerLoading(true);
     setLedgerError(false);
+    setGpLoading(true);
     fetchVoucherDetail(cid, v.tallyId)
       .then((d) => { if (alive) { setLedger(d); setLedgerLoading(false); } })
       .catch(() => { if (alive) { setLedgerError(true); setLedgerLoading(false); } });
+    fetchVoucherGP(cid, v.tallyId)
+      .then((row) => { if (alive) { setGp(row); setGpLoading(false); } })
+      .catch(() => { if (alive) { setGpLoading(false); } });
+    if (wantItems && v.invoice) {
+      setItemsLoading(true);
+      fetchSalesVoucherItems(cid, v.invoice, v.amount, v.party)
+        .then((r) => { if (alive) { setItems(r); setItemsLoading(false); } })
+        .catch(() => { if (alive) { setItemsLoading(false); } });
+    } else {
+      setItemsLoading(false);
+    }
     return () => { alive = false; };
-  }, [cid, v.tallyId]);
+  }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party]);
+
+  // Completed particulars: real legs, plus the base leg the fn omits on
+  // item invoices (see reconcileVoucherLedger). Recomputed from both fetches.
+  const view = ledger ? reconcileVoucherLedger(ledger, gp, { amount: v.amount, party: v.party, type: v.type }) : null;
+  const hasItems = !!items && items.items.length > 0;
+  const detailLoading = ledgerLoading || gpLoading || (wantItems && itemsLoading);
+  // Rounding = grand total − taxable − GST (matches Tally's "Rounding Off" line).
+  const itemRound = hasItems && items ? r2(v.amount - items.taxable - items.cgst - items.sgst - items.igst) : 0;
 
   const title =
     v.type === "Purchase" ? "Purchase Invoice"
@@ -953,6 +1160,92 @@ function VoucherInvoice({
 
   const b = "1px solid var(--border)";
   const lab = (t: string) => <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{t}</span>;
+
+  // ── PDF download + share (Web Share attaches the file → WhatsApp on mobile) ──
+  const fileBase = `${(v.type || "voucher").replace(/\s+/g, "-")}-${(v.invoice || String(v.tallyId)).replace(/[^\w.-]+/g, "") || v.tallyId}`;
+  const buildPdfData = (): InvoicePdfData => {
+    let pdfItems: InvoicePdfData["items"];
+    let taxRows: InvoicePdfData["taxRows"];
+    let taxable: number;
+    let note: string;
+
+    if (hasItems && items) {
+      // Real stock-item lines with quantity / rate, exactly as billed in Tally.
+      pdfItems = items.items.map((it) => ({
+        description: it.stock_item_name,
+        hsn: it.hsn_code ?? "",
+        qty: it.billed_qty.toLocaleString("en-IN"),
+        rate: money2(it.rate),
+        per: it.unit_name ?? "",
+        amount: it.line_amount,
+      }));
+      taxRows = [];
+      if (items.igst > 0) taxRows.push({ label: "IGST", amount: items.igst });
+      if (items.cgst > 0) taxRows.push({ label: "CGST", amount: items.cgst });
+      if (items.sgst > 0) taxRows.push({ label: "SGST", amount: items.sgst });
+      const round = r2(v.amount - items.taxable - items.cgst - items.sgst - items.igst);
+      if (Math.abs(round) >= 0.01) taxRows.push({ label: "Rounding Off", amount: round });
+      taxable = items.taxable;
+      note = "Read live from your Tally books: party, invoice no., date, value, company name, and the posted stock-item lines (item, quantity, rate) with GST. Seller/buyer GSTIN, address and bank are illustrative in this preview.";
+    } else {
+      // No stock lines (non-sales / not itemised) → the COMPLETED ledger
+      // particulars (see reconcileVoucherLedger) so the PDF still carries the
+      // goods/services base leg, not just the party + taxes.
+      const legs = view?.lines ?? [];
+      const isParty = (l: DisplayLine) => l.ledger_name === v.party;
+      const isTax = (l: DisplayLine) => TAX_RE.test(l.ledger_name);
+      const legAmt = (l: DisplayLine) => (l.debit ? l.debit : l.credit);
+      const nonParty = legs.filter((l) => !isParty(l));
+      const itemLegs = nonParty.filter((l) => !isTax(l));
+      const taxLegs = nonParty.filter((l) => isTax(l));
+      pdfItems =
+        itemLegs.length > 0
+          ? itemLegs.map((l) => ({ description: l.ledger_name + (l.group_name ? ` (${l.group_name})` : ""), hsn: "", qty: "", rate: "", per: "", amount: legAmt(l) }))
+          : [{ description: v.party, hsn: "", qty: "", rate: "", per: "", amount: v.amount }];
+      taxRows = taxLegs.map((l) => ({ label: l.ledger_name, amount: legAmt(l) }));
+      taxable = pdfItems.reduce((s, it) => s + it.amount, 0);
+      note = "Read live from your Tally books: party, invoice no., date, value, company name and the posted ledger particulars. GSTIN, address, bank and the goods-only columns (HSN / Quantity / Rate) are illustrative or unavailable in this preview.";
+    }
+    const taxTotal = taxRows.filter((r) => TAX_RE.test(r.label)).reduce((s, r) => s + r.amount, 0);
+
+    return {
+      title,
+      invoiceNo: v.invoice,
+      date: fmtDate(v.date),
+      termsOfPayment: ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4],
+      reference: `REF/${String(seed % 9999).padStart(4, "0")}`,
+      placeOfSupply: items?.placeOfSupply || buyer.state.name,
+      seller: { name: seller.name, addr: seller.addr, gstin: seller.gstin, stateName: seller.state.name, stateCode: seller.state.code },
+      buyer: { name: buyer.name, addr: buyer.addr, gstin: buyer.gstin, stateName: buyer.state.name, stateCode: buyer.state.code },
+      items: pdfItems,
+      taxRows,
+      total: v.amount,
+      amountWords: `INR ${amountWords(v.amount)} Only`,
+      taxable,
+      taxTotal,
+      taxWords: `INR ${amountWords(taxTotal)} Only`,
+      bank: company.bank,
+      note,
+    };
+  };
+  const onDownload = async () => {
+    const { buildInvoicePdf } = await import("@/lib/invoice-pdf");
+    buildInvoicePdf(buildPdfData()).save(`${fileBase}.pdf`);
+  };
+  const onShare = async () => {
+    const { buildInvoicePdf } = await import("@/lib/invoice-pdf");
+    const blob = buildInvoicePdf(buildPdfData()).output("blob") as Blob;
+    const file = new File([blob], `${fileBase}.pdf`, { type: "application/pdf" });
+    const shareText = `${title} · ${buyer.name} · ${inr(v.amount)}`;
+    const nav = navigator as Navigator & { canShare?: (data?: unknown) => boolean; share?: (data: unknown) => Promise<void> };
+    if (nav.share && nav.canShare?.({ files: [file] })) {
+      try { await nav.share({ files: [file], title, text: shareText }); } catch { /* user cancelled */ }
+      return;
+    }
+    // No file-share (usually desktop): download the PDF + open WhatsApp with a note.
+    buildInvoicePdf(buildPdfData()).save(`${fileBase}.pdf`);
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText} — invoice PDF downloaded; please attach it here.`)}`, "_blank", "noopener");
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" style={{ background: "rgba(0,0,0,0.5)" }} onClick={onClose}>
@@ -965,14 +1258,32 @@ function VoucherInvoice({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky title bar */}
-        <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 rounded-t-lg" style={{ borderBottom: b, background: "var(--bg-surface)" }}>
-          <span className="text-[13px] font-bold uppercase tracking-wide inline-flex items-center gap-2" style={{ color }}>
-            <FileText size={15} />
-            {title}
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3 rounded-t-lg" style={{ borderBottom: b, background: "var(--bg-surface)" }}>
+          <span className="text-[13px] font-bold uppercase tracking-wide inline-flex items-center gap-2 min-w-0" style={{ color }}>
+            <FileText size={15} className="flex-shrink-0" />
+            <span className="truncate">{title}</span>
           </span>
-          <button onClick={onClose} className="cursor-pointer" style={{ color: "var(--text-4)" }} aria-label="Close">
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <button
+              onClick={onDownload}
+              className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+              style={{ background: "var(--bg-secondary)", color: "var(--text-1)", border: b }}
+              title="Download as PDF"
+            >
+              <Download size={13} /> <span className="hidden sm:inline">PDF</span>
+            </button>
+            <button
+              onClick={onShare}
+              className="inline-flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer"
+              style={{ background: "var(--green)", color: "#fff" }}
+              title="Share the PDF (WhatsApp, etc.)"
+            >
+              <Share2 size={13} /> <span className="hidden sm:inline">Share</span>
+            </button>
+            <button onClick={onClose} className="cursor-pointer p-1" style={{ color: "var(--text-4)" }} aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 text-[12px]" style={{ color: "var(--text-1)" }}>
@@ -1001,68 +1312,130 @@ function VoucherInvoice({
             </div>
           </div>
 
-          {/* Particulars — the REAL posted Dr/Cr ledger legs for this
-              voucher, exactly as in Tally (get_drill_voucher_ledger_lines). */}
-          <div className="mt-3 rounded-md overflow-hidden" style={{ border: b }}>
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr style={{ background: "var(--bg-secondary)" }}>
-                  <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Particulars</th>
-                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Debit</th>
-                  <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Credit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ledgerLoading ? (
-                  <tr style={{ borderTop: b }}>
-                    <td colSpan={3} className="px-2 py-5 text-center" style={{ color: "var(--text-4)" }}>
-                      <span className="inline-flex items-center gap-2"><Loader2 size={13} className="animate-spin" /> Reading the posted ledger lines from your books…</span>
-                    </td>
-                  </tr>
-                ) : ledger && ledger.lines.length > 0 ? (
-                  <>
-                    {ledger.lines.map((l, i) => (
-                      <tr key={`${l.ledger_name}-${i}`} style={{ borderTop: b }}>
-                        <td className="px-2 py-1.5">
-                          {l.ledger_name}
-                          {l.group_name ? <span className="ml-1 text-[11px]" style={{ color: "var(--text-4)" }}>({l.group_name})</span> : null}
-                        </td>
-                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.debit ? "var(--text-1)" : "var(--text-4)" }}>{l.debit ? money2(l.debit) : "—"}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.credit ? "var(--text-1)" : "var(--text-4)" }}>{l.credit ? money2(l.credit) : "—"}</td>
+          {/* Line items / particulars. Sales vouchers show the REAL stock-item
+              lines (get_sales_voucher_by_name) — item, qty, rate, amount, GST —
+              exactly as billed in Tally. Everything else shows the posted
+              ledger legs, with the inventory-allocated base leg completed
+              (marked †) when the ledger-lines fn omits it. */}
+          {detailLoading ? (
+            <div className="mt-3 rounded-md p-5 text-center" style={{ border: b, color: "var(--text-4)" }}>
+              <span className="inline-flex items-center gap-2"><Loader2 size={13} className="animate-spin" /> Reading the posted lines from your books…</span>
+            </div>
+          ) : hasItems && items ? (
+            <>
+              <div className="mt-3 rounded-md overflow-x-auto" style={{ border: b }}>
+                <table className="w-full text-[12px]" style={{ minWidth: 520 }}>
+                  <thead>
+                    <tr style={{ background: "var(--bg-secondary)" }}>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Name of Item</th>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>HSN/SAC</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Quantity</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Rate</th>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>per</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.items.map((it, i) => (
+                      <tr key={`${it.stock_item_name}-${i}`} style={{ borderTop: b }}>
+                        <td className="px-2 py-1.5 font-medium">{it.stock_item_name}</td>
+                        <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-3)" }}>{it.hsn_code || "—"}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{it.billed_qty.toLocaleString("en-IN")}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(it.rate)}</td>
+                        <td className="px-2 py-1.5" style={{ color: "var(--text-3)" }}>{it.unit_name || ""}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(it.line_amount)}</td>
                       </tr>
                     ))}
-                    <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
-                      <td className="px-2 py-1.5 text-right font-bold">Total</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(ledger.sumDebit)}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(ledger.sumCredit)}</td>
-                    </tr>
-                  </>
-                ) : (
-                  <>
                     <tr style={{ borderTop: b }}>
-                      <td colSpan={3} className="px-2 py-3 text-center" style={{ color: "var(--text-4)" }}>
-                        {ledgerError ? "Couldn't load the posted ledger lines for this voucher." : "No posted ledger lines returned for this voucher."}
-                      </td>
+                      <td className="px-2 py-1.5 text-right" colSpan={5} style={{ color: "var(--text-3)" }}>Subtotal (Taxable Value)</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-medium">{money2(items.taxable)}</td>
                     </tr>
+                    {items.igst > 0 && (
+                      <tr><td className="px-2 py-1 text-right" colSpan={5} style={{ color: "var(--text-3)" }}>IGST</td><td className="px-2 py-1 text-right tabular-nums">{money2(items.igst)}</td></tr>
+                    )}
+                    {items.cgst > 0 && (
+                      <tr><td className="px-2 py-1 text-right" colSpan={5} style={{ color: "var(--text-3)" }}>CGST</td><td className="px-2 py-1 text-right tabular-nums">{money2(items.cgst)}</td></tr>
+                    )}
+                    {items.sgst > 0 && (
+                      <tr><td className="px-2 py-1 text-right" colSpan={5} style={{ color: "var(--text-3)" }}>SGST</td><td className="px-2 py-1 text-right tabular-nums">{money2(items.sgst)}</td></tr>
+                    )}
+                    {Math.abs(itemRound) >= 0.01 && (
+                      <tr><td className="px-2 py-1 text-right" colSpan={5} style={{ color: "var(--text-3)" }}>Rounding Off</td><td className="px-2 py-1 text-right tabular-nums">{money2(itemRound)}</td></tr>
+                    )}
                     <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
-                      <td className="px-2 py-1.5 text-right font-bold" colSpan={2}>Voucher Total</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{inr(v.amount)}</td>
+                      <td className="px-2 py-1.5 font-bold" colSpan={2}>Total</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-semibold" style={{ color: "var(--text-3)" }}>{items.items.reduce((s, it) => s + it.billed_qty, 0).toLocaleString("en-IN")}</td>
+                      <td colSpan={2} />
+                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(v.amount)}</td>
                     </tr>
-                  </>
-                )}
-              </tbody>
-            </table>
-          </div>
-          {ledger && ledger.lines.length > 0 && (
-            <div
-              className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-md"
-              style={{
-                color: ledger.balanced ? "var(--green)" : "var(--orange)",
-                background: `color-mix(in srgb, ${ledger.balanced ? "var(--green)" : "var(--orange)"} 12%, transparent)`,
-              }}
-            >
-              <Check size={11} /> {ledger.balanced ? "Balanced · Dr = Cr" : "Dr ≠ Cr (partial lines)"} — straight from your Tally books
-            </div>
+                  </tbody>
+                </table>
+              </div>
+              <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-md" style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
+                <Check size={11} /> {items.items.length} item{items.items.length === 1 ? "" : "s"} · read live from your Tally books
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mt-3 rounded-md overflow-hidden" style={{ border: b }}>
+                <table className="w-full text-[12px]">
+                  <thead>
+                    <tr style={{ background: "var(--bg-secondary)" }}>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Particulars</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Debit</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Credit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {view && view.lines.length > 0 ? (
+                      <>
+                        {view.lines.map((l, i) => (
+                          <tr key={`${l.ledger_name}-${i}`} style={{ borderTop: b }}>
+                            <td className="px-2 py-1.5">
+                              {l.ledger_name}
+                              {l.group_name ? <span className="ml-1 text-[11px]" style={{ color: "var(--text-4)" }}>({l.group_name})</span> : null}
+                              {l.synthetic ? <span className="text-[10px] align-super" style={{ color: "var(--text-4)" }} title="Completed from the voucher's net-of-GST value — the item ledger isn't returned by the ledger-lines function">&nbsp;†</span> : null}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.debit ? "var(--text-1)" : "var(--text-4)" }}>{l.debit ? money2(l.debit) : "—"}</td>
+                            <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.credit ? "var(--text-1)" : "var(--text-4)" }}>{l.credit ? money2(l.credit) : "—"}</td>
+                          </tr>
+                        ))}
+                        <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
+                          <td className="px-2 py-1.5 text-right font-bold">Total</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(view.sumDebit)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(view.sumCredit)}</td>
+                        </tr>
+                      </>
+                    ) : (
+                      <>
+                        <tr style={{ borderTop: b }}>
+                          <td colSpan={3} className="px-2 py-3 text-center" style={{ color: "var(--text-4)" }}>
+                            {ledgerError ? "Couldn't load the posted ledger lines for this voucher." : "No posted ledger lines returned for this voucher."}
+                          </td>
+                        </tr>
+                        <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
+                          <td className="px-2 py-1.5 text-right font-bold" colSpan={2}>Voucher Total</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums font-bold">{inr(v.amount)}</td>
+                        </tr>
+                      </>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {view && view.lines.length > 0 && (
+                <div
+                  className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-md"
+                  style={{
+                    color: view.balanced ? "var(--green)" : "var(--orange)",
+                    background: `color-mix(in srgb, ${view.balanced ? "var(--green)" : "var(--orange)"} 12%, transparent)`,
+                  }}
+                >
+                  <Check size={11} />
+                  {view.balanced ? "Balanced · Dr = Cr" : "Dr ≠ Cr (partial lines)"}
+                  {view.completed ? " · † goods line completed from your books" : " — straight from your Tally books"}
+                </div>
+              )}
+            </>
           )}
 
           {/* Amount in words */}
