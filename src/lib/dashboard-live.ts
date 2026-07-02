@@ -314,15 +314,16 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       .filter((x): x is { p: NonNullable<ReturnType<typeof parseMonthLabel>>; total: number } => x.p !== null)
       .sort((a, b) => a.p.end.getTime() - b.p.end.getTime());
     const latest = parsed.filter((x) => x.total > 0).pop();
-    if (!latest && !selectedPeriod) {
-      errors.set(key, "No sales months on the books for this company");
-      notify();
-      return;
-    }
-    // Default window = trailing 12 months ending at the latest month with
-    // sales; a picked period (e.g. an FY) overrides both ends.
-    const windowTo = selectedPeriod ? selectedPeriod.to : iso(latest!.p.end);
-    const windowFrom = selectedPeriod ? selectedPeriod.from : iso(addDays(latest!.p.end, -364));
+    // A company can legitimately have NO sales months (accounting-only books:
+    // journals / payments / receipts — e.g. a holding or ops entity). Don't
+    // hard-fail — anchor the default window to the latest sales month when one
+    // exists, otherwise to today (trailing 12 months). P&L / cash / receipts /
+    // payables still populate from their own RPCs over that window.
+    const anchorEnd = latest ? latest.p.end : new Date();
+    // Default window = trailing 12 months ending at the anchor; a picked period
+    // (e.g. an FY) overrides both ends.
+    const windowTo = selectedPeriod ? selectedPeriod.to : iso(anchorEnd);
+    const windowFrom = selectedPeriod ? selectedPeriod.from : iso(addDays(anchorEnd, -364));
     const yearTo = new Date(windowTo).getFullYear();
     const yearFrom = new Date(windowFrom).getFullYear();
     const years = yearFrom === yearTo ? [yearTo] : [yearFrom, yearTo];
