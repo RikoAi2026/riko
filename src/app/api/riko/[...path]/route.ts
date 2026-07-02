@@ -172,6 +172,51 @@ async function proxy(
     }
   }
 
+  /* WhatsApp layer (WA_EXPERIMENT) — connect/link flow for the assistant
+     channel. Forwards to the WhatsApp service (localhost wa-dev-server during
+     development; the box service behind bubble.rikoai.in later) with the
+     server-side dev identity, same trust model as the main RPC forward.
+     The dev/* simulator routes exist only while RIKO_WA_DEV=true — they let
+     the browser demo a full WhatsApp round-trip with the echo-stub transport
+     (no real Meta sends are possible from that service). */
+  const waBase = process.env.RIKO_WA_BASE;
+  const isWaCore =
+    (method === "POST" && (joined === "whatsapp/link-start" || joined === "whatsapp/unlink")) ||
+    (method === "GET" && joined === "whatsapp/link-status");
+  const isWaDevSim =
+    process.env.RIKO_WA_DEV === "true" &&
+    method === "POST" &&
+    (joined === "whatsapp/dev/inbound" || joined === "whatsapp/dev/button");
+  if (isWaCore || isWaDevSim) {
+    if (!waBase) {
+      return NextResponse.json(
+        { live: false, error: "WhatsApp layer not configured (RIKO_WA_BASE unset)" },
+        { status: 503 },
+      );
+    }
+    const waUrl = `${waBase.replace(/\/$/, "")}/${joined}${req.nextUrl.search}`;
+    const waHeaders: Record<string, string> = {
+      "x-dev-user-id": devUser,
+      "content-type": "application/json",
+    };
+    const waTok = req.headers.get("x-riko-token");
+    if (waTok) waHeaders["authorization"] = `Bearer ${waTok}`;
+    const waInit: RequestInit = { method, headers: waHeaders, cache: "no-store" };
+    if (method === "POST") waInit.body = await req.text();
+    try {
+      const upstream = await fetch(waUrl, waInit);
+      return new NextResponse(await upstream.text(), {
+        status: upstream.status,
+        headers: { "content-type": "application/json" },
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: `WhatsApp service unreachable: ${err instanceof Error ? err.message : "unknown"}` },
+        { status: 502 },
+      );
+    }
+  }
+
   /* Platform-admin action passthrough (Send Welcome / Reset Password). */
   if (method === "POST" && ADMIN_ACTION_ROUTES.has(joined)) {
     const who = resolvePlatformAdmin(req);

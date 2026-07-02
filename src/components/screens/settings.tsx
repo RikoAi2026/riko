@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { WhatsAppLinkModal } from "@/components/ui/whatsapp-link-modal";
 import {
   Users,
   UserPlus,
@@ -714,10 +715,12 @@ function UsageBar({
 /*  IntegrationsTab                                                   */
 /* ================================================================== */
 function IntegrationsTab() {
+  // WA_EXPERIMENT: the WhatsApp tile's Configure opens the real connect flow.
+  const [waOpen, setWaOpen] = useState(false);
   const integrations = [
     { id: "tally", name: "Tally Prime", desc: "Auto-sync vouchers every 2 hours", connected: true, color: "var(--blue)", logo: "T" },
     { id: "infini", name: "INFINI GST", desc: "GSTR-1, 3B, 2B filing APIs", connected: true, color: "var(--green)", logo: "G" },
-    { id: "wame", name: "WAMe (WhatsApp)", desc: "Meta WABA — purpose-built for WhatsApp throughput", connected: true, color: "#25D366", logo: "W" },
+    { id: "wame", name: "WAMe (WhatsApp)", desc: "Ask Riko about your books on WhatsApp — connect your number", connected: true, color: "#25D366", logo: "W" },
     { id: "msg91", name: "MSG91 (Email + SMS)", desc: "Resend email + TRAI DLT SMS", connected: true, color: "var(--blue)", logo: "M" },
     { id: "razorpay", name: "Razorpay", desc: "Payment gateway settlements", connected: false, color: "var(--purple)", logo: "R" },
     { id: "zoho", name: "Zoho Books", desc: "Alternative to Tally sync", connected: false, color: "var(--red)", logo: "Z" },
@@ -792,6 +795,7 @@ function IntegrationsTab() {
               </p>
               <button
                 type="button"
+                onClick={intg.id === "wame" ? () => setWaOpen(true) : undefined}
                 className="text-xs font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors mt-auto"
                 style={{
                   background: intg.connected
@@ -807,6 +811,7 @@ function IntegrationsTab() {
           ))}
         </div>
       </SectionCard>
+      <WhatsAppLinkModal open={waOpen} onClose={() => setWaOpen(false)} />
     </div>
   );
 }
