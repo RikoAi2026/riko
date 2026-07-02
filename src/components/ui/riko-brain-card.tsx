@@ -20,29 +20,17 @@ import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visu
 import { InsightList } from "@/components/ui/brain-result-panel";
 
 /* ---------- mini-markdown (exactly the subset riko-brain emits) ----------
-   **bold**, _italic_, ### headings, - lists, | tables |, --- separators,
-   [KB: title] citation chips. Deterministic, no library. */
+   **bold**, _italic_, ### headings, - lists, | tables |, --- separators.
+   Deterministic, no library. (Inline KB citations are not rendered — the brain
+   strips them from the body; sources live in the "Why this answer" trace.) */
 
 function InlineMd({ text }: { text: string }) {
-  // split on **bold**, _italic_, [KB: ...] citations
-  const parts = text.split(/(\*\*[^*]+\*\*|_[^_]+_|\[KB:[^\]]+\]|\[[^\]]*note[^\]]*\])/gi);
+  const parts = text.split(/(\*\*[^*]+\*\*|_[^_]+_)/g);
   return (
     <>
       {parts.map((p, i) => {
         if (/^\*\*[^*]+\*\*$/.test(p)) return <strong key={i}>{p.slice(2, -2)}</strong>;
         if (/^_[^_]+_$/.test(p) && p.length > 2) return <em key={i}>{p.slice(1, -1)}</em>;
-        if (/^\[(KB:|[^\]]*note)/i.test(p) && p.endsWith("]")) {
-          return (
-            <span
-              key={i}
-              className="inline-flex items-center gap-1 align-middle mx-0.5 px-1.5 py-px rounded-full text-[12px] font-semibold"
-              style={{ background: "color-mix(in srgb, var(--green) 12%, var(--bg-surface))", color: "var(--green)", border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)" }}
-            >
-              <BookOpen size={9} />
-              {p.slice(1, -1)}
-            </span>
-          );
-        }
         return <Fragment key={i}>{p}</Fragment>;
       })}
     </>
