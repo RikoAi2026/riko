@@ -2114,26 +2114,6 @@ export default function OutstandingsScreen() {
             />
 
             {/* Party 360 drawer */}
-            <Party360Drawer
-              open={partyDrawer !== null}
-              onClose={() => setPartyDrawer(null)}
-              partyName={partyDrawer ?? ""}
-              cid={arApLive ? liveCid : null}
-              kind={drawerKind}
-              liveRow={
-                arApLive && partyDrawer
-                  ? (() => {
-                      if (drawerKind === "payable") {
-                        const p = PAYABLES.find((x) => x.name === partyDrawer);
-                        return p ? { amount: p.amount, days: p.days, bills: p.bills ?? 0 } : null;
-                      }
-                      const r = RECEIVABLES.find((x) => x.name === partyDrawer);
-                      return r ? { amount: r.amount, days: r.days, bills: r.bills ?? 0 } : null;
-                    })()
-                  : null
-              }
-            />
-
             {/* Auto-reminder catch-up modal — fires when user clicks the
                 Hero with reminders OFF. Shows the 3-bucket eligibility
                 breakdown and lets them confirm before any reminder fires. */}
@@ -3204,6 +3184,32 @@ export default function OutstandingsScreen() {
             )}
           </>
         )}
+
+        {/* Party 360 drawer — rendered OUTSIDE the receivables/payables tab
+            ternary so it is mounted on BOTH tabs. openParty() sets
+            partyDrawer + drawerKind; the drawer reads `kind` to pick the
+            payable vs receivable billwise RPC + live row. Previously this
+            lived inside the receivables branch, so clicking a payable name
+            set state but had no drawer to render. */}
+        <Party360Drawer
+          open={partyDrawer !== null}
+          onClose={() => setPartyDrawer(null)}
+          partyName={partyDrawer ?? ""}
+          cid={arApLive ? liveCid : null}
+          kind={drawerKind}
+          liveRow={
+            arApLive && partyDrawer
+              ? (() => {
+                  if (drawerKind === "payable") {
+                    const p = PAYABLES.find((x) => x.name === partyDrawer);
+                    return p ? { amount: p.amount, days: p.days, bills: p.bills ?? 0 } : null;
+                  }
+                  const r = RECEIVABLES.find((x) => x.name === partyDrawer);
+                  return r ? { amount: r.amount, days: r.days, bills: r.bills ?? 0 } : null;
+                })()
+              : null
+          }
+        />
       </div>
     </div>
   );
