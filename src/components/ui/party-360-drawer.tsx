@@ -54,6 +54,9 @@ interface Party360DrawerProps {
   cid?: number | null;
   /** The party's live ledger row from the screen (net outstanding). */
   liveRow?: { amount: number; days: number; bills: number } | null;
+  /** Receivable (debtor) or payable (creditor) — picks the billwise RPC and
+   *  labels. Defaults to receivable. */
+  kind?: "receivable" | "payable";
 }
 
 type Tab = "overview" | "transactions" | "ledger" | "history";
@@ -68,7 +71,7 @@ function formatINR(v: number): string {
   return `${sign}\u20B9${(abs / 1e7).toFixed(2)}Cr`;
 }
 
-export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party360DrawerProps) {
+export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = "receivable" }: Party360DrawerProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const isLive = typeof cid === "number";
 
@@ -106,7 +109,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
     }
     let mounted = true;
     setBillsLoading(true);
-    fetchPartyBills(cid as number, partyName)
+    fetchPartyBills(cid as number, partyName, kind)
       .then((rows) => {
         if (mounted) setLiveBills(rows);
       })
@@ -122,7 +125,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
     return () => {
       mounted = false;
     };
-  }, [open, isLive, cid, partyName]);
+  }, [open, isLive, cid, partyName, kind]);
 
   const nnum = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
   /** Σ of the fn's monthly rows — display aggregation, labeled in-UI. */
@@ -463,7 +466,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                       party (the rikoai.in Bills tab). Status derives from
                       the fn's own adjusted_amount column. */}
                   <p className="text-[12px] uppercase tracking-wider font-semibold mb-1" style={{ color: "var(--text-4)" }}>
-                    {billsLoading ? "Loading bills…" : `${liveBills.length} open bill${liveBills.length === 1 ? "" : "s"}`}{fnCite(" · get_billwise_receivables_for_party")}
+                    {billsLoading ? "Loading bills…" : `${liveBills.length} open bill${liveBills.length === 1 ? "" : "s"}`}{fnCite(kind === "payable" ? " · get_billwise_payables_for_party" : " · get_billwise_receivables_for_party")}
                   </p>
                   <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
                     Open bills (New Ref − Agst Ref). See the Ledger tab for the full voucher
