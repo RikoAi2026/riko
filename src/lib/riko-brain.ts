@@ -1999,26 +1999,53 @@ function genericDigest(fn: string): ToolDef["digest"] {
 }
 
 
-for (const t of MANUAL_CHAT_TOOLS) {
-  if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
-  BRAIN_TOOLS.push({
-    tool: t.tool,
-    fn: t.fn,
-    title: (a) => (a.party ? `${t.tool.replace(/_/g, " ")} — ${a.party}` : t.tool.replace(/_/g, " ")),
-    description: t.description,
-    inputSchema: t.inputSchema,
-    args: (cid, a) => buildRpcArgs(t.inArgs, cid, planArgsToInput(a)),
-    digest: genericDigest(t.fn),
-  });
-  CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
+/* The curated ToolDefs (the array literal above), snapshotted BEFORE any generic
+ * entries are appended — the fixed base that every rebuild restores to. */
+const CURATED_BASE: ToolDef[] = [...BRAIN_TOOLS];
+
+/* Rebuild BRAIN_TOOLS + its derived indices (MANUAL_BY_FN, CURATED_FNS) from a set
+ * of manual tools. Runs once at load (the committed baseline) and again in the
+ * browser whenever a newer catalog snapshot arrives from /api/tools/catalog.
+ * Mutates BRAIN_TOOLS *in place* (length=0 + push) so the exported const binding —
+ * and every closure that captured it (candidatesFor, buildPlanEntries, toolDef, …)
+ * — keeps pointing at the same live array. Does NOT clear PLAN_CACHE (that only
+ * matters at runtime; see ensureFreshCatalog) so it is safe to call at module load,
+ * before PLAN_CACHE is defined. */
+function rebuildCatalog(tools: ManualChatTool[]): void {
+  MANUAL_BY_FN.clear();
+  for (const mt of tools) if (!MANUAL_BY_FN.has(mt.fn)) MANUAL_BY_FN.set(mt.fn, mt);
+
+  BRAIN_TOOLS.length = 0;
+  BRAIN_TOOLS.push(...CURATED_BASE);
+
+  CURATED_FNS.clear();
+  for (const d of CURATED_BASE) CURATED_FNS.add(d.fn);
+
+  for (const t of tools) {
+    if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
+    BRAIN_TOOLS.push({
+      tool: t.tool,
+      fn: t.fn,
+      title: (a) => (a.party ? `${t.tool.replace(/_/g, " ")} — ${a.party}` : t.tool.replace(/_/g, " ")),
+      description: t.description,
+      inputSchema: t.inputSchema,
+      args: (cid, a) => buildRpcArgs(t.inArgs, cid, planArgsToInput(a)),
+      digest: genericDigest(t.fn),
+    });
+    CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
+  }
+
+  /* Auto-attach each tool's real JSON Schema (from ai_tool_definitions) to every
+   * curated ToolDef whose fn is a manual tool, so the schema-aware planner can list
+   * + fill that function's parameters generically — no per-tool schema upkeep. */
+  for (const def of BRAIN_TOOLS) {
+    if (!def.inputSchema && MANUAL_BY_FN.has(def.fn)) def.inputSchema = MANUAL_BY_FN.get(def.fn)!.inputSchema;
+  }
 }
 
-/* Auto-attach each tool's real JSON Schema (from ai_tool_definitions) to every
- * curated ToolDef whose fn is a manual tool, so the schema-aware planner can list
- * + fill that function's parameters generically — no per-tool schema upkeep. */
-for (const def of BRAIN_TOOLS) {
-  if (!def.inputSchema && MANUAL_BY_FN.has(def.fn)) def.inputSchema = MANUAL_BY_FN.get(def.fn)!.inputSchema;
-}
+// Initial catalog = the committed baseline (identical result to the previous
+// inline build). The browser refreshes from /api/tools/catalog at runtime.
+rebuildCatalog(MANUAL_CHAT_TOOLS);
 
 /* ---------- planning ---------- */
 
@@ -2267,6 +2294,35 @@ interface CachedPlan {
 }
 
 const PLAN_CACHE = new Map<string, CachedPlan>();
+
+/* ── Runtime catalog refresh (browser) ─────────────────────────────
+   riko-brain plans client-side, so it can't read S3 directly. It fetches the
+   catalog snapshot from /api/tools/catalog (which the server builds from the S3
+   artifact the gen-chat-tools Lambda writes) and rebuilds BRAIN_TOOLS when a NEWER
+   snapshot arrives — so a tool added to ai_tool_definitions reaches the planner
+   without a web redeploy. Throttled to CATALOG_TTL_MS; any failure is swallowed so
+   the current (baseline or last-good) catalog stays intact. */
+let builtGeneratedAt = "baseline"; // matches the initial rebuildCatalog(MANUAL_CHAT_TOOLS)
+let catalogFetchedAtMs = 0;
+const CATALOG_TTL_MS = 300_000;
+
+async function ensureFreshCatalog(force = false): Promise<void> {
+  if (typeof window === "undefined") return; // browser-only; server/eval keeps baseline
+  if (!force && Date.now() - catalogFetchedAtMs < CATALOG_TTL_MS) return;
+  catalogFetchedAtMs = Date.now(); // stamp up-front so concurrent plans don't double-fetch
+  try {
+    const res = await fetch("/api/tools/catalog", { cache: "no-store" });
+    if (!res.ok) return;
+    const snap = (await res.json()) as { tools?: ManualChatTool[]; generatedAt?: string };
+    if (!Array.isArray(snap.tools) || typeof snap.generatedAt !== "string") return;
+    if (snap.generatedAt === builtGeneratedAt) return; // unchanged — nothing to rebuild
+    rebuildCatalog(snap.tools);
+    PLAN_CACHE.clear(); // a removed/renamed tool must not survive in a cached plan
+    builtGeneratedAt = snap.generatedAt;
+  } catch {
+    /* offline / endpoint down → keep the current catalog */
+  }
+}
 const VOLATILE_PLAN_INPUTS = new Set([
   "start_date", "end_date", "p_start_date", "p_end_date",
   "from_date", "to_date", "p_from_date", "p_to_date",
@@ -2531,6 +2587,7 @@ async function llmPlan(
   opts: { retryHint?: string; escalate?: boolean } = {},
 ): Promise<Plan> {
   void dataOnly; // action hand-off is disabled in chat (f822fd6) — we always plan DATA tools.
+  await ensureFreshCatalog(); // pick up tools added to ai_tool_definitions without a redeploy
   const cacheKey = planCacheKey(question);
   // E2 re-plan: a retry BYPASSES the plan cache (both read and write) so it neither
   // returns the same failed plan nor poisons the cache with a one-off recovery plan.
