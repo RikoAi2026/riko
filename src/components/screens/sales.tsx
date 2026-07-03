@@ -17,10 +17,9 @@ import {
   RefreshCw,
   ArrowRight,
   Search,
-  CalendarClock,
   ChevronRight,
 } from "lucide-react";
-import { fLC, formatINR } from "@/lib/data";
+import { formatINR } from "@/lib/data";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import {
   useSalesData,
@@ -29,12 +28,12 @@ import {
   computeSalesInsights,
   fetchSalesPeriods,
   setSalesPeriod,
-  getSalesPeriod,
   type LiveSales,
   type PartyLifetimeRow,
   type SalesPeriod,
 } from "@/lib/sales-live";
 import { useLiveCompany, useRpc, type LiveCompanyRow } from "@/lib/live-data";
+import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import nextDynamic from "next/dynamic";
 import type { DataShape } from "@/components/ui/chart-switcher";
 
@@ -51,7 +50,12 @@ const ChartRenderer = nextDynamic(
 );
 import { PartySalesDrawer } from "@/components/ui/party-sales-drawer";
 import { ProductDetailSheet } from "@/components/ui/product-detail-sheet";
-import { fnCite, clientSafe } from "@/lib/feature-flags";
+// Sales is shown "clean": the dev-only function-name citations (fnCite) are
+// dropped and the plain-English (client) copy is used everywhere on this
+// screen, so no get_* internals or Σ-formula provenance notation leak into
+// the UI. (Same effect as the client build, applied to Sales unconditionally.)
+const fnCite = (_text: string): string => "";
+const clientSafe = <T,>(_dev: T, client: T): T => client;
 import { InsightCard, AdvisoryCard, RiskMatrixGrid } from "@/components/ui/live-insights";
 
 const TABS = ["Overview", "Customers", "Products", "Insights"] as const;
@@ -68,7 +72,6 @@ const lakh = (v: number) =>
    period picker; renders nothing until the company's windows load. */
 function SalesPeriodPicker() {
   const [periods, setPeriods] = useState<SalesPeriod[] | null>(null);
-  const [selected, setSelected] = useState<string>(getSalesPeriod()?.label ?? "Latest 12 months");
   useEffect(() => {
     let alive = true;
     fetchSalesPeriods()
@@ -82,31 +85,17 @@ function SalesPeriodPicker() {
       alive = false;
     };
   }, []);
-  if (!periods || periods.length === 0) return null;
+  if (!periods) return null;
+  // Rich reporting-window control — This month / Last month / This quarter /
+  // This financial year / All time, the FY list, and custom dates + ‹ ›
+  // steppers — same as the dashboard. It emits a {label, from, to} window;
+  // setSalesPeriod re-scopes every windowed sales fn. The FY list is read
+  // from `periods` (entries labeled "FY …").
   return (
-    <div className="flex items-center gap-1.5 flex-shrink-0">
-      <CalendarClock size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
-      <select
-        value={selected}
-        onChange={(e) => {
-          const label = e.target.value;
-          setSelected(label);
-          const p = periods.find((x) => x.label === label);
-          // "Latest 12 months" is the default window → clear the override.
-          setSalesPeriod(p && p.label !== "Latest 12 months" ? p : null);
-        }}
-        className="text-[12px] px-2 py-1 rounded-md cursor-pointer outline-none"
-        style={{ background: "var(--bg-surface)", color: "var(--text-1)", border: "1px solid var(--border)" }}
-        aria-label="Sales reporting window"
-        title="Re-scope sales, customers, products and the charts to this window"
-      >
-        {periods.map((p) => (
-          <option key={p.label} value={p.label}>
-            {p.label}
-          </option>
-        ))}
-      </select>
-    </div>
+    <DashboardDateRange
+      periods={periods}
+      onPick={(p) => setSalesPeriod({ label: p.label, from: p.from, to: p.to })}
+    />
   );
 }
 
@@ -255,53 +244,37 @@ export function SalesScreen() {
 function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: (p: string) => void }) {
   return (
     <div className="space-y-5">
-      {/* Lifetime headline — rikoai.in's Sales Analytics header, same fns.
-          Both verified equal to rikoai to the paisa on company 77. */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-        <Kpi
-          label="Sales (all books)"
-          value={d.lifetimeSales !== null ? inr(d.lifetimeSales) : "NA"}
-          color="var(--green)"
-          sub={`${fnCite("get_sales_total · ")}lifetime range`}
-        />
-        <Kpi
-          label="Return / credit notes (all books)"
-          value={d.lifetimeCreditNotes !== null ? inr(d.lifetimeCreditNotes) : "NA"}
-          color="var(--orange)"
-          sub={`${fnCite("get_credit_note_total · ")}lifetime range`}
-        />
-        <Kpi
-          label="Sales records (all books)"
-          value={d.lifetimeInvoices !== null ? d.lifetimeInvoices.toLocaleString("en-IN") : "NA"}
-          color="var(--blue)"
-          sub={fnCite("get_sales_total.record_count")}
-        />
-      </div>
-
-      {/* Sales growth analysis — yearly bars + growth line (rikoai parity). */}
-      <YearlyGrowth d={d} />
-
-      {/* Window KPI row.
-          Window sales → get_sales_total.total_sales
-          Vouchers     → get_sales_total.record_count
-          Credit notes → get_credit_note_total (or Σ party_wise credit col)
-          Avg invoice  → get_monthly_sales_breakdown.avg_invoice_value (latest month) */}
+      {/* Window headline — re-scopes with the reporting-window picker
+          (top-right). Lifetime totals still power the yearly growth chart. */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi label="Window sales" value={`₹${fLC(d.fyTotal)}`} color="var(--green)" sub={fnCite("get_sales_total")} />
-        <Kpi label="Sales vouchers" value={d.fyInvoices.toLocaleString("en-IN")} color="var(--blue)" sub="record_count" />
         <Kpi
-          label="Credit notes (returns)"
+          label="Sales (window)"
+          value={inr(d.fyTotal)}
+          color="var(--green)"
+          sub="Selected window"
+        />
+        <Kpi
+          label="Return / credit notes (window)"
           value={d.creditNoteTotal !== 0 ? inr(d.creditNoteTotal) : "₹0"}
           color="var(--orange)"
-          sub={fnCite(d.creditNoteSource)}
+          sub="Returns in window"
+        />
+        <Kpi
+          label="Sales records (window)"
+          value={d.fyInvoices.toLocaleString("en-IN")}
+          color="var(--blue)"
+          sub="Invoices in window"
         />
         <Kpi
           label="Avg invoice (latest mo)"
           value={d.monthly.length ? inr(d.monthly[d.monthly.length - 1].avg_invoice_value) : "NA"}
           color="var(--purple)"
-          sub="avg_invoice_value"
+          sub="Latest month"
         />
       </div>
+
+      {/* Sales growth analysis — yearly bars + growth line (rikoai parity). */}
+      <YearlyGrowth d={d} />
 
       {/* Monthly revenue — SVG bars + prior-year ghost + value labels. */}
       <MonthlyChart d={d} />
@@ -380,6 +353,7 @@ function SalesInsightsBlock({ d }: { d: LiveSales }) {
    aggregation); line = growth % vs prior year of the same series.
    Tie check: Σ(years) must equal get_sales_total lifetime. */
 function YearlyGrowth({ d }: { d: LiveSales }) {
+  const [hover, setHover] = useState<number | null>(null);
   const years = d.yearly;
   if (years.length === 0) return null;
   const W = 700;
@@ -390,15 +364,19 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
   const floor = H - 38;
   const maxY = Math.max(1, ...years.map((y) => y.total));
   const bw = (W - padL - padR) / years.length;
-  const sumYears = years.reduce((s, y) => s + y.total, 0);
-  const tieOk = d.lifetimeSales !== null && Math.abs(sumYears - d.lifetimeSales) <= 1;
   /* Growth-line vertical scale: clamp to ±100% band for readability. */
   const gy = (pct: number) => {
     const clamped = Math.max(-100, Math.min(100, pct));
     return top + ((100 - clamped) / 200) * (floor - top);
   };
   const linePts = years
-    .map((y, i) => (y.growthPct === null ? null : `${padL + i * bw + bw / 2},${gy(y.growthPct)}`))
+    .map((y, i) => {
+      // Anchor the first year at the 0% baseline (it has no prior year to grow
+      // from) so the growth line connects across the whole span instead of
+      // starting mid-chart at the second bar.
+      const pct = y.growthPct ?? (i === 0 ? 0 : null);
+      return pct === null ? null : `${padL + i * bw + bw / 2},${gy(pct)}`;
+    })
     .filter((p): p is string => p !== null)
     .join(" ");
   return (
@@ -409,40 +387,20 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
             Sales growth analysis
           </p>
           <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
-            {d.monthSpan ? `${d.monthSpan.count} months (${d.monthSpan.first} – ${d.monthSpan.last})` : "lifetime"} ·
-            bars = Σ{fnCite(" get_monthly_sales_data")} per calendar year (client Σ, labeled) · line = growth % vs prior year
+            {d.monthSpan ? `${d.monthSpan.count} months (${d.monthSpan.first} – ${d.monthSpan.last})` : "lifetime"} · bars = sales per calendar year · line = growth % vs prior year
           </p>
         </div>
-        <span
-          className="text-[12px] font-semibold px-1.5 py-0.5 rounded"
-          style={{
-            color: tieOk ? "var(--green)" : "var(--red)",
-            background: tieOk
-              ? "color-mix(in srgb, var(--green) 12%, transparent)"
-              : "color-mix(in srgb, var(--red) 12%, transparent)",
-          }}
-          title={`Σ years ${inr(sumYears)} vs${fnCite(" get_sales_total")} lifetime ${d.lifetimeSales !== null ? inr(d.lifetimeSales) : "NA"}`}
-        >
-          {tieOk ? "Σ years = lifetime fn total ✓" : "Σ years ≠ lifetime fn total — flagged"}
-        </span>
       </div>
       <div className="overflow-x-auto mt-2">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[560px] sm:min-w-0" role="img" aria-label="Yearly sales with growth line">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[560px] sm:min-w-0" role="img" aria-label="Yearly sales with growth line" onMouseLeave={() => setHover(null)}>
         {years.map((y, i) => {
           const h = Math.max(3, (y.total / maxY) * (floor - top));
           const x = padL + i * bw + bw * 0.14;
+          const isHover = hover === i;
           return (
             <g key={y.year}>
-              <rect
-                x={x}
-                y={floor - h}
-                width={bw * 0.72}
-                height={h}
-                rx={3}
-                fill="color-mix(in srgb, var(--green) 72%, transparent)"
-              >
-                <title>{`${y.year}: ${inr(y.total)} · ${y.monthsWithSales} months with sales`}</title>
-              </rect>
+              {isHover && <rect x={padL + i * bw} y={top - 8} width={bw} height={floor - top + 8} fill="var(--green)" opacity={0.07} />}
+              <rect x={x} y={floor - h} width={bw * 0.72} height={h} rx={3} fill={`color-mix(in srgb, var(--green) ${isHover ? 92 : 72}%, transparent)`} />
               <text x={padL + i * bw + bw / 2} y={floor - h - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--text-2)">
                 {lakh(y.total)}
               </text>
@@ -459,23 +417,44 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
               >
                 {y.growthPct === null ? "—" : `${y.growthPct >= 0 ? "+" : ""}${y.growthPct.toFixed(1)}%`}
               </text>
+              {/* full-column hover hit area (on top) */}
+              <rect x={padL + i * bw} y={0} width={bw} height={H} fill="transparent" style={{ cursor: "pointer", pointerEvents: "all" }} onMouseEnter={() => setHover(i)} />
             </g>
           );
         })}
         {linePts.includes(" ") && (
-          <polyline points={linePts} fill="none" stroke="var(--red)" strokeWidth="1.6" strokeLinejoin="round" opacity="0.85" />
+          <polyline points={linePts} fill="none" stroke="var(--red)" strokeWidth="1.6" strokeLinejoin="round" opacity="0.85" pointerEvents="none" />
         )}
         {years.map((y, i) =>
           y.growthPct === null ? null : (
-            <circle key={y.year} cx={padL + i * bw + bw / 2} cy={gy(y.growthPct)} r="2.6" fill="var(--red)">
-              <title>{`${y.year}: ${y.growthPct >= 0 ? "+" : ""}${y.growthPct.toFixed(1)}% vs ${y.year - 1}`}</title>
-            </circle>
+            <circle key={y.year} cx={padL + i * bw + bw / 2} cy={gy(y.growthPct)} r={hover === i ? 3.6 : 2.6} fill="var(--red)" pointerEvents="none" />
           ),
         )}
+        {/* Hover popup — year, sales, months with sales, YoY. */}
+        {hover !== null && years[hover] && (() => {
+          const y = years[hover];
+          const cx = padL + hover * bw + bw / 2;
+          const boxW = 152, boxH = 40, by = 2;
+          const bx = Math.min(Math.max(cx - boxW / 2, padL), W - padR - boxW);
+          const g = y.growthPct;
+          return (
+            <g pointerEvents="none">
+              <rect x={bx} y={by} width={boxW} height={boxH} rx={5} fill="var(--bg-surface)" stroke="var(--border)" strokeWidth={1} />
+              <text x={bx + 8} y={by + 15} fontSize="9.5" fontWeight="700" fill="var(--text-1)">{y.year}</text>
+              {g !== null && (
+                <text x={bx + boxW - 8} y={by + 15} textAnchor="end" fontSize="8.5" fontWeight="700" fill={g >= 0 ? "var(--green)" : "var(--red)"}>
+                  {g >= 0 ? "+" : ""}{g.toFixed(1)}% YoY
+                </text>
+              )}
+              <text x={bx + 8} y={by + 31} fontSize="8.5" fill="var(--text-2)">Sales</text>
+              <text x={bx + boxW - 8} y={by + 31} textAnchor="end" fontSize="9.5" fontWeight="700" fill="var(--text-1)">{lakh(y.total)}</text>
+            </g>
+          );
+        })()}
       </svg>
       </div>
       <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
-        Growth % is a labeled derivation (Δ vs prior calendar year of the same fn rows) · the line is clamped to ±100% for scale; exact value printed under each year
+        Line = year-on-year growth %, clamped to ±100% for scale; the exact value is printed under each year.
       </p>
     </div>
   );
@@ -483,6 +462,7 @@ function YearlyGrowth({ d }: { d: LiveSales }) {
 
 /* ── Monthly chart (window vs prior year) — SVG with value labels. ── */
 function MonthlyChart({ d }: { d: LiveSales }) {
+  const [hover, setHover] = useState<number | null>(null);
   const maxBar = Math.max(
     1,
     ...d.monthly.map((m) => m.total_sales),
@@ -495,49 +475,100 @@ function MonthlyChart({ d }: { d: LiveSales }) {
   const top = 22;
   const floor = H - 22;
   const bw = (W - padL * 2) / d.monthly.length;
+  // Long windows (e.g. "All time" → 60+ months) get cluttered — drop the
+  // per-bar value labels and thin the month axis; the hover popup still
+  // gives exact figures for any bar.
+  const dense = d.monthly.length > 18;
+  const axisStride = Math.max(1, Math.ceil(d.monthly.length / 14));
+  // Same-month-last-year value by LABEL — index-pairing breaks for multi-year
+  // windows (All time / custom), where it can line a month up against itself.
+  const salesByLabel = new Map<string, number>();
+  for (const m of d.monthlyPrev) salesByLabel.set(m.month_year, m.total_sales);
+  for (const m of d.monthly) salesByLabel.set(m.month_year, m.total_sales);
+  const priorOf = (monthYear: string): number => {
+    const [mon, yr] = monthYear.split(" ");
+    const y = Number(yr);
+    return Number.isFinite(y) ? salesByLabel.get(`${mon} ${y - 1}`) ?? 0 : 0;
+  };
   return (
     <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>
         Monthly sales — window vs prior year
       </p>
       <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
-        {fnCite("get_monthly_sales_breakdown · ")}solid = current window · outline = same month last year · labels on months with sales
+        {fnCite("get_monthly_sales_breakdown · ")}solid = current window · outline = same month last year · hover any bar for the exact figures
       </p>
       <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Monthly sales bars">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Monthly sales bars" onMouseLeave={() => setHover(null)}>
         {d.monthly.map((m, i) => {
-          const prev = d.monthlyPrev[i];
+          const priorVal = priorOf(m.month_year);
           const h = Math.max(2, (m.total_sales / maxBar) * (floor - top));
-          const hp = Math.max(2, ((prev?.total_sales ?? 0) / maxBar) * (floor - top));
+          const hp = Math.max(2, (priorVal / maxBar) * (floor - top));
           const x = padL + i * bw;
+          const isHover = hover === i;
           return (
             <g key={m.month_year}>
-              <rect x={x + bw * 0.12} y={floor - h} width={bw * 0.42} height={h} rx={2} fill="var(--green)">
-                <title>{`${m.month_year}: ${inr(m.total_sales)} · ${m.invoice_count} invoices`}</title>
-              </rect>
+              {isHover && <rect x={x} y={top - 6} width={bw} height={floor - top + 6} fill="var(--green)" opacity={0.06} />}
+              {/* current window (solid) */}
+              <rect x={x + bw * 0.12} y={floor - h} width={bw * 0.42} height={h} rx={2} fill="var(--green)" opacity={isHover ? 1 : 0.9} />
+              {/* same month last year (outline + faint fill so it's readable) */}
               <rect
                 x={x + bw * 0.58}
                 y={floor - hp}
                 width={bw * 0.28}
                 height={hp}
                 rx={2}
-                fill="transparent"
+                fill="color-mix(in srgb, var(--text-4) 10%, transparent)"
                 stroke="var(--text-4)"
                 strokeWidth="1"
-              >
-                <title>{prev ? `${prev.month_year}: ${inr(prev.total_sales)}` : "no prior data"}</title>
-              </rect>
-              {m.total_sales > 0 && (
+              />
+              {!dense && m.total_sales > 0 && (
                 <text x={x + bw * 0.33} y={floor - h - 4} textAnchor="middle" fontSize="8" fontWeight="600" fill="var(--text-3)">
                   {lakh(m.total_sales)}
                 </text>
               )}
-              <text x={x + bw / 2} y={floor + 12} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
-                {m.month_year.split(" ")[0].slice(0, 3)}
-              </text>
+              {!dense && priorVal > 0 && (
+                <text x={x + bw * 0.72} y={floor - hp - 4} textAnchor="middle" fontSize="7.5" fontWeight="600" fill="var(--text-4)">
+                  {lakh(priorVal)}
+                </text>
+              )}
+              {i % axisStride === 0 && (
+                <text x={x + bw / 2} y={floor + 12} textAnchor="middle" fontSize="8.5" fill="var(--text-4)">
+                  {dense ? `${m.month_year.split(" ")[0].slice(0, 3)} '${(m.month_year.split(" ")[1] ?? "").slice(2)}` : m.month_year.split(" ")[0].slice(0, 3)}
+                </text>
+              )}
+              {/* full-column hover hit area (on top) */}
+              <rect x={x} y={0} width={bw} height={H} fill="transparent" style={{ cursor: "pointer", pointerEvents: "all" }} onMouseEnter={() => setHover(i)} />
             </g>
           );
         })}
+        {/* Hover popup — this year vs last year + YoY, drawn on top. */}
+        {hover !== null && d.monthly[hover] && (() => {
+          const m = d.monthly[hover];
+          const cur = m.total_sales;
+          const py = priorOf(m.month_year);
+          const yoy = py > 0 ? Math.round(((cur - py) / py) * 100) : null;
+          const cx = padL + hover * bw + bw / 2;
+          const boxW = 134, boxH = 50, by = 2;
+          const bx = Math.min(Math.max(cx - boxW / 2, padL), W - padL - boxW);
+          return (
+            <g pointerEvents="none">
+              <rect x={bx} y={by} width={boxW} height={boxH} rx={5} fill="var(--bg-surface)" stroke="var(--border)" strokeWidth={1} />
+              <text x={bx + 8} y={by + 13} fontSize="9" fontWeight="700" fill="var(--text-1)">{m.month_year}</text>
+              {yoy !== null && (
+                <text x={bx + boxW - 8} y={by + 13} textAnchor="end" fontSize="8.5" fontWeight="700" fill={yoy >= 0 ? "var(--green)" : "var(--red)"}>
+                  {yoy >= 0 ? "+" : ""}{yoy}% YoY
+                </text>
+              )}
+              <circle cx={bx + 11} cy={by + 25} r={3} fill="var(--green)" />
+              <text x={bx + 19} y={by + 28} fontSize="8.5" fill="var(--text-2)">This year</text>
+              <text x={bx + boxW - 8} y={by + 28} textAnchor="end" fontSize="8.5" fontWeight="700" fill="var(--text-1)">{inr(cur)}</text>
+              <rect x={bx + 8} y={by + 36} width={6} height={6} rx={1} fill="none" stroke="var(--text-4)" strokeWidth={1} />
+              <text x={bx + 19} y={by + 42} fontSize="8.5" fill="var(--text-2)">Last year</text>
+              <text x={bx + boxW - 8} y={by + 42} textAnchor="end" fontSize="8.5" fontWeight="700" fill="var(--text-2)">{inr(py)}</text>
+            </g>
+          );
+        })()}
       </svg>
       </div>
     </div>
@@ -751,7 +782,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
           color="var(--green)"
           sub={fnCite("get_average_customer_value")}
         />
-        <Kpi label="Top-3 share of window sales" value={`${share(3)}%`} color="var(--orange)" sub={`topN${fnCite(" ÷ get_sales_total")}`} />
+        <Kpi label="Top-3 share of window sales" value={`${share(3)}%`} color="var(--orange)" sub="of window net sales" />
       </div>
 
       {/* Revenue concentration — donut/bar/treemap of top customers' share of
@@ -820,7 +851,7 @@ function CustomersTab({ d, onParty }: { d: LiveSales; onParty: (p: string) => vo
           Customer health (fn-scored)
         </p>
         <p className="text-[12px] px-4 pb-2" style={{ color: "var(--text-4)" }}>
-          {fnCite("get_customer_sales_metrics · ")}churn_risk + lifetime_value are computed for you
+          Churn risk + lifetime value are computed for you
         </p>
         {/* Mobile (<sm): AOV + LTV fold away so churn risk stays visible. */}
         <table className="w-full text-xs">
