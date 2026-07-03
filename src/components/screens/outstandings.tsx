@@ -2790,7 +2790,10 @@ export default function OutstandingsScreen() {
                           >
                             <button
                               type="button"
-                              onClick={() => openParty(p.name, "payable")}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openParty(p.name, "payable");
+                              }}
                               className="text-left cursor-pointer hover:underline truncate max-w-full block"
                               style={{ color: "inherit" }}
                               title="Open Party 360 — bills, ledger & history"
