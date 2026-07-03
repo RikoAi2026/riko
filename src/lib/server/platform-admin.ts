@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server";
 /* ═══════════════════════════════════════════════════════════════
    platform-admin (server) — the single source of truth for the
    internal-admin gate, shared by the /api/riko proxy and the admin KB
-   routes (src/app/api/admin/kb/**).
+   routes (src/app/api/admin/kb2/**).
 
    Decodes the Cognito id token (sent as x-riko-token) for its email and
    checks the RIKO_PLATFORM_ADMINS allowlist (comma-separated emails). The

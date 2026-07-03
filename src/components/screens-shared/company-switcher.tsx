@@ -107,7 +107,12 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
         title="Switch company — every screen re-reads the selected company's books"
       >
         {companies.data.map((c) => (
-          <option key={c.id} value={c.id}>
+          /* Explicit themed colours on the option itself: the closed control
+             is transparent + var(--text-1), but the native dropdown popup
+             ignores that and renders the option list light — so in dark mode
+             white option text landed on a white popup (invisible). Pin the
+             option's own bg + text to the theme tokens so it always contrasts. */
+          <option key={c.id} value={c.id} style={{ background: "var(--bg-surface)", color: "var(--text-1)" }}>
             {c.name}
           </option>
         ))}

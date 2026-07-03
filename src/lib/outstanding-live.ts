@@ -20,8 +20,9 @@
 
    NO source exists for: last payment date, payment terms, MSME flags,
    vendor categories, reminder history → those render NA / stay empty.
-   Priority (P1/P2/P3) is DERIVED deterministically from real bill age
-   (≥365d → P1, ≥90d → P2, else P3) — a rule, not a sample.
+   Priority (P0/P1/P2/P3) is DERIVED deterministically from real bill age,
+   aligned to the ageing buckets (>180d → P0, 90–180d → P1, 30–90d → P2,
+   ≤30d → P3) — a rule, not a sample.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
@@ -121,7 +122,7 @@ export interface OutstandingStats {
    *  the mock story keeps its hand-authored AGENT_PROPOSALS). */
   liveProposals: LiveStripProposal[];
   totalPayable: number;
-  payableP1Count: number;
+  payableP0Count: number;
   /** null = MSME flags not in the extract → render NA. */
   payableMsmeCount: number | null;
   payableMsmeTotal: number | null;
@@ -131,7 +132,7 @@ export interface OutstandingStats {
   payableCashAll: ReturnType<typeof computePayableCashImpact>;
   payableCashThisWeek: ReturnType<typeof computePayableCashImpact>;
   payableCashNext30: ReturnType<typeof computePayableCashImpact>;
-  payableBuckets: { label: string; amount: number; pct: number; color: string }[];
+  payableBuckets: { label: string; det: string; amount: number; pct: number; color: string }[];
   /** false = no bill-wise payable trail in the extract → aging can't be
    *  computed; the screen shows "ledger balances only", not fabricated
    *  0-30d buckets. */
@@ -197,14 +198,16 @@ export function computeOutstandingStats(
   const byAge = [...recv].sort((a, b) => b.days - a.days);
   const top = byAmount[0];
   const oldest = byAge[0];
-  const batchables = recv.filter((r) => r.days > 30 && r.priority !== "P1");
+  // P0 = 180d+ (see derivePriority); tier filters read days directly so the
+  // counts agree whether rows are live (derived) or mock (hand-authored).
+  const batchables = recv.filter((r) => r.days > 30 && r.days <= 180);
 
   /* Insights carry their own audit trail: the rule, the records, the
      arithmetic — plus the skill that acts on them. */
   const src = isLive
     ? clientSafe("get_receivables_from_ledger + get_billwise_receivables · RDS live", "read live from your Tally · read-only")
     : "simulated sample rows";
-  const p1Count = recv.filter((r) => r.priority === "P1").length;
+  const p0Count = recv.filter((r) => r.days > 180).length;
   const noTrail = recv.filter((r) => r.days === 0).length;
   const ev = (name: string) => evidence?.[name];
 
@@ -269,8 +272,8 @@ export function computeOutstandingStats(
           text: `Batch-send reminders to ${batchables.length} parties past 30 days — ${fmtRow(batchables.reduce((s, r) => s + r.amount, 0))} recoverable`,
           source: src,
           detail: [
-            `Window rule: oldest open bill 31–364 days AND not P1 — 365d+ gets a call or escalation, not a batch nudge.`,
-            `${batchables.length} parties qualify; ${p1Count} P1 parties are excluded and routed to escalation.`,
+            `Window rule: oldest open bill 31–180 days AND not P0 — 180d+ gets a call or escalation, not a batch nudge.`,
+            `${batchables.length} parties qualify; ${p0Count} P0 parties are excluded and routed to escalation.`,
           ],
           action: {
             label: "Send batch reminders",
@@ -282,8 +285,8 @@ export function computeOutstandingStats(
           text: "No parties in the 30d+ reminder window right now",
           source: src,
           detail: [
-            `Window rule: oldest open bill 31–364 days AND not P1 — 365d+ gets a call or escalation, not a batch nudge.`,
-            `Right now ${noTrail} parties show no open-bill ageing under their ledger name and ${p1Count} are already 365d+ (P1) — the 31–364d band is empty.`,
+            `Window rule: oldest open bill 31–180 days AND not P0 — 180d+ gets a call or escalation, not a batch nudge.`,
+            `Right now ${noTrail} parties show no open-bill ageing under their ledger name and ${p0Count} are already 180d+ (P0) — the 31–180d band is empty.`,
           ],
           action: {
             label: "Run dunning pack",
@@ -402,7 +405,7 @@ export function computeOutstandingStats(
       title: "Long-overdue exposure",
       text: `${fmtRow(agedTotal)} across ${aged.length} part${aged.length === 1 ? "y" : "ies"} is 365+ days overdue (${agedPct}% of receivables) — review for bad-debt provisioning or write-off, not routine reminders.`,
       detail: [
-        `Rule: parties whose oldest open bill is 365 days or older (P1).`,
+        `Rule: parties whose oldest open bill is 365 days or older (a subset of P0).`,
         `${aged.length} parties · ${fmtRow(agedTotal)} · ${agedPct}% of total receivables.`,
         `Largest: ${aged
           .slice(0, 3)
@@ -417,7 +420,7 @@ export function computeOutstandingStats(
      the due-date math degrades honestly: everything with an overdue
      open bill is "already due", nothing is fabricated into windows. */
   const totalPayable = pay.reduce((s, p) => s + p.amount, 0);
-  const payableP1Count = pay.filter((p) => p.priority === "P1").length;
+  const payableP0Count = pay.filter((p) => p.days > 180).length;
   const payableMsmeCount = isLive ? null : pay.filter((p) => p.msme).length;
   const payableMsmeTotal = isLive
     ? null
@@ -444,20 +447,20 @@ export function computeOutstandingStats(
   const payableCashThisWeek = computePayableCashImpact([...overdue, ...thisWeek]);
   const payableCashNext30 = computePayableCashImpact([...overdue, ...thisWeek, ...next30]);
 
-  const b030 = pay.filter((p) => p.days <= 30).reduce((s, p) => s + p.amount, 0);
-  const b3060 = pay.filter((p) => p.days > 30 && p.days <= 60).reduce((s, p) => s + p.amount, 0);
-  const b60 = pay.filter((p) => p.days > 60).reduce((s, p) => s + p.amount, 0);
-  const pt = Math.max(1, b030 + b3060 + b60);
+  // Payables aged into the SAME four buckets as receivables (AGING_DEFS:
+  // 0-30 / 30-90 / 90-365 / 365+) so the AR and AP tabs read identically.
+  const payB = AGING_DEFS.map((d) => ({ label: d.label, det: d.det, color: d.color, amount: 0 }));
+  for (const p of pay) {
+    const idx = p.days <= 30 ? 0 : p.days <= 90 ? 1 : p.days <= 365 ? 2 : 3;
+    payB[idx].amount += p.amount;
+  }
+  const pt = Math.max(1, payB.reduce((s, b) => s + b.amount, 0));
   // Payables aging needs the bill-wise trail (days_overdue per bill). When
   // it's absent for this company, every payable carries days=0 and these
   // buckets would fabricate "0-30d" for the whole balance — so render NA
   // (empty) instead, and the screen shows the ledger-balances-only note.
   const payableBuckets = payAgingAvailable
-    ? [
-        { label: "0-30d", amount: b030, pct: Math.round((b030 / pt) * 100), color: "var(--green)" },
-        { label: "30-60d", amount: b3060, pct: Math.round((b3060 / pt) * 100), color: "var(--blue)" },
-        { label: "60+", amount: b60, pct: Math.round((b60 / pt) * 100), color: "var(--red)" },
-      ]
+    ? payB.map((b) => ({ label: b.label, det: b.det, amount: b.amount, pct: Math.round((b.amount / pt) * 100), color: b.color }))
     : [];
 
   /* Agent-strip proposals from the live rows: the call, the escalation,
@@ -515,7 +518,7 @@ export function computeOutstandingStats(
   const payByAmount = [...pay].sort((a, b) => b.amount - a.amount);
   const topPayable = payByAmount[0];
   const oldestPayable = [...pay].sort((a, b) => b.days - a.days)[0];
-  const payBatchables = pay.filter((p) => p.days > 30 && p.priority !== "P1");
+  const payBatchables = pay.filter((p) => p.days > 30 && p.days <= 180);
   const payTrunc = (p: Payable) => (p.name.length > 22 ? `${p.name.slice(0, 21)}…` : p.name);
 
   const payableInsights: CollectionInsight[] = [];
@@ -564,8 +567,8 @@ export function computeOutstandingStats(
           text: `Batch a payment run for ${payBatchables.length} vendors past 30 days — ${fmtRow(payBatchables.reduce((s, p) => s + p.amount, 0))} payable`,
           source: paySrc,
           detail: [
-            `Window rule: open bill past 30 days AND not P1 — 365d+ needs reconciliation, not a routine run.`,
-            `${payBatchables.length} vendors qualify; ${payableP1Count} P1 (365d+) excluded for review.`,
+            `Window rule: open bill past 30 days AND not P0 — 180d+ needs reconciliation, not a routine run.`,
+            `${payBatchables.length} vendors qualify; ${payableP0Count} P0 (180d+) excluded for review.`,
           ],
           action: { label: "Run payables batch", ask: "Run monthly payables prioritisation" },
         }
@@ -574,9 +577,9 @@ export function computeOutstandingStats(
           text: "No vendors in the 30d+ payment-run window right now",
           source: paySrc,
           detail: [
-            `Window rule: open bill past 30 days AND not P1.`,
+            `Window rule: open bill past 30 days AND not P0.`,
             payAgingAvailable
-              ? `Nothing currently sits in the 31–364d band.`
+              ? `Nothing currently sits in the 31–180d band.`
               : `No bill-wise payable trail in this extract — ageing can't be computed, so the run window is unavailable.`,
           ],
           action: { label: "Run payables review", ask: "Run monthly payables prioritisation" },
@@ -659,7 +662,7 @@ export function computeOutstandingStats(
     riskMethod,
     liveProposals,
     totalPayable,
-    payableP1Count,
+    payableP0Count,
     payableMsmeCount,
     payableMsmeTotal,
     payableAvgDpo,
@@ -695,7 +698,7 @@ const pending = new Set<number>();
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 
-type BillAgg = { maxDays: number; count: number; oldestBill?: BillEvidence };
+type BillAgg = { maxDays: number; count: number; onAccount: number; oldestBill?: BillEvidence };
 
 /* Per-party OPEN bill rows, fetched LAZILY on drill-in (Party 360 Bills tab)
    and cached so re-opening a party doesn't refetch. The list no longer sweeps
@@ -704,17 +707,20 @@ type BillAgg = { maxDays: number; count: number; oldestBill?: BillEvidence };
 const partyBillsCache = new Map<string, BillRow[]>();
 const partyBillKey = (cid: number, party: string) => `${cid}::${party}`;
 
-/** Fetch ONE party's open receivable bills on demand (drill-in click). Cached
- *  per (company, party) so re-opening the drawer doesn't refetch. */
-export async function fetchPartyBills(cid: number, party: string): Promise<BillRow[]> {
-  const key = partyBillKey(cid, party);
+/** Fetch ONE party's open bills on demand (drill-in click) — receivable or
+ *  payable, picking the matching billwise RPC. Cached per (company, party, kind)
+ *  so re-opening the drawer doesn't refetch and AR/AP don't collide. */
+export async function fetchPartyBills(
+  cid: number,
+  party: string,
+  kind: "receivable" | "payable" = "receivable",
+): Promise<BillRow[]> {
+  const key = `${partyBillKey(cid, party)}::${kind}`;
   const hit = partyBillsCache.get(key);
   if (hit) return hit;
   try {
-    const rows = await rpc<BillRow>("get_billwise_receivables_for_party", {
-      p_company_id: cid,
-      p_party_name: party,
-    });
+    const fn = kind === "payable" ? "get_billwise_payables_for_party" : "get_billwise_receivables_for_party";
+    const rows = await rpc<BillRow>(fn, { p_company_id: cid, p_party_name: party });
     partyBillsCache.set(key, rows);
     return rows;
   } catch {
@@ -723,8 +729,8 @@ export async function fetchPartyBills(cid: number, party: string): Promise<BillR
 }
 
 /** Sync read of any already-fetched party bills (empty until fetchPartyBills runs). */
-export function getPartyBills(cid: number, party: string): BillRow[] {
-  return partyBillsCache.get(partyBillKey(cid, party)) ?? [];
+export function getPartyBills(cid: number, party: string, kind: "receivable" | "payable" = "receivable"): BillRow[] {
+  return partyBillsCache.get(`${partyBillKey(cid, party)}::${kind}`) ?? [];
 }
 
 /** Per-party ageing for the list — computed in SQL by get_billwise_*_summary
@@ -732,7 +738,7 @@ export function getPartyBills(cid: number, party: string): BillRow[] {
  *  client-side. Returns max days overdue + open-bill count per party. */
 async function fetchBillSummary(summaryFn: string, cid: number): Promise<Map<string, BillAgg>> {
   const agg = new Map<string, BillAgg>();
-  const rows = await rpc<{ party_name: string; open_bills: number; max_days_overdue: number; total_open: number }>(
+  const rows = await rpc<{ party_name: string; open_bills: number; max_days_overdue: number; total_open: number; on_account: number }>(
     summaryFn,
     { p_company_id: cid },
   );
@@ -740,6 +746,7 @@ async function fetchBillSummary(summaryFn: string, cid: number): Promise<Map<str
     agg.set(r.party_name ?? "", {
       maxDays: Math.max(0, num(r.max_days_overdue)),
       count: num(r.open_bills),
+      onAccount: num(r.on_account),
     });
   }
   return agg;
@@ -774,8 +781,8 @@ export async function fetchPartyMonthlySales(cid: number, party: string): Promis
   return sorted;
 }
 
-const derivePriority = (days: number): "P1" | "P2" | "P3" =>
-  days >= 365 ? "P1" : days >= 90 ? "P2" : "P3";
+const derivePriority = (days: number): "P0" | "P1" | "P2" | "P3" =>
+  days > 180 ? "P0" : days > 90 ? "P1" : days > 30 ? "P2" : "P3";
 
 async function fetchLiveOutstanding(): Promise<void> {
   const company = await resolveLiveCompany();
@@ -816,7 +823,7 @@ async function fetchLiveOutstanding(): Promise<void> {
           priority: derivePriority(days),
           avgPayDays: avgMap.get(r.party_name) ?? null,
           lastPaymentDate: null,
-          onAccount: 0,
+          onAccount: bills?.onAccount ?? 0,
         };
       })
       .sort((a, b) => b.amount - a.amount);
@@ -835,6 +842,7 @@ async function fetchLiveOutstanding(): Promise<void> {
           msme: false, // not in the extract — stat card shows NA
           category: "NA",
           contact: p.contact_number || "",
+          onAccount: bills?.onAccount ?? 0,
         };
       })
       .sort((a, b) => b.amount - a.amount);
@@ -950,6 +958,9 @@ export function useOutstandingData(): {
   receivables: Receivable[];
   payables: Payable[];
   isLive: boolean;
+  /** True while the live AR/AP ledger fetch is in flight (no data cached yet).
+   *  Callers should show a loader instead of the ₹0 totals empty rows produce. */
+  loading: boolean;
   dso: number | null;
   stats: OutstandingStats;
 } {
@@ -991,5 +1002,7 @@ export function useOutstandingData(): {
     data?.evidence,
     payAgingAvailable,
   );
-  return { receivables, payables, isLive, dso: data?.dso ?? null, stats };
+  // Live mode but no data cached for this company yet → still fetching.
+  const loading = isLive && !data;
+  return { receivables, payables, isLive, loading, dso: data?.dso ?? null, stats };
 }

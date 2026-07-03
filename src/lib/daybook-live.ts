@@ -31,14 +31,18 @@
        deduped here by invoice+supplier+date for the voucher view.
    - get_daily_sales_total(p_company_id, p_date) → day-wise Sales
        pulse for the anchor month (raw scalar per day).
-   REMAINING GAP (still flagged in-UI): no list function for
-   Receipt / Payment / Journal / Contra vouchers. Their debit/credit
-   legs DO exist in voucher_ledger_entries — one row per ledger line
-   (ledger_name, group_name, debit, credit, tax fields) keyed to the
-   voucher by tally_id, with the account groups following the voucher
-   type's structure — but no curated function reads that table. The
-   needed get_daybook_vouchers RPC = vouchers joined to their ledger
-   lines; it also unlocks the per-voucher Dr==Cr consistency check.
+   - get_drill_vouchers_by_type(p_company_id, p_voucher_type,
+       p_start_date, p_end_date, p_search, p_limit, p_offset) →
+       per-voucher rows (party, date, number, amount, total_count) for
+       ANY voucher type. This lists Receipt / Payment / Journal /
+       Contra / Credit·Debit Note in the day-wise table (Sales &
+       Purchase keep their dedicated per-bill/per-line fns, which the
+       in-UI tie-check reconciles against the per-type totals).
+   REMAINING GAP (per-voucher detail only): the Dr/Cr ledger legs +
+   line items per voucher aren't surfaced yet — get_drill_vouchers_by_type
+   is voucher-level; the leg-level feed (voucher_ledger_entries via
+   get_drill_voucher_ledger_lines) would unlock the per-voucher Dr==Cr
+   consistency check.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
@@ -53,6 +57,7 @@ import {
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany } from "./live-data";
 import type { LiveStripProposal } from "./data";
+import type { VoucherRow } from "./drilldown-live";
 import { fnCite } from "./feature-flags";
 
 interface MonthlyRow {
@@ -83,13 +88,19 @@ interface PurchaseLineRow {
 
 export type DaybookRangeKey = "anchor-month" | "prev-month" | "quarter" | "fy" | "custom";
 
-/** One voucher row for the day-wise table (trading types only). */
+/** One voucher row for the day-wise table. Sales & Purchase come from their
+ *  dedicated per-bill / per-line fns; every other type (Receipt, Payment,
+ *  Journal, Contra, Credit/Debit Note, …) is listed from
+ *  get_drill_vouchers_by_type, which returns per-voucher rows for ANY type. */
 export interface DaybookVoucherRow {
   date: string;
   invoice: string;
-  type: "Sales" | "Purchase";
+  type: string;
   party: string;
   amount: number;
+  /** Voucher identity — lets the invoice fetch the real posted ledger
+   *  legs (get_drill_voucher_ledger_lines) for this exact voucher. */
+  tallyId: number;
 }
 
 export interface LiveDaybook {
@@ -227,18 +238,34 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
     // count (get_drill_vouchers_by_type.total_count — p_limit:1 returns just
     // the windowed COUNT). Counts cover EVERY voucher type, not only the
     // listable ones, and re-fetch on every window change.
+    // Sales & Purchase keep their verified per-bill / per-line list fns below;
+    // every OTHER type is listed straight from get_drill_vouchers_by_type — the
+    // same fn already used here for the count, which returns per-voucher rows
+    // (party, date, number, amount) for ANY type. So we ask it for real rows
+    // (not just p_limit:1) and the count falls out of total_count either way.
+    const hasDedicatedList = (t: string) => t === "Sales" || t === "Purchase";
     const perTypeP = Promise.all(
       d.types.map(async (type) => {
-        const [amtRes, cntRows] = await Promise.all([
+        const [amtRes, vchRows] = await Promise.all([
           rpc<unknown>("get_voucher_total_amount", {
             p_company_id: cid, p_voucher_type: type, p_start_date: r.from, p_end_date: r.to,
           }).catch(() => [] as unknown[]),
-          rpc<{ total_count?: number }>("get_drill_vouchers_by_type", {
+          rpc<VoucherRow>("get_drill_vouchers_by_type", {
             p_company_id: cid, p_voucher_type: type, p_start_date: r.from, p_end_date: r.to,
-            p_search: null, p_limit: 1, p_offset: 0,
-          }).catch(() => [] as { total_count?: number }[]),
+            p_search: null, p_limit: hasDedicatedList(type) ? 1 : 300, p_offset: 0,
+          }).catch(() => [] as VoucherRow[]),
         ]);
-        return { type, amount: scalarOf(amtRes) ?? 0, count: num(cntRows[0]?.total_count ?? 0) };
+        const rows: DaybookVoucherRow[] = hasDedicatedList(type)
+          ? []
+          : vchRows.map((vr) => ({
+              date: vr.invoice_date ?? "?",
+              invoice: vr.invoice_number ?? "(unnumbered)",
+              type,
+              party: vr.party_name ?? "(no party)",
+              amount: num(vr.total_amount),
+              tallyId: num(vr.tally_id),
+            }));
+        return { type, amount: scalarOf(amtRes) ?? 0, count: num(vchRows[0]?.total_count ?? 0), rows };
       }),
     );
     // Sales bills — paginated fn; p_search OMITTED (null matches nothing).
@@ -265,6 +292,7 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
       type: "Sales",
       party: b.party_name ?? "(no party)",
       amount: num(b.total_amount),
+      tallyId: num(b.tally_id),
     }));
     // One purchase voucher can repeat per item line — dedupe on
     // tally_id (the voucher identity; invoice numbers are NOT unique:
@@ -279,10 +307,14 @@ export async function fetchRange(cid: number, key: DaybookRangeKey): Promise<voi
           type: "Purchase",
           party: l.supplier_name ?? "(no party)",
           amount: num(l.total_amount),
+          tallyId: l.tally_id,
         });
       }
     }
-    const vouchers = [...sales, ...seen.values()].sort(
+    // Receipt / Payment / Journal / Contra / Credit·Debit Note rows, listed
+    // from get_drill_vouchers_by_type in the per-type pass above.
+    const otherTypeVouchers = perType.flatMap((t) => t.rows);
+    const vouchers = [...sales, ...seen.values(), ...otherTypeVouchers].sort(
       (a, b) => b.date.localeCompare(a.date) || b.amount - a.amount,
     );
 

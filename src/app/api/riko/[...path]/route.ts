@@ -32,6 +32,7 @@ const RPC_ALLOWLIST = new Set([
   "get_total_payables_summary",
   "get_cash_bank_breakdown",
   "get_profit_and_loss_statement",
+  "get_voucher_count",   // dashboard "Total Vouchers" tile (all voucher types, windowed)
   // Reports module — Tally's computed P&L / Balance Sheet snapshots (5 periods)
   "get_financial_snapshots",
   "get_financial_snapshot_lines",
@@ -80,6 +81,8 @@ const RPC_ALLOWLIST = new Set([
   "get_stock_items_paginated",
   "get_inventory_forecasting_data",
   "get_stock_in_hand_balances",
+  // Closing stock from the Stock-in-Hand group ledgers via ledger_closing_balance
+  "get_stock_in_hand_closing",
   // Item drill-in sheet (rikoai parity)
   "get_item_overview",
   "get_item_transactions",
@@ -101,6 +104,9 @@ const RPC_ALLOWLIST = new Set([
   "get_product_sales_metrics",
   "get_monthly_revenue_breakdown",
   "get_credit_note_total",
+  // Ledger Report (dev) — searchable ledger list + per-ledger voucher report
+  "get_company_ledgers",
+  "get_ledger_transactions",
   // Day Book screen (live)
   "get_distinct_voucher_types",
   "get_voucher_types_data",

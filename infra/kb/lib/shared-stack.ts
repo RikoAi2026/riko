@@ -4,13 +4,9 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as rds from "aws-cdk-lib/aws-rds";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as iam from "aws-cdk-lib/aws-iam";
-import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as cr from "aws-cdk-lib/custom-resources";
 import { ISecret } from "aws-cdk-lib/aws-secretsmanager";
-import * as path from "path";
 
 const DATABASE_NAME = "riko_kb";
-const EMBEDDING_DIM = 1024; // Titan Text Embeddings v2
 
 // Embedding model ARN (foundation-model ARNs carry an empty account segment).
 export function titanV2Arn(region: string): string {
@@ -19,15 +15,15 @@ export function titanV2Arn(region: string): string {
 
 /**
  * Shared, deploy-once stack: the single Aurora Serverless v2 + pgvector cluster,
- * the pre-created schemas/tables for both envs, the S3 data-source bucket, and the
- * Bedrock KB service role. The per-env KB stacks reference these (plan §4.1).
+ * the S3 data-source bucket, and the Bedrock KB service role. The v2 KB stacks
+ * reference these; KbV2Setup owns the pgvector schema setup (and ensures the
+ * vector extension), so this stack no longer runs any DB setup of its own.
  */
 export class KbSharedStack extends cdk.Stack {
   public readonly cluster: rds.DatabaseCluster;
   public readonly secret: ISecret;
   public readonly bucket: s3.Bucket;
   public readonly serviceRole: iam.Role;
-  public readonly pgVectorSetup: cdk.CustomResource;
 
   constructor(scope: Construct, id: string, props: cdk.StackProps) {
     super(scope, id, props);
@@ -54,12 +50,16 @@ export class KbSharedStack extends cdk.Stack {
       }),
       vpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
-      // Scale-to-0: the cluster auto-pauses after 5 min idle (~$0 when unused;
-      // ~15s cold start on the next query). Fine while the managed KBs aren't
-      // serving live user traffic — raise min capacity when prod KB goes live.
-      serverlessV2MinCapacity: 0,
+      // Pinned to a 0.5-ACU floor (no scale-to-0). Scale-to-0 auto-paused the
+      // cluster during the quiet windows of a BULK ingestion (Bedrock embeds in
+      // phases), and the managed ingestion has no per-document retry for the
+      // Aurora cold-start — so a large web-crawl sync failed hundreds of docs
+      // ("Aurora … is resuming after being auto-paused"). A 0.5-ACU minimum keeps
+      // the vector store always-on so bulk ingestion completes reliably
+      // (~$40-50/mo). Do NOT set serverlessV2AutoPauseDuration here — auto-pause
+      // only applies when min capacity is 0.
+      serverlessV2MinCapacity: 0.5,
       serverlessV2MaxCapacity: 2,
-      serverlessV2AutoPauseDuration: cdk.Duration.minutes(5),
       writer: rds.ClusterInstance.serverlessV2("writer"),
       enableDataApi: true,
       defaultDatabaseName: DATABASE_NAME,
@@ -104,31 +104,6 @@ export class KbSharedStack extends cdk.Stack {
     // Grants rds-data:* (ExecuteStatement etc.) + read of the cluster secret.
     this.cluster.grantDataApiAccess(this.serviceRole);
     this.bucket.grantRead(this.serviceRole);
-
-    // Custom resource: create the pgvector extension, the per-env schemas, and the
-    // six KB tables (+ HNSW/GIN indexes) before any KB is created.
-    const setupFn = new lambda.Function(this, "PgVectorSetupFn", {
-      runtime: lambda.Runtime.NODEJS_20_X,
-      handler: "index.handler",
-      code: lambda.Code.fromAsset(path.join(__dirname, "..", "lambda", "pgvector-setup")),
-      timeout: cdk.Duration.minutes(5),
-      environment: {
-        CLUSTER_ARN: this.cluster.clusterArn,
-        SECRET_ARN: this.secret.secretArn,
-        DATABASE_NAME,
-        EMBEDDING_DIM: String(EMBEDDING_DIM),
-      },
-    });
-    this.cluster.grantDataApiAccess(setupFn);
-
-    const provider = new cr.Provider(this, "PgVectorProvider", {
-      onEventHandler: setupFn,
-    });
-    this.pgVectorSetup = new cdk.CustomResource(this, "PgVectorSetup", {
-      serviceToken: provider.serviceToken,
-      properties: { version: "2" }, // bump to force a re-run after schema edits
-    });
-    this.pgVectorSetup.node.addDependency(this.cluster);
 
     new cdk.CfnOutput(this, "ClusterArn", { value: this.cluster.clusterArn });
     new cdk.CfnOutput(this, "SecretArn", { value: this.secret.secretArn });

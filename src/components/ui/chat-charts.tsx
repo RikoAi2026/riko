@@ -23,6 +23,30 @@ function fmt(v: number, withSymbol = true): string {
   return `${sign}${s}${abs}`;
 }
 
+/* ── Utility: "nice" axis ticks (round to 1/2/5×10ⁿ) so a Y-axis reads
+   0, 5L, 10L, 15L, 20L instead of 21.1L, 17.7L, 14.2L. ── */
+function niceNum(range: number, round: boolean): number {
+  if (range <= 0) return 1;
+  const exp = Math.floor(Math.log10(range));
+  const frac = range / Math.pow(10, exp);
+  const nice = round
+    ? (frac < 1.5 ? 1 : frac < 3 ? 2 : frac < 7 ? 5 : 10)
+    : (frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 5 ? 5 : 10);
+  return nice * Math.pow(10, exp);
+}
+function niceTicks(min: number, max: number, count = 5): { ticks: number[]; min: number; max: number } {
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) {
+    const m = Number.isFinite(max) ? max : 0;
+    return { ticks: [Math.min(0, m), Math.max(0, m || 1)], min: Math.min(0, m), max: Math.max(0, m || 1) };
+  }
+  const step = niceNum(niceNum(max - min, false) / Math.max(count - 1, 1), true);
+  const niceMin = Math.floor(min / step) * step;
+  const niceMax = Math.ceil(max / step) * step;
+  const ticks: number[] = [];
+  for (let v = niceMin; v <= niceMax + step * 0.5; v += step) ticks.push(v);
+  return { ticks, min: niceMin, max: niceMax };
+}
+
 /* ═══════════════════════════════════════════════════════════════
    1. BarChart — horizontal bars, ranked (top-N style)
    Used for: top customers, top receivables, dead stock
@@ -37,12 +61,15 @@ export interface BarDatum {
 export function ChatBarChart({
   data,
   title,
+  subtitle,
   showValues = true,
   currency = true,
   bare = false,
 }: {
   data: BarDatum[];
   title?: string;
+  /** Optional one-line caption under the title (e.g. an S1.1 "why this matters"). */
+  subtitle?: string;
   showValues?: boolean;
   currency?: boolean;
   /** Skip outer card/title when parent provides them (e.g. ChartRenderer). */
@@ -108,6 +135,11 @@ export function ChatBarChart({
           {title}
         </p>
       )}
+      {subtitle && (
+        <p className="text-[12px] mb-2.5 -mt-2" style={{ color: "var(--text-4)" }}>
+          {subtitle}
+        </p>
+      )}
       {rows}
     </div>
   );
@@ -125,6 +157,7 @@ export interface LinePoint {
 export function ChatLineChart({
   data,
   title,
+  subtitle,
   color = "var(--green)",
   height = 140,
   showArea = true,
@@ -134,6 +167,8 @@ export function ChatLineChart({
 }: {
   data: LinePoint[];
   title?: string;
+  /** Optional one-line caption under the title (e.g. an S1.1 "why this matters"). */
+  subtitle?: string;
   color?: string;
   height?: number;
   showArea?: boolean;
@@ -149,8 +184,10 @@ export function ChatLineChart({
   const chartH = height - pad.top - pad.bottom;
 
   const values = data.map((d) => d.y);
-  const min = Math.min(...values, zeroLine ? 0 : Math.min(...values));
-  const max = Math.max(...values, 0);
+  const rawMin = Math.min(...values, zeroLine ? 0 : Math.min(...values));
+  const rawMax = Math.max(...values, 0);
+  // round the axis to nice ticks (0/5L/10L/15L/20L) instead of raw data min/max.
+  const { ticks: yTicks, min, max } = niceTicks(rawMin, rawMax, 5);
   const range = max - min || 1;
 
   const xScale = (i: number) => pad.left + (i / Math.max(data.length - 1, 1)) * chartW;
@@ -169,10 +206,10 @@ export function ChatLineChart({
       preserveAspectRatio="xMidYMid meet"
       style={{ width: "100%", height: "auto" }}
     >
-      {/* Gridlines (4 horizontal) */}
-        {[0, 0.25, 0.5, 0.75, 1].map((frac, i) => {
-          const y = pad.top + chartH * (1 - frac);
-          const val = min + range * frac;
+      {/* Gridlines at nice tick values */}
+        {yTicks.map((val, i) => {
+          const y = pad.top + chartH - ((val - min) / range) * chartH;
+          const isEdge = i === 0 || i === yTicks.length - 1;
           return (
             <g key={i}>
               <line
@@ -182,8 +219,8 @@ export function ChatLineChart({
                 y2={y}
                 stroke="var(--border)"
                 strokeWidth={1}
-                strokeDasharray={i === 0 || i === 4 ? "0" : "2 3"}
-                opacity={i === 0 || i === 4 ? 0.8 : 0.4}
+                strokeDasharray={isEdge ? "0" : "2 3"}
+                opacity={isEdge ? 0.8 : 0.4}
               />
               <text
                 x={pad.left - 6}
@@ -331,6 +368,11 @@ export function ChatLineChart({
           {title}
         </p>
       )}
+      {subtitle && (
+        <p className="text-[12px] mb-2 -mt-1" style={{ color: "var(--text-4)" }}>
+          {subtitle}
+        </p>
+      )}
       {svgContent}
     </div>
   );
@@ -349,6 +391,7 @@ export interface DonutSlice {
 export function ChatDonut({
   data,
   title,
+  subtitle,
   centerValue,
   centerLabel,
   size = 140,
@@ -356,6 +399,8 @@ export function ChatDonut({
 }: {
   data: DonutSlice[];
   title?: string;
+  /** Optional one-line caption under the title (e.g. an S1.1 "why this matters"). */
+  subtitle?: string;
   centerValue?: string;
   centerLabel?: string;
   size?: number;
@@ -435,14 +480,16 @@ export function ChatDonut({
           </div>
         )}
       </div>
-      <div className="flex-1 space-y-1.5">
+      <div className="flex-1 min-w-0 space-y-1.5">
         {arcs.map((a, i) => (
           <div key={i} className="flex items-center gap-2 text-[12px]">
             <span
               className="w-2.5 h-2.5 rounded-sm flex-shrink-0"
               style={{ background: a.color }}
             />
-            <span className="flex-1 truncate" style={{ color: "var(--text-2)" }}>
+            {/* min-w-0 lets this flex item shrink so `truncate` clips a long
+                label instead of forcing the % past the card edge. */}
+            <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text-2)" }}>
               {a.label}
             </span>
             <span
@@ -470,6 +517,11 @@ export function ChatDonut({
       {title && (
         <p className="text-xs font-bold mb-3" style={{ color: "var(--text-1)" }}>
           {title}
+        </p>
+      )}
+      {subtitle && (
+        <p className="text-[12px] mb-2.5 -mt-2" style={{ color: "var(--text-4)" }}>
+          {subtitle}
         </p>
       )}
       {body}
@@ -942,6 +994,76 @@ export function ChatKpi({
           {delta}
         </p>
       )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   8. GroupedBars — each category compared across TWO series
+   Used for: period-over-period comparison (FY-A vs FY-B per line item)
+   ═══════════════════════════════════════════════════════════════ */
+export function ChatGroupedBars({
+  groups,
+  seriesLabels,
+  title,
+  currency = true,
+  bare = false,
+}: {
+  groups: { label: string; a: number; b: number }[];
+  seriesLabels: [string, string];
+  title?: string;
+  currency?: boolean;
+  bare?: boolean;
+}) {
+  const maxAbs = Math.max(1, ...groups.flatMap((g) => [Math.abs(g.a), Math.abs(g.b)]));
+  const colorA = "var(--text-3)"; // prior period — muted
+  const f = (v: number) => (currency ? fmt(v) : v.toLocaleString("en-IN"));
+  const body = (
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-3 text-[10px]" style={{ color: "var(--text-3)" }}>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ background: colorA }} />
+          {seriesLabels[0]}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ background: "var(--green)" }} />
+          {seriesLabels[1]}
+        </span>
+      </div>
+      {groups.map((g, i) => (
+        <div key={i} className="space-y-0.5">
+          <span className="text-[11px]" style={{ color: "var(--text-2)" }}>{g.label}</span>
+          {[
+            { v: g.a, c: colorA },
+            { v: g.b, c: g.b < 0 ? "var(--red)" : "var(--green)" },
+          ].map((row, j) => (
+            <div key={j} className="flex items-center gap-2">
+              <div className="flex-1 h-3.5 rounded-sm relative" style={{ background: "var(--bg-hover)" }}>
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${(Math.abs(row.v) / maxAbs) * 100}%` }}
+                  transition={{ duration: 0.5, delay: i * 0.05 + j * 0.03 }}
+                  className="absolute top-0 bottom-0 left-0 rounded-sm"
+                  style={{ background: row.c }}
+                />
+              </div>
+              <span
+                className="text-[10px] tabular-nums text-right w-16"
+                style={{ color: "var(--text-3)", fontFamily: "'Space Grotesk', sans-serif" }}
+              >
+                {f(row.v)}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+  if (bare) return body;
+  return (
+    <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+      {title && <p className="text-xs font-bold mb-3" style={{ color: "var(--text-1)" }}>{title}</p>}
+      {body}
     </div>
   );
 }

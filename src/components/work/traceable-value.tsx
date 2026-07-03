@@ -17,12 +17,16 @@ import { getProvenance, type ProvenanceTrace } from "@/lib/provenance";
 export function TraceableValue({
   value,
   traceId,
+  trace: liveTrace,
 }: {
   value: string;
-  traceId: string;
+  /** Static demo trace id (banking-demo workpapers). */
+  traceId?: string;
+  /** A live derivation trace (chat answers) — takes precedence over traceId. */
+  trace?: ProvenanceTrace;
 }) {
   const [open, setOpen] = useState(false);
-  const trace = getProvenance(traceId);
+  const trace = liveTrace ?? (traceId ? getProvenance(traceId) : undefined);
 
   useEffect(() => {
     if (!open) return;
@@ -194,8 +198,7 @@ function ProvenanceModal({
 
           {/* Honesty */}
           <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-4)" }}>
-            {trace.note ? `${trace.note} ` : ""}Traced from your consented Tally + GST · read-only ·
-            sample data for this demo.
+            {trace.note ? `${trace.note} ` : ""}Traced from your consented Tally + GST · read-only.
           </p>
         </div>
       </div>

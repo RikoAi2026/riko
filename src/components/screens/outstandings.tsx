@@ -31,7 +31,7 @@ import { FollowUpModal } from "@/components/ui/follow-up-modal";
 import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import {
   K,
-  fL,
+  fLC,
   type Receivable,
   formatINR,
   formatDate,
@@ -93,7 +93,8 @@ const fmt = (v: number) =>
   "\u20B9" + v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
 const priorityColor: Record<string, string> = {
-  P1: "var(--red)",
+  P0: "var(--red)",
+  P1: "var(--orange)",
   P2: "var(--yellow)",
   P3: "var(--text-4)",
 };
@@ -816,6 +817,13 @@ const AGING_BUCKET_COLORS: Record<number, string> = {
   3: "var(--red)",
 };
 
+/** Collection priority IS the ageing bucket, oldest-first: 180+ → P0,
+ *  90–180 → P1, 30–90 → P2, 0–30 → P3. Derived from bill age so it can
+ *  never drift from the bucket a row sits in (same agingBucketIndex). */
+const PRIORITY_BY_BUCKET = ["P3", "P2", "P1", "P0"] as const;
+const priorityFromDays = (days: number): "P0" | "P1" | "P2" | "P3" =>
+  PRIORITY_BY_BUCKET[agingBucketIndex(days)];
+
 export default function OutstandingsScreen() {
   // Live AR/AP rows + derived stats (RDS via the rpc proxy) with mock
   // fallback. Locals shadow the old module-scope const names so every
@@ -824,6 +832,7 @@ export default function OutstandingsScreen() {
     receivables: RECEIVABLES,
     payables: PAYABLES,
     isLive: arApLive,
+    loading: arApLoading,
     dso: liveDso,
     stats: {
       totalOutstanding,
@@ -835,14 +844,10 @@ export default function OutstandingsScreen() {
       riskMethod,
       liveProposals,
       totalPayable,
-      payableP1Count,
+      payableP0Count,
       payableMsmeCount,
       payableMsmeTotal,
       payableAvgDpo,
-      payableCashSlices,
-      payableCashAll,
-      payableCashThisWeek,
-      payableCashNext30,
       payableBuckets,
       payAgingAvailable,
       payableInsights,
@@ -915,6 +920,14 @@ export default function OutstandingsScreen() {
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [whatsappTarget, setWhatsappTarget] = useState<{ name: string; amount: string; days: number; phone?: string } | null>(null);
   const [partyDrawer, setPartyDrawer] = useState<string | null>(null);
+  // Which side the drawer was opened from — picks the payable vs receivable
+  // billwise RPC + live row. openParty() always sets both, so re-opening from
+  // the other side can't inherit a stale kind.
+  const [drawerKind, setDrawerKind] = useState<"receivable" | "payable">("receivable");
+  const openParty = (name: string, k: "receivable" | "payable" = "receivable") => {
+    setDrawerKind(k);
+    setPartyDrawer(name);
+  };
 
   // Reminder-list state (PRD Priority 2 enhancements)
   const [reminderFilter, setReminderFilter] = useState<ReminderListFilter>("all");
@@ -1150,7 +1163,14 @@ export default function OutstandingsScreen() {
                       fontFamily: "'Space Grotesk', sans-serif",
                     }}
                   >
-                    {fmt(totalOutstanding)}
+                    {arApLive && arApLoading ? (
+                      <span
+                        className="inline-block h-7 w-28 rounded-md animate-pulse align-middle"
+                        style={{ background: "var(--bg-secondary)" }}
+                      />
+                    ) : (
+                      fmt(totalOutstanding)
+                    )}
                   </p>
                 </div>
 
@@ -1264,7 +1284,9 @@ export default function OutstandingsScreen() {
                   icon: ArrowLeftRight,
                   title: "AR / AP agent",
                   subtitle: arApLive
-                    ? `Watching ${RECEIVABLES.length} debtors (${formatINR(totalOutstanding)} receivable) + ${PAYABLES.length} creditors (${formatINR(totalPayable)} payable) — live from the ledger.`
+                    ? arApLoading
+                      ? "Reading your ledger live — tallying receivables & payables…"
+                      : `Watching ${RECEIVABLES.length} debtors (${formatINR(totalOutstanding)} receivable) + ${PAYABLES.length} creditors (${formatINR(totalPayable)} payable) — live from the ledger.`
                     : "Watches every party · ranks the next calls by recoverable cash · drafts the reminders so you don't.",
                 },
                 bodySlot: (
@@ -1469,7 +1491,7 @@ export default function OutstandingsScreen() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setPartyDrawer(r.name);
+                              openParty(r.name);
                             }}
                             className="truncate text-left transition-colors cursor-pointer hover:underline"
                             style={{
@@ -1486,6 +1508,18 @@ export default function OutstandingsScreen() {
                           >
                             {r.name}
                           </button>
+                          {/* On-account: unallocated receipts not matched to any
+                              bill (bill-wise outstanding − ledger closing). Live
+                              from get_billwise_receivables_summary.on_account. */}
+                          {r.onAccount && r.onAccount > 0 ? (
+                            <div
+                              className="text-[10px] leading-tight mt-0.5 font-medium"
+                              style={{ color: "var(--purple, #8b5cf6)" }}
+                              title="On account — receipts/credits sitting unallocated against bills (Tally)"
+                            >
+                              On acct: {fmt(r.onAccount)}
+                            </div>
+                          ) : null}
                           {/* Per-row Riko suggests — contextual chip
                               computed from aging + contact + promise
                               state. Returns null for clean rows so
@@ -1677,8 +1711,8 @@ export default function OutstandingsScreen() {
                         )}
 
                         <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                          <Pill color={priorityColor[r.priority]}>
-                            {r.priority}
+                          <Pill color={priorityColor[priorityFromDays(r.days)]}>
+                            {priorityFromDays(r.days)}
                           </Pill>
                         </td>
 
@@ -1910,13 +1944,13 @@ export default function OutstandingsScreen() {
                       <div className="flex items-center justify-between mb-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => setPartyDrawer(r.name)}
+                          onClick={() => openParty(r.name)}
                           className="text-[13px] font-semibold truncate flex-1 text-left cursor-pointer transition-colors"
                           style={{ color: "var(--text-1)" }}
                         >
                           {r.name}
                         </button>
-                        <Pill color={priorityColor[r.priority]}>{r.priority}</Pill>
+                        <Pill color={priorityColor[priorityFromDays(r.days)]}>{priorityFromDays(r.days)}</Pill>
                       </div>
 
                       {/* Row 2: Total Due (prominent) + no-contact warning */}
@@ -2080,21 +2114,6 @@ export default function OutstandingsScreen() {
             />
 
             {/* Party 360 drawer */}
-            <Party360Drawer
-              open={partyDrawer !== null}
-              onClose={() => setPartyDrawer(null)}
-              partyName={partyDrawer ?? ""}
-              cid={arApLive ? liveCid : null}
-              liveRow={
-                arApLive && partyDrawer
-                  ? (() => {
-                      const r = RECEIVABLES.find((x) => x.name === partyDrawer);
-                      return r ? { amount: r.amount, days: r.days, bills: r.bills ?? 0 } : null;
-                    })()
-                  : null
-              }
-            />
-
             {/* Auto-reminder catch-up modal — fires when user clicks the
                 Hero with reminders OFF. Shows the 3-bucket eligibility
                 breakdown and lets them confirm before any reminder fires. */}
@@ -2356,138 +2375,8 @@ export default function OutstandingsScreen() {
             {/*  PAYABLES TAB                                              */}
             {/* ========================================================== */}
 
-            {/* Cash Impact preview (Ramp-style) — shows what THIS WEEK
-                actually costs the cash account vs the full payables stack.
-                The number that matters isn't gross payable — it's
-                "how much cash leaves this week if I clear urgents." */}
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.3 }}
-              transition={{ duration: 0.4 }}
-              className="rounded-md p-4"
-              style={{
-                background:
-                  "color-mix(in srgb, var(--blue) 5%, var(--bg-surface))",
-                border: "1px solid color-mix(in srgb, var(--blue) 22%, var(--border))",
-              }}
-            >
-              <div className="flex items-center gap-2 mb-3 flex-wrap">
-                <span
-                  className="text-[12px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
-                  style={{
-                    background: "color-mix(in srgb, var(--blue) 14%, transparent)",
-                    color: "var(--blue)",
-                  }}
-                >
-                  Cash Impact
-                </span>
-                <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-                  Net payable post-TDS · 3 time horizons
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[
-                  {
-                    label: "This week",
-                    sub: `${payableCashSlices.thisWeek.length + payableCashSlices.overdue.length} bills · ${payableCashSlices.overdue.length} already due`,
-                    gross: payableCashThisWeek.gross,
-                    tds: payableCashThisWeek.tds,
-                    net: payableCashThisWeek.net,
-                    color: "var(--red)",
-                  },
-                  {
-                    label: "Next 30 days",
-                    sub: `${payableCashSlices.thisWeek.length + payableCashSlices.next30.length + payableCashSlices.overdue.length} bills cumulative`,
-                    gross: payableCashNext30.gross,
-                    tds: payableCashNext30.tds,
-                    net: payableCashNext30.net,
-                    color: "var(--blue)",
-                  },
-                  {
-                    label: "All payables",
-                    sub: `${PAYABLES.length} vendors · gross stack`,
-                    gross: payableCashAll.gross,
-                    tds: payableCashAll.tds,
-                    net: payableCashAll.net,
-                    color: "var(--text-2)",
-                  },
-                ].map((slice) => (
-                  <div
-                    key={slice.label}
-                    className="rounded-md p-3"
-                    style={{
-                      background: "var(--bg-primary)",
-                      border: `1px solid color-mix(in srgb, ${slice.color} 18%, var(--border))`,
-                      borderLeft: `3px solid ${slice.color}`,
-                    }}
-                  >
-                    <p
-                      className="text-[12px] uppercase tracking-wider font-semibold mb-1"
-                      style={{ color: "var(--text-4)" }}
-                    >
-                      {slice.label}
-                    </p>
-                    <p
-                      className="text-xl font-bold tabular-nums"
-                      style={{
-                        color: slice.color,
-                        fontFamily: "'Space Grotesk', sans-serif",
-                      }}
-                    >
-                      {fmt(slice.net)}
-                    </p>
-                    <p
-                      className="text-[12px] tabular-nums mt-0.5"
-                      style={{ color: "var(--text-4)" }}
-                    >
-                      {fmt(slice.gross)} gross · {fmt(slice.tds)} TDS withheld
-                    </p>
-                    <p
-                      className="text-[12px] mt-1"
-                      style={{ color: "var(--text-3)" }}
-                    >
-                      {slice.sub}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              {payableCashThisWeek.msmeCount > 0 && (
-                <div
-                  className="mt-3 px-3 py-2 rounded-md flex items-start gap-2"
-                  style={{
-                    background:
-                      "color-mix(in srgb, var(--orange) 8%, transparent)",
-                    border:
-                      "1px solid color-mix(in srgb, var(--orange) 25%, transparent)",
-                  }}
-                >
-                  <AlertTriangle
-                    size={14}
-                    style={{ color: "var(--orange)", flexShrink: 0, marginTop: 2 }}
-                  />
-                  <p
-                    className="text-[12px] leading-snug"
-                    style={{ color: "var(--text-2)" }}
-                  >
-                    <strong style={{ color: "var(--orange)" }}>
-                      {payableCashThisWeek.msmeCount} MSME bill
-                      {payableCashThisWeek.msmeCount === 1 ? "" : "s"}
-                    </strong>{" "}
-                    due this week — total{" "}
-                    <span className="tabular-nums font-semibold">
-                      {fmt(payableCashThisWeek.msmeAmount)}
-                    </span>
-                    . Late on these triggers the 45-day rule under MSMED Act;
-                    interest accrues at 3× bank rate.
-                  </p>
-                </div>
-              )}
-            </motion.div>
-
-            {/* Summary stats — 4 KPIs */}
+            {/* Total payable + aging bar — mirrors the receivables
+                TOTAL OUTSTANDING card (amount + KPI badges + aging bar). */}
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -2499,7 +2388,10 @@ export default function OutstandingsScreen() {
                 border: "1px solid var(--border)",
               }}
             >
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+              {/* Header mirrors the receivables TOTAL OUTSTANDING card:
+                  label + amount on the left, KPI badges on the right (DPO is
+                  the direct DSO analog; P0 (180d+) and MSME ride alongside). */}
+              <div className="flex items-start justify-between gap-3 mb-3">
                 <div>
                   <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
                     Total Payable
@@ -2508,41 +2400,35 @@ export default function OutstandingsScreen() {
                     className="text-2xl font-bold"
                     style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
-                    {fmt(totalPayable)}
+                    {arApLive && arApLoading ? (
+                      <span
+                        className="inline-block h-7 w-28 rounded-md animate-pulse align-middle"
+                        style={{ background: "var(--bg-secondary)" }}
+                      />
+                    ) : (
+                      fmt(totalPayable)
+                    )}
                   </p>
                 </div>
-                <div>
-                  <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
-                    P1 (Urgent)
-                  </p>
-                  <p
-                    className="text-2xl font-bold"
-                    style={{ color: "var(--red)", fontFamily: "'Space Grotesk', sans-serif" }}
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <span
+                    className="text-xs font-semibold px-2.5 py-1 rounded-md whitespace-nowrap"
+                    style={{ color: "var(--text-3)", background: "color-mix(in srgb, var(--text-4) 10%, transparent)", border: "1px solid var(--border)" }}
                   >
-                    {payableP1Count}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
-                    MSME Flagged
-                  </p>
-                  <p
-                    className="text-2xl font-bold"
-                    style={{ color: "var(--orange)", fontFamily: "'Space Grotesk', sans-serif" }}
+                    DPO {payableAvgDpo !== null ? `${payableAvgDpo}d` : "NA"}
+                  </span>
+                  <span
+                    className="text-xs font-semibold px-2.5 py-1 rounded-md whitespace-nowrap"
+                    style={{ color: "var(--red)", background: "color-mix(in srgb, var(--red) 12%, transparent)", border: "1px solid color-mix(in srgb, var(--red) 20%, transparent)" }}
                   >
-                    {payableMsmeCount ?? "NA"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
-                    Avg DPO
-                  </p>
-                  <p
-                    className="text-2xl font-bold"
-                    style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                    P0 (180d+) {payableP0Count}
+                  </span>
+                  <span
+                    className="text-xs font-semibold px-2.5 py-1 rounded-md whitespace-nowrap"
+                    style={{ color: "var(--orange)", background: "color-mix(in srgb, var(--orange) 12%, transparent)", border: "1px solid color-mix(in srgb, var(--orange) 20%, transparent)" }}
                   >
-                    {payableAvgDpo !== null ? `${payableAvgDpo}d` : "NA"}
-                  </p>
+                    MSME {payableMsmeCount ?? "NA"}
+                  </span>
                 </div>
               </div>
 
@@ -2603,29 +2489,33 @@ export default function OutstandingsScreen() {
               style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
             >
               <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
-                Aging Buckets
+                Aging Analysis
               </p>
               {payAgingAvailable ? (
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-4 gap-3">
                 {payableBuckets.map((b) => (
                   <div
                     key={b.label}
-                    className="rounded-lg p-3 relative overflow-hidden"
-                    style={{
-                      background: `color-mix(in srgb, ${b.color} 8%, var(--bg-secondary))`,
-                      borderLeft: `3px solid ${b.color}`,
-                    }}
+                    className="rounded-md p-3"
+                    style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
                   >
-                    <p className="text-[12px] font-medium mb-1" style={{ color: "var(--text-4)" }}>
-                      {b.label}
-                    </p>
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span
+                        aria-hidden
+                        className="inline-block flex-shrink-0"
+                        style={{ width: 5, height: 5, borderRadius: 999, background: b.color }}
+                      />
+                      <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+                        {b.det}
+                      </p>
+                    </div>
                     <p
-                      className="text-lg font-bold tabular-nums"
-                      style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                      className="text-lg font-semibold tabular-nums"
+                      style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif", letterSpacing: "-0.02em" }}
                     >
-                      {"\u20B9"}{fL(b.amount)}L
+                      {"\u20B9"}{fLC(b.amount)}
                     </p>
-                    <p className="text-[12px] font-semibold mt-0.5" style={{ color: b.color }}>
+                    <p className="text-[12px] font-medium mt-0.5 tabular-nums" style={{ color: "var(--text-3)" }}>
                       {b.pct}% of total
                     </p>
                   </div>
@@ -2738,7 +2628,30 @@ export default function OutstandingsScreen() {
                             className={`${DENSITY_PY[density]} px-3 font-medium truncate max-w-[180px] sticky left-0`}
                             style={{ color: "var(--text-2)", background: "inherit" }}
                           >
-                            {p.name}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openParty(p.name, "payable");
+                              }}
+                              className="text-left cursor-pointer hover:underline truncate max-w-full block"
+                              style={{ color: "inherit" }}
+                              title="Open Party 360 — bills, ledger & history"
+                            >
+                              {p.name}
+                            </button>
+                            {/* On-account: payments/advances to the vendor sitting
+                                unallocated against bills. Live from
+                                get_billwise_payables_summary.on_account. */}
+                            {p.onAccount && p.onAccount > 0 ? (
+                              <div
+                                className="text-[10px] leading-tight mt-0.5 font-medium"
+                                style={{ color: "var(--purple, #8b5cf6)" }}
+                                title="On account — payments/advances sitting unallocated against bills (Tally)"
+                              >
+                                On acct: {fmt(p.onAccount)}
+                              </div>
+                            ) : null}
                           </td>
 
                           <td
@@ -2880,8 +2793,8 @@ export default function OutstandingsScreen() {
                           </td>
 
                           <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                            <Pill color={priorityColor[p.priority]}>
-                              {p.priority}
+                            <Pill color={priorityColor[priorityFromDays(p.days)]}>
+                              {priorityFromDays(p.days)}
                             </Pill>
                           </td>
                         </motion.tr>
@@ -3074,12 +2987,15 @@ export default function OutstandingsScreen() {
                       }}
                     >
                       <div className="flex items-center justify-between mb-1.5 gap-2">
-                        <span
-                          className="text-xs font-medium truncate flex-1"
+                        <button
+                          type="button"
+                          onClick={() => openParty(p.name, "payable")}
+                          className="text-xs font-medium truncate flex-1 text-left cursor-pointer transition-colors"
                           style={{ color: "var(--text-2)" }}
+                          title="Open Party 360 — bills, ledger & history"
                         >
                           {p.name}
-                        </span>
+                        </button>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           {p.msme && (
                             <span
@@ -3092,7 +3008,7 @@ export default function OutstandingsScreen() {
                               MSME
                             </span>
                           )}
-                          <Pill color={priorityColor[p.priority]}>{p.priority}</Pill>
+                          <Pill color={priorityColor[priorityFromDays(p.days)]}>{priorityFromDays(p.days)}</Pill>
                         </div>
                       </div>
 
@@ -3190,7 +3106,7 @@ export default function OutstandingsScreen() {
               <span className="font-bold">⚠️ MSME Payment Rule Alert:</span>{" "}
               {payableMsmeCount !== null && payableMsmeTotal !== null ? (
                 <>
-                  {payableMsmeCount} MSME suppliers due under 45-day rule. {"\u20B9"}{fL(payableMsmeTotal)}L must be paid
+                  {payableMsmeCount} MSME suppliers due under 45-day rule. {"\u20B9"}{fLC(payableMsmeTotal)} must be paid
                   by 28 Apr 2026 to avoid interest penalty under Section 15 of MSMED Act.
                 </>
               ) : (
@@ -3268,6 +3184,32 @@ export default function OutstandingsScreen() {
             )}
           </>
         )}
+
+        {/* Party 360 drawer — rendered OUTSIDE the receivables/payables tab
+            ternary so it is mounted on BOTH tabs. openParty() sets
+            partyDrawer + drawerKind; the drawer reads `kind` to pick the
+            payable vs receivable billwise RPC + live row. Previously this
+            lived inside the receivables branch, so clicking a payable name
+            set state but had no drawer to render. */}
+        <Party360Drawer
+          open={partyDrawer !== null}
+          onClose={() => setPartyDrawer(null)}
+          partyName={partyDrawer ?? ""}
+          cid={arApLive ? liveCid : null}
+          kind={drawerKind}
+          liveRow={
+            arApLive && partyDrawer
+              ? (() => {
+                  if (drawerKind === "payable") {
+                    const p = PAYABLES.find((x) => x.name === partyDrawer);
+                    return p ? { amount: p.amount, days: p.days, bills: p.bills ?? 0 } : null;
+                  }
+                  const r = RECEIVABLES.find((x) => x.name === partyDrawer);
+                  return r ? { amount: r.amount, days: r.days, bills: r.bills ?? 0 } : null;
+                })()
+              : null
+          }
+        />
       </div>
     </div>
   );

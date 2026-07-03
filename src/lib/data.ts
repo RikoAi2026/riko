@@ -80,6 +80,11 @@ export const MONTHS = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "
 export const fL = (v: number) => (Math.abs(v) / 1e5).toFixed(1);
 export const fCr = (v: number) => (Math.abs(v) / 1e7).toFixed(2);
 
+/** Auto-scaled lakh/crore string WITH unit suffix: a value of ≥1 crore (100L)
+ *  renders as "1.45Cr", otherwise "12.3L". Sign is dropped (matches fL/fCr);
+ *  callers prepend ₹. Use wherever a `₹${fL(x)}L` tile could exceed 100L. */
+export const fLC = (v: number) => (Math.abs(v) >= 1e7 ? `${fCr(v)}Cr` : `${fL(v)}L`);
+
 /**
  * Unified Indian currency formatter.
  * Automatically picks lakhs (L) or crores (Cr) based on magnitude.
@@ -153,7 +158,7 @@ export interface Receivable {
   amount: number;          // Net outstanding (Tally closing Dr balance)
   days: number;            // Oldest unpaid bill age in days
   bills: number;           // Count of unpaid bills (from Tally bill-wise)
-  priority: "P1" | "P2" | "P3";
+  priority: "P0" | "P1" | "P2" | "P3";
   /** On-account credit sitting unallocated in Tally party ledger. */
   onAccount?: number;
   /** Average days from invoice to receipt — null when no payment history. */
@@ -2729,10 +2734,12 @@ export interface Payable {
   amount: number;          // Gross outstanding (Tally closing Cr balance)
   days: number;            // Oldest unpaid bill age
   bills: number;
-  priority: "P1" | "P2" | "P3";
+  priority: "P0" | "P1" | "P2" | "P3";
   msme: boolean;
   category: string;
   contact: string;
+  /** On-account payment sitting unallocated in the Tally party ledger. */
+  onAccount?: number;
   msmeDueDate?: string;
   /** Payment terms (days) — vendor-level default. Determines whether a
    *  bill is "early," "due," or "overdue." */
