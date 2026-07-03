@@ -478,81 +478,65 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                       No open bills on the books for this party.
                     </p>
                   ) : (
-                    <div className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-                      {/* Mobile (<sm): 4 columns — date folds under the bill
-                          no, due + overdue fold under the open amount, so
-                          nothing clips off the drawer edge. ≥sm: all 7. */}
-                      <table className="w-full text-xs" style={{ tableLayout: "fixed" }}>
-                        <thead>
-                          <tr style={{ background: "var(--bg-secondary)", borderBottom: "1px solid var(--border)" }}>
-                            {["Bill", "Date", "Amount", "Due", "Status", "Open", "Overdue"].map((h) => (
-                              <th
-                                key={h}
-                                className={`px-2 py-2 text-[12px] font-semibold uppercase tracking-wider ${["Amount", "Open", "Overdue"].includes(h) ? "text-right" : "text-left"} ${["Date", "Due", "Overdue"].includes(h) ? "hidden sm:table-cell" : ""}`}
-                                style={{ color: "var(--text-4)" }}
-                              >
-                                {h}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {[...liveBills]
-                            .sort((a, b) => (b.invoice_date ?? "").localeCompare(a.invoice_date ?? ""))
-                            .slice(0, 50)
-                            .map((b, i) => {
-                              const adjusted = Number(b.adjusted_amount) || 0;
-                              const partPaid = adjusted > 0;
-                              const overdue = Number(b.days_overdue) > 0;
-                              return (
-                                <tr key={`${b.invoice_number}-${b.bill_name}-${i}`} style={{ borderTop: i > 0 ? "1px solid var(--border)" : "none" }}>
-                                  <td className="px-2 py-1.5 text-[12px] break-words" style={{ color: "var(--text-1)" }}>
-                                    {b.invoice_number || b.bill_name || "—"}
-                                    {/* date folds here below sm */}
-                                    <span className="block sm:hidden text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
-                                      {b.invoice_date ?? ""}
-                                    </span>
-                                  </td>
-                                  <td className="px-2 py-1.5 text-[12px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
-                                    {b.invoice_date ?? "—"}
-                                  </td>
-                                  <td className="px-2 py-1.5 text-[12px] text-right tabular-nums" style={{ color: "var(--text-2)" }}>
-                                    {b.bill_amount != null ? formatINR(Number(b.bill_amount)) : "—"}
-                                  </td>
-                                  <td className="px-2 py-1.5 text-[12px] tabular-nums hidden sm:table-cell" style={{ color: "var(--text-3)" }}>
-                                    {b.due_date ?? "—"}
-                                  </td>
-                                  <td className="px-2 py-1.5">
-                                    <span
-                                      className="text-[12px] font-bold uppercase px-1.5 py-0.5 rounded-full whitespace-nowrap"
-                                      style={{
-                                        background: partPaid
-                                          ? "color-mix(in srgb, var(--yellow) 15%, transparent)"
-                                          : "color-mix(in srgb, var(--red) 12%, transparent)",
-                                        color: partPaid ? "var(--yellow)" : "var(--red)",
-                                      }}
-                                    >
-                                      {partPaid ? "Part-paid" : "Unpaid"}
-                                    </span>
-                                  </td>
-                                  <td className="px-2 py-1.5 text-[12px] text-right font-semibold tabular-nums" style={{ color: "var(--text-1)" }}>
+                    <div className="flex flex-col gap-2">
+                      {/* Card per bill — the drawer is a narrow fixed panel, so a
+                          7-column table overlaps (viewport `sm:` doesn't help here).
+                          Two clean lines per bill instead: no cell can collide. */}
+                      {[...liveBills]
+                        .sort((a, b) => (b.invoice_date ?? "").localeCompare(a.invoice_date ?? ""))
+                        .slice(0, 50)
+                        .map((b, i) => {
+                          const adjusted = Number(b.adjusted_amount) || 0;
+                          const partPaid = adjusted > 0;
+                          const overdue = Number(b.days_overdue) > 0;
+                          return (
+                            <div
+                              key={`${b.invoice_number}-${b.bill_name}-${i}`}
+                              className="rounded-md p-2.5 flex flex-col gap-1.5"
+                              style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}
+                            >
+                              {/* Line 1 — bill no (left) + status pill (right) */}
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[13px] font-semibold truncate min-w-0" style={{ color: "var(--text-1)" }}>
+                                  {b.invoice_number || b.bill_name || "—"}
+                                </span>
+                                <span
+                                  className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full whitespace-nowrap flex-shrink-0"
+                                  style={{
+                                    background: partPaid
+                                      ? "color-mix(in srgb, var(--yellow) 15%, transparent)"
+                                      : "color-mix(in srgb, var(--red) 12%, transparent)",
+                                    color: partPaid ? "var(--yellow)" : "var(--red)",
+                                  }}
+                                >
+                                  {partPaid ? "Part-paid" : "Unpaid"}
+                                </span>
+                              </div>
+                              {/* Line 2 — bill amount + date (left) · open outstanding (right) */}
+                              <div className="flex items-end justify-between gap-3">
+                                <span className="text-[12px] min-w-0 truncate" style={{ color: "var(--text-4)" }}>
+                                  Bill {b.bill_amount != null ? formatINR(Number(b.bill_amount)) : "—"}
+                                  {b.invoice_date ? ` · ${b.invoice_date}` : ""}
+                                </span>
+                                <span className="text-right leading-none flex-shrink-0">
+                                  <span className="block text-[13px] font-bold tabular-nums" style={{ color: "var(--text-1)" }}>
                                     {formatINR(Number(b.outstanding_amount) || 0)}
-                                    {/* due + overdue fold here below sm */}
-                                    <span className="block sm:hidden text-[12px] font-normal tabular-nums" style={{ color: overdue ? "var(--red)" : "var(--text-4)" }}>
-                                      {overdue ? `${b.days_overdue}d late` : "current"}
-                                      {b.due_date ? ` · due ${b.due_date}` : ""}
-                                    </span>
-                                  </td>
-                                  <td className="px-2 py-1.5 text-[12px] text-right tabular-nums hidden sm:table-cell" style={{ color: overdue ? "var(--red)" : "var(--text-3)" }}>
-                                    {overdue ? `${b.days_overdue}d` : "current"}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                        </tbody>
-                      </table>
+                                  </span>
+                                  <span className="block text-[10px] uppercase tracking-wider mt-0.5" style={{ color: "var(--text-4)" }}>
+                                    open
+                                  </span>
+                                </span>
+                              </div>
+                              {/* Line 3 — due date + overdue */}
+                              <div className="text-[11px] tabular-nums" style={{ color: overdue ? "var(--red)" : "var(--text-4)" }}>
+                                {b.due_date ? `Due ${b.due_date} · ` : ""}
+                                {overdue ? `${b.days_overdue}d overdue` : "current"}
+                              </div>
+                            </div>
+                          );
+                        })}
                       {liveBills.length > 50 && (
-                        <p className="px-2 py-1.5 text-[12px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>
+                        <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                           Showing 50 of {liveBills.length} bills, newest first.
                         </p>
                       )}
