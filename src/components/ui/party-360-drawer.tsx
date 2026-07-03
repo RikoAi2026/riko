@@ -56,7 +56,7 @@ interface Party360DrawerProps {
   liveRow?: { amount: number; days: number; bills: number } | null;
 }
 
-type Tab = "overview" | "transactions" | "history";
+type Tab = "overview" | "transactions" | "ledger" | "history";
 
 function formatINR(v: number): string {
   const abs = Math.abs(v);
@@ -266,6 +266,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                 [
                   { id: "overview", label: "Overview" },
                   { id: "transactions", label: isLive ? "Bills" : "Transactions" },
+                  ...(isLive ? [{ id: "ledger", label: "Ledger" }] : []),
                   { id: "history", label: "History" },
                 ] as { id: Tab; label: string }[]
               ).map((t) => {
@@ -465,8 +466,8 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     {billsLoading ? "Loading bills…" : `${liveBills.length} open bill${liveBills.length === 1 ? "" : "s"}`}{fnCite(" · get_billwise_receivables_for_party")}
                   </p>
                   <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
-                    Open bills (New Ref − Agst Ref). The full ledger statement — every voucher
-                    type in one Dr/Cr trail — follows below.
+                    Open bills (New Ref − Agst Ref). See the Ledger tab for the full voucher
+                    trail — all types, opening → closing.
                   </p>
                   {billsLoading ? (
                     <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
@@ -557,17 +558,19 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                       )}
                     </div>
                   )}
+                </div>
+              )}
 
-                  {/* Full ledger statement — EVERY voucher type (Sales, Receipt,
-                      Credit/Debit Note, Journal, Contra…) in one Dr/Cr trail,
-                      opening → vouchers → closing. Live from get_ledger_transactions,
-                      resolved by this party's ledger. Shown alongside the open bills. */}
-                  <div className="mt-6">
-                    <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
-                      Ledger statement · all voucher types{fnCite(" · get_ledger_transactions")}
-                    </p>
-                    <PartyLedgerStatement partyName={partyName} />
-                  </div>
+              {/* Ledger statement — EVERY voucher type (Sales, Receipt, Credit/Debit
+                  Note, Journal, Contra…) in one Dr/Cr trail: opening → vouchers →
+                  closing. Live from get_ledger_transactions, resolved by this party's
+                  ledger. Its own tab, sibling to Bills. */}
+              {tab === "ledger" && isLive && (
+                <div className="p-5">
+                  <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
+                    Ledger statement · all voucher types{fnCite(" · get_ledger_transactions")}
+                  </p>
+                  <PartyLedgerStatement partyName={partyName} />
                 </div>
               )}
 
