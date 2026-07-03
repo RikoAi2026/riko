@@ -30,6 +30,7 @@ import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { LedgerDrillSheet } from "@/components/reports/LedgerDrillSheet";
 import { LedgerReportBody } from "@/components/screens/ledger-report";
 import { ExportMenu } from "@/components/reports/ExportMenu";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 /** A statement's selected period window (label = the period key). */
 interface ReportWindow {
@@ -823,6 +824,14 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
   { id: "gst", name: "GST Summary", kind: "rich", status: "soon" },
 ];
 
+/* Client (prod) surface: expose ONLY the three finished statements —
+   Profit & Loss, Balance Sheet, Ledger Report. The rest stay dev-only until
+   they're client-ready. Dev keeps the full set. */
+const CLIENT_REPORT_IDS = new Set(["profit_and_loss", "balance_sheet", "ledger"]);
+const VISIBLE_TEMPLATES: ReportTemplate[] = IS_CLIENT_MODE
+  ? REPORT_TEMPLATES.filter((t) => CLIENT_REPORT_IDS.has(t.id))
+  : REPORT_TEMPLATES;
+
 /* ── Ledger Report: the same searchable, AJAX-paginated ledger list + detail
    as the standalone Ledger Report menu. Both render <LedgerReportBody/>, which
    calls get_company_ledgers (paged) and get_ledger_transactions (detail) for
@@ -935,7 +944,7 @@ export function ReportsScreen() {
   const [selectedReport, setSelectedReport] = useState<string>("profit_and_loss");
   // Ledger drill (a P&L / Balance Sheet ledger line was tapped).
   const [ledgerDrill, setLedgerDrill] = useState<{ name: string; closing: number } | null>(null);
-  const template = REPORT_TEMPLATES.find((t) => t.id === selectedReport) ?? REPORT_TEMPLATES[0];
+  const template = VISIBLE_TEMPLATES.find((t) => t.id === selectedReport) ?? VISIBLE_TEMPLATES[0];
   const isStatement = template.kind === "statement";
   // Point-in-time reports (ageing, stock, bank) are an "as of today" snapshot —
   // their RPCs take no date range, so no period control is shown for them.
@@ -1023,7 +1032,7 @@ export function ReportsScreen() {
             className="text-base px-3 py-2 rounded-lg cursor-pointer"
             style={controlStyle}
           >
-            {REPORT_TEMPLATES.map((t) => (
+            {VISIBLE_TEMPLATES.map((t) => (
               <option key={t.id} value={t.id} disabled={t.status === "soon"}>
                 {t.name}{t.status === "soon" ? " — coming soon" : ""}
               </option>
