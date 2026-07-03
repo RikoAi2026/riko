@@ -832,6 +832,7 @@ export default function OutstandingsScreen() {
     receivables: RECEIVABLES,
     payables: PAYABLES,
     isLive: arApLive,
+    loading: arApLoading,
     dso: liveDso,
     stats: {
       totalOutstanding,
@@ -1166,7 +1167,14 @@ export default function OutstandingsScreen() {
                       fontFamily: "'Space Grotesk', sans-serif",
                     }}
                   >
-                    {fmt(totalOutstanding)}
+                    {arApLive && arApLoading ? (
+                      <span
+                        className="inline-block h-7 w-28 rounded-md animate-pulse align-middle"
+                        style={{ background: "var(--bg-secondary)" }}
+                      />
+                    ) : (
+                      fmt(totalOutstanding)
+                    )}
                   </p>
                 </div>
 
@@ -1280,7 +1288,9 @@ export default function OutstandingsScreen() {
                   icon: ArrowLeftRight,
                   title: "AR / AP agent",
                   subtitle: arApLive
-                    ? `Watching ${RECEIVABLES.length} debtors (${formatINR(totalOutstanding)} receivable) + ${PAYABLES.length} creditors (${formatINR(totalPayable)} payable) — live from the ledger.`
+                    ? arApLoading
+                      ? "Reading your ledger live — tallying receivables & payables…"
+                      : `Watching ${RECEIVABLES.length} debtors (${formatINR(totalOutstanding)} receivable) + ${PAYABLES.length} creditors (${formatINR(totalPayable)} payable) — live from the ledger.`
                     : "Watches every party · ranks the next calls by recoverable cash · drafts the reminders so you don't.",
                 },
                 bodySlot: (
@@ -2541,7 +2551,14 @@ export default function OutstandingsScreen() {
                     className="text-2xl font-bold"
                     style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
-                    {fmt(totalPayable)}
+                    {arApLive && arApLoading ? (
+                      <span
+                        className="inline-block h-7 w-28 rounded-md animate-pulse align-middle"
+                        style={{ background: "var(--bg-secondary)" }}
+                      />
+                    ) : (
+                      fmt(totalPayable)
+                    )}
                   </p>
                 </div>
                 <div>

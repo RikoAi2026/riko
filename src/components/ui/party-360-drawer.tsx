@@ -72,16 +72,14 @@ function formatINR(v: number): string {
 }
 
 export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = "receivable" }: Party360DrawerProps) {
-  const [tab, setTab] = useState<Tab>("overview");
   const isLive = typeof cid === "number";
+  const [tab, setTab] = useState<Tab>(kind === "payable" ? "transactions" : "overview");
 
-  /* Reset tab when drawer closes */
+  /* On each open, reset to the default tab for this party's side. Payables skip
+     the sales-oriented Overview/History tabs, so they open on Bills. */
   useEffect(() => {
-    if (!open) {
-      const id = setTimeout(() => setTab("overview"), 250);
-      return () => clearTimeout(id);
-    }
-  }, [open]);
+    if (open) setTab(kind === "payable" ? "transactions" : "overview");
+  }, [open, kind]);
 
   /* ── LIVE party data ──────────────────────────────────────────────
      Bills come from the billwise rows the screen already swept
@@ -267,10 +265,10 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
             >
               {(
                 [
-                  { id: "overview", label: "Overview" },
+                  ...(kind === "payable" ? [] : [{ id: "overview", label: "Overview" }]),
                   { id: "transactions", label: isLive ? "Bills" : "Transactions" },
                   ...(isLive ? [{ id: "ledger", label: "Ledger" }] : []),
-                  { id: "history", label: "History" },
+                  ...(kind === "payable" ? [] : [{ id: "history", label: "History" }]),
                 ] as { id: Tab; label: string }[]
               ).map((t) => {
                 const active = tab === t.id;

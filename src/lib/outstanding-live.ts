@@ -958,6 +958,9 @@ export function useOutstandingData(): {
   receivables: Receivable[];
   payables: Payable[];
   isLive: boolean;
+  /** True while the live AR/AP ledger fetch is in flight (no data cached yet).
+   *  Callers should show a loader instead of the ₹0 totals empty rows produce. */
+  loading: boolean;
   dso: number | null;
   stats: OutstandingStats;
 } {
@@ -999,5 +1002,7 @@ export function useOutstandingData(): {
     data?.evidence,
     payAgingAvailable,
   );
-  return { receivables, payables, isLive, dso: data?.dso ?? null, stats };
+  // Live mode but no data cached for this company yet → still fetching.
+  const loading = isLive && !data;
+  return { receivables, payables, isLive, loading, dso: data?.dso ?? null, stats };
 }
