@@ -206,6 +206,19 @@ const DEFAULT_FOLLOWUPS = [
   "What's my cash runway?",
 ];
 
+/* Render a tool run's RPC arguments as compact key=value chips for the "Why
+   this answer" trace. Drops the always-present company id (internal noise) and
+   null/empty params, and strips the p_ prefix so the reader sees
+   `start_date 2024-04-01` rather than `p_start_date`. Objects (rare) stringify. */
+function formatArgs(args: Record<string, unknown>): { k: string; v: string }[] {
+  return Object.entries(args)
+    .filter(([k, v]) => k !== "p_company_id" && v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => ({
+      k: k.replace(/^p_/, ""),
+      v: typeof v === "object" ? JSON.stringify(v) : String(v),
+    }));
+}
+
 export default function RikoBrainCard({
   question,
   initialResult = null,
@@ -548,12 +561,43 @@ export default function RikoBrainCard({
               <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
                 Data pulled (read-only from Tally)
               </p>
-              {t.toolRuns.map((r) => (
-                <p key={r.tool} className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-                  {r.ok ? "✓" : "✗"} <code className="text-[12px]">{r.fn}</code> · {r.rowCount} row{r.rowCount === 1 ? "" : "s"} · {r.ms}ms
-                  {r.error ? ` · ${r.error}` : ""}
-                </p>
-              ))}
+              {t.toolRuns.map((r, i) => {
+                const params = formatArgs(r.args);
+                // Why this tool ran the way it did — same-tool repeats are the
+                // comparison clone / enrichment companion / per-entity fan-out.
+                const ctx: string[] = [];
+                if (r.isComparison) ctx.push("prior-period comparison");
+                else if (r.isCompanion) ctx.push("enrichment companion");
+                if (r.forEntity) ctx.push(`scoped to ${r.forEntity}`);
+                if (r.coverageShift) ctx.push(`asked ${r.coverageShift.asked} (no data) → showed ${r.coverageShift.shown}`);
+                return (
+                  <div key={`tr${i}`} className="text-[12px] leading-relaxed mb-1" style={{ color: "var(--text-2)" }}>
+                    <p>
+                      {r.ok ? "✓" : "✗"} <code className="text-[12px]">{r.fn}</code> · {r.rowCount} row{r.rowCount === 1 ? "" : "s"} · {r.ms}ms
+                      {r.error ? ` · ${r.error}` : ""}
+                    </p>
+                    {params.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-0.5 ml-4">
+                        {params.map((p) => (
+                          <span
+                            key={p.k}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[11px]"
+                            style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                          >
+                            <span style={{ color: "var(--text-4)" }}>{p.k}</span>
+                            <span style={{ color: "var(--text-2)" }}>{p.v}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {ctx.length > 0 && (
+                      <p className="ml-4 mt-0.5 text-[11px]" style={{ color: "var(--text-4)" }}>
+                        {ctx.join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
           {(t.kbStatic.length > 0 || t.kbAdvisory.length > 0 || t.kbCustomer.length > 0) && (
@@ -574,9 +618,18 @@ export default function RikoBrainCard({
             </div>
           )}
           <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-            Planner: {t.planner} · {t.synthesis.used ? `synthesis: ${t.synthesis.model} (${t.synthesis.ms}ms)` : "no AI synthesis — rendered directly from tool results"} ·
+            Planner: {t.planner}{t.planCacheHit ? " (cached plan)" : ""}
+            {t.repairs && t.repairs.length > 0 ? ` · repaired: ${t.repairs.join(", ")}` : ""}
+            {t.replan ? ` · re-planned (${t.replan.stage}): ${t.replan.from.join(", ")} → ${t.replan.to.join(", ")}` : ""} · {t.synthesis.used ? `synthesis: ${t.synthesis.model} (${t.synthesis.ms}ms)` : "no AI synthesis — rendered directly from tool results"} ·
             guard checked {guard.provenanceCount} values
           </p>
+          <button
+            onClick={() => navigator.clipboard?.writeText(JSON.stringify(t, null, 2))}
+            className="text-[11px] font-semibold px-2 py-1 rounded cursor-pointer transition-opacity hover:opacity-80"
+            style={{ color: "var(--text-3)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
+          >
+            Copy full trace (JSON)
+          </button>
         </div>
       )}
       </>)}
