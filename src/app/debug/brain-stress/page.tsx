@@ -117,11 +117,12 @@ async function withRetry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
 }
 
 type Row = { c: Case; pass: boolean; note: string; ans: string; tenant: string; clarify: boolean; replan: string; charts: string; cites: string };
-// S1 — surface the deterministic charts each answer carried (kind:title), so a
-// generic-tool query renders the new chartsFromTable output visibly here. "none"
-// = a stat/comparison answer that (by design) charts nothing.
+// S1 / S1.1 — surface the charts each answer carried (kind·source:title). The
+// source tag (llm = chart engine chose the spec; deriver = chartsFromTable floor;
+// omitted = curated/comparison visual) proves the S1.1 engine fires AND falls back.
+// "none" = a stat/comparison answer that (by design) charts nothing.
 const chartsOf = (vs: BrainVisual[] | undefined): string =>
-  vs && vs.length ? vs.map((v) => `${v.kind}:${v.title}`).join(" | ") : "none";
+  vs && vs.length ? vs.map((v) => `${v.kind}${v.source ? `·${v.source}` : ""}:${v.title}`).join(" | ") : "none";
 // S2 — surface how the answer's KB citations resolved: linked (clickable source) vs
 // bare (matched a hit with no href) vs the count implied by any dropped tags. A pure
 // text read of the final answer — the deterministic binder ran inside the brain.

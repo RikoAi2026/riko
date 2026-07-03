@@ -22,6 +22,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { extractPlannerOutput, type PlannerAspect, type PlannerToolPick } from "./brain-planner";
+import { extractChartSpecs, bindChartSpec, earnsSupportingChart, type ChartSpec } from "./brain-chart-spec";
 import { rpc, num, iso, scalarOf, resolveLiveCompany } from "./founder-briefing-live";
 import { MANUAL_CHAT_TOOLS, type ManualChatTool, type ToolParamSchema } from "./chat-tools.generated";
 import { modelsForRole, type ModelRole, type ModelKey } from "./ai/model-config";
@@ -135,6 +136,9 @@ export interface BrainTrace {
   derivations?: ProvenanceTrace[];
   /** The window this answer covered (for period follow-ups). */
   answerPeriod?: TurnPeriod;
+  /** C1.5 — the chart specs rendered this turn, carried out so the turn buffer can
+   *  store them (value-free) for the next question's cross-turn chart coherence. */
+  chartSpecs?: ChartSpec[];
   totalMs: number;
 }
 
@@ -173,6 +177,10 @@ export interface BrainVisual {
   seriesLabels?: [string, string];
   centerValue?: string;
   centerLabel?: string;
+  /** S1.1 telemetry: how this chart's SPEC was chosen — `llm` (chart engine) or
+   *  `deriver` (chartsFromTable floor). Presentational-neutral (renderer ignores it);
+   *  surfaced in the stress `charts:` line to prove the engine fires + falls back. */
+  source?: "llm" | "deriver";
 }
 
 /** When the planner recognises a workflow/report request (typo-tolerant), it
@@ -1999,6 +2007,11 @@ function genericDigest(fn: string): ToolDef["digest"] {
 }
 
 
+/* fns that route through `genericDigest` (schema-driven tier) — the S1.1 chart
+ * engine's gate: only these tables get the LLM chart-spec pass (curated tools
+ * declare their own visuals). A curated fn and a generic fn never collide (the
+ * loop skips any fn already curated), so membership here is a clean tier marker. */
+const GENERIC_FNS = new Set<string>();
 for (const t of MANUAL_CHAT_TOOLS) {
   if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
   BRAIN_TOOLS.push({
@@ -2011,6 +2024,7 @@ for (const t of MANUAL_CHAT_TOOLS) {
     digest: genericDigest(t.fn),
   });
   CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
+  GENERIC_FNS.add(t.fn);
 }
 
 /* Auto-attach each tool's real JSON Schema (from ai_tool_definitions) to every
@@ -2627,6 +2641,135 @@ EXAMPLES — these show the DECOMPOSITION SHAPE, not answers to copy. An example
     PLAN_CACHE.set(cacheKey, { tools: cacheableToolSpecs(specs), conceptual: out.conceptual, aspects: out.aspects, uncovered: out.uncovered, kbQuery: out.kbQuery });
   }
   return { tools, conceptual, planner: "llm", compare, standaloneQuestion: standalone, aspects: out.aspects, uncovered: out.uncovered, kbQuery };
+}
+
+/* ═══════════════ S1.1 — LLM chart engine (§5.3, phase C1) ═══════════════
+   A dedicated CHEAP router call that reads THIS question against the ACTUAL columns
+   of the generic (schema-driven) tables and picks each table's best chart SPEC —
+   column names + kind + a label, NEVER a value. The pure `bindChartSpec` (leaf)
+   then validates those names and binds every rendered number from the row cells, so
+   provenance holds by construction. Invalid/absent spec → the caller falls back to
+   the `chartsFromTable` deriver floor. C1 binds the PRIMARY chart per table only
+   (supporting "wow" cuts + cross-turn coherence land in C1.5). */
+
+/** One generic table offered to the chart engine — columns + a few sample rows so
+ *  the model can judge relevance. Sample values are shown, never bound (the binder
+ *  re-derives every number from the full rows). */
+export interface ChartTableInput {
+  fn: string;
+  purpose: string;
+  columns: { name: string; role: string }[];
+  sampleRows: Record<string, unknown>[];
+  /** C3 — for a CURATED run that already has a hand-authored chart, describe it so the
+   *  engine proposes only DIFFERENT, complementary supporting cuts (not a duplicate). */
+  existingChart?: string;
+}
+
+/** The classifier role a column plays, for the prompt (temporal/dimension/measure). */
+export function chartColumnRole(key: string): string {
+  if (GENERIC_PERIOD_COL.test(key)) return "temporal";
+  if (GENERIC_NAME_COL.test(key)) return "dimension";
+  const k = genericKind(key);
+  if (k.headline) return k.kind === "currency" ? "measure (₹)" : k.kind === "percent" ? "measure (%)" : "measure (count)";
+  return "other";
+}
+
+/** Build the ChartTableInput for a run (columns typed, ≤3 sample rows). Returns null
+ *  for a table nothing could chart (lone row, or no numeric measure column) so the
+ *  engine isn't offered — and never called for — a non-chartable table. */
+export function chartTableInput(run: ToolRun): ChartTableInput | null {
+  const rs = asRows(run.rows ?? []);
+  if (rs.length < 2) return null; // a lone row is a stat, not a chart
+  const keys = [...new Set(rs.flatMap((r) => Object.keys(r)))];
+  const columns = keys.map((name) => ({ name, role: chartColumnRole(name) }));
+  if (!columns.some((c) => c.role.startsWith("measure"))) return null; // nothing to chart
+  const purpose = (BRAIN_TOOLS.find((d) => d.fn === run.fn)?.description ?? "").split(".")[0].slice(0, 120);
+  // C3 — for a curated run that already declared a chart, hand the engine its
+  // description so its supporting proposals are complementary, not duplicates.
+  const existingChart = !GENERIC_FNS.has(run.fn) && run.visuals?.length
+    ? run.visuals.map((v) => `${v.kind}: ${v.title}`).join("; ")
+    : undefined;
+  return {
+    fn: run.fn,
+    purpose,
+    columns,
+    sampleRows: rs.slice(0, 3),
+    ...(existingChart ? { existingChart } : {}),
+  };
+}
+
+/** Stable cache key: normalized question + each table's column signature. A repeat
+ *  ask charts identically and doesn't re-pay the call. Mirrors PLAN_CACHE intent. */
+export function chartCacheKey(question: string, tables: ChartTableInput[]): string {
+  const sig = tables
+    .map((t) => `${t.fn}:${t.columns.map((c) => c.name).sort().join(",")}`)
+    .sort()
+    .join("|");
+  return `${question.trim().toLowerCase().replace(/\s+/g, " ")}##${sig}`;
+}
+
+const CHART_CACHE = new Map<string, ChartSpec[]>();
+
+/* C3 — enrich CURATED answers with the engine too (supporting "wow" charts + gap-fill
+   a curated run that charted nothing), keeping the hand-authored digest visual as the
+   floor. One-line kill switch: set false to revert to the generic-only gate (C1/C1.5). */
+const CURATED_CHART_ENRICH = true;
+
+function chartEnginePrompt(question: string, tables: ChartTableInput[], priorSpecs: ChartSpec[]): string {
+  const tableBlocks = tables
+    .map((t) => {
+      const cols = t.columns.map((c) => `  - ${c.name} — ${c.role}`).join("\n");
+      const samples = t.sampleRows.map((r) => `  ${JSON.stringify(r)}`).join("\n");
+      const existing = t.existingChart
+        ? `\n ALREADY CHARTED (keep your primary consistent with this or omit it; make supporting charts a DIFFERENT cut): ${t.existingChart}`
+        : "";
+      return `TABLE ${t.fn}${t.purpose ? ` — ${t.purpose}` : ""}\n COLUMNS:\n${cols}\n SAMPLE ROWS:\n${samples}${existing}`;
+    })
+    .join("\n\n");
+  // Cross-turn coherence (C1.5 populates priorSpecs; harmless when empty).
+  const priorBlock = priorSpecs.length
+    ? `\nEARLIER IN THIS CHAT the user was shown these charts — if THIS table extends the same subject, stay CONSISTENT (same measure/kind unless the question clearly changed it):\n${priorSpecs.map((s) => `  - ${s.kind} of ${s.measure} by ${s.dimension}`).join("\n")}\n`
+    : "";
+  return `You choose the BEST charts for the data tables below, to help an Indian SMB owner UNDERSTAND the answer to their question AND notice what matters in their data. You pick only NAMES — a chart kind and which COLUMNS to use. You never write a number; the app fills every value from the cells.
+
+USER QUESTION: ${JSON.stringify(question)}
+${priorBlock}
+${tableBlocks}
+
+RULES:
+- For each table, give ONE "primary" chart — the one that best ANSWERS THE QUESTION. Choose the measure the user actually asked about (e.g. a margin question → a margin/percent column, NOT a sales-amount column) and the most meaningful dimension (e.g. cost centre / party / product — the primary breakdown, not an incidental code column).
+- You MAY ALSO add up to 2 "supporting" charts across all tables — a DIFFERENT, insightful cut of the SAME data that reveals something a CFO would flag (a concentration/composition, a standout outlier, or a trend over time). A supporting chart must use a different measure/dimension/kind than the primary. Only add one if it genuinely helps — the app will DROP a supporting chart whose data shows nothing notable, so propose freely but never force filler.
+- kind: "line" for a value over TIME (a temporal column); "bars" to rank a value across categories; "donut" or "stacked" for parts-of-a-whole composition; "none" if NO chart would genuinely help.
+- dimension = the category/time column; measure = the numeric column. BOTH must be EXACT column names from that table.
+- title = a short LABEL with NO numbers in it. For a supporting chart, also give a short "reason" (why it matters).
+- Output ONLY this JSON — no prose, no fences:
+{"charts":[{"table":"<fn>","role":"primary|supporting","kind":"bars|line|donut|stacked|none","dimension":"<column>","measure":"<column>","title":"<label>","reason":"<why, supporting only>"}]}`;
+}
+
+/** Run the chart engine over the generic tables → validated ChartSpec[] (primary
+ *  per table). One-retry on malformed JSON, then falls back to [] (caller uses the
+ *  deriver). Cached. Never throws into runBrain — a chart is a nice-to-have. */
+async function chartPlan(question: string, tables: ChartTableInput[], priorSpecs: ChartSpec[] = []): Promise<ChartSpec[]> {
+  if (!tables.length) return [];
+  const key = chartCacheKey(question, tables);
+  const cached = CHART_CACHE.get(key);
+  if (cached) return cached;
+  const known = tables.map((t) => t.fn);
+  const prompt = chartEnginePrompt(question, tables, priorSpecs);
+  try {
+    let parse = extractChartSpecs((await bedrockChat(prompt, 700, "router")).text, known);
+    if (!parse.ok) {
+      parse = extractChartSpecs(
+        (await bedrockChat(`${prompt}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object described above — no prose, no code fences.`, 700, "router")).text,
+        known,
+      );
+    }
+    const specs = parse.ok ? parse.value : [];
+    CHART_CACHE.set(key, specs);
+    return specs;
+  } catch {
+    return []; // call failed → deriver floor covers it
+  }
 }
 
 /* ---------- RAG (two scopes, queried separately, never mixed) ---------- */
@@ -3484,6 +3627,9 @@ interface BrainTurn {
   canonicals: CanonicalValue[];
   headline: string;
   period?: TurnPeriod;
+  /** C1.5 — the chart SPECS shown this turn (value-free names only). Fed to the
+   *  next turn's chart engine so a follow-up's chart stays consistent with the thread. */
+  charts?: ChartSpec[];
 }
 
 const CONVOS = new Map<string, BrainTurn[]>();
@@ -3928,6 +4074,7 @@ export async function askRikoBrain(
       canonicals,
       headline: firstSentence(result.answer),
       period: result.trace.answerPeriod,
+      charts: result.trace.chartSpecs, // C1.5 — value-free specs for next-turn coherence
     });
   }
   return result;
@@ -4372,6 +4519,29 @@ async function runBrain(
     derivations = [];
   }
 
+  /* S1.1 (C1 + C3) — fire the LLM chart engine NOW, so it overlaps the synchronous
+     insight-derivation assembly below. Its specs are applied to each run's visuals
+     just before the rawVisuals block, so the CELL-bound values pool exactly like the
+     deriver's — no change to the guard's pooling order. Tier-aware (see the apply
+     block): GENERIC runs let the engine choose the primary (replacing the deriver
+     floor); CURATED runs KEEP their hand-authored digest visual (C3 "enrich, don't
+     replace") — the engine only gap-fills a curated run that charted NOTHING, and
+     adds insight-gated SUPPORTING charts to both tiers. */
+  const chartableRuns = okRuns.filter(
+    (r) => !r.isComparison && (GENERIC_FNS.has(r.fn) || CURATED_CHART_ENRICH) && asRows(r.rows ?? []).length >= 2,
+  );
+  const chartInputs = chartableRuns.map(chartTableInput).filter((t): t is ChartTableInput => t !== null);
+  // C1.5 — cross-turn coherence: hand the engine the MOST RECENT turn's chart specs
+  // (value-free names only) so a follow-up's chart stays consistent with the thread.
+  const priorCharts = [...recentTurns].reverse().find((t) => t.charts?.length)?.charts?.slice(0, 3) ?? [];
+  // Use the STANDALONE question (a follow-up like "now by month" is otherwise useless
+  // for chart relevance + collides in the cache); falls back to the raw question.
+  const chartQuestion = plan.standaloneQuestion || question;
+  const chartSpecPromise = chartInputs.length ? chartPlan(chartQuestion, chartInputs, priorCharts) : null;
+  // The chart specs actually rendered this turn — recorded on the turn for the NEXT
+  // question's coherence (populated in the apply block below).
+  const chosenChartSpecs: ChartSpec[] = [];
+
   /* aggregate code-computed insights + grounded chart specs, and feed
      every figure they carry into the pools so the synthesis model is
      allowed to restate them (it may NOT introduce any others). */
@@ -4394,6 +4564,64 @@ async function runBrain(
   // misleading when indirect actually FELL across the windows). Pillar B.
   const insights: BrainInsight[] = okRuns.flatMap((r) =>
     supersede && comparedTools.has(r.tool) ? [] : (r.insights ?? []));
+  /* S1.1 (C1 + C1.5 + C3) — apply the chart engine's specs, TIER-AWARE.
+     • GENERIC run: the engine chooses the PRIMARY — bind it FROM CELLS (source "llm"),
+       else keep the deriver floor (source "deriver"), else respect `kind:"none"`.
+     • CURATED run: KEEP the hand-authored digest visual (domain logic — aging buckets,
+       bridges — that column-picking can't reproduce). The engine only GAP-FILLS a
+       curated run whose digest charted NOTHING (a clear "something > nothing" win).
+     • BOTH tiers: SUPPORTING ("wow") charts — bind each, render ONLY those that pass
+       the deterministic insight gate (`earnsSupportingChart`), dedup vs the primary,
+       globally cap at 2 by strength, grounded "why this matters" caption.
+     Awaited here — BEFORE the rawVisuals pooling — so the bound series pool too.
+     `chosenChartSpecs` feeds cross-turn coherence. */
+  if (chartSpecPromise) {
+    const specs = await chartSpecPromise;
+    const byFn = new Map<string, { primary?: ChartSpec; supporting: ChartSpec[] }>();
+    for (const s of specs) {
+      const g = byFn.get(s.table) ?? { supporting: [] };
+      if (s.role === "primary") { if (!g.primary) g.primary = s; }
+      else g.supporting.push(s);
+      byFn.set(s.table, g);
+    }
+    // Pass 1 — primaries per run; collect earned supporting candidates globally.
+    const supPool: { run: ToolRun; visual: BrainVisual; strength: number; spec: ChartSpec }[] = [];
+    for (const r of chartableRuns) {
+      const g = byFn.get(r.fn);
+      const isGeneric = GENERIC_FNS.has(r.fn);
+      const primary = g?.primary ? bindChartSpec(g.primary, r.rows ?? [], { scope: r.periodLabel }) : null;
+      if (isGeneric) {
+        // engine owns the generic primary (deriver is the floor).
+        if (primary) {
+          r.visuals = primary.map((v) => ({ ...v, source: "llm" as const }));
+          if (primary.length && g?.primary) chosenChartSpecs.push(g.primary);
+        } else if (r.visuals?.length) {
+          r.visuals = r.visuals.map((v) => ({ ...v, source: "deriver" as const }));
+        }
+      } else if (!(r.visuals?.length) && primary?.length) {
+        // curated GAP-FILL only: the digest charted nothing → use the engine's primary.
+        r.visuals = primary.map((v) => ({ ...v, source: "llm" as const }));
+        if (g?.primary) chosenChartSpecs.push(g.primary);
+      }
+      // else: curated run with an existing digest visual — left UNTOUCHED (the floor).
+      for (const sp of g?.supporting ?? []) {
+        const bound = bindChartSpec(sp, r.rows ?? [], { scope: r.periodLabel });
+        const v = bound?.[0];
+        if (!v) continue;
+        if ((r.visuals ?? []).some((pv) => pv.kind === v.kind && pv.title === v.title)) continue; // dup of primary
+        const verdict = earnsSupportingChart(v);
+        if (!verdict.earned) continue;
+        supPool.push({ run: r, spec: sp, strength: verdict.strength ?? 0, visual: { ...v, source: "llm" as const, subtitle: verdict.caption } });
+      }
+    }
+    // Pass 2 — keep the top 2 highest-signal supporting charts (precision over volume).
+    supPool.sort((a, b) => b.strength - a.strength);
+    for (const sup of supPool.slice(0, 2)) {
+      (sup.run.visuals ??= []).push(sup.visual);
+      chosenChartSpecs.push(sup.spec);
+    }
+  }
+
   // Drop compared tools' per-period charts too (the ONE comparison chart replaces
   // the 2 bridges / 2 trend lines); selectVisuals adds it back below.
   const rawVisuals: BrainVisual[] = okRuns.flatMap((r) =>
@@ -4549,6 +4777,7 @@ async function runBrain(
         validator: { provenanceCount: poolCount, unprovenFigures: [], repaired: false, replaced: false },
         derivations,
         answerPeriod,
+        chartSpecs: chosenChartSpecs,
         totalMs: Date.now() - t0,
       },
     };
@@ -4794,6 +5023,7 @@ USER QUESTION: ${question}`;
       },
       derivations,
       answerPeriod,
+      chartSpecs: chosenChartSpecs,
       totalMs: Date.now() - t0,
     },
   };
