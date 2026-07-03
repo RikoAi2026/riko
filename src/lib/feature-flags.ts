@@ -43,9 +43,8 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "today",            // morning-brief surface — not complete yet (client lands on Dashboard)
   "work",             // Procedures / Jobs / Skills hub — not complete yet
   "gst",              // GST agent — not complete yet
-  // "reports" is client-visible: the Reports screen shows only the 3 finished
-  // statements (Profit & Loss, Balance Sheet, Ledger Report) in client mode —
-  // the other report types are dev-only (gated in reports.tsx by IS_CLIENT_MODE).
+  // "reports" is client-visible: the full Reports screen (all report types)
+  // is shown to clients — the RPCs it needs are all on the prod gateway.
   "entries",          // voucher entry + maker-checker queue — WIP, kept on dev only
   "upload-templates", // "Imports" — OCR/batch-import pipeline still WIP (live OCR is debug-only)
   "icici",            // "ICICI Desk" — bank-partner-specific demo scenario, not general-client
