@@ -244,3 +244,38 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
     </div>
   );
 }
+
+/* Party-scoped ledger statement — resolves a party name to its ledger
+   (get_company_ledgers, exact-name match with a first-hit fallback) and renders
+   its full voucher trail (ALL voucher types, opening → vouchers → closing) via
+   the shared LedgerDetail. Used by the AR/AP Party 360 drawer, alongside the
+   open-bills view. Company comes from the live-company context (same as the
+   Ledger Report screen), so no cid prop is needed. */
+export function PartyLedgerStatement({ partyName }: { partyName: string }) {
+  const { rows, loading, error } = useLedgerList(partyName, 0);
+  const ledger =
+    (rows ?? []).find((r) => r.ledger_name === partyName) ?? (rows ?? [])[0] ?? null;
+
+  if (error) {
+    return (
+      <div className="p-3 flex items-start gap-2 text-[12px]" style={{ color: "var(--red)" }}>
+        <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} /> {error}
+      </div>
+    );
+  }
+  if (!rows || (loading && !ledger)) {
+    return (
+      <div className="p-3 flex items-center gap-2 text-[12px]" style={{ color: "var(--text-4)" }}>
+        <RefreshCw size={13} className="animate-spin" /> Loading ledger statement…
+      </div>
+    );
+  }
+  if (!ledger) {
+    return (
+      <p className="p-3 text-[12px]" style={{ color: "var(--text-4)" }}>
+        No ledger found for “{partyName}”.
+      </p>
+    );
+  }
+  return <LedgerDetail ledger={ledger} />;
+}
