@@ -41,6 +41,7 @@ import {
 } from "@/lib/outstanding-live";
 import { searchPartiesLifetime, type PartyLifetimeRow } from "@/lib/sales-live";
 import { MessageTemplateModal } from "./message-template-modal";
+import { PartyLedgerStatement } from "@/components/screens/ledger-report";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
 
 interface Party360DrawerProps {
@@ -464,8 +465,8 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                     {billsLoading ? "Loading bills…" : `${liveBills.length} open bill${liveBills.length === 1 ? "" : "s"}`}{fnCite(" · get_billwise_receivables_for_party")}
                   </p>
                   <p className="text-[12px] mb-3" style={{ color: "var(--text-4)" }}>
-                    Open receivable bills only. The full Dr/Cr ledger statement (sales, receipts,
-                    credit notes in one trail) needs the voucher_ledger_entries RPC — flagged, not improvised.
+                    Open bills (New Ref − Agst Ref). The full ledger statement — every voucher
+                    type in one Dr/Cr trail — follows below.
                   </p>
                   {billsLoading ? (
                     <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
@@ -556,6 +557,17 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow }: Party
                       )}
                     </div>
                   )}
+
+                  {/* Full ledger statement — EVERY voucher type (Sales, Receipt,
+                      Credit/Debit Note, Journal, Contra…) in one Dr/Cr trail,
+                      opening → vouchers → closing. Live from get_ledger_transactions,
+                      resolved by this party's ledger. Shown alongside the open bills. */}
+                  <div className="mt-6">
+                    <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
+                      Ledger statement · all voucher types{fnCite(" · get_ledger_transactions")}
+                    </p>
+                    <PartyLedgerStatement partyName={partyName} />
+                  </div>
                 </div>
               )}
 
