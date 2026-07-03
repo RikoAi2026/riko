@@ -832,6 +832,7 @@ export default function OutstandingsScreen() {
     receivables: RECEIVABLES,
     payables: PAYABLES,
     isLive: arApLive,
+    loading: arApLoading,
     dso: liveDso,
     stats: {
       totalOutstanding,
@@ -923,6 +924,14 @@ export default function OutstandingsScreen() {
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [whatsappTarget, setWhatsappTarget] = useState<{ name: string; amount: string; days: number; phone?: string } | null>(null);
   const [partyDrawer, setPartyDrawer] = useState<string | null>(null);
+  // Which side the drawer was opened from — picks the payable vs receivable
+  // billwise RPC + live row. openParty() always sets both, so re-opening from
+  // the other side can't inherit a stale kind.
+  const [drawerKind, setDrawerKind] = useState<"receivable" | "payable">("receivable");
+  const openParty = (name: string, k: "receivable" | "payable" = "receivable") => {
+    setDrawerKind(k);
+    setPartyDrawer(name);
+  };
 
   // Reminder-list state (PRD Priority 2 enhancements)
   const [reminderFilter, setReminderFilter] = useState<ReminderListFilter>("all");
@@ -1158,7 +1167,14 @@ export default function OutstandingsScreen() {
                       fontFamily: "'Space Grotesk', sans-serif",
                     }}
                   >
-                    {fmt(totalOutstanding)}
+                    {arApLive && arApLoading ? (
+                      <span
+                        className="inline-block h-7 w-28 rounded-md animate-pulse align-middle"
+                        style={{ background: "var(--bg-secondary)" }}
+                      />
+                    ) : (
+                      fmt(totalOutstanding)
+                    )}
                   </p>
                 </div>
 
@@ -1272,7 +1288,9 @@ export default function OutstandingsScreen() {
                   icon: ArrowLeftRight,
                   title: "AR / AP agent",
                   subtitle: arApLive
-                    ? `Watching ${RECEIVABLES.length} debtors (${formatINR(totalOutstanding)} receivable) + ${PAYABLES.length} creditors (${formatINR(totalPayable)} payable) — live from the ledger.`
+                    ? arApLoading
+                      ? "Reading your ledger live — tallying receivables & payables…"
+                      : `Watching ${RECEIVABLES.length} debtors (${formatINR(totalOutstanding)} receivable) + ${PAYABLES.length} creditors (${formatINR(totalPayable)} payable) — live from the ledger.`
                     : "Watches every party · ranks the next calls by recoverable cash · drafts the reminders so you don't.",
                 },
                 bodySlot: (
@@ -1477,7 +1495,7 @@ export default function OutstandingsScreen() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setPartyDrawer(r.name);
+                              openParty(r.name);
                             }}
                             className="truncate text-left transition-colors cursor-pointer hover:underline"
                             style={{
@@ -1930,7 +1948,7 @@ export default function OutstandingsScreen() {
                       <div className="flex items-center justify-between mb-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => setPartyDrawer(r.name)}
+                          onClick={() => openParty(r.name)}
                           className="text-[13px] font-semibold truncate flex-1 text-left cursor-pointer transition-colors"
                           style={{ color: "var(--text-1)" }}
                         >
@@ -2105,9 +2123,14 @@ export default function OutstandingsScreen() {
               onClose={() => setPartyDrawer(null)}
               partyName={partyDrawer ?? ""}
               cid={arApLive ? liveCid : null}
+              kind={drawerKind}
               liveRow={
                 arApLive && partyDrawer
                   ? (() => {
+                      if (drawerKind === "payable") {
+                        const p = PAYABLES.find((x) => x.name === partyDrawer);
+                        return p ? { amount: p.amount, days: p.days, bills: p.bills ?? 0 } : null;
+                      }
                       const r = RECEIVABLES.find((x) => x.name === partyDrawer);
                       return r ? { amount: r.amount, days: r.days, bills: r.bills ?? 0 } : null;
                     })()
@@ -2528,7 +2551,14 @@ export default function OutstandingsScreen() {
                     className="text-2xl font-bold"
                     style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
-                    {fmt(totalPayable)}
+                    {arApLive && arApLoading ? (
+                      <span
+                        className="inline-block h-7 w-28 rounded-md animate-pulse align-middle"
+                        style={{ background: "var(--bg-secondary)" }}
+                      />
+                    ) : (
+                      fmt(totalPayable)
+                    )}
                   </p>
                 </div>
                 <div>
@@ -2758,7 +2788,18 @@ export default function OutstandingsScreen() {
                             className={`${DENSITY_PY[density]} px-3 font-medium truncate max-w-[180px] sticky left-0`}
                             style={{ color: "var(--text-2)", background: "inherit" }}
                           >
-                            {p.name}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openParty(p.name, "payable");
+                              }}
+                              className="text-left cursor-pointer hover:underline truncate max-w-full block"
+                              style={{ color: "inherit" }}
+                              title="Open Party 360 — bills, ledger & history"
+                            >
+                              {p.name}
+                            </button>
                             {/* On-account: payments/advances to the vendor sitting
                                 unallocated against bills. Live from
                                 get_billwise_payables_summary.on_account. */}
@@ -3106,12 +3147,15 @@ export default function OutstandingsScreen() {
                       }}
                     >
                       <div className="flex items-center justify-between mb-1.5 gap-2">
-                        <span
-                          className="text-xs font-medium truncate flex-1"
+                        <button
+                          type="button"
+                          onClick={() => openParty(p.name, "payable")}
+                          className="text-xs font-medium truncate flex-1 text-left cursor-pointer transition-colors"
                           style={{ color: "var(--text-2)" }}
+                          title="Open Party 360 — bills, ledger & history"
                         >
                           {p.name}
-                        </span>
+                        </button>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
                           {p.msme && (
                             <span

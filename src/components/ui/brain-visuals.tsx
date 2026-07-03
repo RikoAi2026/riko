@@ -57,6 +57,7 @@ export function BrainVisualRenderer({ visual }: { visual: BrainVisual }) {
       return (
         <ChatBarChart
           title={visual.title}
+          subtitle={visual.subtitle}
           currency={currency}
           data={series.map((s) => ({
             label: s.label,
@@ -71,6 +72,7 @@ export function BrainVisualRenderer({ visual }: { visual: BrainVisual }) {
       return (
         <ChatLineChart
           title={visual.title}
+          subtitle={visual.subtitle}
           data={series.map((s) => ({ x: s.label, y: s.value }))}
         />
       );
@@ -79,6 +81,7 @@ export function BrainVisualRenderer({ visual }: { visual: BrainVisual }) {
       return (
         <ChatDonut
           title={visual.title}
+          subtitle={visual.subtitle}
           centerValue={visual.centerValue}
           centerLabel={visual.centerLabel}
           data={series.map((s, i) => ({

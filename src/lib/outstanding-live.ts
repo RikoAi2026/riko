@@ -707,17 +707,20 @@ type BillAgg = { maxDays: number; count: number; onAccount: number; oldestBill?:
 const partyBillsCache = new Map<string, BillRow[]>();
 const partyBillKey = (cid: number, party: string) => `${cid}::${party}`;
 
-/** Fetch ONE party's open receivable bills on demand (drill-in click). Cached
- *  per (company, party) so re-opening the drawer doesn't refetch. */
-export async function fetchPartyBills(cid: number, party: string): Promise<BillRow[]> {
-  const key = partyBillKey(cid, party);
+/** Fetch ONE party's open bills on demand (drill-in click) — receivable or
+ *  payable, picking the matching billwise RPC. Cached per (company, party, kind)
+ *  so re-opening the drawer doesn't refetch and AR/AP don't collide. */
+export async function fetchPartyBills(
+  cid: number,
+  party: string,
+  kind: "receivable" | "payable" = "receivable",
+): Promise<BillRow[]> {
+  const key = `${partyBillKey(cid, party)}::${kind}`;
   const hit = partyBillsCache.get(key);
   if (hit) return hit;
   try {
-    const rows = await rpc<BillRow>("get_billwise_receivables_for_party", {
-      p_company_id: cid,
-      p_party_name: party,
-    });
+    const fn = kind === "payable" ? "get_billwise_payables_for_party" : "get_billwise_receivables_for_party";
+    const rows = await rpc<BillRow>(fn, { p_company_id: cid, p_party_name: party });
     partyBillsCache.set(key, rows);
     return rows;
   } catch {
@@ -726,8 +729,8 @@ export async function fetchPartyBills(cid: number, party: string): Promise<BillR
 }
 
 /** Sync read of any already-fetched party bills (empty until fetchPartyBills runs). */
-export function getPartyBills(cid: number, party: string): BillRow[] {
-  return partyBillsCache.get(partyBillKey(cid, party)) ?? [];
+export function getPartyBills(cid: number, party: string, kind: "receivable" | "payable" = "receivable"): BillRow[] {
+  return partyBillsCache.get(`${partyBillKey(cid, party)}::${kind}`) ?? [];
 }
 
 /** Per-party ageing for the list — computed in SQL by get_billwise_*_summary
@@ -955,6 +958,9 @@ export function useOutstandingData(): {
   receivables: Receivable[];
   payables: Payable[];
   isLive: boolean;
+  /** True while the live AR/AP ledger fetch is in flight (no data cached yet).
+   *  Callers should show a loader instead of the ₹0 totals empty rows produce. */
+  loading: boolean;
   dso: number | null;
   stats: OutstandingStats;
 } {
@@ -996,5 +1002,7 @@ export function useOutstandingData(): {
     data?.evidence,
     payAgingAvailable,
   );
-  return { receivables, payables, isLive, dso: data?.dso ?? null, stats };
+  // Live mode but no data cached for this company yet → still fetching.
+  const loading = isLive && !data;
+  return { receivables, payables, isLive, loading, dso: data?.dso ?? null, stats };
 }

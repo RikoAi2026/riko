@@ -61,12 +61,15 @@ export interface BarDatum {
 export function ChatBarChart({
   data,
   title,
+  subtitle,
   showValues = true,
   currency = true,
   bare = false,
 }: {
   data: BarDatum[];
   title?: string;
+  /** Optional one-line caption under the title (e.g. an S1.1 "why this matters"). */
+  subtitle?: string;
   showValues?: boolean;
   currency?: boolean;
   /** Skip outer card/title when parent provides them (e.g. ChartRenderer). */
@@ -132,6 +135,11 @@ export function ChatBarChart({
           {title}
         </p>
       )}
+      {subtitle && (
+        <p className="text-[12px] mb-2.5 -mt-2" style={{ color: "var(--text-4)" }}>
+          {subtitle}
+        </p>
+      )}
       {rows}
     </div>
   );
@@ -149,6 +157,7 @@ export interface LinePoint {
 export function ChatLineChart({
   data,
   title,
+  subtitle,
   color = "var(--green)",
   height = 140,
   showArea = true,
@@ -158,6 +167,8 @@ export function ChatLineChart({
 }: {
   data: LinePoint[];
   title?: string;
+  /** Optional one-line caption under the title (e.g. an S1.1 "why this matters"). */
+  subtitle?: string;
   color?: string;
   height?: number;
   showArea?: boolean;
@@ -357,6 +368,11 @@ export function ChatLineChart({
           {title}
         </p>
       )}
+      {subtitle && (
+        <p className="text-[12px] mb-2 -mt-1" style={{ color: "var(--text-4)" }}>
+          {subtitle}
+        </p>
+      )}
       {svgContent}
     </div>
   );
@@ -375,6 +391,7 @@ export interface DonutSlice {
 export function ChatDonut({
   data,
   title,
+  subtitle,
   centerValue,
   centerLabel,
   size = 140,
@@ -382,6 +399,8 @@ export function ChatDonut({
 }: {
   data: DonutSlice[];
   title?: string;
+  /** Optional one-line caption under the title (e.g. an S1.1 "why this matters"). */
+  subtitle?: string;
   centerValue?: string;
   centerLabel?: string;
   size?: number;
@@ -461,14 +480,16 @@ export function ChatDonut({
           </div>
         )}
       </div>
-      <div className="flex-1 space-y-1.5">
+      <div className="flex-1 min-w-0 space-y-1.5">
         {arcs.map((a, i) => (
           <div key={i} className="flex items-center gap-2 text-[12px]">
             <span
               className="w-2.5 h-2.5 rounded-sm flex-shrink-0"
               style={{ background: a.color }}
             />
-            <span className="flex-1 truncate" style={{ color: "var(--text-2)" }}>
+            {/* min-w-0 lets this flex item shrink so `truncate` clips a long
+                label instead of forcing the % past the card edge. */}
+            <span className="flex-1 min-w-0 truncate" style={{ color: "var(--text-2)" }}>
               {a.label}
             </span>
             <span
@@ -496,6 +517,11 @@ export function ChatDonut({
       {title && (
         <p className="text-xs font-bold mb-3" style={{ color: "var(--text-1)" }}>
           {title}
+        </p>
+      )}
+      {subtitle && (
+        <p className="text-[12px] mb-2.5 -mt-2" style={{ color: "var(--text-4)" }}>
+          {subtitle}
         </p>
       )}
       {body}

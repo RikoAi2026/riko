@@ -82,11 +82,21 @@ async function proxy(
   // Monthly MIS Pack for AI management commentary. Read-only AWS-native
   // model call; no DB writes.
   const isBedrockChat = method === "POST" && joined === "chat/bedrock-chat";
-  // Razorpay credit-pack checkout (Stage C). order = create a Razorpay order
-  // (non-VPC Lambda); verify = confirm the payment signature + grant credits
-  // (in-VPC). Both require the user's JWT, forwarded below.
+  // Payment checkout. Razorpay credit-pack (Stage C): order = create a Razorpay
+  // order (non-VPC Lambda); verify = confirm the payment signature + grant
+  // credits (in-VPC). Apple IAP: verify-transaction = validate the signed
+  // StoreKit JWS server-side + update the entitlement tables (source of truth).
+  // All require the user's JWT, forwarded below.
   const isPayment =
-    method === "POST" && (joined === "payments/pack/order" || joined === "payments/pack/verify");
+    method === "POST" &&
+    (joined === "payments/pack/order" ||
+      joined === "payments/pack/verify" ||
+      joined === "payments/apple/verify-transaction");
+  // Provider-neutral billing reads: the id map (Razorpay + Apple product ids)
+  // and the signed-in user's current entitlement (so existing Razorpay
+  // customers show as active inside the iOS app without re-paying).
+  const isBillingGet =
+    method === "GET" && (joined === "billing/products" || joined === "billing/entitlements/me");
 
   /* STANDALONE OCR pipeline (riko-ocr-dev stack) — entirely separate
      infra from the fleet. Forwards to its own Function URL with its own
@@ -188,7 +198,7 @@ async function proxy(
     }
   }
 
-  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment) {
+  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment && !isBillingGet) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
   }
 
