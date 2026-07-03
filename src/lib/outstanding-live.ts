@@ -20,8 +20,9 @@
 
    NO source exists for: last payment date, payment terms, MSME flags,
    vendor categories, reminder history → those render NA / stay empty.
-   Priority (P1/P2/P3) is DERIVED deterministically from real bill age
-   (≥365d → P1, ≥90d → P2, else P3) — a rule, not a sample.
+   Priority (P0/P1/P2/P3) is DERIVED deterministically from real bill age,
+   aligned to the ageing buckets (>180d → P0, 90–180d → P1, 30–90d → P2,
+   ≤30d → P3) — a rule, not a sample.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
@@ -121,7 +122,7 @@ export interface OutstandingStats {
    *  the mock story keeps its hand-authored AGENT_PROPOSALS). */
   liveProposals: LiveStripProposal[];
   totalPayable: number;
-  payableP1Count: number;
+  payableP0Count: number;
   /** null = MSME flags not in the extract → render NA. */
   payableMsmeCount: number | null;
   payableMsmeTotal: number | null;
@@ -197,14 +198,16 @@ export function computeOutstandingStats(
   const byAge = [...recv].sort((a, b) => b.days - a.days);
   const top = byAmount[0];
   const oldest = byAge[0];
-  const batchables = recv.filter((r) => r.days > 30 && r.priority !== "P1");
+  // P0 = 180d+ (see derivePriority); tier filters read days directly so the
+  // counts agree whether rows are live (derived) or mock (hand-authored).
+  const batchables = recv.filter((r) => r.days > 30 && r.days <= 180);
 
   /* Insights carry their own audit trail: the rule, the records, the
      arithmetic — plus the skill that acts on them. */
   const src = isLive
     ? clientSafe("get_receivables_from_ledger + get_billwise_receivables · RDS live", "read live from your Tally · read-only")
     : "simulated sample rows";
-  const p1Count = recv.filter((r) => r.priority === "P1").length;
+  const p0Count = recv.filter((r) => r.days > 180).length;
   const noTrail = recv.filter((r) => r.days === 0).length;
   const ev = (name: string) => evidence?.[name];
 
@@ -269,8 +272,8 @@ export function computeOutstandingStats(
           text: `Batch-send reminders to ${batchables.length} parties past 30 days — ${fmtRow(batchables.reduce((s, r) => s + r.amount, 0))} recoverable`,
           source: src,
           detail: [
-            `Window rule: oldest open bill 31–364 days AND not P1 — 365d+ gets a call or escalation, not a batch nudge.`,
-            `${batchables.length} parties qualify; ${p1Count} P1 parties are excluded and routed to escalation.`,
+            `Window rule: oldest open bill 31–180 days AND not P0 — 180d+ gets a call or escalation, not a batch nudge.`,
+            `${batchables.length} parties qualify; ${p0Count} P0 parties are excluded and routed to escalation.`,
           ],
           action: {
             label: "Send batch reminders",
@@ -282,8 +285,8 @@ export function computeOutstandingStats(
           text: "No parties in the 30d+ reminder window right now",
           source: src,
           detail: [
-            `Window rule: oldest open bill 31–364 days AND not P1 — 365d+ gets a call or escalation, not a batch nudge.`,
-            `Right now ${noTrail} parties show no open-bill ageing under their ledger name and ${p1Count} are already 365d+ (P1) — the 31–364d band is empty.`,
+            `Window rule: oldest open bill 31–180 days AND not P0 — 180d+ gets a call or escalation, not a batch nudge.`,
+            `Right now ${noTrail} parties show no open-bill ageing under their ledger name and ${p0Count} are already 180d+ (P0) — the 31–180d band is empty.`,
           ],
           action: {
             label: "Run dunning pack",
@@ -402,7 +405,7 @@ export function computeOutstandingStats(
       title: "Long-overdue exposure",
       text: `${fmtRow(agedTotal)} across ${aged.length} part${aged.length === 1 ? "y" : "ies"} is 365+ days overdue (${agedPct}% of receivables) — review for bad-debt provisioning or write-off, not routine reminders.`,
       detail: [
-        `Rule: parties whose oldest open bill is 365 days or older (P1).`,
+        `Rule: parties whose oldest open bill is 365 days or older (a subset of P0).`,
         `${aged.length} parties · ${fmtRow(agedTotal)} · ${agedPct}% of total receivables.`,
         `Largest: ${aged
           .slice(0, 3)
@@ -417,7 +420,7 @@ export function computeOutstandingStats(
      the due-date math degrades honestly: everything with an overdue
      open bill is "already due", nothing is fabricated into windows. */
   const totalPayable = pay.reduce((s, p) => s + p.amount, 0);
-  const payableP1Count = pay.filter((p) => p.priority === "P1").length;
+  const payableP0Count = pay.filter((p) => p.days > 180).length;
   const payableMsmeCount = isLive ? null : pay.filter((p) => p.msme).length;
   const payableMsmeTotal = isLive
     ? null
@@ -515,7 +518,7 @@ export function computeOutstandingStats(
   const payByAmount = [...pay].sort((a, b) => b.amount - a.amount);
   const topPayable = payByAmount[0];
   const oldestPayable = [...pay].sort((a, b) => b.days - a.days)[0];
-  const payBatchables = pay.filter((p) => p.days > 30 && p.priority !== "P1");
+  const payBatchables = pay.filter((p) => p.days > 30 && p.days <= 180);
   const payTrunc = (p: Payable) => (p.name.length > 22 ? `${p.name.slice(0, 21)}…` : p.name);
 
   const payableInsights: CollectionInsight[] = [];
@@ -564,8 +567,8 @@ export function computeOutstandingStats(
           text: `Batch a payment run for ${payBatchables.length} vendors past 30 days — ${fmtRow(payBatchables.reduce((s, p) => s + p.amount, 0))} payable`,
           source: paySrc,
           detail: [
-            `Window rule: open bill past 30 days AND not P1 — 365d+ needs reconciliation, not a routine run.`,
-            `${payBatchables.length} vendors qualify; ${payableP1Count} P1 (365d+) excluded for review.`,
+            `Window rule: open bill past 30 days AND not P0 — 180d+ needs reconciliation, not a routine run.`,
+            `${payBatchables.length} vendors qualify; ${payableP0Count} P0 (180d+) excluded for review.`,
           ],
           action: { label: "Run payables batch", ask: "Run monthly payables prioritisation" },
         }
@@ -574,9 +577,9 @@ export function computeOutstandingStats(
           text: "No vendors in the 30d+ payment-run window right now",
           source: paySrc,
           detail: [
-            `Window rule: open bill past 30 days AND not P1.`,
+            `Window rule: open bill past 30 days AND not P0.`,
             payAgingAvailable
-              ? `Nothing currently sits in the 31–364d band.`
+              ? `Nothing currently sits in the 31–180d band.`
               : `No bill-wise payable trail in this extract — ageing can't be computed, so the run window is unavailable.`,
           ],
           action: { label: "Run payables review", ask: "Run monthly payables prioritisation" },
@@ -659,7 +662,7 @@ export function computeOutstandingStats(
     riskMethod,
     liveProposals,
     totalPayable,
-    payableP1Count,
+    payableP0Count,
     payableMsmeCount,
     payableMsmeTotal,
     payableAvgDpo,
@@ -775,8 +778,8 @@ export async function fetchPartyMonthlySales(cid: number, party: string): Promis
   return sorted;
 }
 
-const derivePriority = (days: number): "P1" | "P2" | "P3" =>
-  days >= 365 ? "P1" : days >= 90 ? "P2" : "P3";
+const derivePriority = (days: number): "P0" | "P1" | "P2" | "P3" =>
+  days > 180 ? "P0" : days > 90 ? "P1" : days > 30 ? "P2" : "P3";
 
 async function fetchLiveOutstanding(): Promise<void> {
   const company = await resolveLiveCompany();

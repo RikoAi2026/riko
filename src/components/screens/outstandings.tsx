@@ -93,7 +93,8 @@ const fmt = (v: number) =>
   "\u20B9" + v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
 const priorityColor: Record<string, string> = {
-  P1: "var(--red)",
+  P0: "var(--red)",
+  P1: "var(--orange)",
   P2: "var(--yellow)",
   P3: "var(--text-4)",
 };
@@ -816,6 +817,13 @@ const AGING_BUCKET_COLORS: Record<number, string> = {
   3: "var(--red)",
 };
 
+/** Collection priority IS the ageing bucket, oldest-first: 180+ → P0,
+ *  90–180 → P1, 30–90 → P2, 0–30 → P3. Derived from bill age so it can
+ *  never drift from the bucket a row sits in (same agingBucketIndex). */
+const PRIORITY_BY_BUCKET = ["P3", "P2", "P1", "P0"] as const;
+const priorityFromDays = (days: number): "P0" | "P1" | "P2" | "P3" =>
+  PRIORITY_BY_BUCKET[agingBucketIndex(days)];
+
 export default function OutstandingsScreen() {
   // Live AR/AP rows + derived stats (RDS via the rpc proxy) with mock
   // fallback. Locals shadow the old module-scope const names so every
@@ -835,7 +843,7 @@ export default function OutstandingsScreen() {
       riskMethod,
       liveProposals,
       totalPayable,
-      payableP1Count,
+      payableP0Count,
       payableMsmeCount,
       payableMsmeTotal,
       payableAvgDpo,
@@ -1689,8 +1697,8 @@ export default function OutstandingsScreen() {
                         )}
 
                         <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                          <Pill color={priorityColor[r.priority]}>
-                            {r.priority}
+                          <Pill color={priorityColor[priorityFromDays(r.days)]}>
+                            {priorityFromDays(r.days)}
                           </Pill>
                         </td>
 
@@ -1928,7 +1936,7 @@ export default function OutstandingsScreen() {
                         >
                           {r.name}
                         </button>
-                        <Pill color={priorityColor[r.priority]}>{r.priority}</Pill>
+                        <Pill color={priorityColor[priorityFromDays(r.days)]}>{priorityFromDays(r.days)}</Pill>
                       </div>
 
                       {/* Row 2: Total Due (prominent) + no-contact warning */}
@@ -2525,13 +2533,13 @@ export default function OutstandingsScreen() {
                 </div>
                 <div>
                   <p className="text-[12px] uppercase tracking-wider font-medium mb-1" style={{ color: "var(--text-4)" }}>
-                    P1 (Urgent)
+                    P0 (180d+)
                   </p>
                   <p
                     className="text-2xl font-bold"
                     style={{ color: "var(--red)", fontFamily: "'Space Grotesk', sans-serif" }}
                   >
-                    {payableP1Count}
+                    {payableP0Count}
                   </p>
                 </div>
                 <div>
@@ -2904,8 +2912,8 @@ export default function OutstandingsScreen() {
                           </td>
 
                           <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                            <Pill color={priorityColor[p.priority]}>
-                              {p.priority}
+                            <Pill color={priorityColor[priorityFromDays(p.days)]}>
+                              {priorityFromDays(p.days)}
                             </Pill>
                           </td>
                         </motion.tr>
@@ -3116,7 +3124,7 @@ export default function OutstandingsScreen() {
                               MSME
                             </span>
                           )}
-                          <Pill color={priorityColor[p.priority]}>{p.priority}</Pill>
+                          <Pill color={priorityColor[priorityFromDays(p.days)]}>{priorityFromDays(p.days)}</Pill>
                         </div>
                       </div>
 

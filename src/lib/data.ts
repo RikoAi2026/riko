@@ -158,7 +158,7 @@ export interface Receivable {
   amount: number;          // Net outstanding (Tally closing Dr balance)
   days: number;            // Oldest unpaid bill age in days
   bills: number;           // Count of unpaid bills (from Tally bill-wise)
-  priority: "P1" | "P2" | "P3";
+  priority: "P0" | "P1" | "P2" | "P3";
   /** On-account credit sitting unallocated in Tally party ledger. */
   onAccount?: number;
   /** Average days from invoice to receipt — null when no payment history. */
@@ -2734,7 +2734,7 @@ export interface Payable {
   amount: number;          // Gross outstanding (Tally closing Cr balance)
   days: number;            // Oldest unpaid bill age
   bills: number;
-  priority: "P1" | "P2" | "P3";
+  priority: "P0" | "P1" | "P2" | "P3";
   msme: boolean;
   category: string;
   contact: string;
