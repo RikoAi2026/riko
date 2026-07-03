@@ -43,7 +43,9 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   "today",            // morning-brief surface — not complete yet (client lands on Dashboard)
   "work",             // Procedures / Jobs / Skills hub — not complete yet
   "gst",              // GST agent — not complete yet
-  "reports",          // MIS / report templates — not complete yet
+  // "reports" is client-visible: the Reports screen shows only the 3 finished
+  // statements (Profit & Loss, Balance Sheet, Ledger Report) in client mode —
+  // the other report types are dev-only (gated in reports.tsx by IS_CLIENT_MODE).
   "entries",          // voucher entry + maker-checker queue — WIP, kept on dev only
   "upload-templates", // "Imports" — OCR/batch-import pipeline still WIP (live OCR is debug-only)
   "icici",            // "ICICI Desk" — bank-partner-specific demo scenario, not general-client
@@ -88,7 +90,7 @@ export const WIP_TABS_HIDDEN: boolean =
    move it out of CLIENT_HIDDEN_TABS instead.
    ───────────────────────────────────────────────────────────────── */
 export const DEV_VISIBLE_WIP_TABS: ReadonlySet<string> = new Set<string>([
-  "reports",          // Reports / MIS — surfaced on dev for review (still hidden from clients)
+  // (empty) — "reports" graduated to clients (removed from CLIENT_HIDDEN_TABS).
 ]);
 
 /** Is a nav tab / screen visible right now? Tabs outside the WIP set are
