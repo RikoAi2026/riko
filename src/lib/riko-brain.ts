@@ -21,10 +21,11 @@
    RPCs. RAG supplies rules, deadlines and context, with citations.
    ═══════════════════════════════════════════════════════════════ */
 
+import { extractPlannerOutput, type PlannerAspect, type PlannerToolPick } from "./brain-planner";
+import { extractChartSpecs, bindChartSpec, earnsSupportingChart, type ChartSpec } from "./brain-chart-spec";
 import { rpc, num, iso, scalarOf, resolveLiveCompany } from "./founder-briefing-live";
 import { MANUAL_CHAT_TOOLS, type ManualChatTool, type ToolParamSchema } from "./chat-tools.generated";
-import { PROCEDURES } from "./procedures";
-import { modelsForRole, type ModelRole } from "./ai/model-config";
+import { modelsForRole, type ModelRole, type ModelKey } from "./ai/model-config";
 import { buildDerivations } from "./ai/derivation-trace";
 import type { ProvenanceTrace } from "./provenance";
 
@@ -108,6 +109,9 @@ export interface BrainTrace {
   planCacheHit?: boolean;
   /** Deterministic post-plan corrections applied by repairPlan (e.g. churn→customer_ltv). */
   repairs?: string[];
+  /** E2 — set when the single bounded re-plan hop fired: which stage triggered it,
+   *  why, and the tool set before → after (undefined when no re-plan happened). */
+  replan?: { stage: "punt" | "miss"; reason?: string; from: string[]; to: string[] };
   conceptual: boolean;
   toolRuns: ToolRun[];
   kbStatic: KbHit[];
@@ -132,6 +136,9 @@ export interface BrainTrace {
   derivations?: ProvenanceTrace[];
   /** The window this answer covered (for period follow-ups). */
   answerPeriod?: TurnPeriod;
+  /** C1.5 — the chart specs rendered this turn, carried out so the turn buffer can
+   *  store them (value-free) for the next question's cross-turn chart coherence. */
+  chartSpecs?: ChartSpec[];
   totalMs: number;
 }
 
@@ -170,6 +177,10 @@ export interface BrainVisual {
   seriesLabels?: [string, string];
   centerValue?: string;
   centerLabel?: string;
+  /** S1.1 telemetry: how this chart's SPEC was chosen — `llm` (chart engine) or
+   *  `deriver` (chartsFromTable floor). Presentational-neutral (renderer ignores it);
+   *  surfaced in the stress `charts:` line to prove the engine fires + falls back. */
+  source?: "llm" | "deriver";
 }
 
 /** When the planner recognises a workflow/report request (typo-tolerant), it
@@ -410,7 +421,11 @@ interface ToolDef {
   fn: string;
   title: (a: PlanArgs) => string;
   description: string; // shown to the LLM planner
-  match?: RegExp;      // pattern fast-path
+  match?: RegExp;      // (legacy) per-tool fast-path regex — no longer used for routing
+  /** Hide this tool from the planner catalog (e.g. a deprecated fn superseded by a
+   *  better one). The LLM never sees it, so it can't be mis-picked — the deterministic
+   *  replacement for a regex "don't use X" repair. Still executable if referenced. */
+  deprecated?: boolean;
   /** JSON Schema of this tool's params (from ai_tool_definitions). When set, the
    *  schema-aware planner lists these params + enums so the LLM can fill any of
    *  them. Auto-attached for every tool whose fn is a manual tool. */
@@ -536,18 +551,23 @@ function endsNearToday(p?: Period): boolean {
   return !isNaN(to) && to >= Date.now() - 45 * 864e5;
 }
 
-/** True when rows carry NO real data — empty, or every numeric field is 0
- *  (e.g. get_sales_total returns a single ₹0 row for an empty/future month).
- *  Used to widen such windows to where the data actually is, so a bare query
- *  never shows a misleading ₹0 + an alarmist "audit this" synthesis. */
-function allRowsZero(rows: Record<string, unknown>[]): boolean {
-  if (!rows.length) return true;
-  return rows.every((r) =>
-    Object.values(r).every((v) => {
-      const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && !isNaN(Number(v)) ? Number(v) : null;
-      return n === null || n === 0; // non-numeric (names/dates) ignored; numeric must be 0
-    }),
-  );
+/** True when a tool's DIGEST reports no real data for the window: every SHOWN
+ *  (non-hidden) canonical is 0, or — when a tool emits no canonicals — it returned no
+ *  rows. This is each tool's OWN authoritative "empty window" signal, so a tool that
+ *  returns "the catalog at zero" with an incidental non-zero column (stock-on-hand,
+ *  rank, id) is still correctly judged empty and re-anchored — unlike a raw
+ *  all-cells-zero test, which that one stray column defeats (the stock_ranking bug).
+ *  Used to re-anchor such windows to where the data actually is, so a bare query never
+ *  shows a misleading ₹0 + an alarmist "audit this" synthesis. */
+export function digestIsEmpty(d: { canonicals: CanonicalValue[]; rows?: Record<string, unknown>[] }): boolean {
+  const shown = d.canonicals.filter((c) => !c.hidden);
+  // Judge emptiness on the VALUE metrics (₹ / %). A count like "5 parties" / "10
+  // products" is catalog SIZE, not proof the window has real activity, so it must not
+  // mask an all-zero-value window — the essence of the "catalog at zero" bug.
+  const values = shown.filter((cn) => cn.kind === "currency" || cn.kind === "percent");
+  if (values.length) return values.every((cn) => cn.value === 0);
+  // No value canonical (a by-quantity ranking, or a table-only tool) → judge by rows.
+  return !(d.rows?.length);
 }
 
 /** Sortable month key from a month_year string ("2025-04", "April 2025",
@@ -780,7 +800,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     title: (a) => a.period?.explicit
       ? `Top customers (${a.period.label})`
       : "Top customers (by total sales)",
-    description: "Top customers ranked by total sales. Defaults to an all-time list for a bare 'top/biggest/best customers' question, but honours an explicitly named period ('top customers in FY22-23', 'best customers last month') by ranking within that window.",
+    description: "Top customers ranked by total sales (who's BIGGEST). Defaults to an all-time list for a bare 'top/biggest/best customers' question, but honours an explicitly named period ('top customers in FY22-23', 'best customers last month') by ranking within that window. NOT for churn / at-risk / dormant / 'who might leave' / 'who hasn't ordered' — those need recency, use customer_ltv.",
     match: /\b(top|best|biggest|largest)\b.*\b(customers?|clients?|parties|buyers?)\b/i,
     // Honour an explicitly-asked period; otherwise rank all-time. A bare ask
     // must NOT anchor to the default (current, empty) month on historical
@@ -832,7 +852,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     tool: "party_sales",
     fn: "get_party_wise_sales_paginated",
     title: (a) => `Ledger sales — ${a.party ?? "party"} (${a.period?.label ?? "all-time"})`,
-    description: "Ledger-level revenue summary for ONE named customer/party — net amount, sales total, credit notes. NOT item or product breakdown. Use party_items for 'what did they buy / top items sold to [party]'.",
+    description: "Ledger-level revenue summary for ONE named customer/party — net amount, sales total, credit notes. NOT item or product breakdown. For 'what did they buy / top items sold to [party]', use stock_ranking with party_name.",
     needsParty: true,
     // Honour the asked window so period / period-over-period questions about a
     // party are real (a hardcoded all-time window made "Amazon FY22-23 vs FY21-22"
@@ -861,7 +881,8 @@ export const BRAIN_TOOLS: ToolDef[] = [
     tool: "party_items",
     fn: "get_party_wise_sold_stock_items",
     title: (a) => `Items sold to ${a.party ?? "party"}`,
-    description: "DEPRECATED for products-by-customer — it can UNDERCOUNT (drops some capital/equipment sales). For ANY 'products/items sold to [customer]', 'what did [party] buy', or 'top N products to [customer]', use stock_ranking with party_name (its values match Tally's Sales column). Use party_sales only for ledger revenue totals (no items).",
+    description: "DEPRECATED — undercounts (drops capital/equipment sales). Superseded by stock_ranking (party-scoped). Hidden from the planner.",
+    deprecated: true, // hidden from the catalog so the planner picks stock_ranking instead
     needsParty: true,
     // no `match`: party-scoped, routes via the schema-aware LLM planner (fills party
     // + any item/stock_group/godown filter). Args mapped generically from the schema.
@@ -960,7 +981,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const who = a.party ?? (a.input?.party_name as string | undefined);
       return who ? `${dir} ${n} products sold to ${who}${by}` : `${dir} ${n} products${by}`;
     },
-    description: "RANKED top/bottom N products by sales value OR quantity over a period — for 'top/best/highest' or 'worst/bottom/lowest' selling products/items/SKUs ('top 10 products', 'worst 5 by quantity'), honouring the requested count. Also handles customer-scoped rankings ('top products sold to Amazon') via the party filter. Pick this whenever the ask is a RANKING or a top/worst-N list; for the full unranked list of everything ONE customer bought, use party_items.",
+    description: "RANKED top/bottom N products by sales value OR quantity over a period — for 'top/best/highest' or 'worst/bottom/lowest' selling products/items/SKUs ('top 10 products', 'worst 5 by quantity'), honouring the requested count. Also THE tool for products-by-customer ('what did [party] buy', 'top products sold to [party]') via the party_name filter — its values match Tally's Sales column. For the full list of everything ONE customer bought, set a high limit.",
     args: (cid, a) => {
       const out = genericArgsFor("get_stock_item_ranking", cid, a);
       // A customer-scoped ranking: keep ledger-wise rows (the only mode that returns
@@ -1838,8 +1859,70 @@ function genericCanonical(
   return { ...cnt(label, source, value), ...extra };
 }
 
+/* S1 — deterministic charts from table CELLS. Types columns (temporal / dimension /
+   measure) off the SAME classifiers the digest uses, then applies conservative shape
+   rules → at most ONE chart, values pulled straight from the rows (provenance by
+   construction — the same trusted pool the table is built from). Temporal+measure →
+   line; categorical+measure → top-N horizontal bars. Nothing else: donut / waterfall
+   need parts-of-a-total / bridge semantics a generic table can't safely infer (curated
+   tools declare those). A lone scalar (one row) or a table with no summable measure →
+   NO chart. Titles come from column NAMES + scope, never from a value. */
+export function chartsFromTable(rows: Record<string, unknown>[], fn: string, a?: PlanArgs): BrainVisual[] {
+  void fn;
+  const rs = asRows(rows);
+  if (rs.length < 2) return []; // a single row is a stat, not a chart
+  const keys = [...new Set(rs.flatMap((r) => Object.keys(r)))];
+  // Dominant measure: the headline currency column with the largest magnitude, else a
+  // headline count column. Percent is never charted (a % across categories is noise).
+  const pickMeasure = (want: GenericNumberKind): string | undefined =>
+    keys
+      .map((k) => ({ k, meta: genericKind(k), mag: rs.reduce((s, r) => s + Math.abs(numericCell(r[k]) ?? 0), 0) }))
+      .filter((cn) => cn.meta.headline && cn.meta.kind === want && cn.mag > 0)
+      .sort((x, y) => y.mag - x.mag)[0]?.k;
+  const measure = pickMeasure("currency") ?? pickMeasure("count");
+  if (!measure) return [];
+  const isCur = genericKind(measure).kind === "currency";
+  const mLabel = labelizeColumn(measure);
+  const scope = a?.period?.explicit ? ` (${a.period.label})` : "";
+
+  // temporal + measure → line (aggregate the measure per period, chronological)
+  const periodKey = keys.find((k) => GENERIC_PERIOD_COL.test(k) && new Set(rs.map((r) => String(r[k] ?? ""))).size > 1);
+  if (periodKey) {
+    const byPeriod = new Map<string, number>();
+    for (const r of rs) {
+      const p = String(r[periodKey] ?? "").trim();
+      if (p) byPeriod.set(p, (byPeriod.get(p) ?? 0) + (numericCell(r[measure]) ?? 0));
+    }
+    const pts = [...byPeriod.entries()]
+      .sort((x, y) => monthKey(x[0]) - monthKey(y[0]))
+      .map(([label, value]) => ({ label, value }))
+      .slice(-24);
+    return pts.length >= 2
+      ? [{ kind: "line", title: `${mLabel} by ${labelizeColumn(periodKey)}${scope}`, currency: isCur, series: pts }]
+      : [];
+  }
+
+  // categorical + measure → top-N horizontal bars (aggregate per dimension, rank by magnitude)
+  const dimKey = keys.find((k) => GENERIC_NAME_COL.test(k) && rs.some((r) => typeof r[k] === "string" && String(r[k]).trim()));
+  if (dimKey) {
+    const byDim = new Map<string, number>();
+    for (const r of rs) {
+      const d = String(r[dimKey] ?? "").trim();
+      if (d && d !== "—") byDim.set(d, (byDim.get(d) ?? 0) + (numericCell(r[measure]) ?? 0));
+    }
+    const ranked = [...byDim.entries()]
+      .map(([label, value]) => ({ label, value }))
+      .sort((x, y) => Math.abs(y.value) - Math.abs(x.value))
+      .slice(0, 8);
+    if (ranked.length >= 2 && ranked.some((p) => p.value !== 0)) {
+      return [{ kind: "bars", title: `${mLabel} by ${labelizeColumn(dimKey)}${scope}`, currency: isCur, series: ranked }];
+    }
+  }
+  return [];
+}
+
 function genericDigest(fn: string): ToolDef["digest"] {
-  return (rows) => {
+  return (rows, a) => {
     const rs = asRows(rows);
     if (!rs.length) return { canonicals: [], rows: rs };
     const keys = [...new Set(rs.flatMap((r) => Object.keys(r)))];
@@ -1875,7 +1958,7 @@ function genericDigest(fn: string): ToolDef["digest"] {
       for (const col of numeric.filter((c) => c.headline && c.key !== periodKey)) {
         canonicals.push(genericCanonical(labelizeColumn(col.key), `${fn}.${col.key}.latest`, numericCell(latest[col.key]) ?? 0, col.kind));
       }
-      return { canonicals, rows: rs };
+      return { canonicals, rows: rs, visuals: chartsFromTable(rs, fn, a) };
     }
 
     // A comparison-shaped table (columns like current_/comparison_/change_/
@@ -1919,11 +2002,16 @@ function genericDigest(fn: string): ToolDef["digest"] {
         }
       }
     }
-    return { canonicals, rows: rs };
+    return { canonicals, rows: rs, visuals: chartsFromTable(rs, fn, a) };
   };
 }
 
 
+/* fns that route through `genericDigest` (schema-driven tier) — the S1.1 chart
+ * engine's gate: only these tables get the LLM chart-spec pass (curated tools
+ * declare their own visuals). A curated fn and a generic fn never collide (the
+ * loop skips any fn already curated), so membership here is a clean tier marker. */
+const GENERIC_FNS = new Set<string>();
 for (const t of MANUAL_CHAT_TOOLS) {
   if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
   BRAIN_TOOLS.push({
@@ -1936,6 +2024,7 @@ for (const t of MANUAL_CHAT_TOOLS) {
     digest: genericDigest(t.fn),
   });
   CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
+  GENERIC_FNS.add(t.fn);
 }
 
 /* Auto-attach each tool's real JSON Schema (from ai_tool_definitions) to every
@@ -2048,38 +2137,28 @@ interface Plan {
    *  X change" question and named the two windows. expandForComparison runs each
    *  primary over both; deriveComparisonInsights computes the delta in code. */
   compare?: { base: Period; vs: Period };
+  /* ── §5 P1 structured-planner fields ── */
+  /** The conversation thread rewritten as a self-contained question (multi-turn
+   *  intent folded into the plan — no separate contextualization call). */
+  standaloneQuestion?: string;
+  /** The question decomposed into analytical aspects + their tool mapping. */
+  aspects?: PlannerAspect[];
+  /** Aspect labels no tool covers — surfaced to the user (S4) + gap telemetry. */
+  uncovered?: string[];
+  /** Planned retrieval query, or null for a pure-data question (E1 reads this). */
+  kbQuery?: string | null;
+  /** True when the planner reply was unparseable after a retry → EXPLICIT decline
+   *  (distinguishes a real failure from a genuine no-tool/conceptual answer; the
+   *  old code silently flipped both to `{tools:[], conceptual:true}`). */
+  parseError?: boolean;
 }
 
-/* Action catalog for the unified router — the procedures the chat can launch
- * (slug + short description), sourced from the same registry the UI uses. The
- * planner returns ONE of these instead of data tools when the user asks to run
- * a report/workflow, so typos/phrasing ("creat an MIS", "board deck pls") still
- * route correctly. PROCEDURE_SLUGS validates the model's choice. */
-const PROCEDURE_SLUGS = new Set(PROCEDURES.map((p) => p.slug));
-const ACTION_CATALOG = PROCEDURES.map(
-  (p) => `- ${p.slug}: ${p.description.replace(/\s+/g, " ").trim().slice(0, 110)}`,
-).join("\n");
-
-const FAST_PATH_TOOLS = new Set(["cash_position", "receivables", "payables", "tds_summary", "credit_notes"]);
-const FAST_PATH_COMPLEXITY_RE = /\b(by|per|which|who|drove|vs|versus|compare|trend|month(?:ly)?|product|items?|top|best|worst|bottom|breakdown|why|growth|each|and)\b/i;
-
-/* Intent regexes for the post-plan deterministic validator (repairPlan). These are
- * the SAME signals the old patternPlan band-aids used — relocated from ROUTING to
- * VALIDATION: the LLM proposes the tools, these correct known-dangerous mismatches. */
-const CHURN_RE = /\b(churn\w*|retention|dormant|inactive|reactivat\w*|laps(?:e|ed|ing)|slipping|at[\s-]?risk|going (?:to leave|cold|quiet)|about to (?:leave|churn)|might (?:leave|churn|go|drop)|stopped (?:buying|ordering)|haven'?t ordered|gone (?:quiet|cold)|los(?:e|ing)|leaving)\b/i;
-const TDS_RE = /\btds\b/i;
-const PARTY_SCOPED_ITEM_RE = /\b(sold|supplied|delivered|invoiced)\s+to\b|\bbought\s+by\b|\bwhat\s+did\s+.+\bbuy\b|\bwhich\s+(?:items?|products?|skus?)\s+did\b/i;
-
-function patternPlan(question: string): Plan | null {
-  if (FAST_PATH_COMPLEXITY_RE.test(question)) return null;
-  const period = extractBrainPeriod(question);
-  const hits = BRAIN_TOOLS.filter((t) => FAST_PATH_TOOLS.has(t.tool) && t.match && t.match.test(question));
-  if (!hits.length) return null;
-  // Regex stays as a thin fast path for simple scalar asks; complex questions
-  // go through the LLM planner.
-  const picked = hits.slice(0, 1).map((def) => ({ def, args: { period } as PlanArgs }));
-  return { tools: picked, conceptual: CONCEPT_RE.test(question), planner: "pattern" };
-}
+/* NOTE: regex tool-mapping was REMOVED — no `patternPlan` fast-path and no
+   `repairPlan` churn/tds/party/nested corrections. The structured planner
+   (`llmPlan`) is now the SOLE tool authority; semantics live in the tool catalog
+   (descriptions/enums, deprecated tools hidden) + the planner prompt. A brittle
+   regex that mis-maps a query (e.g. "who owes me" → "biggest customers") is a worse
+   failure than trusting a validated structured plan. */
 
 /* Model selection now lives in the registry (src/lib/ai/model-config.ts):
    each named role (`router` plans/classifies, `synthesis` writes the grounded
@@ -2092,14 +2171,23 @@ async function bedrockChat(
   message: string,
   maxTokens: number,
   role: ModelRole = "synthesis",
+  system?: string,
+  modelOverride?: ModelKey,
 ): Promise<{ text: string; model: string }> {
   let lastErr: unknown = null;
-  for (const model of modelsForRole(role)) {
+  // E2 escalation passes an explicit model (e.g. nova-pro) for ONE hop, bypassing
+  // the role's default chain; otherwise the normal role fallback chain serves.
+  for (const model of modelOverride ? [modelOverride] : modelsForRole(role)) {
     try {
       const res = await fetch("/api/riko/chat/bedrock-chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model, message, context: {}, maxTokens }),
+        // The stable spec (persona / catalog / rules / few-shot) rides the Converse
+        // `system` channel when a caller passes it — the API-correct place for it, and
+        // the seam that a system-caching router (regional Nova / nova-pro) or synthesis
+        // caching (§7) reads for free. Sent only when provided; the lambda falls back to
+        // its DEFAULT_SYSTEM otherwise, so MIS / other callers are unaffected.
+        body: JSON.stringify({ model, message, context: {}, maxTokens, ...(system ? { system } : {}) }),
       });
       if (!res.ok) throw new Error(`bedrock-chat ${res.status}`);
       const j = (await res.json()) as { response?: string };
@@ -2115,7 +2203,7 @@ async function bedrockChat(
 
 /* ---------- gap telemetry (CFO-BRAIN-PLAN §9, Phase A′) ---------- */
 
-type GapType = "known_gap" | "novel" | "entity_abandoned" | "empty_data";
+type GapType = "known_gap" | "novel" | "entity_abandoned" | "empty_data" | "uncovered_aspect";
 
 interface GapFeedback {
   gapType: GapType;
@@ -2185,6 +2273,11 @@ interface PlanToolSpec {
 interface CachedPlan {
   tools: PlanToolSpec[];
   conceptual: boolean;
+  /** Decompositional fields cached alongside the tools (stable per normalized
+   *  intent), so a cache hit still carries the aspect/uncovered/kbQuery picture. */
+  aspects?: PlannerAspect[];
+  uncovered?: string[];
+  kbQuery?: string | null;
 }
 
 const PLAN_CACHE = new Map<string, CachedPlan>();
@@ -2250,7 +2343,9 @@ function buildPlanEntries(question: string, specs: PlanToolSpec[]): { def: ToolD
 
 function extractPartyName(question: string): string | undefined {
   const patterns = [
-    /\bwhat\s+did\s+(.+?)\s+buy\b/i,
+    // "what did X buy" AND "what products/items did X buy from us" (the inserted
+    // object noun must not block party extraction).
+    /\bwhat\s+(?:\w+\s+){0,2}did\s+(.+?)\s+(?:buy|bought|purchas\w*)\b/i,
     /\b(?:sold|supplied|delivered|invoiced)\s+to\s+(.+?)(?:\s+(?:fy|f\.?y\.?|financial\s+year|in|for|during|last|this|by\s+month|monthly)\b|$)/i,
     /\b(?:items?|products?|skus?)\s+(?:sold\s+)?to\s+(.+?)(?:\s+(?:fy|f\.?y\.?|financial\s+year|in|for|during|last|this)\b|$)/i,
     /\bbought\s+by\s+(.+?)(?:\s+(?:fy|f\.?y\.?|financial\s+year|in|for|during|last|this)\b|$)/i,
@@ -2360,188 +2455,6 @@ function resolveSlotAnswer(message: string, slot: EntitySlot): string | undefine
   return t;
 }
 
-/* ---------- generic nested-entity decomposition (registry-driven) ---------- */
-
-type NestEntry = { def: ToolDef; args: PlanArgs };
-
-/** An entity TYPE the chat can rank + nest. Adding a type = ONE entry in NEST_ENTITIES
- *  (no new control flow). `rank` returns the top-N source step for the type. */
-interface NestEntity {
-  key: string;
-  nouns: RegExp;   // recognises the noun (for .test)
-  noun: string;    // alternation used to build count / derived-set regexes
-  rank: (q: string, n: number) => NestEntry | null;
-}
-/** A directed OUTER→INNER relationship: how to produce the inner entities for ONE
- *  outer entity. Adding a relationship = ONE entry in NEST_RELATIONS. */
-interface NestRelation {
-  outer: string;
-  inner: string;
-  bind: string; // the param the outer entity binds to per fan-out
-  perEntity: (q: string, n: number) => NestEntry | null;
-}
-
-const NEST_ENTITIES: NestEntity[] = [
-  {
-    key: "customer",
-    nouns: /\b(?:customers?|clients?|buyers?|parties|accounts?)\b/i,
-    noun: "customers?|clients?|buyers?|parties|accounts?",
-    rank: (q, n) => makeEntry("top_customers", q, { limit: n }),
-  },
-  {
-    key: "product",
-    nouns: /\b(?:products?|items?|skus?)\b/i,
-    noun: "products?|items?|skus?",
-    rank: (q, n) => makeEntry("stock_ranking", q, { direction: "desc", metric: "sales_value", limit: n }),
-  },
-];
-
-const NEST_RELATIONS: NestRelation[] = [
-  {
-    outer: "customer", inner: "product", bind: "party_name",
-    perEntity: (q, n) => makeEntry("stock_ranking", q, { direction: "desc", metric: "sales_value", limit: n }),
-  },
-  {
-    outer: "product", inner: "customer", bind: "item_name",
-    // Lighter movement-based RPC (filtered to the item) — NOT stock_ranking's
-    // per-ledger balance mode, which timed out at 20s on high-volume items.
-    perEntity: (q, n) => makeEntry("party_sold_stock", q, { party_limit: n }),
-  },
-];
-
-/** Count asked for an entity ("3 biggest customers"→3; singular / "#1"→1; else 3). */
-function countForEntity(q: string, e: NestEntity): number {
-  if (new RegExp(`#\\s*1\\b|\\b(?:biggest|largest|top|best|highest)\\s+(?:${e.noun})\\b(?!s)`, "i").test(q)) return 1;
-  const m = q.match(new RegExp(`\\b(\\d{1,2})\\s+(?:top|biggest|largest|best|highest)?\\s*(?:${e.noun})\\b`, "i"));
-  return m ? Math.max(1, Math.min(5, Number(m[1]))) : 3;
-}
-
-/** Is this entity referenced as a DERIVED/ranked SET ("top/biggest/my N <entity>")? */
-function isDerivedSet(q: string, e: NestEntity): boolean {
-  return new RegExp(`\\b(?:#?\\d+|top|biggest|largest|highest|best|each|every|all|my|our)\\b[\\s\\w-]{0,24}?\\b(?:${e.noun})\\b`, "i").test(q);
-}
-
-/** Entity-AGNOSTIC direction: given the two entity types present, which is OUTER
- *  (ranked first)? Reads the connective spanning their mentions — "A and their B" → A
- *  outer; "B for/of/per/sold/bought A" → the entity after the connective/verb is
- *  outer; else the first-mentioned. Works for ANY pair, not just product×customer. */
-function orderByDirection(q: string, a: NestEntity, b: NestEntity): [NestEntity, NestEntity] {
-  const lc = q.toLowerCase();
-  const ia = lc.search(a.nouns);
-  const ib = lc.search(b.nouns);
-  const [first, second] = ia <= ib ? [a, b] : [b, a];
-  const seg = lc.slice(Math.min(ia, ib), Math.max(ia, ib));
-  if (/\b(?:and|with|,)\b[\s\w]*\b(?:their|its)\b/.test(seg)) return [first, second]; // "A and their B"
-  if (/\b(?:for|of|per|to|sold|bought|buys?|purchas\w*)\b/.test(seg)) return [second, first];
-  return [first, second];
-}
-
-/** Decompose a NESTED entity question into [source, per-entity] steps, driven entirely
- *  by NEST_ENTITIES + NEST_RELATIONS — no per-query hardcoding. Handles two entity
- *  types ("products and their customers" / "products sold to my top customers"), one
- *  entity + a metric ("revenue from my top 3 customers" → projection), and one entity
- *  + an implied partner ("what did my biggest customer buy"). Returns null when it
- *  isn't a nested/derived ask or the relationship isn't backed by a tool. */
-function detectNestedPlan(question: string): NestEntry[] | null {
-  if (extractPartyName(question)) return null; // a concrete named party → handled elsewhere
-  const present = NEST_ENTITIES.filter((e) => e.nouns.test(question));
-  let outer: NestEntity | undefined;
-  let inner: NestEntity | undefined;
-
-  if (present.length >= 2) {
-    [outer, inner] = orderByDirection(question, present[0], present[1]);
-  } else if (present.length === 1) {
-    const only = present[0];
-    if (!isDerivedSet(question, only)) return null; // not a ranked/derived ask
-    // Metric-only for this set ("revenue from my top 3 customers") → projection: rank
-    // the entity (its metric is already in the rank tool), no second step.
-    const metricOnly = /\b(?:revenue|sales|turnover|spend|spent|billing|how much|value)\b/i.test(question)
-      && !/\b(?:products?|items?|skus?|buy|buys|bought|purchas\w*|sold)\b/i.test(question);
-    if (metricOnly) { const s = only.rank(question, countForEntity(question, only)); return s ? [s] : null; }
-    // Else the OTHER entity is implied (e.g. customer + "buy" → products).
-    outer = only;
-    inner = NEST_ENTITIES.find((e) => e.key !== only.key && NEST_RELATIONS.some((r) => r.outer === only.key && r.inner === e.key));
-  }
-  if (!outer || !inner) return null;
-  const rel = NEST_RELATIONS.find((r) => r.outer === outer!.key && r.inner === inner!.key);
-  if (!rel) return null; // relationship not backed by a tool → null (LLM / honest path handles it)
-  const outerN = countForEntity(question, outer);
-  const src = outer.rank(question, outerN);
-  const per = rel.perEntity(question, countForEntity(question, inner));
-  if (!src || !per) return null;
-  per.args.forEach = { from: src.def.tool, take: outerN, bind: rel.bind };
-  return [src, per];
-}
-
-/* Post-plan deterministic validator — the safety net behind the llmPlan prompt
- * rules. The LLM PROPOSES tools; this corrects known-dangerous mismatches using the
- * same intent regexes the old patternPlan band-aids used (relocated routing→validation).
- * Every correction is logged to plan.repairs so testing can SEE which rule fired.
- * Runs after planning, before companion enrichment. */
-function repairPlan(plan: Plan, question: string): Plan {
-  if (plan.action) return plan;
-  const repairs = [...(plan.repairs ?? [])];
-  let tools = [...plan.tools];
-  const has = (name: string) => tools.some((t) => t.def.tool === name);
-
-  // Churn / "haven't ordered" → last-order recency (customer_ltv), never the
-  // revenue ranking ("who's biggest" is the opposite of "who's slipping away").
-  if (CHURN_RE.test(question) && has("top_customers") && !has("customer_ltv")) {
-    const replacement = makeEntry("customer_ltv", question);
-    if (replacement) {
-      tools = tools.map((t) => (t.def.tool === "top_customers"
-        ? { ...replacement, args: { ...replacement.args, churn: true } }
-        : t));
-      repairs.push("churn_intent: top_customers -> customer_ltv");
-    }
-  }
-
-  // A TDS question answers from tds_summary only — never a sales/revenue tool
-  // (prevents the "TDS → sales mislabel" failure).
-  if (TDS_RE.test(question)) {
-    const tds = tools.find((t) => t.def.tool === "tds_summary") ?? makeEntry("tds_summary", question);
-    if (tds && (tools.length !== 1 || !has("tds_summary"))) {
-      tools = [tds];
-      repairs.push("tds_subject: forced tds_summary only");
-    }
-  }
-
-  // Nested "top N products per/for my top M customers" — a derived customer SET, not
-  // one party. The cross-tab ranking tool (party_sold_stock) answers it in ONE call
-  // (top items per party, server-ranked); a party-less product list or a bogus
-  // "my 3 biggest customers" party filter would be wrong. Fires only when products +
-  // a customer-set reference + NO concrete named party.
-  // Nested "[metric] per/for a DERIVED customer set" → decompose into the chain
-  // (rank customers by total sales → per-customer metric). Generic across metrics and
-  // phrasings, and never lets a derived reference become a literal party (the LLM's
-  // hallucinated "Top customer sales: ₹2.26Cr" is scrubbed in buildPlanEntries).
-  const nested = detectNestedPlan(question);
-  if (nested) {
-    tools = nested;
-    repairs.push("nested_decomposition: rank customers -> per-customer metric");
-  }
-
-  // Party-scoped item asks ("what did X buy" / "items sold to X" / "top N products to
-  // X") → ALWAYS stock_ranking scoped to the party. Its sales values match Tally's
-  // Sales column; party_items (get_party_wise_sold_stock_items) silently DROPS
-  // capital/machine sales and undercounts, so it's NOT used. Unranked "what did they
-  // buy" = a full ranked list (high limit); "top/worst N" = that N.
-  if (PARTY_SCOPED_ITEM_RE.test(question)) {
-    const party = extractPartyName(question);
-    if (party) {
-      const n = Number(question.match(/\b(?:top|bottom|worst|best|highest|lowest)\s+(\d{1,3})\b/i)?.[1]);
-      const dir = /\b(worst|bottom|lowest)\b/i.test(question) ? "asc" : "desc";
-      const repl = makeEntry("stock_ranking", question, { party_name: party, limit: n || 200, direction: dir, metric: "sales_value" });
-      if (repl) {
-        tools = [repl];
-        repairs.push(`party_item_scope: stock_ranking(party=${party}, limit ${n || 200}) — Tally-correct sales values`);
-      }
-    }
-  }
-
-  return { ...plan, tools: dedupePlanTools({ ...plan, tools }).tools, repairs };
-}
-
 /* ---------- period-over-period comparison (Move 1) ----------
    AI proposes the two windows ({compare:{base, vs}}); code disposes: resolve the
    windows, run each PRIMARY metric over both, and compute the delta. The model
@@ -2625,92 +2538,237 @@ function rangeLabel(from: string, to: string): string {
   return `${fmtNiceDate(from)} – ${fmtNiceDate(to)}`;
 }
 
-/** A procedure must be ASKED for by name. The LLM tends to force-match an
- *  analytical/advisory prompt ("turnaround plan", "how's the company") to the
- *  nearest report — so gate monthly-mis on its trigger words actually appearing.
- *  Mirrors the chat.tsx monthly-mis pattern. */
-const MIS_TRIGGER_RE = /\bmis\b|monthly\s+report|board\s+deck|month.?end/i;
-function actionTriggered(slug: string, q: string): boolean {
-  return slug === "monthly-mis" ? MIS_TRIGGER_RE.test(q) : true;
-}
-
-async function llmPlan(question: string, convo = "", dataOnly = false): Promise<Plan> {
+async function llmPlan(
+  question: string,
+  convo = "",
+  dataOnly = false,
+  opts: { retryHint?: string; escalate?: boolean } = {},
+): Promise<Plan> {
+  void dataOnly; // action hand-off is disabled in chat (f822fd6) — we always plan DATA tools.
   const cacheKey = planCacheKey(question);
-  const cached = extractPartyName(question) ? undefined : PLAN_CACHE.get(cacheKey);
+  // E2 re-plan: a retry BYPASSES the plan cache (both read and write) so it neither
+  // returns the same failed plan nor poisons the cache with a one-off recovery plan.
+  const isRetry = Boolean(opts.retryHint);
+  const escalateModel: ModelKey | undefined = opts.escalate ? "nova-pro" : undefined;
+  const cached = isRetry || extractPartyName(question) ? undefined : PLAN_CACHE.get(cacheKey);
   if (cached) {
+    const conceptual = cached.conceptual || CONCEPT_RE.test(question);
     return {
       tools: buildPlanEntries(question, cached.tools),
-      conceptual: cached.conceptual || CONCEPT_RE.test(question),
+      conceptual,
       planner: "llm",
       planCacheHit: true,
+      standaloneQuestion: question,
+      aspects: cached.aspects ?? [],
+      uncovered: cached.uncovered ?? [],
+      kbQuery: cached.kbQuery ?? (conceptual ? question : null),
     };
   }
 
-  const catalog = BRAIN_TOOLS.map(
+  const catalog = BRAIN_TOOLS.filter((t) => !t.deprecated).map(
     (t) => `- ${t.tool}: ${t.description}${t.needsParty ? " (requires party_name)" : ""}${paramHint(t)}`,
   ).join("\n");
-  const prompt = `You are a router + planner for an Indian SMB finance assistant. First decide: is the user asking a DATA QUESTION (answer from tools) or do they want to RUN AN ACTION (a multi-step report/workflow)? Then fill the details.
+  const systemPrompt = `You are a router + planner for an Indian SMB finance assistant. Plan how to answer the user's finance question from the TOOLS below, then return ONE JSON object.
 
-TOOLS — for data questions (each line: name: description | params: name:type-or-enum, where * marks a required param):
+TOOLS (each line: name: description | params: name:type-or-enum, * marks a required param):
 ${catalog}
 
-ACTIONS — multi-step workflows that produce a report/deliverable or run a task. Pick ONE when the user asks to run / create / generate / prepare / make / draft / build one (tolerate typos and loose phrasing):
-${ACTION_CATALOG}
-
-Reply with ONLY a JSON object, no prose — EITHER an action:
-{"action":{"slug":"<one slug from ACTIONS>","period":"<period as the user said it, e.g. fy 23-24 / May 2025, or null>"}}
-OR data tools (add "compare" ONLY for growth / period-over-period questions, else omit it):
-{"tools":[{"name":"<tool>","input":{<param>:<value>, ...}}],"compare":{"base":"<later period, as the user said it>","vs":"<earlier/baseline period>"},"conceptual":<true if the question also needs rules/process/compliance knowledge>}
+Return ONLY this JSON object — no prose, no code fences. DECOMPOSE the question into the analytical ASPECTS needed to answer it, map each aspect to the tool(s) that DIRECTLY answer it, then emit the UNION as "tools":
+{"standaloneQuestion":"<the question rewritten to stand alone using the conversation context; if it already stands alone, repeat it>","aspects":[{"aspect":"<short label>","tools":["<tool name>"],"coverage":"full|partial|none"}],"tools":[{"name":"<tool>","input":{<param>:<value>}}],"uncovered":["<aspect no listed tool answers>"],"kbQuery":"<GENERIC search query (rule / benchmark / best-practice TOPIC only — never append the business size/type/sector/geography such as 'for SMBs' or 'Indian') that would STRENGTHEN the answer; set it whenever such guidance helps, INDEPENDENTLY of conceptual; null only when the question is a pure-data lookup needing no external rule>","compare":{"base":"<later period>","vs":"<earlier period>"},"conceptual":<true ONLY when the answer is PRIMARILY a rule/definition/process/compliance fact>}
 
 RULES:
-- Return an ACTION only when the user EXPLICITLY asks to run/create one of the named procedures and the deliverable's OWN words appear — "MIS", "board deck", "dunning"/"chase overdue", "GST/TDS return", "statement of account", "audit pack", etc. (typos OK: "creat an mis"). An open-ended ANALYTICAL or ADVISORY question — "how is the company doing", "is it healthy", "give me a turnaround plan", "what should I do" — is NOT an action: answer it with DATA tools (pull P&L, cash, receivables, trend) so the synthesis can assess and advise.
-- Otherwise answer as a DATA question: pick at most 3 tools; ONLY tools from the list. If the question needs a metric/report that NONE of these tools computes — a financial ratio not listed (current/quick ratio, working capital), an individual-ledger or voucher-level drill-down, payroll, inventory valuation, a pure knowledge question — return {"tools":[]}. NEVER pick an unrelated or "close enough" tool: a wrong tool yields a confidently wrong answer, whereas an empty list lets the system decline honestly or ask for what it needs.
-- Fill "input" using ONLY that tool's listed params. Use enum values exactly as written. Omit params you don't need.
-- Dates: YYYY-MM-DD. Indian financial year = 1 Apr → 31 Mar (FY 2024-25 = 2024-04-01 to 2025-03-31). If the user names NO period, OMIT start_date/end_date (the tool defaults to all-time) — do NOT invent a recent date.
+- DECOMPOSE then MAP: map an aspect to a tool ONLY if that tool DIRECTLY answers it. NEVER stretch an unrelated or "close enough" tool — a wrong tool yields a confidently wrong answer. An aspect NO listed tool answers gets coverage:"none", tools:[], and its label added to "uncovered". "tools" is the UNION of the covered aspects' tools (drop duplicates, at most 6). If NO aspect is covered (a ratio not listed like current/quick/working-capital, a voucher-level drill-down, payroll, inventory valuation, a pure knowledge question), return "tools":[] so the system declines honestly.
+- A SPECIFIC single-metric ask is ONE aspect → the 1 tool it names (do NOT add breakdown/trend/support companions — the system attaches those). A BROAD assessment — "how am I doing", "how's the business", "overall/financial health", "summarise performance" — decomposes into the core DISTINCT metrics that together answer it: profitability (profit_loss), cash (cash_position), sales total + trend (sales_total + monthly_sales), receivables, top-customer concentration (top_customers).
+- Report / MIS / board-deck / "create a …" asks: answer with the underlying DATA tools (pull the relevant metrics) — do NOT return an action or refuse.
+- Fill "input" using ONLY that tool's listed params. Use enum values exactly as written. Omit params you don't need. Dates: YYYY-MM-DD. Indian FY = 1 Apr → 31 Mar (FY 2024-25 = 2024-04-01 to 2025-03-31). If NO period is named, OMIT start_date/end_date — do NOT invent a recent date.
 - Ranking: "worst/bottom/lowest" → direction=asc; "top/best/highest" → direction=desc. "by quantity/units" → metric=quantity_sold. Put the requested count in limit ("worst 5" → limit:5).
 - Directionality: receivables/overdue_bills = CUSTOMERS who owe US; payables = VENDORS that WE owe. Never swap.
-- Churn / dormant / inactive / at-risk / "hasn't ordered" questions must use customer_ltv (last-order recency), NOT top_customers.
-- TDS paid / payable / deduction / ledger / challan / MIS questions must use tds_summary, never a sales or revenue tool.
-- A question about ONE named customer/party: set party_name. This is a DATA question — do NOT set conceptual (it must not pull unrelated GST/TDS knowledge notes); set conceptual ONLY for an actual rule/process/compliance ask.
-- Pull ONLY the metrics needed to answer THIS question (up to 6). A SPECIFIC single-metric ask → the 1 tool it names (do NOT add breakdown/trend/support companions — the system attaches those). A BROAD assessment — "how am I doing", "how's the business", "give me an overview", "overall/financial health", "summarise performance" — → the core set of DISTINCT metrics that together answer it: profitability (profit_loss), cash (cash_position), sales total + trend (sales_total + monthly_sales), receivables, and top-customer concentration (top_customers). Never pad a narrow question; never under-fetch a broad one.
-- NESTED / per-entity questions where a metric is wanted for a DERIVED set you must rank FIRST — "top N products sold to my top M customers", "what did my biggest customer buy", "what did my top 3 customers buy" — pick the SOURCE ranking tool (top_customers, ranks by TOTAL SALES) AND a PARTY-SCOPED per-entity tool with "for_each":{"from":"top_customers","take":<M>}: use stock_ranking (set metric=sales_value, direction=desc, limit=<N>) for "top products", party_items for "everything they bought", party_sales for revenue. The system ranks customers, takes the top M, and runs the per-entity tool once per customer (party_name filled automatically — do NOT guess a name).
-- COMPARISON / GROWTH questions — "did revenue grow", "profit vs last year", "FY23-24 vs FY22-23", "YoY / year on year", "X compared to Y", "why did profit drop / change", "what drove it" — are DATA questions. Pick the tool(s) for the SUBJECT metric (revenue→sales_total, profit→profit_loss, expenses→an expense tool); for "why did X change / what drove it" ALSO pick the matching breakdown (e.g. profit_loss + an expense-by-head/ledger tool). Do NOT compute the change yourself and do NOT pick any dedicated growth/comparison tool — set "compare":{"base":<the MORE RECENT period>,"vs":<the earlier/baseline period>}. For "YoY"/"vs last year" with one named period, base = that period and vs = the year before it. The system runs your tools over BOTH windows and computes the delta.
-${convo ? `\nCONVERSATION SO FAR (context):\n${convo}\nUse it ONLY to resolve an ELLIPTICAL follow-up — a message that refers back with "that / them / the same / what about … / and … / now by month". For such a follow-up, carry the previous turn's tool/action + party and apply only the new period/party. If THIS message is a COMPLETE question that names its own subject (e.g. "revenue in fy23-24", "break down revenue", "top customers"), plan it FRESH from the tool list — do NOT inherit the previous turn's tool.\n` : ""}${dataOnly ? `\nThis is a DATA question — return data tools, NEVER an action.\n` : ""}
-Question: ${JSON.stringify(question)}`;
+- Churn / dormant / inactive / at-risk / "hasn't ordered" → customer_ltv (last-order recency), NOT top_customers.
+- TDS paid / payable / deduction / ledger / challan → tds_summary, never a sales or revenue tool.
+- A question about ONE named customer/party: set party_name. That aspect is DATA — do NOT set conceptual for it; set conceptual ONLY for an actual rule/process/compliance ask.
+- NESTED / per-entity ("top N products sold to my top M customers", "what did my biggest customer buy") — rank FIRST, then fetch per entity. You MUST emit BOTH the source ranking tool AND the per-entity tool carrying a "for_each". EXACT shape for "top 3 products sold to my top 5 customers": "tools":[{"name":"top_customers","input":{"limit":5}},{"name":"stock_ranking","input":{"metric":"sales_value","direction":"desc","limit":3},"for_each":{"from":"top_customers","take":5}}]. Use stock_ranking for products, party_sales for revenue — OR the cross-party party_sold_stock in ONE call (no for_each). party_name fills automatically — never guess a name.
+- COMPARISON / GROWTH is a MUST-SET-COMPARE case — but ONLY for a DELTA question. Set "compare" when the question EITHER (a) asks whether something GREW / DROPPED / ROSE / FELL / CHANGED / IMPROVED / DECLINED, OR (b) explicitly contrasts TWO periods ("vs / versus / compared to / YoY / year on year", "this year vs last year", "FY23-24 vs FY22-23"). Then set "compare":{"base":<more recent period>,"vs":<earlier period>} AND pick the SUBJECT tool(s) (revenue→sales_total, profit→profit_loss, expenses→an expense tool; for "why did X change / what drove it" ALSO the matching breakdown). NEVER compute the change yourself, set conceptual, or pick a dedicated growth tool. NOT a comparison — leave compare UNSET — when the question names just ONE period, even if relative or a follow-up ("what was revenue last year", "and the year before that", "last month's sales", "in FY22-23"): these re-ask the SAME metric for that ONE window, so set the period and do NOT set compare. Examples: "did my revenue grow versus last year" → tools:[{sales_total}], compare:{base:"this year",vs:"last year"}. "why did my profit drop this year" → tools:[{profit_loss}], compare:{base:"this year",vs:"last year"}. "FY23-24 vs FY22-23" → compare:{base:"FY23-24",vs:"FY22-23"}. "and the year before that?" (after a single-period revenue ask) → tools:[{sales_total}] for that earlier year, NO compare.
+- conceptual vs kbQuery — TWO INDEPENDENT flags, do NOT couple them:
+  • conceptual:true ONLY when the answer is PRIMARILY knowledge — a definition / rule / process / compliance fact IS the answer ("what is a current ratio", "how do I register for GST", "what's the TDS due date"). These usually carry tools:[] and a kbQuery.
+  • kbQuery on a DATA plan (conceptual:false): ALSO set a kbQuery — WITHOUT setting conceptual — when the DATA answer would be STRENGTHENED by a cited rule, benchmark, or best-practice note. This is the "numbers + cited guidance" case: keep the data tools, keep conceptual:false, add a kbQuery for the guidance. Typical triggers: advisory / strategic / "should I" / "is it worth" / "how do I improve" asks, or any figure that invites a norm ("is this healthy?", "am I overspending?").
+  • Keep the kbQuery GENERIC — describe ONLY the rule / benchmark / best-practice topic. Do NOT bake in the business's size, type, sector, or geography (do not append "for an SMB", "for a small business", "enterprise", "Indian", etc.) unless the USER explicitly stated it. The knowledge base is shared canon, so an unverified qualifier only skews retrieval.
+  • A pure-data LOOKUP ("what were my sales last month", "who owes me money", "top customers", "TDS paid this year") needs no external rule → kbQuery:null.
+  A kbQuery NEVER changes the data tools or the conceptual flag — it is purely additive.
+
+EXAMPLES — these show the DECOMPOSITION SHAPE, not answers to copy. An example only RHYMES with a real question; it never answers it. Before planning, pin what makes THIS question distinct — its metric noun (sales vs expenses vs profit vs revenue), any breakdown ("by product / month / customer"), its period, its entity/party, its verb (is / why / should) — and make the plan reflect those specifics EVEN WHEN the question looks close to an example. A one-word difference flips the tools ("sales" → "sales by product" adds a product ranking; "costs" → "revenue" swaps the whole tool set). If your plan for the real question would be identical to an example's, re-read the question and check you haven't dropped its distinguishing feature. Match aspects/tools/period to the ACTUAL question: a SIMPLE ask stays ONE aspect / ONE tool; a COMPOUND ask splits into aspects, with any aspect no tool answers listed in "uncovered". Never carry an example's tools, aspects, or periods into a different question.
+- "what were my sales last month?" → {"standaloneQuestion":"what were my sales last month?","aspects":[{"aspect":"total sales","tools":["sales_total"],"coverage":"full"}],"tools":[{"name":"sales_total","input":{}}],"uncovered":[],"kbQuery":null,"conceptual":false}
+- "what's driving my costs and are my suppliers reliable?" → {"standaloneQuestion":"what's driving my costs and are my suppliers reliable?","aspects":[{"aspect":"cost drivers","tools":["expense_heads","profit_loss"],"coverage":"full"},{"aspect":"supplier reliability","tools":[],"coverage":"none"}],"tools":[{"name":"expense_heads","input":{}},{"name":"profit_loss","input":{}}],"uncovered":["supplier reliability"],"kbQuery":null,"conceptual":false}
+- An advisory / strategic ask ("what's the best…", "how do I…", "should I…") is STILL a DATA question — pull the metrics it hinges on, list the judgement part in "uncovered", and ADD a kbQuery for the relevant benchmark / best-practice guidance (conceptual STAYS false — the data is the answer, the note only strengthens it). Only a pure rule/process/definition ask ("how do I register for GST?") is conceptual. "should I spend more on marketing to grow faster?" → {"standaloneQuestion":"should I spend more on marketing to grow faster?","aspects":[{"aspect":"current marketing spend","tools":["expense_heads"],"coverage":"full"},{"aspect":"marketing's causal effect on growth","tools":[],"coverage":"none"}],"tools":[{"name":"expense_heads","input":{}}],"uncovered":["marketing's causal effect on growth"],"kbQuery":"marketing spend benchmarks and ROI best practices","conceptual":false}
+`;
+  // The VARIABLE turn (conversation + question). The stable planner spec above
+  // (systemPrompt: persona + catalog + schema + rules + few-shot) rides the Converse
+  // `system` channel — the API-correct split, and a forward-compatible capability:
+  // today's nova-2-lite router runs on the `global.` cross-region profile that can't
+  // read the prompt cache, so the split is behaviorally NEUTRAL now (golden-parity),
+  // but a regional / system-caching router (e.g. nova-pro) reads it for free, and it's
+  // the same seam synthesis caching (§7) uses. `systemPrompt` stays one string so
+  // nothing downstream changes to enable that.
+  const userTurn = `${convo ? `CONVERSATION SO FAR (oldest→newest):\n${convo}\nUse it to write "standaloneQuestion": resolve an ELLIPTICAL follow-up ("that / them / the same / what about … / and … / now by month") by carrying the previous turn's subject/party and applying the new period/party. If THIS message already names its own subject ("revenue in fy23-24", "top customers"), repeat it as standaloneQuestion and plan it FRESH.\n\n` : ""}Question: ${JSON.stringify(question)}${opts.retryHint ? `\n\n${opts.retryHint}` : ""}`;
+
+  // Structured contract: extract + normalize; one corrective retry on a malformed
+  // reply, then an EXPLICIT decline — never the old silent flip to a KB/decline.
+  let parse = extractPlannerOutput((await bedrockChat(userTurn, 800, "router", systemPrompt, escalateModel)).text, question);
+  if (!parse.ok) {
+    parse = extractPlannerOutput(
+      (await bedrockChat(`${userTurn}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object described above — no prose, no code fences.`, 800, "router", systemPrompt, escalateModel)).text,
+      question,
+    );
+  }
+  if (!parse.ok) {
+    return { tools: [], conceptual: false, planner: "none", parseError: true, standaloneQuestion: question, aspects: [], uncovered: [], kbQuery: null };
+  }
+
+  const out = parse.value;
+  const standalone = out.standaloneQuestion || question;
+  const specs: PlanToolSpec[] = out.tools.map((t: PlannerToolPick) => ({ name: t.name, input: t.input, for_each: t.for_each }));
+  // Resolve period/party off the STANDALONE question so a follow-up inherits the
+  // right window (the elliptical fragment alone names none). Dedup here (repairPlan
+  // used to): the planner is now the sole tool authority, so no later stage dedups a
+  // multi-primary plan.
+  const tools = dedupePlanTools({ tools: buildPlanEntries(standalone, specs), conceptual: false, planner: "llm" }).tools;
+  const compare = resolveCompare(out.compare ?? undefined, standalone);
+  const conceptual = out.conceptual || CONCEPT_RE.test(standalone);
+  const kbQuery = out.kbQuery ?? (conceptual ? standalone : null);
+
+  // Don't cache party-bearing or comparison plans — their windows are question-
+  // specific — nor a re-plan (one-off recovery, not a stable mapping).
+  if (!isRetry && tools.length && !hasPartyInput(specs) && !compare) {
+    PLAN_CACHE.set(cacheKey, { tools: cacheableToolSpecs(specs), conceptual: out.conceptual, aspects: out.aspects, uncovered: out.uncovered, kbQuery: out.kbQuery });
+  }
+  return { tools, conceptual, planner: "llm", compare, standaloneQuestion: standalone, aspects: out.aspects, uncovered: out.uncovered, kbQuery };
+}
+
+/* ═══════════════ S1.1 — LLM chart engine (§5.3, phase C1) ═══════════════
+   A dedicated CHEAP router call that reads THIS question against the ACTUAL columns
+   of the generic (schema-driven) tables and picks each table's best chart SPEC —
+   column names + kind + a label, NEVER a value. The pure `bindChartSpec` (leaf)
+   then validates those names and binds every rendered number from the row cells, so
+   provenance holds by construction. Invalid/absent spec → the caller falls back to
+   the `chartsFromTable` deriver floor. C1 binds the PRIMARY chart per table only
+   (supporting "wow" cuts + cross-turn coherence land in C1.5). */
+
+/** One generic table offered to the chart engine — columns + a few sample rows so
+ *  the model can judge relevance. Sample values are shown, never bound (the binder
+ *  re-derives every number from the full rows). */
+export interface ChartTableInput {
+  fn: string;
+  purpose: string;
+  columns: { name: string; role: string }[];
+  sampleRows: Record<string, unknown>[];
+  /** C3 — for a CURATED run that already has a hand-authored chart, describe it so the
+   *  engine proposes only DIFFERENT, complementary supporting cuts (not a duplicate). */
+  existingChart?: string;
+}
+
+/** The classifier role a column plays, for the prompt (temporal/dimension/measure). */
+export function chartColumnRole(key: string): string {
+  if (GENERIC_PERIOD_COL.test(key)) return "temporal";
+  if (GENERIC_NAME_COL.test(key)) return "dimension";
+  const k = genericKind(key);
+  if (k.headline) return k.kind === "currency" ? "measure (₹)" : k.kind === "percent" ? "measure (%)" : "measure (count)";
+  return "other";
+}
+
+/** Build the ChartTableInput for a run (columns typed, ≤3 sample rows). Returns null
+ *  for a table nothing could chart (lone row, or no numeric measure column) so the
+ *  engine isn't offered — and never called for — a non-chartable table. */
+export function chartTableInput(run: ToolRun): ChartTableInput | null {
+  const rs = asRows(run.rows ?? []);
+  if (rs.length < 2) return null; // a lone row is a stat, not a chart
+  const keys = [...new Set(rs.flatMap((r) => Object.keys(r)))];
+  const columns = keys.map((name) => ({ name, role: chartColumnRole(name) }));
+  if (!columns.some((c) => c.role.startsWith("measure"))) return null; // nothing to chart
+  const purpose = (BRAIN_TOOLS.find((d) => d.fn === run.fn)?.description ?? "").split(".")[0].slice(0, 120);
+  // C3 — for a curated run that already declared a chart, hand the engine its
+  // description so its supporting proposals are complementary, not duplicates.
+  const existingChart = !GENERIC_FNS.has(run.fn) && run.visuals?.length
+    ? run.visuals.map((v) => `${v.kind}: ${v.title}`).join("; ")
+    : undefined;
+  return {
+    fn: run.fn,
+    purpose,
+    columns,
+    sampleRows: rs.slice(0, 3),
+    ...(existingChart ? { existingChart } : {}),
+  };
+}
+
+/** Stable cache key: normalized question + each table's column signature. A repeat
+ *  ask charts identically and doesn't re-pay the call. Mirrors PLAN_CACHE intent. */
+export function chartCacheKey(question: string, tables: ChartTableInput[]): string {
+  const sig = tables
+    .map((t) => `${t.fn}:${t.columns.map((c) => c.name).sort().join(",")}`)
+    .sort()
+    .join("|");
+  return `${question.trim().toLowerCase().replace(/\s+/g, " ")}##${sig}`;
+}
+
+const CHART_CACHE = new Map<string, ChartSpec[]>();
+
+/* C3 — enrich CURATED answers with the engine too (supporting "wow" charts + gap-fill
+   a curated run that charted nothing), keeping the hand-authored digest visual as the
+   floor. One-line kill switch: set false to revert to the generic-only gate (C1/C1.5). */
+const CURATED_CHART_ENRICH = true;
+
+function chartEnginePrompt(question: string, tables: ChartTableInput[], priorSpecs: ChartSpec[]): string {
+  const tableBlocks = tables
+    .map((t) => {
+      const cols = t.columns.map((c) => `  - ${c.name} — ${c.role}`).join("\n");
+      const samples = t.sampleRows.map((r) => `  ${JSON.stringify(r)}`).join("\n");
+      const existing = t.existingChart
+        ? `\n ALREADY CHARTED (keep your primary consistent with this or omit it; make supporting charts a DIFFERENT cut): ${t.existingChart}`
+        : "";
+      return `TABLE ${t.fn}${t.purpose ? ` — ${t.purpose}` : ""}\n COLUMNS:\n${cols}\n SAMPLE ROWS:\n${samples}${existing}`;
+    })
+    .join("\n\n");
+  // Cross-turn coherence (C1.5 populates priorSpecs; harmless when empty).
+  const priorBlock = priorSpecs.length
+    ? `\nEARLIER IN THIS CHAT the user was shown these charts — if THIS table extends the same subject, stay CONSISTENT (same measure/kind unless the question clearly changed it):\n${priorSpecs.map((s) => `  - ${s.kind} of ${s.measure} by ${s.dimension}`).join("\n")}\n`
+    : "";
+  return `You choose the BEST charts for the data tables below, to help an Indian SMB owner UNDERSTAND the answer to their question AND notice what matters in their data. You pick only NAMES — a chart kind and which COLUMNS to use. You never write a number; the app fills every value from the cells.
+
+USER QUESTION: ${JSON.stringify(question)}
+${priorBlock}
+${tableBlocks}
+
+RULES:
+- For each table, give ONE "primary" chart — the one that best ANSWERS THE QUESTION. Choose the measure the user actually asked about (e.g. a margin question → a margin/percent column, NOT a sales-amount column) and the most meaningful dimension (e.g. cost centre / party / product — the primary breakdown, not an incidental code column).
+- You MAY ALSO add up to 2 "supporting" charts across all tables — a DIFFERENT, insightful cut of the SAME data that reveals something a CFO would flag (a concentration/composition, a standout outlier, or a trend over time). A supporting chart must use a different measure/dimension/kind than the primary. Only add one if it genuinely helps — the app will DROP a supporting chart whose data shows nothing notable, so propose freely but never force filler.
+- kind: "line" for a value over TIME (a temporal column); "bars" to rank a value across categories; "donut" or "stacked" for parts-of-a-whole composition; "none" if NO chart would genuinely help.
+- dimension = the category/time column; measure = the numeric column. BOTH must be EXACT column names from that table.
+- title = a short LABEL with NO numbers in it. For a supporting chart, also give a short "reason" (why it matters).
+- Output ONLY this JSON — no prose, no fences:
+{"charts":[{"table":"<fn>","role":"primary|supporting","kind":"bars|line|donut|stacked|none","dimension":"<column>","measure":"<column>","title":"<label>","reason":"<why, supporting only>"}]}`;
+}
+
+/** Run the chart engine over the generic tables → validated ChartSpec[] (primary
+ *  per table). One-retry on malformed JSON, then falls back to [] (caller uses the
+ *  deriver). Cached. Never throws into runBrain — a chart is a nice-to-have. */
+async function chartPlan(question: string, tables: ChartTableInput[], priorSpecs: ChartSpec[] = []): Promise<ChartSpec[]> {
+  if (!tables.length) return [];
+  const key = chartCacheKey(question, tables);
+  const cached = CHART_CACHE.get(key);
+  if (cached) return cached;
+  const known = tables.map((t) => t.fn);
+  const prompt = chartEnginePrompt(question, tables, priorSpecs);
   try {
-    const { text: raw } = await bedrockChat(prompt, 700, "router");
-    const jsonText = raw.match(/\{[\s\S]*\}/)?.[0];
-    if (!jsonText) throw new Error("no JSON in plan");
-    const parsed = JSON.parse(jsonText) as {
-      tools?: { name?: string; input?: Record<string, unknown>; for_each?: { from?: string; take?: number; bind?: string; where?: { field?: string; op?: string; value?: number } } }[];
-      action?: { slug?: string; period?: string | null };
-      compare?: { base?: unknown; vs?: unknown };
-      conceptual?: boolean;
-    };
-    // Skill hand-off DISABLED in chat. Launching a procedure from a chat answer
-    // rendered a "Starting…" card that never resolved (the chat-answer path does
-    // not execute the procedure), so the brain now ALWAYS answers with DATA here —
-    // a graceful chat answer, never a stall. Skills launch from the classifier
-    // offer / Library instead. To re-enable, restore the action route that read:
-    //   if (!dataOnly && parsed.action && typeof parsed.action.slug === "string"
-    //       && PROCEDURE_SLUGS.has(parsed.action.slug)) {
-    //     if (actionTriggered(parsed.action.slug, question)) return { tools: [],
-    //       conceptual: false, planner: "llm", action: { type: "procedure", slug,
-    //       period } };
-    //     return llmPlan(question, convo, true);
-    //   }
-    const specs = parsed.tools ?? [];
-    const tools = buildPlanEntries(question, specs);
-    const compare = resolveCompare(parsed.compare, question);
-    // Don't cache comparison plans: like party-bearing plans, their resolved
-    // windows are question-specific, so they always re-plan (comparisons are
-    // infrequent — one extra R1 call, not a hot path).
-    if (tools.length && !hasPartyInput(specs) && !compare) {
-      PLAN_CACHE.set(cacheKey, { tools: cacheableToolSpecs(specs), conceptual: Boolean(parsed.conceptual) });
+    let parse = extractChartSpecs((await bedrockChat(prompt, 700, "router")).text, known);
+    if (!parse.ok) {
+      parse = extractChartSpecs(
+        (await bedrockChat(`${prompt}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object described above — no prose, no code fences.`, 700, "router")).text,
+        known,
+      );
     }
-    return { tools, conceptual: Boolean(parsed.conceptual) || CONCEPT_RE.test(question), planner: "llm", compare };
+    const specs = parse.ok ? parse.value : [];
+    CHART_CACHE.set(key, specs);
+    return specs;
   } catch {
-    return { tools: [], conceptual: true, planner: "none" };
+    return []; // call failed → deriver floor covers it
   }
 }
 
@@ -2732,6 +2790,51 @@ export async function queryKb(
   if (!res.ok) return { static: [], advisory: [], customer: [] };
   const j = (await res.json()) as { static?: KbHit[]; advisory?: KbHit[]; customer?: KbHit[] };
   return { static: j.static ?? [], advisory: j.advisory ?? [], customer: j.customer ?? [] };
+}
+
+// Normalise a citation title (or the model's tag text) for fuzzy matching: drop the
+// "KB:" prefix and URL scheme, fold everything non-alphanumeric to spaces. A web hit's
+// title IS its URL, so a URL tag and a URL title collapse to the same token set.
+function normCite(s: string): string {
+  return s.toLowerCase().replace(/^kb:\s*/, "").replace(/https?:\/\//, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+// Overlap score in [0,1]: 1.0 for equal / containment (either way), else token Jaccard.
+function citeScore(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b || a.includes(b) || b.includes(a)) return 1;
+  const ta = new Set(a.split(" ").filter(Boolean));
+  const tb = new Set(b.split(" ").filter(Boolean));
+  if (!ta.size || !tb.size) return 0;
+  let inter = 0;
+  for (const t of ta) if (tb.has(t)) inter++;
+  return inter / (ta.size + tb.size - inter);
+}
+
+/* Inline KB citations are intentionally OFF: the KB still INFORMS the answer (synthesis
+   reads the notes), but we do not print per-sentence source tags — on today's Tally-help
+   corpus the model misattributes them. The retrieved sources surface in the "Why this
+   answer" trace (KbSourceLabel) instead. This is the guard that removes any [KB: …] tag a
+   synthesis turn still emits (and any un-prefixed citation that resolves to a retrieved
+   hit), while leaving genuine non-citation brackets alone. */
+export function stripInlineCitations(answer: string, hits: KbHit[] = []): string {
+  if (!answer) return answer;
+  const keys = hits.map((h) => normCite(h.title)).filter(Boolean);
+  const isCite = (inner: string): boolean => {
+    const q = normCite(inner);
+    return q ? keys.some((k) => citeScore(q, k) >= 0.6) : false;
+  };
+  return answer
+    .replace(/\s*\[KB:[^\]]*\]\([^)]*\)/gi, "") // linked [KB: …](href)
+    .replace(/\s*\[KB:[^\]]*\]/gi, "") // bare [KB: …]
+    // the model sometimes cites WITHOUT the "KB:" prefix (a bare [https://…] / [title]);
+    // strip only when it resolves to a retrieved hit, so real prose brackets survive.
+    .replace(/\s*\[([^\]]+)\](?!\()/g, (m, inner: string) =>
+      /^kb:/i.test(inner.trim()) ? "" : isCite(inner) ? "" : m)
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +([.,;:])/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /** "Save to my knowledge base" — customer scope only from the app. */
@@ -2769,14 +2872,32 @@ const COUNT_RE =
 // unproven *data* figure — those are rules, not this client's numbers.
 const STATUTORY_PCT = [0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 5, 6, 7.5, 9, 10, 12, 15, 18, 20, 28, 30];
 
+// S3 — financial-ratio / multiple tokens the synthesis could FABRICATE (the
+// "current ratio → 1.5" hallucination). Two shapes only, kept deliberately narrow
+// so bare numbers, counts, years and growth multiples ("5x") never false-flag:
+//   1. a NAMED liquidity/leverage ratio + its asserted value ("current ratio of 1.5",
+//      "quick ratio is 0.8", "current ratio 1.8x", "current ratio 2:1"), and
+//   2. a canonical small N:1 / N:2 ratio expression ("1.5:1", "2:1", "3:2").
+// The captured scalar must trace to `pools.rat` (code-computed ratios). Only applied
+// to DATA answers (checkRatios) — definitional KB prose ("a healthy ratio is 2:1")
+// is exempt, so benchmarks in a definition are never flagged.
+const RATIO_NAMES =
+  "current|quick|acid[-\\s]?test|working[-\\s]?capital|debt[-\\s]?to[-\\s]?equity|debt[-\\s]?equity|d\\/e|debt[-\\s]?service(?:[-\\s]?coverage)?|interest[-\\s]?coverage|coverage|gearing|solvency|leverage|liquidity";
+const RATIO_RE = new RegExp(
+  `(?:(?:${RATIO_NAMES})[-\\s]?ratio|ratio)\\s*(?:of|is|at|=|:|stands?\\s+at|works?\\s+out\\s+to|comes?\\s+to|equals?)?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:x\\b|:\\s*\\d+(?:\\.\\d+)?)?`,
+  "gi",
+);
+const COLON_RATIO_RE = /\b(\d{1,2}(?:\.\d+)?)\s*:\s*[12]\b/g;
+
 export interface ProvenancePools {
   cur: number[]; // rupee amounts
   pct: number[]; // percentage values (e.g. 31 for "31%")
   cnt: number[]; // integer entity counts
+  rat: number[]; // computed financial ratios / multiples (e.g. 1.5 for a 1.5 current ratio)
 }
 
 function emptyPools(): ProvenancePools {
-  return { cur: [], pct: [...STATUTORY_PCT], cnt: [] };
+  return { cur: [], pct: [...STATUTORY_PCT], cnt: [], rat: [] };
 }
 
 function normalizeFigure(numStr: string, suffix?: string): number {
@@ -2797,6 +2918,11 @@ function harvestInto(pools: ProvenancePools, text: string): void {
   for (const m of text.matchAll(FIG_RE)) pools.cur.push(normalizeFigure(m[1], m[2]));
   for (const m of text.matchAll(PCT_RE)) pools.pct.push(Number(m[1]));
   for (const m of text.matchAll(COUNT_RE)) pools.cnt.push(Number(m[1].replace(/,/g, "")));
+  // Ratios from TRUSTED text (canonicals/tables) seed the ratio pool, so once a
+  // tool computes one the prose may cite it. No ratio tool exists yet → the pool
+  // stays empty → any ratio the synthesis asserts on a data answer is caught.
+  for (const m of text.matchAll(RATIO_RE)) pools.rat.push(Number(m[1]));
+  for (const m of text.matchAll(COLON_RATIO_RE)) pools.rat.push(Number(m[1]));
 }
 
 function provenCur(value: number, pool: number[], suffixed: boolean): boolean {
@@ -2817,9 +2943,16 @@ function provenNear(value: number, pool: number[], absTol: number): boolean {
   return false;
 }
 
-/** Returns every ₹ / % / count token in the answer that cannot be
- *  traced to a deterministic tool value. Empty array = fully grounded. */
-function validateFigures(answer: string, pools: ProvenancePools): string[] {
+/** Returns every ₹ / % / count (and, on data answers, ratio) token in the answer
+ *  that cannot be traced to a deterministic tool value. Empty array = fully
+ *  grounded. `checkRatios` enables the S3 ratio guard — pass it for DATA answers
+ *  and leave it OFF for conceptual/definitional prose (benchmarks are not client
+ *  figures). */
+export function validateFigures(answer: string, pools: ProvenancePools, checkRatios = false): string[] {
+  // A citation is provenance, not a figure claim — numbers inside a tag (a section
+  // number like [KB: Section 194C], a presign URL) must never be validated as the
+  // client's figures. Mask citations before scanning so cited guidance survives.
+  answer = answer.replace(/\[KB:[^\]]*\]\([^)]*\)/gi, "").replace(/\[KB:[^\]]*\]/gi, "");
   const unproven: string[] = [];
   for (const m of answer.matchAll(FIG_RE)) {
     const v = normalizeFigure(m[1], m[2]);
@@ -2835,6 +2968,21 @@ function validateFigures(answer: string, pools: ProvenancePools): string[] {
     const v = Number(m[1].replace(/,/g, ""));
     if (v === 0) continue;
     if (!provenNear(v, pools.cnt, 0)) unproven.push(m[0]); // counts must be exact
+  }
+  if (checkRatios) {
+    // S3 — a financial ratio asserted on a data answer must trace to a computed
+    // value (pools.rat). Empty pool (no ratio tool yet) → every asserted ratio is
+    // flagged, catching the fabricated "current ratio is 1.5".
+    for (const m of answer.matchAll(RATIO_RE)) {
+      const v = Number(m[1]);
+      if (!Number.isFinite(v) || v === 0) continue;
+      if (!provenNear(v, pools.rat, 0.011)) unproven.push(m[0].trim());
+    }
+    for (const m of answer.matchAll(COLON_RATIO_RE)) {
+      const v = Number(m[1]);
+      if (!Number.isFinite(v) || v === 0) continue;
+      if (!provenNear(v, pools.rat, 0.011)) unproven.push(m[0].trim());
+    }
   }
   return unproven;
 }
@@ -2871,19 +3019,48 @@ function stripScaffolding(answer: string, toolNames: string[]): string {
  *  DERIVED numbers (a sum/ratio the model computed). Every figure that survives is
  *  proven; returns "" if nothing survives (caller falls back to the tables). The
  *  single salvage path shared by both synthesis routes, so they degrade identically. */
-function salvageProse(text: string, pools: ProvenancePools): string {
+function salvageProse(text: string, pools: ProvenancePools, checkRatios = false): string {
   const cleanSentences = (line: string): string =>
     line
       .split(/(?<=[.!?])\s+/)
       .map((s) => s.trim())
-      .filter((s) => s.length > 0 && validateFigures(s, pools).length === 0)
+      .filter((s) => s.length > 0 && validateFigures(s, pools, checkRatios).length === 0)
       .join(" ");
   return text
     .split(/\n+/)
-    .map((line) => (validateFigures(line, pools).length === 0 ? line.trim() : cleanSentences(line)))
+    .map((line) => (validateFigures(line, pools, checkRatios).length === 0 ? line.trim() : cleanSentences(line)))
     .filter((line) => line.length > 0)
     .join("\n\n")
     .trim();
+}
+
+/* ---------- S4 — uncovered-aspect disclosure ----------
+   When the planner decomposed the question and one or more aspects mapped to NO
+   tool, a partial answer must SAY so — never silently answer only what it could.
+   This renders a deterministic "not yet quantifiable" section verbatim from the
+   planner's `uncovered[]`. Pure text, no figures → the provenance guard is
+   unaffected, so it is appended AFTER the guard. Empty when nothing is uncovered
+   (the full-coverage fast path is untouched). */
+export function uncoveredDisclosure(plan: Pick<Plan, "uncovered">): string {
+  const seen = new Set<string>();
+  const items = (plan.uncovered ?? [])
+    .map((a) => a.trim())
+    .filter((a) => a.length > 0 && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+  if (!items.length) return "";
+  const lines = items.map((a) => `- **${a}** — no data tool computes this yet.`);
+  return `---\n\n**Not yet quantifiable**\n\nI answered the parts I have data for. I can't put numbers to these parts of your question yet:\n\n${lines.join("\n")}`;
+}
+
+/** Append the S4 disclosure to a finished answer (both synthesis routes share this
+ *  so partial coverage is disclosed identically). ONLY when the answer actually
+ *  covered something with DATA (`hasData`): a pure conceptual/KB answer (no tools
+ *  ran) answered its aspects FROM the knowledge base, so its `uncovered[]` is
+ *  data-tool-centric noise — disclosing "current ratio definition — not yet
+ *  quantifiable" under a definition the KB just gave is incoherent. */
+export function withDisclosure(answer: string, plan: Pick<Plan, "uncovered">, hasData: boolean): string {
+  if (!hasData) return answer;
+  const note = uncoveredDisclosure(plan);
+  return note ? `${answer}\n\n${note}` : answer;
 }
 
 /** A short, genuinely analytical read of the VERIFIED figures — added to data
@@ -2920,6 +3097,7 @@ async function synthesizeInsight(
   driversBlock = "",
   coverageNote = "",
   depth = false,
+  kbHits: KbHit[] = [],
 ): Promise<string> {
   if (!canonicalLines.length && !insights.length) return "";
   // No positive figures (all-zero / empty result, e.g. "no sales to X in FY23-24")
@@ -2942,12 +3120,23 @@ What I'd do: 1–3 concrete, prioritised next actions, numbered.`
 The picture: LEAD with the single most important signal — the FIRST computed insight is the headline; for a "why/what changed" ask, name the biggest DRIVER from the CHANGES below and what it means.
 What to watch: the one risk or shift a founder might miss (concentration, trend, or a one-off spike — flag it in plain prose, never as a label, and never celebrate it).
 The move: one concrete next action.`;
+  // KB notes INFORM the guidance when genuinely relevant — distilled into plain advice, in
+  // the model's own words. NO inline citations (deferred 2026-07-02: on today's Tally-help
+  // corpus cited guidance misattributes; the retrieved sources surface in the "Why this
+  // answer" trace instead). The figures stay the client's own; the notes only shape advice.
+  const kbNotes = kbHits
+    .slice(0, 3)
+    .map((h) => `- ${h.content.replace(/\s+/g, " ").trim().slice(0, 600)}`)
+    .join("\n");
+  const guidanceRule = kbNotes
+    ? `\nKNOWLEDGE-BASE NOTES (best-practice / rules — use them to INFORM your advice where genuinely relevant; they NEVER supply the client's figures):\n${kbNotes}\n\nGUIDANCE: When the notes above genuinely fit the situation, let them shape your closing recommendation — a rule, threshold, or best-practice, distilled into your OWN words as plain advice. Do NOT quote a note verbatim, and do NOT add citation tags, source names, or square brackets of any kind. Do NOT invent a number or restate the client's figures.`
+    : "";
   const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}".
 ${coverageNote ? `${coverageNote}\n` : ""}${formatBlock}
 RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. Don't restate the question. If a section has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it. When a COMPUTED INSIGHT states a change/direction (grew/fell/up/down by X%), state the SAME direction — never the opposite.
 
 VERIFIED FIGURES:
-${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}${driversBlock}`;
+${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}${driversBlock}${guidanceRule}`;
   try {
     // DeepSeek-R1 is a REASONING model — it spends tokens thinking before the
     // answer, so a low cap truncates the answer mid-sentence. Give it room
@@ -2957,8 +3146,9 @@ ${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insig
     const text = r.text.trim();
     if (!text) return "";
     // REPAIR, don't nuke: keep the grounded sentences, drop only ones with an
-    // untraceable figure (shared salvage path). Empty → caller falls back.
-    return salvageProse(text, pools);
+    // untraceable figure (shared salvage path). checkRatios=true — this insight is
+    // ALWAYS grounded in tool figures, so an asserted ratio must be computed (S3).
+    return salvageProse(text, pools, true);
   } catch {
     return "";
   }
@@ -3437,6 +3627,9 @@ interface BrainTurn {
   canonicals: CanonicalValue[];
   headline: string;
   period?: TurnPeriod;
+  /** C1.5 — the chart SPECS shown this turn (value-free names only). Fed to the
+   *  next turn's chart engine so a follow-up's chart stays consistent with the thread. */
+  charts?: ChartSpec[];
 }
 
 const CONVOS = new Map<string, BrainTurn[]>();
@@ -3486,6 +3679,96 @@ function convoContext(turns: BrainTurn[]): string {
   // grabbing a label like "Top customer sales: ₹2.26Cr" and using it as a literal
   // party_name. Derived references ("#1 customer") must resolve via a ranking step.
   return recent.map((t) => `Q: ${t.question}`).join("\n");
+}
+
+/* ─────────────────────── P0 eval seam (additive, behaviour-neutral) ───────────────────────
+   The golden harness (`src/lib/brain-eval`) is the regression net the §5 tranche
+   gates on. It scores the planner's decisions, so it needs the *finalized plan* —
+   but a Plan holds live ToolDef function refs, so we never hand it out directly.
+   `planQuestion` re-runs ONLY runBrain's PLAN stage (no compute/retrieve/synthesize)
+   and returns a serializable `PlanView`. runBrain is untouched — this is a parallel
+   read-only entry. It still hits the same network seams the brain uses (model +
+   RPC), so run it where `/api/*` resolves (the browser / dev server) — see
+   `src/lib/brain-eval/run.ts`. */
+export interface PlanView {
+  /** Tool names in plan order (primary first; companions/comparison clones included). */
+  tools: string[];
+  /** Resolved args of the primary (non-companion) tool, JSON-safe: input params +
+   *  party + the window when the user named one (explicit periods only). */
+  args: Record<string, unknown>;
+  /** The question also needs rules/process/compliance knowledge (KB). */
+  conceptual: boolean;
+  /** Which planner produced this plan. */
+  planner: Plan["planner"];
+  /** The plan was served from PLAN_CACHE (no router call this turn). */
+  planCacheHit: boolean;
+  /** Procedure slug when the router chose an ACTION instead of data tools. */
+  actionSlug: string | null;
+  /** Period-over-period comparison requested. */
+  compare: boolean;
+  /** Any tool fans out per-entity (nested / forEach plan). */
+  forEach: boolean;
+  /** Deterministic repairs repairPlan applied (churn→ltv, tds, party-scoped, …). */
+  repairs: string[];
+  /* ── §5 P1 decompositional fields (so the harness scores them) ── */
+  /** The conversation rewritten as a self-contained question. */
+  standaloneQuestion: string;
+  /** Aspect labels the planner decomposed the question into. */
+  aspects: string[];
+  /** Aspect labels no tool covers (the honest gap list). */
+  uncovered: string[];
+  /** Planned retrieval query, or null for a pure-data question. */
+  kbQuery: string | null;
+  /** The planner reply was unparseable after a retry → explicit decline. */
+  parseError: boolean;
+}
+
+/** Serializable projection of a finalized Plan — drops live ToolDef refs. */
+function planView(plan: Plan): PlanView {
+  const primary = plan.tools.find((t) => !t.args.isCompanion) ?? plan.tools[0];
+  const a = primary?.args;
+  const args: Record<string, unknown> = { ...(a?.input ?? {}) };
+  if (a?.party) args.party_name = a.party;
+  if (a?.period?.explicit) {
+    args.start_date = a.period.from;
+    args.end_date = a.period.to;
+  }
+  return {
+    tools: plan.tools.map((t) => t.def.tool),
+    args,
+    conceptual: plan.conceptual,
+    planner: plan.planner,
+    planCacheHit: Boolean(plan.planCacheHit),
+    actionSlug: plan.action?.slug ?? null,
+    compare: Boolean(plan.compare),
+    forEach: plan.tools.some((t) => Boolean(t.args.forEach) || Boolean(t.args.forEntity)),
+    repairs: plan.repairs ?? [],
+    standaloneQuestion: plan.standaloneQuestion ?? "",
+    aspects: (plan.aspects ?? []).map((x) => x.aspect),
+    uncovered: plan.uncovered ?? [],
+    kbQuery: plan.kbQuery ?? null,
+    parseError: Boolean(plan.parseError),
+  };
+}
+
+/** Run ONLY the brain's PLAN stage for a question (eval / regression use). Mirrors
+ *  runBrain's planning sequence exactly — `patternPlan ?? llmPlan` → `repairPlan`
+ *  → `expandForComparison` → `enrichPlan` — then returns a serializable `PlanView`.
+ *  Does not execute tools, retrieve, or synthesize. `priorQuestions` supplies the
+ *  multi-turn context (oldest → newest), same as a live conversation. */
+export async function planQuestion(
+  question: string,
+  priorQuestions: string[] = [],
+  dataOnly = false,
+): Promise<PlanView> {
+  const turns: BrainTurn[] = priorQuestions.map((q) => ({ question: q, canonicals: [], headline: "" }));
+  const convo = convoContext(turns);
+  let plan = await llmPlan(question, convo, dataOnly);
+  if (!plan.action) {
+    plan = expandForComparison(plan);
+    plan = await enrichPlan(plan, question, convo);
+  }
+  return planView(plan);
 }
 
 /** First plain sentence of an answer, for the turn headline. */
@@ -3589,8 +3872,14 @@ async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name
     let coverageShift: { asked: string; shown: string; grain: string } | null = null;
     // Set ONLY when an empty window was re-anchored/widened.
     let effPeriod: { label?: string; from?: string; to?: string; allTime?: boolean } | undefined;
+    // Digest the asked window FIRST so emptiness is judged from the DIGEST — each
+    // tool's own authoritative "no data this window" signal (a zero total / no rows),
+    // NOT "are all raw cells zero". A ranking tool that returns "the catalog at zero"
+    // with an incidental non-zero column (stock-on-hand / rank) is then correctly seen
+    // as empty and re-anchors like the scalar tools, instead of showing a bare ₹0.
+    let digested = def.digest(rows, effArgs);
     const isDated = START_ARGS.some((k) => k in fnArgs);
-    if (allRowsZero(rows) && isDated && endsNearToday(args.period) && args.period?.from !== "2000-01-01") {
+    if (digestIsEmpty(digested) && isDated && endsNearToday(args.period) && args.period?.from !== "2000-01-01") {
       let target: Period | null = null;
       let grain = "";
       if (args.period?.relativeToNow) {
@@ -3602,17 +3891,19 @@ async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name
         }
       }
       if (!target) target = wideWindow();
-      const tgtArgs: PlanArgs = {
+      const isWide = target.from === "2000-01-01";
+      const shown = isWide ? "all-time" : target.label;
+      const tgtEffArgs: PlanArgs = {
         ...args,
-        period: target,
+        period: { ...target, label: shown },
         input: { ...(args.input ?? {}), start_date: target.from, end_date: target.to },
       };
-      const tgtRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, tgtArgs), 20000);
-      if (tgtRows.length > 0 && !allRowsZero(tgtRows)) {
+      const tgtRows = await rpc<Record<string, unknown>>(def.fn, def.args(company.id, tgtEffArgs), 20000);
+      const tgtDigested = def.digest(tgtRows, tgtEffArgs);
+      if (!digestIsEmpty(tgtDigested)) {
         rows = tgtRows;
-        const isWide = target.from === "2000-01-01";
-        const shown = isWide ? "all-time" : target.label;
-        effArgs = { ...tgtArgs, period: { ...target, label: shown } };
+        digested = tgtDigested;
+        effArgs = tgtEffArgs;
         effPeriod = { label: shown, from: target.from, to: target.to, allTime: isWide };
         const asked = args.period?.label ?? "the current period";
         if (!isWide && args.period?.relativeToNow) {
@@ -3623,7 +3914,6 @@ async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name
         }
       }
     }
-    const digested = def.digest(rows, effArgs);
     if (widenedNote)
       (digested.insights ??= []).unshift(
         args.period?.explicit
@@ -3784,9 +4074,58 @@ export async function askRikoBrain(
       canonicals,
       headline: firstSentence(result.answer),
       period: result.trace.answerPeriod,
+      charts: result.trace.chartSpecs, // C1.5 — value-free specs for next-turn coherence
     });
   }
   return result;
+}
+
+/* ═══ E2 — bounded re-plan on miss (one hop, OBSERVABLE triggers only) ═══
+   Two triggers, both keyed on what actually happened — NEVER on classifying the
+   question text (that would be the banned regex intent-classification):
+     • PUNT   → the planner returned an empty plan on a genuine business-data ask
+                (not conceptual / action / known-gap). One re-plan, escalated to
+                nova-pro (the selective valve; never for follow-ups per the memory
+                note — a follow-up carries a prior tool, so it's never an empty plan).
+     • MISS   → a PRIMARY tool errored, or came back empty on a window that OTHER
+                tools show HAS data. One re-plan told what failed, to try an
+                alternate tool. A whole-plan-empty result is genuine no-data →
+                decline fast, NO re-plan (and no second router call).
+   Both are gated to a SINGLE hop and adopted only if they actually recover. */
+function runHasData(r: ToolRun): boolean {
+  return (r.rows?.length ?? 0) > 0 || r.canonicals.some((c) => c.value !== 0);
+}
+
+/** Pure MISS decision from the executed runs (unit-tested). */
+export function decideMissReplan(runs: ToolRun[]): {
+  replan: boolean;
+  reason?: "error" | "empty";
+  failedTools?: string[];
+} {
+  const primaries = runs.filter((r) => !r.isCompanion && !r.isComparison);
+  if (primaries.length === 0) return { replan: false };
+  const uniqTools = (rs: ToolRun[]) => Array.from(new Set(rs.map((r) => r.tool)));
+  const errored = primaries.filter((r) => !r.ok);
+  if (errored.length) return { replan: true, reason: "error", failedTools: uniqTools(errored) };
+  const empties = primaries.filter((r) => r.ok && !runHasData(r));
+  // "window that should hold data" ⇒ SOME other run returned real data for it. No
+  // other data anywhere ⇒ genuine no-data ⇒ don't re-plan (decline honestly).
+  const anyData = runs.some((r) => r.ok && runHasData(r));
+  if (empties.length && anyData) return { replan: true, reason: "empty", failedTools: uniqTools(empties) };
+  return { replan: false };
+}
+
+/** Pure PUNT decision from the (enriched) plan + question (unit-tested). An empty
+ *  plan on a real business-data ask that isn't conceptual, an action, or a matched
+ *  known-gap — a decomposition punt worth ONE nova-pro escalation. */
+export function isPlannerPunt(
+  plan: { tools: { def: ToolDef }[]; conceptual: boolean; action?: BrainAction },
+  question: string,
+): boolean {
+  if (plan.tools.length > 0) return false;
+  if (plan.conceptual || plan.action) return false;
+  if (matchKnownGap(question)) return false;
+  return BUSINESS_DATA_RE.test(question);
 }
 
 async function runBrain(
@@ -3850,13 +4189,16 @@ async function runBrain(
         then keeps companion tools out of the prompt. */
   let plan: Plan;
   let answerPeriod: TurnPeriod | undefined;
+  // E2 — bounded to a SINGLE re-plan hop across both triggers; the trace records it.
+  let replanUsed = false;
+  let replanInfo: { stage: "punt" | "miss"; reason?: string; from: string[]; to: string[] } | undefined;
   if (resumePlan) {
     plan = resumePlan;
     answerPeriod = derivePeriod(plan);
     emit({ id: "plan", kind: "plan", label: "Got it — continuing", status: "done" });
   } else {
     emit({ id: "plan", kind: "plan", label: "Planning the analysis", status: "active" });
-    plan = patternPlan(question) ?? (await llmPlan(question, convo, dataOnly));
+    plan = await llmPlan(question, convo, dataOnly);
     emit({
       id: "plan",
       kind: "plan",
@@ -3884,14 +4226,58 @@ async function runBrain(
       };
     }
 
-    // Deterministic safety net: correct known-dangerous LLM mis-picks (churn→ltv,
-    // TDS≠sales, party-scoped items) BEFORE companions are attached.
-    plan = repairPlan(plan, question);
-    // Period-over-period: run each primary over BOTH windows (no-op unless the LLM
-    // flagged compare). Before enrich so the two windows skip companion padding.
+    // Tool selection is now SOLELY the structured planner's job — no regex re-mapping
+    // (the old repairPlan churn/tds/party/nested corrections are gone; semantics live
+    // in the tool catalog + prompt). Period-over-period: run each primary over BOTH
+    // windows (no-op unless the LLM flagged compare). Before enrich so the two windows
+    // skip companion padding.
     plan = expandForComparison(plan);
     plan = await enrichPlan(plan, question, convo);
     answerPeriod = derivePeriod(plan);
+
+    /* E2 — PUNT escalation: the planner returned NO tools on a genuine business-data
+       ask. Re-plan ONCE on nova-pro (the selective decomposition valve) before the
+       downstream honest decline. Adopted only if it recovers real tools; the single
+       hop is spent either way so a subsequent MISS won't re-plan again. */
+    if (!replanUsed && isPlannerPunt(plan, question)) {
+      const before = plan.tools.map((t) => t.def.tool);
+      replanUsed = true;
+      emit({ id: "plan", kind: "plan", label: "Re-planning (harder)", status: "active" });
+      let alt = await llmPlan(question, convo, dataOnly, {
+        escalate: true,
+        retryHint:
+          "Your previous plan selected NO tools, but this IS a business-data question. Decompose it into its analytical aspects and pick the tool(s) that DIRECTLY answer each; list any aspect no tool covers in \"uncovered\". Only if genuinely NO tool fits, return tools:[].",
+      });
+      alt = expandForComparison(alt);
+      alt = await enrichPlan(alt, question, convo);
+      if (alt.tools.length > 0) {
+        plan = alt;
+        answerPeriod = derivePeriod(plan);
+        replanInfo = { stage: "punt", from: before, to: plan.tools.map((t) => t.def.tool) };
+      }
+      emit({
+        id: "plan",
+        kind: "plan",
+        label: plan.tools.length ? `Re-planned ${plan.tools.length} step${plan.tools.length > 1 ? "s" : ""}` : "Re-planned",
+        status: "done",
+      });
+    }
+
+    /* Capability-demand sensor (§4 / §6): one gap event per analytical aspect the
+       planner decomposed out but could NOT map to any tool. Partial-coverage answers
+       still fire this for their gaps. Fire-and-forget — never blocks or slows the
+       reply. The counts rank which forward family (§6) to build next. */
+    for (const asp of plan.uncovered ?? []) {
+      emitGapFeedback({
+        gapType: "uncovered_aspect",
+        question,
+        intentGuess: asp,
+        companyId: company.id,
+        companyName: company.name,
+        plannedTools: plan.tools.map((t) => t.def.tool),
+        planner: plan.planner,
+      });
+    }
 
     /* A3 — required-entity gate: a selected PRIMARY tool needs an entity (e.g. a
        party) the user never named and we can't resolve → ASK for it rather than
@@ -3959,6 +4345,28 @@ async function runBrain(
     }
   }
 
+  /* E1 — blended retrieval, kicked off IN PARALLEL with the tool DAG below.
+        Retrieve whenever the plan carries a kbQuery, is conceptual, or found no
+        tool; a pure-data plan (kbQuery:null) skips KB exactly as before. Overlapping
+        the retrieval with compute keeps it off the critical path, and the notes stay
+        ADDITIVE downstream — a note can add a citation, never flip a rendered figure. */
+  // Elliptical knowledge follow-up ("why does that matter?") names no subject, so its
+  // bare text neither retrieves well nor trips the conceptual gate. Fold the prior
+  // question into the query, and if THAT reads as a rules/process ask treat this turn
+  // as conceptual so it consults the KB like the turn it continues. Only a genuinely
+  // BACK-REFERENCING follow-up gets the fold — a fresh short question that names its
+  // own subject ("top customers fy23-24") stays a data ask.
+  const prevQuestion = recentTurns.length ? recentTurns[recentTurns.length - 1].question : "";
+  const isFollowUp = Boolean(prevQuestion) && ELLIPTICAL_RE.test(question);
+  const kbQuery = isFollowUp ? `${prevQuestion}\n${question}` : question;
+  if (isFollowUp && !plan.conceptual && CONCEPT_RE.test(kbQuery)) plan.conceptual = true;
+  const wantsKb = Boolean(plan.kbQuery) || plan.conceptual || plan.tools.length === 0;
+  const kbT0 = Date.now();
+  if (wantsKb) emit({ id: "retrieve", kind: "retrieve", label: "Checking accounting rules & knowledge", status: "active" });
+  const kbPromise: Promise<{ static: KbHit[]; advisory: KbHit[]; customer: KbHit[] }> = wantsKb
+    ? queryKb(kbQuery, String(company.id)).catch(() => ({ static: [], advisory: [], customer: [] }))
+    : Promise.resolve({ static: [], advisory: [], customer: [] });
+
   /* 2. execute — dependency-graph engine: no-dep tools run in parallel (wave 0),
         then any forEach tool fans out per top entity of its source (bind/where,
         chains). Resolved in CODE — no extra LLM round-trip. */
@@ -3970,10 +4378,52 @@ async function runBrain(
     label: `Computing ${e.def.title(e.args)}`,
   }));
   for (const s of computeSteps) emit({ id: s.id, kind: "compute", label: s.label, status: "active" });
-  const runs: ToolRun[] = await executeSteps(plan.tools, company, question);
+  let runs: ToolRun[] = await executeSteps(plan.tools, company, question);
   for (const s of computeSteps) {
     const ok = runs.some((r) => r.tool === s.tool && r.ok);
     emit({ id: s.id, kind: "compute", label: s.label, status: ok ? "done" : "skipped" });
+  }
+
+  /* E2 — MISS recovery: a primary errored, or came back empty on a window OTHER
+     tools show has data. Re-plan ONCE (told what failed) to try an alternate tool,
+     unless the single hop was already spent by a PUNT escalation. Adopt the re-plan
+     ONLY if it picks a genuinely different tool AND that tool recovers real data —
+     otherwise keep the original runs and degrade to the honest decline below (never
+     to a worse answer). A whole-plan-empty result is genuine no-data → no re-plan. */
+  if (!replanUsed) {
+    const miss = decideMissReplan(runs);
+    if (miss.replan) {
+      replanUsed = true;
+      const before = plan.tools.map((t) => t.def.tool);
+      const what = miss.reason === "error"
+        ? `${miss.failedTools?.join(", ")} failed to run`
+        : `${miss.failedTools?.join(", ")} returned NO data, even though other tools have data for this window`;
+      emit({ id: "replan", kind: "plan", label: "Retrying with another tool", status: "active" });
+      let alt = await llmPlan(question, convo, dataOnly, {
+        retryHint: `Your previous plan used ${before.join(", ")}, but ${what}. Pick a DIFFERENT tool that answers the question. If genuinely NO other tool fits, return tools:[].`,
+      });
+      alt = expandForComparison(alt);
+      alt = await enrichPlan(alt, question, convo);
+      const altTools = alt.tools.map((t) => t.def.tool);
+      const changed = altTools.length > 0 && altTools.some((t) => !before.includes(t));
+      let recovered = false;
+      if (changed) {
+        const altRuns = await executeSteps(alt.tools, company, question);
+        if (altRuns.some((r) => r.ok && runHasData(r))) {
+          plan = alt;
+          runs = altRuns;
+          answerPeriod = derivePeriod(plan) ?? answerPeriod;
+          replanInfo = { stage: "miss", reason: miss.reason, from: before, to: altTools };
+          recovered = true;
+        }
+      }
+      emit({
+        id: "replan",
+        kind: "plan",
+        label: recovered ? "Recovered with another tool" : "No better tool found",
+        status: recovered ? "done" : "skipped",
+      });
+    }
   }
 
   // If a primary tool re-anchored an empty now-relative window to the latest
@@ -3992,34 +4442,25 @@ async function runBrain(
   }
   if (primaryRun?.coverageShift) {
     const { asked, shown, grain } = primaryRun.coverageShift;
-    coverageNote = `DATA COVERAGE OVERRIDE: the asked period "${asked}" has NO records on the books. The figures below cover "${shown}" — the most recent ${grain} with data. You MUST open by stating "${asked}" has no data yet and that these figures are for ${shown}; never present them as "${asked}". This overrides any rule about the scope matching the question.`;
+    // Foreground the data-recency gap as a FINDING (decision b1), not a footnote: how
+    // many months the books trail today, computed from the shown window's real end
+    // date (grounded — a date span, not a client figure, so the guard won't touch it).
+    const end = primaryRun.effPeriod?.to ? Date.parse(primaryRun.effPeriod.to) : NaN;
+    const lagMonths = isNaN(end) ? 0 : Math.max(0, Math.round((Date.now() - end) / (30.44 * 864e5)));
+    const lagPhrase = lagMonths >= 3
+      ? ` Your books currently run only through ${shown} — about ${lagMonths} months behind today; call this data-recency gap out as something worth investigating.`
+      : "";
+    coverageNote = `DATA COVERAGE OVERRIDE: the asked period "${asked}" has NO records on the books. The figures below cover "${shown}" — the most recent ${grain} with data. You MUST open by stating "${asked}" has no data yet and that these figures are for ${shown}; never present them as "${asked}".${lagPhrase} This overrides any rule about the scope matching the question.`;
   }
 
-  /* 3. RAG — ONLY for knowledge-seeking questions (rules / process /
-        compliance, flagged conceptual) or when NO tool matched. A data ask
-        whose tools succeeded must NOT pull KB notes: an irrelevant note (e.g.
-        "Financial Year Tags" semantically matching "fy22-23") would flip the
-        answer onto the synthesis path and make it hedge "not available" over
-        correct, already-scoped figures. */
-  let kb: { static: KbHit[]; advisory: KbHit[]; customer: KbHit[] } = { static: [], advisory: [], customer: [] };
-  let kbMs = 0;
-  // Follow-up KB context: an elliptical knowledge follow-up ("why does that
-  // matter?") names no subject, so its bare text neither retrieves well nor
-  // trips the conceptual gate. Fold the prior question into the retrieval
-  // query, and if THAT reads as a rules/process ask, treat the follow-up as
-  // conceptual so it consults the KB like the turn it continues.
-  // Only a genuinely BACK-REFERENCING follow-up gets the prior question folded
-  // in — never a fresh short question that names its own subject ("top customers
-  // fy23-24"), which must stay a data ask and not inherit a prior conceptual turn.
-  const prevQuestion = recentTurns.length ? recentTurns[recentTurns.length - 1].question : "";
-  const isFollowUp = Boolean(prevQuestion) && ELLIPTICAL_RE.test(question);
-  const kbQuery = isFollowUp ? `${prevQuestion}\n${question}` : question;
-  if (isFollowUp && !plan.conceptual && CONCEPT_RE.test(kbQuery)) plan.conceptual = true;
-  if (plan.conceptual || plan.tools.length === 0) {
-    emit({ id: "retrieve", kind: "retrieve", label: "Checking accounting rules & knowledge", status: "active" });
-    const k0 = Date.now();
-    kb = await queryKb(kbQuery, String(company.id));
-    kbMs = Date.now() - k0;
+  /* 3. RAG (E1) — await the blended retrieval kicked off IN PARALLEL above. The
+        call overlapped compute, so it adds ~no latency even on a data ask. Its notes
+        are ADDITIVE: on a data plan they append as cited guidance (below), they never
+        flip a rendered figure onto the hedging synthesis path — the failure the old
+        "data ask must not pull KB" gate guarded against, now handled additively. */
+  const kb = await kbPromise;
+  const kbMs = wantsKb ? Date.now() - kbT0 : 0;
+  if (wantsKb) {
     const kbHits = kb.static.length + kb.advisory.length + kb.customer.length;
     emit({
       id: "retrieve",
@@ -4078,6 +4519,29 @@ async function runBrain(
     derivations = [];
   }
 
+  /* S1.1 (C1 + C3) — fire the LLM chart engine NOW, so it overlaps the synchronous
+     insight-derivation assembly below. Its specs are applied to each run's visuals
+     just before the rawVisuals block, so the CELL-bound values pool exactly like the
+     deriver's — no change to the guard's pooling order. Tier-aware (see the apply
+     block): GENERIC runs let the engine choose the primary (replacing the deriver
+     floor); CURATED runs KEEP their hand-authored digest visual (C3 "enrich, don't
+     replace") — the engine only gap-fills a curated run that charted NOTHING, and
+     adds insight-gated SUPPORTING charts to both tiers. */
+  const chartableRuns = okRuns.filter(
+    (r) => !r.isComparison && (GENERIC_FNS.has(r.fn) || CURATED_CHART_ENRICH) && asRows(r.rows ?? []).length >= 2,
+  );
+  const chartInputs = chartableRuns.map(chartTableInput).filter((t): t is ChartTableInput => t !== null);
+  // C1.5 — cross-turn coherence: hand the engine the MOST RECENT turn's chart specs
+  // (value-free names only) so a follow-up's chart stays consistent with the thread.
+  const priorCharts = [...recentTurns].reverse().find((t) => t.charts?.length)?.charts?.slice(0, 3) ?? [];
+  // Use the STANDALONE question (a follow-up like "now by month" is otherwise useless
+  // for chart relevance + collides in the cache); falls back to the raw question.
+  const chartQuestion = plan.standaloneQuestion || question;
+  const chartSpecPromise = chartInputs.length ? chartPlan(chartQuestion, chartInputs, priorCharts) : null;
+  // The chart specs actually rendered this turn — recorded on the turn for the NEXT
+  // question's coherence (populated in the apply block below).
+  const chosenChartSpecs: ChartSpec[] = [];
+
   /* aggregate code-computed insights + grounded chart specs, and feed
      every figure they carry into the pools so the synthesis model is
      allowed to restate them (it may NOT introduce any others). */
@@ -4100,6 +4564,64 @@ async function runBrain(
   // misleading when indirect actually FELL across the windows). Pillar B.
   const insights: BrainInsight[] = okRuns.flatMap((r) =>
     supersede && comparedTools.has(r.tool) ? [] : (r.insights ?? []));
+  /* S1.1 (C1 + C1.5 + C3) — apply the chart engine's specs, TIER-AWARE.
+     • GENERIC run: the engine chooses the PRIMARY — bind it FROM CELLS (source "llm"),
+       else keep the deriver floor (source "deriver"), else respect `kind:"none"`.
+     • CURATED run: KEEP the hand-authored digest visual (domain logic — aging buckets,
+       bridges — that column-picking can't reproduce). The engine only GAP-FILLS a
+       curated run whose digest charted NOTHING (a clear "something > nothing" win).
+     • BOTH tiers: SUPPORTING ("wow") charts — bind each, render ONLY those that pass
+       the deterministic insight gate (`earnsSupportingChart`), dedup vs the primary,
+       globally cap at 2 by strength, grounded "why this matters" caption.
+     Awaited here — BEFORE the rawVisuals pooling — so the bound series pool too.
+     `chosenChartSpecs` feeds cross-turn coherence. */
+  if (chartSpecPromise) {
+    const specs = await chartSpecPromise;
+    const byFn = new Map<string, { primary?: ChartSpec; supporting: ChartSpec[] }>();
+    for (const s of specs) {
+      const g = byFn.get(s.table) ?? { supporting: [] };
+      if (s.role === "primary") { if (!g.primary) g.primary = s; }
+      else g.supporting.push(s);
+      byFn.set(s.table, g);
+    }
+    // Pass 1 — primaries per run; collect earned supporting candidates globally.
+    const supPool: { run: ToolRun; visual: BrainVisual; strength: number; spec: ChartSpec }[] = [];
+    for (const r of chartableRuns) {
+      const g = byFn.get(r.fn);
+      const isGeneric = GENERIC_FNS.has(r.fn);
+      const primary = g?.primary ? bindChartSpec(g.primary, r.rows ?? [], { scope: r.periodLabel }) : null;
+      if (isGeneric) {
+        // engine owns the generic primary (deriver is the floor).
+        if (primary) {
+          r.visuals = primary.map((v) => ({ ...v, source: "llm" as const }));
+          if (primary.length && g?.primary) chosenChartSpecs.push(g.primary);
+        } else if (r.visuals?.length) {
+          r.visuals = r.visuals.map((v) => ({ ...v, source: "deriver" as const }));
+        }
+      } else if (!(r.visuals?.length) && primary?.length) {
+        // curated GAP-FILL only: the digest charted nothing → use the engine's primary.
+        r.visuals = primary.map((v) => ({ ...v, source: "llm" as const }));
+        if (g?.primary) chosenChartSpecs.push(g.primary);
+      }
+      // else: curated run with an existing digest visual — left UNTOUCHED (the floor).
+      for (const sp of g?.supporting ?? []) {
+        const bound = bindChartSpec(sp, r.rows ?? [], { scope: r.periodLabel });
+        const v = bound?.[0];
+        if (!v) continue;
+        if ((r.visuals ?? []).some((pv) => pv.kind === v.kind && pv.title === v.title)) continue; // dup of primary
+        const verdict = earnsSupportingChart(v);
+        if (!verdict.earned) continue;
+        supPool.push({ run: r, spec: sp, strength: verdict.strength ?? 0, visual: { ...v, source: "llm" as const, subtitle: verdict.caption } });
+      }
+    }
+    // Pass 2 — keep the top 2 highest-signal supporting charts (precision over volume).
+    supPool.sort((a, b) => b.strength - a.strength);
+    for (const sup of supPool.slice(0, 2)) {
+      (sup.run.visuals ??= []).push(sup.visual);
+      chosenChartSpecs.push(sup.spec);
+    }
+  }
+
   // Drop compared tools' per-period charts too (the ONE comparison chart replaces
   // the 2 bridges / 2 trend lines); selectVisuals adds it back below.
   const rawVisuals: BrainVisual[] = okRuns.flatMap((r) =>
@@ -4199,15 +4721,24 @@ async function runBrain(
     r.canonicals.map((c) => `- ${c.label} (from ${c.source}): ${c.formatted}`),
   );
   const allRendered = okRuns.length > 0 && okRuns.every((r) => r.renderedTable || r.canonicals.length);
-  const noKbNeeded = !plan.conceptual && kb.static.length === 0 && kb.advisory.length === 0 && kb.customer.length === 0;
+  const kbHitsAll = [...kb.static, ...kb.advisory, ...kb.customer];
+  const noKbNeeded = !plan.conceptual && kbHitsAll.length === 0;
+  // E1 — on a DATA plan (not conceptual), blended KB notes are ADDITIVE: a fully
+  // rendered data answer stays on the deterministic path even with KB hits, which
+  // append as a cited "Relevant guidance" block below (never woven into the figures,
+  // so they can't flip one). Only a conceptual ask needs synthesis to compose the KB
+  // into the primary answer. (S2 will refine this into inline provenance-bound cites.)
+  const kbAdditive = !plan.conceptual && kbHitsAll.length > 0;
 
-  if (allRendered && noKbNeeded && failed.length === 0) {
+  if (allRendered && (noKbNeeded || kbAdditive) && failed.length === 0) {
     // Genuine AI insight (guarded) above the verified tables — so a data answer
     // reads as analysis, not a dump. Dropped silently if any figure in it can't
     // be traced; the exact figures/tables are never at risk.
     emit({ id: "synthesize", kind: "synthesize", label: "Writing the analysis", status: "active" });
     const depth = wantsDepth(question, okRuns);
-    let aiInsight = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth);
+    // On the "numbers + guidance" ask (blended KB hits), the answering call itself
+    // reads the notes and distils cited guidance into the read — no raw-chunk block.
+    let aiInsight = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : []);
     emit({ id: "synthesize", kind: "synthesize", label: "Wrote the analysis", status: "done" });
     // Deterministic path: the figures come straight from tool canonicals/tables,
     // so they are grounded by construction — the guard has nothing to withhold.
@@ -4219,9 +4750,11 @@ async function runBrain(
     // The insights ALWAYS render as chips (riko-brain-card + the side panel), so the
     // answer body carries only the AI narrative (distinct prose) or just the tables —
     // never the insight bullets, which would duplicate the chips.
-    const answer = aiInsight
-      ? `**What this means**\n\n${aiInsight}\n\n---\n\n${body}`
-      : body;
+    const core = aiInsight ? `**What this means**\n\n${aiInsight}\n\n---\n\n${body}` : body;
+    // Inline citations DEFERRED (2026-07-02): the body stays figures + CFO judgement, KB
+    // sources live in the "Why this answer" trace only. Strip any stray inline [KB:] tag.
+    const cited = stripInlineCitations(core, kbHitsAll);
+    const answer = withDisclosure(cited, plan, okRuns.length > 0);
     return {
       answer,
       deterministic: true,
@@ -4234,12 +4767,17 @@ async function runBrain(
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
+        replan: replanInfo,
         toolRuns: runs,
+        kbStatic: kb.static,
+        kbAdvisory: kb.advisory,
+        kbCustomer: kb.customer,
         kbMs,
         synthesis: { used: Boolean(aiInsight) },
         validator: { provenanceCount: poolCount, unprovenFigures: [], repaired: false, replaced: false },
         derivations,
         answerPeriod,
+        chartSpecs: chosenChartSpecs,
         totalMs: Date.now() - t0,
       },
     };
@@ -4300,6 +4838,7 @@ async function runBrain(
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
+        replan: replanInfo,
         toolRuns: runs,
         kbMs,
         answerPeriod,
@@ -4328,6 +4867,7 @@ async function runBrain(
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
+        replan: replanInfo,
         toolRuns: runs,
         kbMs,
         answerPeriod,
@@ -4360,7 +4900,7 @@ RULES (non-negotiable):
 1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES, KEY INSIGHTS, or the tables below. NEVER invent, estimate, add, subtract, or back-calculate a number.
 2. Copy any table you use VERBATIM — do not reformat, re-order, extend, or merge tables.
 3. If something the user asked is not in the material, say "not available from your data" — do not guess. BUT the figures below were ALREADY filtered by the tools to the user's requested period and party, so treat them as covering exactly that scope — never claim the period/party/scope is unverifiable, mismatched, or missing.
-4. Square brackets are ONLY for knowledge-base citations, written inline like [KB: <title>]. NEVER bracket anything else — section headers (KEY INSIGHTS, PERIOD-OVER-PERIOD CHANGES), tool/source names, or labels are internal scaffolding; refer to the figures directly, never echo the label. Knowledge content explains rules and process; it NEVER supplies your client's financial figures.
+4. Do NOT use square brackets for ANYTHING — no citation tags, no source names, no section-header labels (KEY INSIGHTS, PERIOD-OVER-PERIOD CHANGES are internal scaffolding). Use the KNOWLEDGE below to INFORM your explanation and advice, but weave it into plain prose in your own words — never quote a source tag or bracket. Knowledge content explains rules and process; it NEVER supplies your client's financial figures.
 5. When restating a rule, preserve EXACTLY who it applies to as written in the source (supplier vs buyer, deductor vs deductee, micro/small vs medium). Never swap the parties a rule protects or binds.
 ${rule6}
 ${rule7}
@@ -4406,13 +4946,16 @@ USER QUESTION: ${question}`;
   let replaced = false;
   emit({ id: "guard", kind: "guard", label: "Checking every figure traces to source", status: "active" });
   if (answer) {
-    unproven = validateFigures(answer, pools);
+    // S3 ratio guard runs on DATA answers only — a conceptual/definitional answer
+    // may legitimately quote a benchmark ratio ("a healthy current ratio is 2:1").
+    const checkRatios = !plan.conceptual;
+    unproven = validateFigures(answer, pools, checkRatios);
     const dirFlip = contradictsComparison(answer, compDeltas);
     if (dirFlip) {
       answer = `${deterministicBlocks.join("\n\n---\n\n")}\n\n_Note: the AI summary was withheld because its direction contradicted the computed change._`;
       replaced = true;
     } else if (unproven.length > 0) {
-      const salvaged = salvageProse(answer, pools);
+      const salvaged = salvageProse(answer, pools, checkRatios);
       if (salvaged) {
         answer = salvaged; // only proven sentences remain
         repaired = true;
@@ -4427,8 +4970,8 @@ USER QUESTION: ${question}`;
       ? deterministicBlocks.join("\n\n---\n\n")
       : [...kb.static, ...kb.advisory, ...kb.customer].length
         ? `From the knowledge base:\n\n${[...kb.static.slice(0, 2), ...kb.advisory.slice(0, 2), ...kb.customer.slice(0, 2)]
-            .map((h) => `**[KB: ${h.title}]**\n${h.content.slice(0, 900)}`)
-            .join("\n\n")}`
+            .map((h) => h.content.slice(0, 900))
+            .join("\n\n")}` // sources listed in the "Why this answer" trace, not inline
         : "I couldn't produce a safe answer for this right now.";
     replaced = synthUsed; // only counts as replacement if synthesis ran and was discarded
   }
@@ -4442,6 +4985,14 @@ USER QUESTION: ${question}`;
         : "Verified every figure traces to source",
     status: "done",
   });
+
+  // Inline citations DEFERRED (2026-07-02): strip the synthesis model's [KB: …] tags from
+  // the body (conceptual answers included) — the retrieved sources show in the "Why this
+  // answer" trace instead. Runs post-guard, before the S4 disclosure text.
+  answer = stripInlineCitations(answer, kbHitsAll);
+  // S4 — disclose any decomposed aspect no tool covered (pure text, post-guard).
+  // Data answers only — a conceptual/KB answer covered its aspects from the KB.
+  answer = withDisclosure(answer, plan, okRuns.length > 0);
 
   return {
     answer,
@@ -4457,6 +5008,7 @@ USER QUESTION: ${question}`;
       planCacheHit: plan.planCacheHit,
       repairs: plan.repairs,
       conceptual: plan.conceptual,
+      replan: replanInfo,
       toolRuns: runs,
       kbStatic: kb.static,
       kbAdvisory: kb.advisory,
@@ -4471,6 +5023,7 @@ USER QUESTION: ${question}`;
       },
       derivations,
       answerPeriod,
+      chartSpecs: chosenChartSpecs,
       totalMs: Date.now() - t0,
     },
   };

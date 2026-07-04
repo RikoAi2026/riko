@@ -84,7 +84,26 @@ export const ROLE_MODELS: Record<ModelRole, readonly ModelKey[]> = {
   synthesis: ["nova-pro", "deepseek-r1", "nova-2-lite"],
 };
 
-/** The ordered fallback chain of model keys for a role. */
+/* Runtime (in-memory) override — settable from the BROWSER (where env vars are
+   absent), so the debug stress page can A/B the router across models with no
+   redeploy. Takes precedence over the env override. Null clears it. */
+const runtimeOverride: Partial<Record<ModelRole, ModelKey>> = {};
+export function setModelOverride(role: ModelRole, key: ModelKey | null): void {
+  if (key) runtimeOverride[role] = key;
+  else delete runtimeOverride[role];
+}
+export function getModelOverride(role: ModelRole): ModelKey | null {
+  return runtimeOverride[role] ?? null;
+}
+
+/** The ordered fallback chain of model keys for a role.
+ *  Overrides (highest first): the in-memory `setModelOverride` (browser A/B), then
+ *  the `RIKO_ROUTER_MODEL` / `RIKO_SYNTHESIS_MODEL` env (server/node eval runs —
+ *  undefined in the browser bundle). Each pins a single model; else the fallback
+ *  chain. */
 export function modelsForRole(role: ModelRole): readonly ModelKey[] {
+  if (runtimeOverride[role]) return [runtimeOverride[role] as ModelKey];
+  const override = role === "router" ? process.env.RIKO_ROUTER_MODEL : process.env.RIKO_SYNTHESIS_MODEL;
+  if (override && override in MODELS) return [override as ModelKey];
   return ROLE_MODELS[role];
 }
