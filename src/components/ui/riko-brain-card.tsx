@@ -294,7 +294,10 @@ export default function RikoBrainCard({
         // a stall. (onAction kept for callers that still want the signal.)
         if (r.action) {
           onActionRef.current?.(r.action);
-          askRikoBrain(question, { conversationId: getActiveId() ?? undefined, dataOnly: true })
+          // Keep the live step-log running on the fallback re-run too — without
+          // onStep the whole second brain pass emits nothing and the card sits on
+          // the first run's frozen checks. Same ids re-emit and update in place.
+          askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly: true })
             .then((r2) => {
               setResult(r2);
               onResultRef.current?.(r2);
@@ -362,6 +365,25 @@ export default function RikoBrainCard({
                 </p>
               </div>
             ))}
+            {/* Bridge the gaps between phases: the brain does real async work
+               (companion-tool selection after planning, chart+synthesis prep
+               after the tools run) during which NO step is active, so the list
+               of settled checks looks frozen. Whenever the answer isn't ready
+               and nothing is active, show a live spinner so the card always
+               reads as "still working", never stuck. Label reflects where we
+               are: tools not chosen yet → getting the data ready; tools done →
+               analysing what came back. */}
+            {!steps.some((s) => s.status === "active") && (
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin flex-shrink-0"
+                  style={{ borderColor: "var(--green)", borderTopColor: "transparent" }}
+                />
+                <p className="text-[12px] font-medium" style={{ color: "var(--text-1)" }}>
+                  {steps.some((s) => s.id.startsWith("compute:")) ? "Analyzing the results…" : "Getting the data ready…"}
+                </p>
+              </div>
+            )}
           </div>
         )}
       </div>

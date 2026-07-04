@@ -1200,11 +1200,32 @@ export const BRAIN_TOOLS: ToolDef[] = [
           num(oldest.outstanding_amount)));
       }
       const open = buckets.reduce((s, b) => s + b.value, 0);
-      const visuals: BrainVisual[] = open > 0
-        ? [{ kind: "donut", title: "Receivables by age", currency: true,
-             centerValue: fmtINR(open), centerLabel: "open",
-             series: buckets.filter((b) => b.value > 0) }]
-        : [];
+      const filled = buckets.filter((b) => b.value > 0);
+      // The aging donut only tells a story when the money is SPREAD across ≥2 buckets.
+      // When every open bill sits in ONE bucket (uniformly stale books — the common
+      // "nothing's been paid in ages" case, e.g. all bills 800+ days), a one-slice donut
+      // is a solid ring that reads as "no chart". Fall back to WHO owes — outstanding by
+      // party, the collection list — the more useful cut when aging doesn't differentiate.
+      // Deterministic, summed from cells (no LLM), so a chart always lands.
+      let visuals: BrainVisual[] = [];
+      if (filled.length >= 2) {
+        visuals = [{ kind: "donut", title: "Receivables by age", currency: true,
+                     centerValue: fmtINR(open), centerLabel: "open", series: filled }];
+      } else if (open > 0) {
+        const byParty = new Map<string, number>();
+        for (const r of rs) {
+          const p = String(r.party_name ?? "—");
+          byParty.set(p, (byParty.get(p) ?? 0) + num(r.outstanding_amount));
+        }
+        const top = [...byParty.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
+        if (top.length >= 2) {
+          // Distinct title from the receivables-ledger chart ("Top parties by outstanding"):
+          // this tool is the OPEN/overdue-bill lens, so a "who owes me money" answer that
+          // pairs both reads as two different cuts, not two same-named charts that disagree.
+          visuals = [{ kind: "bars", title: "Top parties by overdue amount", currency: true,
+                       series: top.map(([label, value]) => ({ label, value })) }];
+        }
+      }
       return { canonicals: [], rows: rs, insights, visuals };
     },
   },
@@ -1814,6 +1835,11 @@ type GenericNumberKind = CanonicalValue["kind"];
 const GENERIC_CURRENCY_COL = /(total_(?:amount|value)|sales_value|revenue|amount|balance|outstanding|profit|gross_margin|cogs|value|sales|payable|receivable|income|turnover|inflow|outflow|spend)/i;
 const GENERIC_PERCENT_COL = /(margin_percent|percent|pct|rate)/i;
 const GENERIC_COUNT_COL = /(count|quantity|qty|units|invoices?|txns?|transactions?|vouchers?)/i;
+// Non-additive numeric ATTRIBUTES — an age / day-count / duration / turnover-days
+// qualifier. Meaningful to SORT or FILTER by, meaningless to SUM (ten 30-day bills
+// aren't "300 days"). Consulted ONLY for a column that is NOT already a ₹/count/%
+// measure, so it can never mis-claim a money column like `overdue_amount`.
+const GENERIC_ATTRIBUTE_COL = /(\bdays_|_days\b|overdue|ageing|aging|\bage\b|tenure|duration|\bdso\b|\bdpo\b|\bdio\b)/i;
 const GENERIC_NAME_COL = /(party|customer|client|vendor|supplier|ledger|item|product|stock.*name|name|account)/i;
 // A time/period dimension. When such a column VARIES across rows the table is a
 // series — summing across it (esp. a percent) is meaningless, so the digest
@@ -2665,12 +2691,44 @@ export interface ChartTableInput {
   existingChart?: string;
 }
 
-/** The classifier role a column plays, for the prompt (temporal/dimension/measure). */
+/** A chart that can't actually convey anything: a series/composition kind bound to
+ *  ≤1 data point (a one-slice donut is a solid ring; a one-bar chart is a lone bar).
+ *  Used so a DEGENERATE curated digest visual doesn't lock out a better engine primary
+ *  — "charted one useless slice" must count as "charted nothing usable", not "charted". */
+function chartIsThin(v: BrainVisual): boolean {
+  if (v.kind === "donut" || v.kind === "bars" || v.kind === "stacked" || v.kind === "line") {
+    return (v.series?.length ?? 0) < 2;
+  }
+  return false; // waterfall/other kinds carry their own semantics — never treat as thin
+}
+
+/** Two chart series show the SAME data — same labels + (rounded) values. Used to drop
+ *  an engine "supporting" cut that merely RESTATES the primary under a different title
+ *  (e.g. an `outstanding_amount by party_name` bars that duplicates the digest's own
+ *  party-outstanding fallback). A title-only dedup misses these — the LLM renames them. */
+function sameChartSeries(
+  a?: { label: string; value: number }[],
+  b?: { label: string; value: number }[],
+): boolean {
+  const A = a ?? [], B = b ?? [];
+  if (!A.length || A.length !== B.length) return false;
+  const key = (s: { label: string; value: number }) => `${s.label}:${Math.round(s.value)}`;
+  const bk = new Set(B.map(key));
+  return A.every((s) => bk.has(key(s)));
+}
+
+/** The classifier role a column plays, for the prompt
+ *  (temporal/dimension/measure/attribute). */
 export function chartColumnRole(key: string): string {
   if (GENERIC_PERIOD_COL.test(key)) return "temporal";
   if (GENERIC_NAME_COL.test(key)) return "dimension";
   const k = genericKind(key);
   if (k.headline) return k.kind === "currency" ? "measure (₹)" : k.kind === "percent" ? "measure (%)" : "measure (count)";
+  // Not a summable measure. A day/age/duration qualifier is a NON-ADDITIVE attribute
+  // (sort/filter only, never a bar height); everything else is opaque "other". Both
+  // are surfaced so the engine knows they are NOT measures — the fix for it grabbing
+  // `days_overdue` as the measure just because the question said "overdues".
+  if (GENERIC_ATTRIBUTE_COL.test(key)) return "attribute (non-additive — sort/filter only)";
   return "other";
 }
 
@@ -2737,10 +2795,11 @@ ${priorBlock}
 ${tableBlocks}
 
 RULES:
-- For each table, give ONE "primary" chart — the one that best ANSWERS THE QUESTION. Choose the measure the user actually asked about (e.g. a margin question → a margin/percent column, NOT a sales-amount column) and the most meaningful dimension (e.g. cost centre / party / product — the primary breakdown, not an incidental code column).
+- The measure (the bar height / the quantity plotted) MUST be a column whose role is "measure (…)". NEVER use a "dimension", "temporal", "attribute", or "other" column as the measure. An "attribute (non-additive …)" column — an age, a day-count, a rate-like qualifier — is NOT a quantity to plot; summing it is meaningless (ten 30-day-overdue bills are not "300 days"). You MAY use such a column to SORT or FILTER (e.g. keep only bills over 90 days), never as the measure.
+- For each table, give ONE "primary" chart — the one that best ANSWERS THE QUESTION. Default the primary measure to the VALUE the business cares about — the ₹ amount / money at stake ("measure (₹)") — EVEN WHEN the question's wording matches an attribute column (an overdue/aging question → chart the ₹ outstanding, by party or aged — NOT the days-overdue number). Only make a "measure (%)"/rate column the primary when the user EXPLICITLY asks about that rate or ratio. Pick the most meaningful dimension (party / product / cost centre — the real breakdown, not an incidental code column).
 - You MAY ALSO add up to 2 "supporting" charts across all tables — a DIFFERENT, insightful cut of the SAME data that reveals something a CFO would flag (a concentration/composition, a standout outlier, or a trend over time). A supporting chart must use a different measure/dimension/kind than the primary. Only add one if it genuinely helps — the app will DROP a supporting chart whose data shows nothing notable, so propose freely but never force filler.
 - kind: "line" for a value over TIME (a temporal column); "bars" to rank a value across categories; "donut" or "stacked" for parts-of-a-whole composition; "none" if NO chart would genuinely help.
-- dimension = the category/time column; measure = the numeric column. BOTH must be EXACT column names from that table.
+- dimension = the category/time column; measure = a "measure (…)" numeric column (never an attribute/other column). BOTH must be EXACT column names from that table.
 - title = a short LABEL with NO numbers in it. For a supporting chart, also give a short "reason" (why it matters).
 - Output ONLY this JSON — no prose, no fences:
 {"charts":[{"table":"<fn>","role":"primary|supporting","kind":"bars|line|donut|stacked|none","dimension":"<column>","measure":"<column>","title":"<label>","reason":"<why, supporting only>"}]}`;
@@ -4569,7 +4628,8 @@ async function runBrain(
        else keep the deriver floor (source "deriver"), else respect `kind:"none"`.
      • CURATED run: KEEP the hand-authored digest visual (domain logic — aging buckets,
        bridges — that column-picking can't reproduce). The engine only GAP-FILLS a
-       curated run whose digest charted NOTHING (a clear "something > nothing" win).
+       curated run whose digest charted NOTHING USABLE — no visual, or only a degenerate
+       ≤1-point one (`chartIsThin`) — a clear "something > nothing" win.
      • BOTH tiers: SUPPORTING ("wow") charts — bind each, render ONLY those that pass
        the deterministic insight gate (`earnsSupportingChart`), dedup vs the primary,
        globally cap at 2 by strength, grounded "why this matters" caption.
@@ -4598,8 +4658,10 @@ async function runBrain(
         } else if (r.visuals?.length) {
           r.visuals = r.visuals.map((v) => ({ ...v, source: "deriver" as const }));
         }
-      } else if (!(r.visuals?.length) && primary?.length) {
-        // curated GAP-FILL only: the digest charted nothing → use the engine's primary.
+      } else if (!(r.visuals ?? []).some((v) => !chartIsThin(v)) && primary?.length) {
+        // curated GAP-FILL / RESCUE: the digest charted nothing USABLE (no visual, or only
+        // a degenerate ≤1-point donut/bars — e.g. every bill in one aging bucket) → let the
+        // engine's primary stand in rather than render a one-slice ring.
         r.visuals = primary.map((v) => ({ ...v, source: "llm" as const }));
         if (g?.primary) chosenChartSpecs.push(g.primary);
       }
@@ -4608,7 +4670,10 @@ async function runBrain(
         const bound = bindChartSpec(sp, r.rows ?? [], { scope: r.periodLabel });
         const v = bound?.[0];
         if (!v) continue;
-        if ((r.visuals ?? []).some((pv) => pv.kind === v.kind && pv.title === v.title)) continue; // dup of primary
+        // Drop a supporting cut that duplicates an existing visual — by title OR by
+        // identical data (the engine often re-proposes the primary's party/outstanding
+        // cut under a fresh title, which now collides with the degenerate-aging fallback).
+        if ((r.visuals ?? []).some((pv) => pv.kind === v.kind && (pv.title === v.title || sameChartSeries(pv.series, v.series)))) continue;
         const verdict = earnsSupportingChart(v);
         if (!verdict.earned) continue;
         supPool.push({ run: r, spec: sp, strength: verdict.strength ?? 0, visual: { ...v, source: "llm" as const, subtitle: verdict.caption } });
