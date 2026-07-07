@@ -39,6 +39,7 @@ import {
   Pause,
   Phone,
   ArrowRight,
+  Landmark,
 } from "lucide-react";
 import {
   TEAM_MEMBERS,
@@ -97,6 +98,8 @@ import { BulkImportModal } from "@/components/ui/bulk-import-modal";
 import { ContactManagerDrawer } from "@/components/ui/contact-manager-drawer";
 import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import { useRbac } from "@/lib/rbac-context";
+import { rpc } from "@/lib/founder-briefing-live";
+import { useLiveCompany } from "@/lib/live-data";
 
 /* ------------------------------------------------------------------ */
 /*  Tab definitions                                                   */
@@ -104,6 +107,7 @@ import { useRbac } from "@/lib/rbac-context";
 type SettingsTab =
   | "team"
   | "billing"
+  | "bank"
   | "integrations"
   | "api"
   | "notifications"
@@ -115,6 +119,7 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ElementType }
   { id: "approvals", label: "Approvals", icon: ShieldCheck },
   { id: "reminders", label: "Reminders", icon: MessageCircle },
   { id: "billing", label: "Billing", icon: CreditCard },
+  { id: "bank", label: "Bank Details", icon: Landmark },
   { id: "integrations", label: "Integrations", icon: Puzzle },
   { id: "api", label: "API Keys", icon: Key },
   { id: "notifications", label: "Notifications", icon: Bell },
@@ -128,6 +133,7 @@ const CLIENT_HIDDEN_SETTINGS_TABS = new Set<SettingsTab>([
   "integrations",
   "api",
   "notifications",
+  "bank", // dev-only for now
 ]);
 const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter(
   (t) => !IS_CLIENT_MODE || !CLIENT_HIDDEN_SETTINGS_TABS.has(t.id),
@@ -159,7 +165,7 @@ export function SettingsScreen() {
       const detail = (e as CustomEvent<string>).detail;
       if (typeof detail === "string") {
         const valid: SettingsTab[] = [
-          "team", "billing", "integrations",
+          "team", "billing", "bank", "integrations",
           "api", "notifications", "approvals", "reminders",
         ];
         if (valid.includes(detail as SettingsTab)) {
@@ -246,6 +252,7 @@ export function SettingsScreen() {
         {activeTab === "approvals" && <ApprovalsTab />}
         {activeTab === "reminders" && <RemindersTab />}
         {activeTab === "billing" && <BillingTab />}
+        {activeTab === "bank" && <BankDetailsTab />}
         {activeTab === "integrations" && <IntegrationsTab />}
         {activeTab === "api" && <ApiKeysTab />}
         {activeTab === "notifications" && <NotificationsTab />}
@@ -298,6 +305,164 @@ function SectionCard({
       </div>
       <div className="p-5">{children}</div>
     </motion.div>
+  );
+}
+
+/* ================================================================== */
+/*  BankDetailsTab — bank ledgers of the live company, by primary_group */
+/* ================================================================== */
+type BankLedgerRow = {
+  tally_id: number;
+  ledger_name: string;
+  ledger_group: string | null;
+  primary_group: string | null;
+  bank_name: string | null;
+  account_number: string | null;
+  ifsc_code: string | null;
+  branch_name: string | null;
+  bank_bsr_code: string | null;
+  opening_balance: number | string | null;
+  opening_balance_type: string | null;
+  current_balance: number | string | null;
+  current_balance_type: string | null;
+};
+
+const BANK_GROUPS: { id: string; label: string }[] = [
+  { id: "Bank Accounts", label: "Bank Accounts" },
+  { id: "Bank OD A/c", label: "Bank OD A/c" },
+];
+
+function BankDetailsTab() {
+  const cid = useLiveCompany();
+  const [group, setGroup] = useState<string>(BANK_GROUPS[0].id);
+  const [rows, setRows] = useState<BankLedgerRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!cid) {
+      setRows([]);
+      return;
+    }
+    let alive = true;
+    setRows(null);
+    setError(null);
+    rpc<BankLedgerRow>("get_bank_ledgers", { p_company_id: cid, p_primary_group: group })
+      .then((r) => {
+        if (alive) setRows(r);
+      })
+      .catch((e) => {
+        if (alive) {
+          setError(String((e as { message?: string })?.message ?? e));
+          setRows([]);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [cid, group]);
+
+  const bal = (v: number | string | null, type: string | null) => {
+    const n = typeof v === "number" ? v : Number(v ?? 0);
+    return `${formatINR(Math.abs(n))}${type ? ` ${type}` : ""}`;
+  };
+
+  return (
+    <SectionCard
+      title="Bank Details"
+      subtitle="Bank ledgers from your Tally, read-only · live"
+      actions={
+        <div
+          role="radiogroup"
+          aria-label="Bank ledger group"
+          className="flex items-center gap-1 p-1 rounded-lg"
+          style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+        >
+          {BANK_GROUPS.map((g) => {
+            const on = group === g.id;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setGroup(g.id)}
+                className="flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-md transition-colors"
+                style={{
+                  background: on ? "var(--bg-surface)" : "transparent",
+                  color: on ? "var(--text-1)" : "var(--text-4)",
+                  border: on ? "1px solid var(--border)" : "1px solid transparent",
+                }}
+              >
+                {on ? <Check size={13} /> : <Circle size={13} />}
+                {g.label}
+              </button>
+            );
+          })}
+        </div>
+      }
+    >
+      {rows === null ? (
+        <div className="flex items-center gap-2 py-6" style={{ color: "var(--text-4)" }}>
+          <RefreshCw size={14} className="animate-spin" />
+          <span className="text-sm">Reading bank ledgers…</span>
+        </div>
+      ) : error ? (
+        <div className="flex items-center gap-2 py-6 text-sm" style={{ color: "var(--red)" }}>
+          <AlertCircle size={14} /> Couldn&apos;t load bank details: {error}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="flex items-center gap-2 py-6 text-sm" style={{ color: "var(--text-4)" }}>
+          <Info size={14} /> No ledgers under “{group}” for this company.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                {["Ledger", "A/c No.", "IFSC", "Branch", "Opening", "Current balance"].map((h, i) => (
+                  <th
+                    key={h}
+                    className={`py-2 px-3 font-semibold text-[12px] uppercase tracking-wide ${i >= 4 ? "text-right" : "text-left"}`}
+                    style={{ color: "var(--text-4)" }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.tally_id} style={{ borderBottom: "1px solid var(--border)" }}>
+                  <td className="py-2.5 px-3 font-medium" style={{ color: "var(--text-1)" }}>
+                    {r.ledger_name}
+                    {r.bank_name ? (
+                      <span className="block text-[11px] font-normal" style={{ color: "var(--text-4)" }}>
+                        {r.bank_name}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono text-[12px]" style={{ color: "var(--text-2)" }}>
+                    {r.account_number ?? "—"}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono text-[12px]" style={{ color: "var(--text-2)" }}>
+                    {r.ifsc_code ?? "—"}
+                  </td>
+                  <td className="py-2.5 px-3 text-[12px]" style={{ color: "var(--text-2)" }}>
+                    {r.branch_name ?? "—"}
+                  </td>
+                  <td className="py-2.5 px-3 text-right tabular-nums" style={{ color: "var(--text-3)" }}>
+                    {bal(r.opening_balance, r.opening_balance_type)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>
+                    {bal(r.current_balance, r.current_balance_type)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </SectionCard>
   );
 }
 

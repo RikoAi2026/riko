@@ -107,6 +107,8 @@ const RPC_ALLOWLIST = new Set([
   // Ledger Report (dev) — searchable ledger list + per-ledger voucher report
   "get_company_ledgers",
   "get_ledger_transactions",
+  // Settings ▸ Bank Details — bank ledgers by primary_group (Bank Accounts / Bank OD A/c)
+  "get_bank_ledgers",
   // Day Book screen (live)
   "get_distinct_voucher_types",
   "get_voucher_types_data",
