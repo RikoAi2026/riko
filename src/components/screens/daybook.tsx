@@ -48,7 +48,7 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, fetchSalesVoucherItems, type VoucherDetail, type VoucherLine, type VoucherItems } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile } from "@/lib/drilldown-live";
 import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
 
@@ -938,6 +938,23 @@ const INV_STATES = [
   { name: "Tamil Nadu", code: "33", city: "Chennai" },
   { name: "Telangana", code: "36", city: "Hyderabad" },
 ];
+/** GST state → 2-digit code, for when a real state name is known but its GSTIN
+ *  isn't (e.g. B2C sales). When a GSTIN IS present its first 2 digits win. */
+const GST_STATE_CODE: Record<string, string> = {
+  "jammu and kashmir": "01", "himachal pradesh": "02", "punjab": "03", "chandigarh": "04",
+  "uttarakhand": "05", "haryana": "06", "delhi": "07", "rajasthan": "08", "uttar pradesh": "09",
+  "bihar": "10", "sikkim": "11", "arunachal pradesh": "12", "nagaland": "13", "manipur": "14",
+  "mizoram": "15", "tripura": "16", "meghalaya": "17", "assam": "18", "west bengal": "19",
+  "jharkhand": "20", "odisha": "21", "chhattisgarh": "22", "madhya pradesh": "23", "gujarat": "24",
+  "maharashtra": "27", "karnataka": "29", "goa": "30", "lakshadweep": "31", "kerala": "32",
+  "tamil nadu": "33", "puducherry": "34", "andaman and nicobar islands": "35", "telangana": "36",
+  "andhra pradesh": "37", "ladakh": "38",
+};
+/** 2-digit GST code → Title-cased state name (reverse of GST_STATE_CODE). */
+function stateFromCode(code: string): string {
+  const hit = Object.entries(GST_STATE_CODE).find(([, c]) => c === code);
+  return hit ? hit[0].replace(/\b\w/g, (m) => m.toUpperCase()) : "";
+}
 const SELLER = {
   name: "Riko Technologies Pvt Ltd",
   addr: ["402, Trade Centre, Bandra Kurla Complex", "Mumbai, Maharashtra - 400051"],
@@ -1009,6 +1026,8 @@ export interface DisplayLine {
   debit: number;
   credit: number;
   synthetic?: boolean;
+  /** true = the party (buyer/supplier) leg — shown as the invoice header, not a particular. */
+  isParty?: boolean;
 }
 export interface ReconciledLedger {
   lines: DisplayLine[];
@@ -1027,18 +1046,18 @@ function reconcileVoucherLedger(
   v: { amount: number; party: string; type: string },
 ): ReconciledLedger {
   const legs = ledger.lines;
+  const isPartyLeg = (l: VoucherLine) =>
+    l.ledger_name === v.party || ["yes", "true", "1"].includes(String(l.is_party_ledger ?? "").toLowerCase());
   const asDisplay = (l: VoucherLine): DisplayLine => ({
-    ledger_name: l.ledger_name, group_name: l.group_name, debit: l.debit, credit: l.credit,
+    ledger_name: l.ledger_name, group_name: l.group_name, debit: l.debit, credit: l.credit, isParty: isPartyLeg(l),
   });
   // Already balanced (pure ledger vouchers) → show exactly as posted.
   if (ledger.balanced || legs.length === 0) {
     return { lines: legs.map(asDisplay), sumDebit: ledger.sumDebit, sumCredit: ledger.sumCredit, balanced: ledger.balanced, completed: false };
   }
 
-  const isParty = (l: VoucherLine) =>
-    l.ledger_name === v.party || ["yes", "true", "1"].includes(String(l.is_party_ledger ?? "").toLowerCase());
-  const party = legs.find(isParty) ?? null;
-  const taxLegs = legs.filter((l) => !isParty(l) && TAX_RE.test(l.ledger_name));
+  const party = legs.find(isPartyLeg) ?? null;
+  const taxLegs = legs.filter((l) => !isPartyLeg(l) && TAX_RE.test(l.ledger_name));
   const taxTotal = r2(taxLegs.reduce((s, l) => s + (l.debit || l.credit), 0));
   const purchaseSide = ["Purchase", "Payment", "Debit Note"].includes(v.type);
   const partyOnDebit = party ? party.debit >= party.credit : !purchaseSide;
@@ -1063,7 +1082,7 @@ function reconcileVoucherLedger(
   const lines: DisplayLine[] = [];
   lines.push(party
     ? asDisplay(party)
-    : { ledger_name: v.party, group_name: partyOnDebit ? "Sundry Debtors" : "Sundry Creditors", debit: partyOnDebit ? partyAmt : 0, credit: partyOnDebit ? 0 : partyAmt });
+    : { ledger_name: v.party, group_name: partyOnDebit ? "Sundry Debtors" : "Sundry Creditors", debit: partyOnDebit ? partyAmt : 0, credit: partyOnDebit ? 0 : partyAmt, isParty: true });
   lines.push({ ledger_name: baseLabel, group_name: partyOnDebit ? "Sales Accounts" : "Purchase Accounts", debit: oppDebit ? baseAmt : 0, credit: oppDebit ? 0 : baseAmt, synthetic: true });
   for (const t of taxLegs) lines.push(asDisplay(t));
   if (Math.abs(roundoff) >= 0.01) {
@@ -1078,8 +1097,9 @@ function reconcileVoucherLedger(
 }
 
 /* Full invoice — opens on row click. Header figures are live; the rest
-   is illustrative for the preview (see the footer note). */
-function VoucherInvoice({
+   is illustrative for the preview (see the footer note). Exported so the
+   Sales party drawer can open the SAME invoice document as the Day Book. */
+export function VoucherInvoice({
   v,
   onClose,
 }: {
@@ -1094,11 +1114,41 @@ function VoucherInvoice({
   // (seeded from the name so they're stable per company, not a hardcoded
   // "Riko" placeholder). Falls back to a neutral label when live mode is off.
   const liveName = useLiveCompanyName()?.trim() || "Your Company";
-  const company = { ...invParty(liveName, invHash(`co|${liveName}`)), bank: SELLER.bank };
+  // Our own company — name from the live books; GSTIN / address / State / PAN
+  // from get_company_profile when present, else seeded. Bank stays illustrative
+  // (no source). companyProfile is fetched below by company id.
+  const [companyProfile, setCompanyProfile] = useState<CompanyProfile | null>(null);
+  const company = (() => {
+    const base = { ...invParty(liveName, invHash(`co|${liveName}`)), pan: null as string | null, bank: SELLER.bank };
+    const p = companyProfile;
+    if (!p) return base;
+    const code = p.gstin?.slice(0, 2) || GST_STATE_CODE[(p.state ?? "").toLowerCase()] || base.state.code;
+    const stateName = p.state || (p.gstin ? stateFromCode(p.gstin.slice(0, 2)) : "") || base.state.name;
+    // Full address from the profile; drop the pincode from line 2 if it's
+    // already in the street line so it isn't printed twice.
+    const line2 = [p.city, p.state, (p.pinCode && !(p.address ?? "").includes(p.pinCode)) ? p.pinCode : null, p.country]
+      .filter(Boolean).join(", ");
+    const addr = p.address ? [p.address, line2].filter((x): x is string => !!x && x.trim() !== "") : base.addr;
+    return { name: p.name || liveName, gstin: p.gstin || base.gstin, pan: p.pan, state: { name: stateName, code, city: p.city || base.state.city }, addr, bank: base.bank };
+  })();
 
   // Purchase-side vouchers: the party is the supplier, we're the buyer.
   const purchaseSide = ["Purchase", "Payment", "Debit Note"].includes(v.type);
-  const other = invParty(v.party, seed);
+  // Real party fields (GSTIN / state / pincode + reference + place of supply)
+  // from get_voucher_header — replaces the seeded party values when present.
+  const [header, setHeader] = useState<VoucherHeader | null>(null);
+  const other = (() => {
+    const base = { ...invParty(v.party, seed), pan: null as string | null };
+    if (!header) return base;
+    const code = header.buyerGstin?.slice(0, 2) || GST_STATE_CODE[(header.buyerState ?? "").toLowerCase()] || base.state.code;
+    const stateName = header.buyerState || base.state.name;
+    // Real state + PIN; the street line stays illustrative (no street column),
+    // but we drop the seeded city so it can't contradict the real state.
+    const addr = header.buyerState || header.buyerPincode
+      ? [base.addr[0], [stateName, header.buyerPincode].filter(Boolean).join(" - ")]
+      : base.addr;
+    return { name: base.name, gstin: header.buyerGstin || base.gstin, pan: null as string | null, state: { name: stateName, code, city: base.state.city }, addr };
+  })();
   const seller = purchaseSide ? other : company;
   const buyer = purchaseSide ? company : other;
 
@@ -1140,6 +1190,12 @@ function VoucherInvoice({
     } else {
       setItemsLoading(false);
     }
+    fetchVoucherHeader(cid, v.tallyId)
+      .then((h) => { if (alive) setHeader(h); })
+      .catch(() => {});
+    fetchCompanyProfile(cid)
+      .then((p) => { if (alive) setCompanyProfile(p); })
+      .catch(() => {});
     return () => { alive = false; };
   }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party]);
 
@@ -1148,8 +1204,43 @@ function VoucherInvoice({
   const view = ledger ? reconcileVoucherLedger(ledger, gp, { amount: v.amount, party: v.party, type: v.type }) : null;
   const hasItems = !!items && items.items.length > 0;
   const detailLoading = ledgerLoading || gpLoading || (wantItems && itemsLoading);
+  // Particulars for the invoice = the ledger legs OTHER than the party (the
+  // party is the buyer, shown in the header), each with a single Amount — the
+  // way Tally's voucher shows it. Total = their sum = the voucher value.
+  const partics = view ? view.lines.filter((l) => !l.isParty) : [];
+  const particsTotal = r2(partics.reduce((s, l) => s + (l.debit || l.credit), 0));
   // Rounding = grand total − taxable − GST (matches Tally's "Rounding Off" line).
   const itemRound = hasItems && items ? r2(v.amount - items.taxable - items.cgst - items.sgst - items.igst) : 0;
+
+  // Tax summary for the HSN/SAC breakdown table. Standard GST layout: a single
+  // "Integrated Tax" column when IGST applies, else separate "Central Tax" +
+  // "State Tax" columns. Amounts come from the live stock-item lines when
+  // present, else from the posted tax ledger legs; the rate is derived from
+  // amount ÷ taxable value.
+  const taxSummary = (() => {
+    let taxable: number, igstAmt: number, cgstAmt: number, sgstAmt: number, hsn: string;
+    if (hasItems && items) {
+      taxable = items.taxable; igstAmt = items.igst; cgstAmt = items.cgst; sgstAmt = items.sgst;
+      const hsns = Array.from(new Set(items.items.map((i) => (i.hsn_code || "").trim()).filter(Boolean)));
+      hsn = hsns.length === 1 ? hsns[0] : "";
+    } else {
+      const isTax = (l: DisplayLine) => TAX_RE.test(l.ledger_name);
+      const legAmt = (l: DisplayLine) => l.debit || l.credit;
+      const sumWhere = (re: RegExp) => partics.filter((l) => re.test(l.ledger_name)).reduce((s, l) => s + legAmt(l), 0);
+      igstAmt = sumWhere(/igst/i); cgstAmt = sumWhere(/cgst/i); sgstAmt = sumWhere(/sgst/i);
+      taxable = partics.filter((l) => !isTax(l) && !/round/i.test(l.ledger_name)).reduce((s, l) => s + legAmt(l), 0);
+      hsn = "";
+    }
+    const rate = (amt: number) => (taxable > 0 ? Math.round((amt / taxable) * 1000) / 10 : 0);
+    return {
+      hsn,
+      taxable: r2(taxable),
+      igst: igstAmt > 0 ? { rate: rate(igstAmt), amount: r2(igstAmt) } : null,
+      cgst: cgstAmt > 0 ? { rate: rate(cgstAmt), amount: r2(cgstAmt) } : null,
+      sgst: sgstAmt > 0 ? { rate: rate(sgstAmt), amount: r2(sgstAmt) } : null,
+      totalTax: r2(igstAmt + cgstAmt + sgstAmt),
+    };
+  })();
 
   const title =
     v.type === "Purchase" ? "Purchase Invoice"
@@ -1160,6 +1251,12 @@ function VoucherInvoice({
 
   const b = "1px solid var(--border)";
   const lab = (t: string) => <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{t}</span>;
+
+  // What the honesty notes say about the seller block depends on whether the
+  // company profile came back live (get_company_profile) or stayed seeded.
+  const sellerNote = companyProfile
+    ? "The seller block is your company profile from the books; only its bank details are illustrative."
+    : "The seller-side GSTIN/address and bank are illustrative.";
 
   // ── PDF download + share (Web Share attaches the file → WhatsApp on mobile) ──
   const fileBase = `${(v.type || "voucher").replace(/\s+/g, "-")}-${(v.invoice || String(v.tallyId)).replace(/[^\w.-]+/g, "") || v.tallyId}`;
@@ -1186,7 +1283,7 @@ function VoucherInvoice({
       const round = r2(v.amount - items.taxable - items.cgst - items.sgst - items.igst);
       if (Math.abs(round) >= 0.01) taxRows.push({ label: "Rounding Off", amount: round });
       taxable = items.taxable;
-      note = "Read live from your Tally books: party, invoice no., date, value, company name, and the posted stock-item lines (item, quantity, rate) with GST. Seller/buyer GSTIN, address and bank are illustrative in this preview.";
+      note = `Read live from your Tally books: party, invoice no., date, value, company name, the posted stock-item lines (item, quantity, rate) with GST, and — when recorded on the voucher — the party's GSTIN, state, place of supply, reference no. and terms of payment. The party's street address is illustrative. ${sellerNote}`;
     } else {
       // No stock lines (non-sales / not itemised) → the COMPLETED ledger
       // particulars (see reconcileVoucherLedger) so the PDF still carries the
@@ -1200,11 +1297,11 @@ function VoucherInvoice({
       const taxLegs = nonParty.filter((l) => isTax(l));
       pdfItems =
         itemLegs.length > 0
-          ? itemLegs.map((l) => ({ description: l.ledger_name + (l.group_name ? ` (${l.group_name})` : ""), hsn: "", qty: "", rate: "", per: "", amount: legAmt(l) }))
+          ? itemLegs.map((l) => ({ description: l.ledger_name, hsn: "", qty: "", rate: "", per: "", amount: legAmt(l) }))
           : [{ description: v.party, hsn: "", qty: "", rate: "", per: "", amount: v.amount }];
       taxRows = taxLegs.map((l) => ({ label: l.ledger_name, amount: legAmt(l) }));
       taxable = pdfItems.reduce((s, it) => s + it.amount, 0);
-      note = "Read live from your Tally books: party, invoice no., date, value, company name and the posted ledger particulars. GSTIN, address, bank and the goods-only columns (HSN / Quantity / Rate) are illustrative or unavailable in this preview.";
+      note = `Read live from your Tally books: party, invoice no., date, value, company name, the posted ledger particulars, and — when recorded — the party's GSTIN, state, place of supply, reference no. and terms of payment. The party's street address and the goods-only columns (HSN / Quantity / Rate) are illustrative or unavailable. ${sellerNote}`;
     }
     const taxTotal = taxRows.filter((r) => TAX_RE.test(r.label)).reduce((s, r) => s + r.amount, 0);
 
@@ -1212,10 +1309,12 @@ function VoucherInvoice({
       title,
       invoiceNo: v.invoice,
       date: fmtDate(v.date),
-      termsOfPayment: ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4],
-      reference: `REF/${String(seed % 9999).padStart(4, "0")}`,
-      placeOfSupply: items?.placeOfSupply || buyer.state.name,
-      seller: { name: seller.name, addr: seller.addr, gstin: seller.gstin, stateName: seller.state.name, stateCode: seller.state.code },
+      // Once the header RPC answers, print only what Tally recorded — a blank
+      // cell, not a fabricated value. Seeded values remain for mock mode.
+      termsOfPayment: header ? header.termsOfPayment ?? "" : ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4],
+      reference: header ? header.reference ?? "" : `REF/${String(seed % 9999).padStart(4, "0")}`,
+      placeOfSupply: header?.placeOfSupply || items?.placeOfSupply || buyer.state.name,
+      seller: { name: seller.name, addr: seller.addr, gstin: seller.gstin, stateName: seller.state.name, stateCode: seller.state.code, pan: seller.pan ?? undefined },
       buyer: { name: buyer.name, addr: buyer.addr, gstin: buyer.gstin, stateName: buyer.state.name, stateCode: buyer.state.code },
       items: pdfItems,
       taxRows,
@@ -1223,7 +1322,8 @@ function VoucherInvoice({
       amountWords: `INR ${amountWords(v.amount)} Only`,
       taxable,
       taxTotal,
-      taxWords: `INR ${amountWords(taxTotal)} Only`,
+      taxWords: `INR ${amountWords(taxSummary.totalTax)} Only`,
+      taxSummary,
       bank: company.bank,
       note,
     };
@@ -1293,15 +1393,16 @@ function VoucherInvoice({
               <p className="font-bold text-[13px]">{seller.name}</p>
               {seller.addr.map((l, i) => <p key={i} style={{ color: "var(--text-3)" }}>{l}</p>)}
               <p className="mt-1" style={{ color: "var(--text-3)" }}>GSTIN/UIN: <span style={{ color: "var(--text-1)" }}>{seller.gstin}</span></p>
+              {seller.pan ? <p style={{ color: "var(--text-3)" }}>PAN: <span style={{ color: "var(--text-1)" }}>{seller.pan}</span></p> : null}
               <p style={{ color: "var(--text-3)" }}>State: {seller.state.name}, Code: {seller.state.code}</p>
             </div>
             <div className="p-3 grid grid-cols-2 gap-x-3 gap-y-1.5 content-start" style={{ borderBottom: b, borderLeft: b }}>
               <div>{lab("Invoice No.")}<p className="font-semibold">{v.invoice}</p></div>
               <div>{lab("Dated")}<p className="font-semibold">{fmtDate(v.date)}</p></div>
               <div>{lab("Voucher Type")}<p className="font-semibold">{v.type}</p></div>
-              <div>{lab("Place of Supply")}<p className="font-semibold">{buyer.state.name}</p></div>
-              <div>{lab("Terms of Payment")}<p className="font-semibold">{["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4]}</p></div>
-              <div>{lab("Reference No.")}<p className="font-semibold">REF/{String(seed % 9999).padStart(4, "0")}</p></div>
+              <div>{lab("Place of Supply")}<p className="font-semibold">{header?.placeOfSupply || buyer.state.name}</p></div>
+              <div>{lab("Terms of Payment")}<p className="font-semibold">{header ? header.termsOfPayment ?? "—" : ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4]}</p></div>
+              <div>{lab("Reference No.")}<p className="font-semibold">{header ? header.reference ?? "—" : `REF/${String(seed % 9999).padStart(4, "0")}`}</p></div>
             </div>
             <div className="p-3 sm:col-span-2">
               {lab("Buyer (Bill to)")}
@@ -1382,39 +1483,35 @@ function VoucherInvoice({
                   <thead>
                     <tr style={{ background: "var(--bg-secondary)" }}>
                       <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Particulars</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Debit</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Credit</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Amount</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {view && view.lines.length > 0 ? (
+                    {view && partics.length > 0 ? (
                       <>
-                        {view.lines.map((l, i) => (
+                        {partics.map((l, i) => (
                           <tr key={`${l.ledger_name}-${i}`} style={{ borderTop: b }}>
                             <td className="px-2 py-1.5">
                               {l.ledger_name}
-                              {l.group_name ? <span className="ml-1 text-[11px]" style={{ color: "var(--text-4)" }}>({l.group_name})</span> : null}
                               {l.synthetic ? <span className="text-[10px] align-super" style={{ color: "var(--text-4)" }} title="Completed from the voucher's net-of-GST value — the item ledger isn't returned by the ledger-lines function">&nbsp;†</span> : null}
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.debit ? "var(--text-1)" : "var(--text-4)" }}>{l.debit ? money2(l.debit) : "—"}</td>
-                            <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: l.credit ? "var(--text-1)" : "var(--text-4)" }}>{l.credit ? money2(l.credit) : "—"}</td>
+                            <td className="px-2 py-1.5 text-right tabular-nums" style={{ color: "var(--text-1)" }}>{money2(l.debit || l.credit)}</td>
                           </tr>
                         ))}
                         <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
                           <td className="px-2 py-1.5 text-right font-bold">Total</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(view.sumDebit)}</td>
-                          <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(view.sumCredit)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(particsTotal)}</td>
                         </tr>
                       </>
                     ) : (
                       <>
                         <tr style={{ borderTop: b }}>
-                          <td colSpan={3} className="px-2 py-3 text-center" style={{ color: "var(--text-4)" }}>
+                          <td colSpan={2} className="px-2 py-3 text-center" style={{ color: "var(--text-4)" }}>
                             {ledgerError ? "Couldn't load the posted ledger lines for this voucher." : "No posted ledger lines returned for this voucher."}
                           </td>
                         </tr>
                         <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
-                          <td className="px-2 py-1.5 text-right font-bold" colSpan={2}>Voucher Total</td>
+                          <td className="px-2 py-1.5 text-right font-bold">Voucher Total</td>
                           <td className="px-2 py-1.5 text-right tabular-nums font-bold">{inr(v.amount)}</td>
                         </tr>
                       </>
@@ -1422,17 +1519,13 @@ function VoucherInvoice({
                   </tbody>
                 </table>
               </div>
-              {view && view.lines.length > 0 && (
+              {view && partics.length > 0 && (
                 <div
                   className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-1 rounded-md"
-                  style={{
-                    color: view.balanced ? "var(--green)" : "var(--orange)",
-                    background: `color-mix(in srgb, ${view.balanced ? "var(--green)" : "var(--orange)"} 12%, transparent)`,
-                  }}
+                  style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}
                 >
                   <Check size={11} />
-                  {view.balanced ? "Balanced · Dr = Cr" : "Dr ≠ Cr (partial lines)"}
-                  {view.completed ? " · † goods line completed from your books" : " — straight from your Tally books"}
+                  Straight from your Tally books{view.completed ? " · † goods line completed" : ""}
                 </div>
               )}
             </>
@@ -1443,6 +1536,75 @@ function VoucherInvoice({
             {lab("Amount Chargeable (in words)")}
             <p className="font-semibold">INR {amountWords(v.amount)} Only</p>
           </div>
+
+          {/* Tax summary (HSN/SAC) — a single "Integrated Tax" column for IGST,
+              or "Central Tax" + "State Tax" columns for CGST/SGST, exactly like a
+              standard GST tax invoice. */}
+          {taxSummary.totalTax > 0 && (
+            <div className="mt-3 rounded-md overflow-x-auto" style={{ border: b }}>
+              <table className="w-full text-[12px]" style={{ minWidth: 480 }}>
+                <thead>
+                  <tr style={{ background: "var(--bg-secondary)", color: "var(--text-4)" }}>
+                    <th rowSpan={2} className="px-2 py-1.5 text-left font-semibold align-bottom">HSN/SAC</th>
+                    <th rowSpan={2} className="px-2 py-1.5 text-right font-semibold align-bottom" style={{ borderLeft: b }}>Taxable Value</th>
+                    {taxSummary.igst ? (
+                      <th colSpan={2} className="px-2 py-1 text-center font-semibold" style={{ borderLeft: b }}>Integrated Tax</th>
+                    ) : (
+                      <>
+                        <th colSpan={2} className="px-2 py-1 text-center font-semibold" style={{ borderLeft: b }}>Central Tax</th>
+                        <th colSpan={2} className="px-2 py-1 text-center font-semibold" style={{ borderLeft: b }}>State Tax</th>
+                      </>
+                    )}
+                    <th rowSpan={2} className="px-2 py-1.5 text-right font-semibold align-bottom" style={{ borderLeft: b }}>Total Tax Amount</th>
+                  </tr>
+                  <tr style={{ background: "var(--bg-secondary)", color: "var(--text-4)" }}>
+                    <th className="px-2 py-1 text-right font-medium" style={{ borderLeft: b }}>Rate</th>
+                    <th className="px-2 py-1 text-right font-medium">Amount</th>
+                    {!taxSummary.igst && (
+                      <>
+                        <th className="px-2 py-1 text-right font-medium" style={{ borderLeft: b }}>Rate</th>
+                        <th className="px-2 py-1 text-right font-medium">Amount</th>
+                      </>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ borderTop: b }}>
+                    <td className="px-2 py-1.5 tabular-nums">{taxSummary.hsn || "—"}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{money2(taxSummary.taxable)}</td>
+                    {taxSummary.igst ? (
+                      <>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{taxSummary.igst.rate}%</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(taxSummary.igst.amount)}</td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{taxSummary.cgst ? `${taxSummary.cgst.rate}%` : "—"}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{taxSummary.cgst ? money2(taxSummary.cgst.amount) : "—"}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{taxSummary.sgst ? `${taxSummary.sgst.rate}%` : "—"}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{taxSummary.sgst ? money2(taxSummary.sgst.amount) : "—"}</td>
+                      </>
+                    )}
+                    <td className="px-2 py-1.5 text-right tabular-nums font-medium" style={{ borderLeft: b }}>{money2(taxSummary.totalTax)}</td>
+                  </tr>
+                  <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
+                    <td className="px-2 py-1.5 text-right font-bold">Total</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums font-bold" style={{ borderLeft: b }}>{money2(taxSummary.taxable)}</td>
+                    <td colSpan={taxSummary.igst ? 2 : 4} style={{ borderLeft: b }} />
+                    <td className="px-2 py-1.5 text-right tabular-nums font-bold" style={{ borderLeft: b }}>{money2(taxSummary.totalTax)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Tax amount in words */}
+          {taxSummary.totalTax > 0 && (
+            <div className="mt-2 rounded-md p-3" style={{ border: b }}>
+              {lab("Tax Amount (in words)")}
+              <p className="font-semibold">INR {amountWords(taxSummary.totalTax)} Only</p>
+            </div>
+          )}
 
           {/* Bank + declaration + signatory */}
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1469,10 +1631,11 @@ function VoucherInvoice({
           <div className="mt-3 flex items-start gap-1.5 rounded-md p-2.5" style={{ background: "var(--bg-primary)", border: b }}>
             <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0, marginTop: 5 }} />
             <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
-              Read live from your Tally books: the party, invoice no., date, value, company name, and the posted Dr/Cr ledger particulars below. Only the GSTIN, address and bank details are illustrative for this preview.
+              Read live from your Tally books: the party, invoice no., date, value, company name, the posted particulars below, and — when recorded on the voucher — the party&apos;s GSTIN, state, place of supply, reference no. and terms of payment. The party&apos;s street address remains illustrative. {sellerNote}
             </p>
           </div>
           <p className="mt-2 text-center text-[10px]" style={{ color: "var(--text-4)" }}>This is a computer-generated invoice.</p>
+          <p className="mt-1 text-center text-[11px] font-bold tracking-wide" style={{ color: "var(--green)" }}>Created by RikoAI</p>
         </div>
       </motion.div>
     </div>

@@ -25,6 +25,7 @@ export interface InvoicePdfParty {
   gstin: string;
   stateName: string;
   stateCode: string;
+  pan?: string;
 }
 export interface InvoicePdfItem {
   description: string;
@@ -54,6 +55,15 @@ export interface InvoicePdfData {
   taxable: number;
   taxTotal: number;
   taxWords: string;
+  /** HSN/SAC tax summary: Integrated Tax (igst) OR Central+State Tax (cgst/sgst). */
+  taxSummary: {
+    hsn: string;
+    taxable: number;
+    igst: { rate: number; amount: number } | null;
+    cgst: { rate: number; amount: number } | null;
+    sgst: { rate: number; amount: number } | null;
+    totalTax: number;
+  };
   bank: { name: string; ac: string; ifsc: string; branch: string };
   note: string;
 }
@@ -97,6 +107,7 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(70);
   for (const l of d.seller.addr) { t(l, L + 6, sy); sy += 9.5; }
   t(`GSTIN/UIN: ${d.seller.gstin}`, L + 6, sy); sy += 9.5;
+  if (d.seller.pan) { t(`PAN: ${d.seller.pan}`, L + 6, sy); sy += 9.5; }
   t(`State Name : ${d.seller.stateName}, Code : ${d.seller.stateCode}`, L + 6, sy);
 
   // Buyer
@@ -210,24 +221,68 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t(d.amountWords, L + 6, y + 22, { maxWidth: W - 12 });
   y += awH;
 
-  // ── Tax summary ──
-  if (d.taxRows.length) {
-    const sTaxable = L + 250, sTax = L + 400;
-    doc.rect(L, y, W, 20);
-    doc.line(sTaxable, y, sTaxable, y + 20);
-    doc.line(sTax, y, sTax, y + 20);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(6.8); grey(70);
-    t("HSN/SAC", L + 6, y + 13);
-    t("Taxable Value", sTaxable + 6, y + 13);
-    t("Total Tax Amount", R - 6, y + 13, { align: "right" });
+  // ── Tax summary (HSN/SAC): one "Integrated Tax" column for IGST, or separate
+  //    "Central Tax" + "State Tax" columns for CGST/SGST — a standard GST invoice.
+  const ts = d.taxSummary;
+  if (ts && ts.totalTax > 0) {
+    const isIgst = !!ts.igst;
+    // leaf-column right edges as fractions of the table width
+    const fr = isIgst ? [0.24, 0.44, 0.6, 0.78, 1.0] : [0.18, 0.34, 0.44, 0.58, 0.68, 0.82, 1.0];
+    const X = [L, ...fr.map((f) => L + f * W)];
+    const n = fr.length; // number of leaf columns
+    const headH = 24, rowH = 16, totH = 16;
+    const bottom = y + headH + rowH + totH;
+    doc.rect(L, y, W, headH + rowH + totH);
+    // Internal Rate|Amount separators (inside a tax group) must start BELOW the
+    // group-header split so they don't slice through the "Integrated Tax" /
+    // "Central Tax" / "State Tax" label; all other separators run full height.
+    const innerSep = isIgst ? new Set([3]) : new Set([3, 5]);
+    for (let i = 1; i < n; i++) doc.line(X[i], innerSep.has(i) ? y + headH / 2 : y, X[i], bottom);
+    doc.line(L, y + headH, R, y + headH);
+    doc.line(L, y + headH + rowH, R, y + headH + rowH);
+    // split the header only across the tax-group columns (X[2] … left edge of Total)
+    doc.line(X[2], y + headH / 2, X[n - 1], y + headH / 2);
+    const ctr = (s: string, x0: number, x1: number, yy: number) => t(s, (x0 + x1) / 2, yy, { align: "center" });
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(6.6); grey(70);
+    ctr("HSN/SAC", X[0], X[1], y + headH / 2 + 2);
+    ctr("Taxable Value", X[1], X[2], y + headH / 2 + 2);
+    ctr("Total Tax Amount", X[n - 1], X[n], y + headH / 2 + 2);
+    if (isIgst) {
+      ctr("Integrated Tax", X[2], X[4], y + 9);
+      ctr("Rate", X[2], X[3], y + headH - 4);
+      ctr("Amount", X[3], X[4], y + headH - 4);
+    } else {
+      ctr("Central Tax", X[2], X[4], y + 9);
+      ctr("State Tax", X[4], X[6], y + 9);
+      ctr("Rate", X[2], X[3], y + headH - 4);
+      ctr("Amount", X[3], X[4], y + headH - 4);
+      ctr("Rate", X[4], X[5], y + headH - 4);
+      ctr("Amount", X[5], X[6], y + headH - 4);
+    }
+
+    // data row
+    const dY = y + headH + 11;
     doc.setFont("helvetica", "normal"); doc.setFontSize(8); grey(30);
-    doc.rect(L, y + 20, W, 18);
-    doc.line(sTaxable, y + 20, sTaxable, y + 38);
-    doc.line(sTax, y + 20, sTax, y + 38);
-    t("—", L + 6, y + 32);
-    t(money(d.taxable), sTaxable + 6, y + 32);
-    t(money(d.taxTotal), R - 6, y + 32, { align: "right" });
-    y += 38;
+    ctr(ts.hsn || "—", X[0], X[1], dY);
+    t(money(ts.taxable), X[2] - 4, dY, { align: "right" });
+    if (isIgst && ts.igst) {
+      t(`${ts.igst.rate}%`, X[3] - 4, dY, { align: "right" });
+      t(money(ts.igst.amount), X[4] - 4, dY, { align: "right" });
+    } else {
+      if (ts.cgst) { t(`${ts.cgst.rate}%`, X[3] - 4, dY, { align: "right" }); t(money(ts.cgst.amount), X[4] - 4, dY, { align: "right" }); }
+      if (ts.sgst) { t(`${ts.sgst.rate}%`, X[5] - 4, dY, { align: "right" }); t(money(ts.sgst.amount), X[6] - 4, dY, { align: "right" }); }
+    }
+    t(money(ts.totalTax), R - 4, dY, { align: "right" });
+
+    // total row
+    const tY = y + headH + rowH + 11;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8); grey(25);
+    t("Total", X[1] - 4, tY, { align: "right" });
+    t(money(ts.taxable), X[2] - 4, tY, { align: "right" });
+    t(money(ts.totalTax), R - 4, tY, { align: "right" });
+    y = bottom;
+
     doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(90);
     t(`Tax Amount (in words): ${d.taxWords}`, L + 6, y + 12);
     y += 20;
@@ -264,6 +319,11 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   y += 10 + noteLines.length * 8.5 + 6;
   doc.setFontSize(7); grey(120);
   t("This is a Computer Generated Invoice", PW / 2, y, { align: "center" });
+
+  // Branding watermark
+  y += 14;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(22, 163, 74);
+  t("Created by RikoAI", PW / 2, y, { align: "center" });
 
   return doc;
 }
