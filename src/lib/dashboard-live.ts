@@ -224,7 +224,7 @@ export async function fetchDashboardPeriods(): Promise<
   try {
     monthly = await rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: company.id });
   } catch {
-    return { company, periods: [], defaultLabel: "Latest 12 months" };
+    monthly = []; // fall through → synthesize default periods so the calendar still shows
   }
   const parsed = monthly
     .map((m) => ({ p: parseMonthLabel(m.month_label), total: num(m.total_sales) }))
@@ -233,14 +233,22 @@ export async function fetchDashboardPeriods(): Promise<
   const withSales = parsed.filter((x) => x.total > 0);
   const months = withSales.length ? withSales : parsed;
   const periods: DashboardPeriod[] = [];
-  const latest = months[months.length - 1];
-  if (latest) {
-    periods.push({ label: "Latest 12 months", from: iso(addDays(latest.p.end, -364)), to: iso(latest.p.end) });
-  }
+  // Anchor to the latest month that has data, or to TODAY when the company has
+  // no sales months at all — so the reporting-window calendar is ALWAYS shown.
+  const anchorEnd = months.length ? months[months.length - 1].p.end : new Date();
+  periods.push({ label: "Latest 12 months", from: iso(addDays(anchorEnd, -364)), to: iso(anchorEnd) });
   const fyStarts = new Set<number>();
-  for (const x of months) {
-    const e = x.p.end;
-    fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
+  if (months.length) {
+    for (const x of months) {
+      const e = x.p.end;
+      fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
+    }
+  } else {
+    // No sales months: offer the current FY + the four prior (anchored to today)
+    // so the picker has real, selectable windows even with an empty ledger.
+    const cy = anchorEnd.getFullYear();
+    const curFy = anchorEnd.getMonth() >= 3 ? cy : cy - 1; // Apr+ → FY starts this year
+    for (let y = curFy; y >= curFy - 4; y--) fyStarts.add(y);
   }
   [...fyStarts]
     .sort((a, b) => b - a)
