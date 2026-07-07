@@ -338,9 +338,68 @@ interface Rendered {
 
 function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | null {
   if (!rows.length || typeof rows[0] !== "object" || rows[0] === null) return null;
+
+  // Some tools (e.g. get_ledger_report) return SUMMARY rows with the real
+  // per-line records nested under a column like `breakdown` — that array IS the
+  // detail the user asked for. Detect it from the DATA SHAPE (a column whose
+  // values are arrays of multi-field objects) rather than a fixed name, so this
+  // works for ANY tool / party / company. Then flatten it into the table (one
+  // row per line, tagged with the parent when several matched) instead of a
+  // summary whose nested cell can't render. Every value is read straight from
+  // the row — nothing is invented, re-computed, or re-ordered.
+  const isDetailArray = (v: unknown): v is Record<string, unknown>[] =>
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every((x) => x !== null && typeof x === "object" && !Array.isArray(x)) &&
+    Object.keys(v[0] as object).length >= 3; // real records, not tiny metadata arrays
+  const detailCols = Object.keys(rows[0]).filter((k) => rows.some((r) => isDetailArray(r[k])));
+  const PREFERRED_DETAIL = /^(breakdown|lines|transactions|bills|entries|vouchers|voucher_lines|ledger_entries|line_items|movements)$/i;
+  const detailKey =
+    detailCols.find((k) => PREFERRED_DETAIL.test(k)) ??
+    // else the richest array-of-records column (most total lines) = the real detail
+    detailCols
+      .map((k) => ({ k, n: rows.reduce((s, r) => s + (Array.isArray(r[k]) ? (r[k] as unknown[]).length : 0), 0) }))
+      .sort((a, b) => b.n - a.n)[0]?.k;
+  if (detailKey) {
+    // Attribute each line to its parent via a name-specific, row-distinguishing
+    // column (a *_name that differs across rows, NOT a group/type), so lines
+    // from different parents stay correctly labelled.
+    const strCols = Object.keys(rows[0]).filter((k) => typeof rows[0][k] === "string");
+    const distinct = (k: string) => new Set(rows.map((r) => String(r[k] ?? ""))).size;
+    const nameCol =
+      strCols.find((k) => /(_name$|^name$)/i.test(k) && distinct(k) === rows.length) ??
+      strCols.find((k) => /(_name$|^name$)/i.test(k)) ??
+      strCols.find((k) => GENERIC_NAME_COL.test(k) && !/group|type|status|basis|note/i.test(k));
+    const multi = rows.length > 1;
+    // Line columns with no per-line signal (Dr/Cr flag, repeated totals, group /
+    // period metadata) — dropped only so the useful columns fit the 7-col budget.
+    // Shape-specific names; harmless no-op for other tools' detail rows.
+    const DROP_LINE = /^(entry_type|voucher_total|reference|ledger_group|primary_group|result_type|period_start|period_end)$/i;
+    const detailRows = rows.flatMap((r) => {
+      const tag = nameCol ? String(r[nameCol] ?? "") : "";
+      const lines = (r[detailKey] as Record<string, unknown>[] | undefined) ?? [];
+      return lines.map((d) => {
+        const line: Record<string, unknown> = multi && nameCol ? { ledger: tag } : {};
+        for (const [k, v] of Object.entries(d)) {
+          if (DROP_LINE.test(k)) continue;
+          // Drop a line column that just repeats the parent tag (e.g. party_name
+          // == ledger) — generic dedup, independent of the column's name.
+          if (multi && nameCol && typeof v === "string" && v === tag) continue;
+          line[k] = v;
+        }
+        return line;
+      });
+    });
+    if (detailRows.length) return renderRows(detailRows, Math.max(maxRows, 60));
+  }
+
   const cols = Object.keys(rows[0])
     .filter((c) => !HIDE_COLS.test(c))
     .filter((c) => rows.some((r) => r[c] !== null && r[c] !== undefined && r[c] !== ""))
+    // Skip nested columns (arrays / objects like `breakdown`): they aren't
+    // scalar cells and would stringify to "[object Object]". Their detail is
+    // drill-in material, not a summary-table column.
+    .filter((c) => !rows.some((r) => typeof r[c] === "object" && r[c] !== null))
     .sort((a, b) => COL_PRIORITY(a) - COL_PRIORITY(b))
     .slice(0, 7);
   if (!cols.length) return null;
@@ -348,6 +407,10 @@ function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | n
   const provenance: number[] = [];
   const fmtCell = (c: string, v: unknown): string => {
     if (v === null || v === undefined) return "—";
+    // Never emit "[object Object]": arrays collapse to a readable count, plain
+    // objects to a dash. (Nested columns are already filtered out above; this
+    // is the belt-and-suspenders for a value that's scalar in most rows.)
+    if (typeof v === "object") return Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : "—";
     if (typeof v === "number" || (typeof v === "string" && v !== "" && !isNaN(Number(v)))) {
       const n = Number(v);
       if (COUNT_COL.test(c) && !CURRENCY_COL.test(c)) {
