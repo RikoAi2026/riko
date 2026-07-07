@@ -286,6 +286,40 @@ export async function fetchCompanyProfile(cid: number): Promise<CompanyProfile |
   return profile;
 }
 
+/* ---------- Bank ledgers (invoice "Company's Bank Details" selector) ---------- */
+/** The company's own bank ledgers (get_bank_ledgers) across BOTH primary groups
+ *  — Bank Accounts + Bank OD A/c — so the invoice can print a REAL bank the user
+ *  picks, instead of the seeded placeholder. Returns [] when live mode is off or
+ *  the company has no bank ledgers. */
+export interface InvoiceBankAccount {
+  ledgerName: string;
+  bankName: string | null;
+  accountNumber: string | null;
+  ifsc: string | null;
+  branch: string | null;
+}
+export async function fetchBankLedgers(cid: number): Promise<InvoiceBankAccount[]> {
+  if (cid <= 0) return [];
+  const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
+  const groups = ["Bank Accounts", "Bank OD A/c"];
+  const perGroup = await Promise.all(
+    groups.map((g) =>
+      rpc<Record<string, unknown>>("get_bank_ledgers", { p_company_id: cid, p_primary_group: g })
+        .catch(() => [] as Record<string, unknown>[]),
+    ),
+  );
+  return perGroup
+    .flat()
+    .map((r) => ({
+      ledgerName: String(r.ledger_name ?? ""),
+      bankName: s(r.bank_name),
+      accountNumber: s(r.account_number),
+      ifsc: s(r.ifsc_code),
+      branch: s(r.branch_name),
+    }))
+    .filter((b) => b.ledgerName);
+}
+
 /* ---------- Cash/Bank L2: account-wise ---------- */
 export async function fetchCashBankAccounts(cid: number): Promise<CashBankAccount[]> {
   const rows = await rpc<Record<string, unknown>>("get_drill_cash_bank_accounts", { p_company_id: cid });

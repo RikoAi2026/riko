@@ -34,6 +34,7 @@ import {
   Loader2,
   Download,
   Share2,
+  Landmark,
 } from "lucide-react";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -48,8 +49,9 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount } from "@/lib/drilldown-live";
 import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
+import { getDefaultBankLedger } from "@/lib/default-bank";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
 
 const TYPE_COLORS: Record<string, string> = {
@@ -722,6 +724,91 @@ function VoucherTypeFilter({
   );
 }
 
+/* Rich bank-account picker for the invoice "Company's Bank Details". Mirrors the
+   voucher-type filter dropdown (styled button + animated popover, click-outside +
+   Esc). Each row shows the bank name, A/c no and IFSC · branch. */
+function BankPicker({
+  accounts,
+  index,
+  onChange,
+}: {
+  accounts: InvoiceBankAccount[];
+  index: number;
+  onChange: (i: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => { if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+
+  if (accounts.length === 0) return null;
+  const sel = accounts[index];
+  const title = sel ? sel.bankName || sel.ledgerName : "Select bank";
+
+  return (
+    <div ref={wrapperRef} className="relative inline-block">
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+        className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-1 rounded-md cursor-pointer transition-colors max-w-[220px]"
+        style={{ background: "var(--bg-secondary)", color: "var(--text-1)", border: `1px solid ${open ? "var(--green)" : "var(--border)"}` }}
+        title="Choose which bank account prints on this invoice"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <Landmark size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+        <span className="truncate">{title}</span>
+        <ChevronDown size={12} style={{ color: "var(--text-4)", flexShrink: 0, transition: "transform 0.2s ease", transform: open ? "rotate(180deg)" : "rotate(0deg)" }} />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            initial={{ opacity: 0, y: -6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            role="listbox"
+            className="absolute right-0 mt-1.5 z-30 rounded-md py-1 max-h-72 overflow-y-auto"
+            style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.18)", minWidth: 248, transformOrigin: "top right" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {accounts.map((acc, i) => {
+              const selected = i === index;
+              const meta = [acc.ifsc, acc.branch].filter(Boolean).join(" · ");
+              return (
+                <li key={`${acc.ledgerName}-${i}`} role="option" aria-selected={selected}>
+                  <button
+                    type="button"
+                    onClick={() => { onChange(i); setOpen(false); }}
+                    className="w-full flex items-start gap-2 px-3 py-2 text-left cursor-pointer transition-colors"
+                    style={{ background: selected ? "var(--bg-hover)" : "transparent" }}
+                    onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--bg-hover)"; }}
+                    onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = selected ? "var(--bg-hover)" : "transparent"; }}
+                  >
+                    <Landmark size={13} style={{ color: "var(--text-4)", flexShrink: 0, marginTop: 2 }} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>{acc.bankName || acc.ledgerName}</span>
+                      {acc.accountNumber && <span className="block text-[11px] tabular-nums truncate" style={{ color: "var(--text-3)" }}>A/c {acc.accountNumber}</span>}
+                      {meta && <span className="block text-[10px] truncate" style={{ color: "var(--text-4)" }}>{meta}</span>}
+                    </span>
+                    {selected && <Check size={13} style={{ color: "var(--green)", flexShrink: 0, marginTop: 2 }} />}
+                  </button>
+                </li>
+              );
+            })}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 /** The day-wise voucher table for the listable types, with an in-UI
  *  cross-check that listed bills sum to the per-type fn totals. */
 function VoucherTable({
@@ -1132,6 +1219,22 @@ export function VoucherInvoice({
     return { name: p.name || liveName, gstin: p.gstin || base.gstin, pan: p.pan, state: { name: stateName, code, city: p.city || base.state.city }, addr, bank: base.bank };
   })();
 
+  // Company's Bank Details — the user picks which of the company's real bank
+  // ledgers (get_bank_ledgers, same source as Settings ▸ Bank Details) prints on
+  // the invoice. Falls back to the seeded placeholder when live mode is off or
+  // the company has no bank ledger.
+  const [bankAccounts, setBankAccounts] = useState<InvoiceBankAccount[]>([]);
+  const [bankIdx, setBankIdx] = useState(0);
+  const selectedBank = bankAccounts[bankIdx] ?? null;
+  const invoiceBank = selectedBank
+    ? {
+        name: selectedBank.bankName || selectedBank.ledgerName,
+        ac: selectedBank.accountNumber || "—",
+        ifsc: selectedBank.ifsc || "—",
+        branch: selectedBank.branch || "—",
+      }
+    : company.bank;
+
   // Purchase-side vouchers: the party is the supplier, we're the buyer.
   const purchaseSide = ["Purchase", "Payment", "Debit Note"].includes(v.type);
   // Real party fields (GSTIN / state / pincode + reference + place of supply)
@@ -1195,6 +1298,17 @@ export function VoucherInvoice({
       .catch(() => {});
     fetchCompanyProfile(cid)
       .then((p) => { if (alive) setCompanyProfile(p); })
+      .catch(() => {});
+    fetchBankLedgers(cid)
+      .then((banks) => {
+        if (!alive) return;
+        setBankAccounts(banks);
+        // Pre-select the company's default bank (set in Settings ▸ Bank Details),
+        // else the first account.
+        const def = getDefaultBankLedger(cid);
+        const idx = def ? banks.findIndex((bnk) => bnk.ledgerName === def) : -1;
+        setBankIdx(idx >= 0 ? idx : 0);
+      })
       .catch(() => {});
     return () => { alive = false; };
   }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party]);
@@ -1324,7 +1438,7 @@ export function VoucherInvoice({
       taxTotal,
       taxWords: `INR ${amountWords(taxSummary.totalTax)} Only`,
       taxSummary,
-      bank: company.bank,
+      bank: invoiceBank,
       note,
     };
   };
@@ -1609,11 +1723,17 @@ export function VoucherInvoice({
           {/* Bank + declaration + signatory */}
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-md p-3" style={{ border: b }}>
-              {lab("Company's Bank Details")}
-              <p style={{ color: "var(--text-2)" }}>Bank: <span style={{ color: "var(--text-1)" }}>{SELLER.bank.name}</span></p>
-              <p style={{ color: "var(--text-2)" }}>A/c No: <span className="tabular-nums" style={{ color: "var(--text-1)" }}>{SELLER.bank.ac}</span></p>
-              <p style={{ color: "var(--text-2)" }}>IFSC: <span style={{ color: "var(--text-1)" }}>{SELLER.bank.ifsc}</span></p>
-              <p style={{ color: "var(--text-2)" }}>Branch: <span style={{ color: "var(--text-1)" }}>{SELLER.bank.branch}</span></p>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                {lab("Company's Bank Details")}
+                <BankPicker accounts={bankAccounts} index={bankIdx} onChange={setBankIdx} />
+              </div>
+              <p style={{ color: "var(--text-2)" }}>Bank: <span style={{ color: "var(--text-1)" }}>{invoiceBank.name}</span></p>
+              <p style={{ color: "var(--text-2)" }}>A/c No: <span className="tabular-nums" style={{ color: "var(--text-1)" }}>{invoiceBank.ac}</span></p>
+              <p style={{ color: "var(--text-2)" }}>IFSC: <span style={{ color: "var(--text-1)" }}>{invoiceBank.ifsc}</span></p>
+              <p style={{ color: "var(--text-2)" }}>Branch: <span style={{ color: "var(--text-1)" }}>{invoiceBank.branch}</span></p>
+              {bankAccounts.length > 0 && (
+                <p className="mt-1 text-[10px]" style={{ color: "var(--green)" }}>Live from your Tally bank ledgers</p>
+              )}
             </div>
             <div className="rounded-md p-3 flex flex-col justify-between" style={{ border: b }}>
               <div>

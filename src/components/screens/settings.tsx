@@ -40,6 +40,7 @@ import {
   Phone,
   ArrowRight,
   Landmark,
+  Star,
 } from "lucide-react";
 import {
   TEAM_MEMBERS,
@@ -100,6 +101,7 @@ import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import { useRbac } from "@/lib/rbac-context";
 import { rpc } from "@/lib/founder-briefing-live";
 import { useLiveCompany } from "@/lib/live-data";
+import { getDefaultBankLedger, setDefaultBankLedger } from "@/lib/default-bank";
 
 /* ------------------------------------------------------------------ */
 /*  Tab definitions                                                   */
@@ -337,6 +339,15 @@ function BankDetailsTab() {
   const [group, setGroup] = useState<string>(BANK_GROUPS[0].id);
   const [rows, setRows] = useState<BankLedgerRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Default bank ledger for invoices (client-side, per company). Star a row to
+  // set it; the invoice pre-selects this account. Clicking the default unsets it.
+  const [defaultLedger, setDefaultLedgerState] = useState<string | null>(null);
+  useEffect(() => { setDefaultLedgerState(getDefaultBankLedger(cid)); }, [cid]);
+  const makeDefault = (ledger: string) => {
+    const next = defaultLedger === ledger ? null : ledger;
+    setDefaultBankLedger(cid, next);
+    setDefaultLedgerState(next);
+  };
 
   useEffect(() => {
     if (!cid) {
@@ -369,7 +380,7 @@ function BankDetailsTab() {
   return (
     <SectionCard
       title="Bank Details"
-      subtitle="Bank ledgers from your Tally, read-only · live"
+      subtitle="Bank ledgers from your Tally (read-only · live) · star one to use it by default on invoices"
       actions={
         <div
           role="radiogroup"
@@ -419,10 +430,10 @@ function BankDetailsTab() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border)" }}>
-                {["Ledger", "A/c No.", "IFSC", "Branch", "Opening", "Current balance"].map((h, i) => (
+                {["Ledger", "A/c No.", "IFSC", "Branch", "Opening", "Current balance", "Default"].map((h, i) => (
                   <th
                     key={h}
-                    className={`py-2 px-3 font-semibold text-[12px] uppercase tracking-wide ${i >= 4 ? "text-right" : "text-left"}`}
+                    className={`py-2 px-3 font-semibold text-[12px] uppercase tracking-wide ${i === 6 ? "text-center" : i >= 4 ? "text-right" : "text-left"}`}
                     style={{ color: "var(--text-4)" }}
                   >
                     {h}
@@ -455,6 +466,29 @@ function BankDetailsTab() {
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums font-semibold" style={{ color: "var(--text-1)" }}>
                     {bal(r.current_balance, r.current_balance_type)}
+                  </td>
+                  <td className="py-2.5 px-3 text-center">
+                    {defaultLedger === r.ledger_name ? (
+                      <button
+                        type="button"
+                        onClick={() => makeDefault(r.ledger_name)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold rounded-md px-2 py-1 cursor-pointer"
+                        style={{ color: "var(--green)", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}
+                        title="Default account for invoices — click to unset"
+                      >
+                        <Star size={12} fill="currentColor" /> Default
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => makeDefault(r.ledger_name)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium rounded-md px-2 py-1 cursor-pointer transition-colors"
+                        style={{ color: "var(--text-4)", border: "1px solid var(--border)" }}
+                        title="Set as the default account for invoices"
+                      >
+                        <Star size={12} /> Set default
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
