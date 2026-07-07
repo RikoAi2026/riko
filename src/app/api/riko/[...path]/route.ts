@@ -32,7 +32,7 @@ const RPC_ALLOWLIST = new Set([
   "get_total_payables_summary",
   "get_cash_bank_breakdown",
   "get_profit_and_loss_statement",
-  "get_voucher_count",   // dashboard "Total Vouchers" tile (all voucher types, windowed)
+  "get_voucher_count_by_date_range",   // dashboard "Total Vouchers" tile (all voucher types, windowed)
   // Reports module — Tally's computed P&L / Balance Sheet snapshots (5 periods)
   "get_financial_snapshots",
   "get_financial_snapshot_lines",
@@ -114,6 +114,13 @@ const RPC_ALLOWLIST = new Set([
   "get_sales_bills_data_paginated",
   "get_purchase_with_inventory_details",
   "get_daily_sales_total",
+  // Invoice header — real party GSTIN / state / pincode + reference + place of
+  // supply from the voucher row (replaces seeded values). Deploy get_voucher_header
+  // on the backend to activate; the UI falls back to seeded until then.
+  "get_voucher_header",
+  // Company letterhead — real seller/company GSTIN, address, State/Code, PAN
+  // from company_profiles (get_company_profile). UI falls back to seeded until deployed.
+  "get_company_profile",
   // Dashboard drill-in (live)
   "get_monthly_profit_breakdown",
   "get_comprehensive_cash_flow",

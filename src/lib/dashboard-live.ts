@@ -162,6 +162,8 @@ export interface LiveDashboard {
    *  voucher_type 'Sales Order' / 'Purchase Order'). */
   salesOrderTotal: number | null;
   purchaseOrderTotal: number | null;
+  /** Journal voucher total over the window (get_voucher_total_amount 'Journal'). */
+  journalTotal: number | null;
   /** Count of ALL vouchers in the window (get_voucher_count — distinct
    *  vouchers excl. cancelled/deleted/optional; ties to the daybook count). */
   totalVouchers: number | null;
@@ -386,7 +388,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
 
     const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast, purchTot, rcptTot, payTot,
            prevSales, prevPurch, prevRcpt, prevPay, prevPnl, cashBankAccts,
-           soTot, poTot, prevSo, prevPo, vchCount, prevVchCount] =
+           soTot, poTot, prevSo, prevPo, vchCount, prevVchCount, jrnlTot] =
       await Promise.all([
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: windowFrom, end_date: windowTo, p_company_id: cid })),
         safe(rpc<{ total_sales: number; record_count: number }>("get_sales_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
@@ -416,8 +418,10 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Sales Order", p_start_date: prevFrom, p_end_date: prevTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Purchase Order", p_start_date: prevFrom, p_end_date: prevTo })),
         // Total voucher count (all types) over the window + prior-year window.
-        safe(rpc<number>("get_voucher_count", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
-        safe(rpc<number>("get_voucher_count", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
+        safe(rpc<number>("get_voucher_count_by_date_range", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_count_by_date_range", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
+        // Journal voucher total over the window.
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Journal", p_start_date: windowFrom, p_end_date: windowTo })),
       ]);
 
     // Window filter on the per-year profit rows (fn is calendar-year).
@@ -487,6 +491,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       paymentsTotal: payTot.length ? num(payTot[0]) : null,
       salesOrderTotal: soTot.length ? num(soTot[0]) : null,
       purchaseOrderTotal: poTot.length ? num(poTot[0]) : null,
+      journalTotal: jrnlTot.length ? num(jrnlTot[0]) : null,
       totalVouchers: vchCount.length ? num(vchCount[0]) : null,
       profitMonths,
       cashFlow,
