@@ -214,6 +214,112 @@ export async function fetchSalesVoucherItems(
   };
 }
 
+/* ---------- Voucher HEADER (real invoice fields from the voucher row) ---------- */
+/** The real header fields for a voucher (get_voucher_header) — the party's
+ *  GSTIN / state / pincode, the reference no. and place of supply as recorded
+ *  in Tally. Replaces the seeded/illustrative values in the invoice. Returns
+ *  null (→ caller keeps its fallbacks) when the RPC isn't deployed or the row
+ *  isn't found. */
+export interface VoucherHeader {
+  reference: string | null;
+  buyerGstin: string | null;
+  buyerState: string | null;
+  buyerPincode: string | null;
+  placeOfSupply: string | null;
+  remarks: string | null;
+  termsOfPayment: string | null;
+}
+export async function fetchVoucherHeader(cid: number, tallyId: number): Promise<VoucherHeader | null> {
+  if (cid <= 0 || !tallyId) return null;
+  const rows = await rpc<Record<string, unknown>>("get_voucher_header", {
+    p_company_id: cid, p_tally_id: tallyId,
+  }).catch(() => [] as Record<string, unknown>[]);
+  const h = rows[0];
+  if (!h) return null;
+  const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
+  return {
+    reference: s(h.reference),
+    buyerGstin: s(h.buyer_gstin),
+    buyerState: s(h.buyer_state),
+    buyerPincode: s(h.buyer_pincode),
+    placeOfSupply: s(h.place_of_supply),
+    remarks: s(h.remarks),
+    termsOfPayment: s(h.terms_of_payment),
+  };
+}
+
+/* ---------- Company profile (real seller/company letterhead) ---------- */
+/** The company's own profile (get_company_profile) — legal name, address,
+ *  GSTIN, PAN, state, contact. Replaces the seeded seller/company block on the
+ *  invoice. Cached per company. Returns null (→ caller keeps seeded) when the
+ *  RPC isn't deployed or no row exists. */
+export interface CompanyProfile {
+  name: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  pinCode: string | null;
+  country: string | null;
+  phone: string | null;
+  email: string | null;
+  gstin: string | null;
+  pan: string | null;
+  website: string | null;
+  logoUrl: string | null;
+}
+const companyProfileCache = new Map<number, CompanyProfile | null>();
+export async function fetchCompanyProfile(cid: number): Promise<CompanyProfile | null> {
+  if (cid <= 0) return null;
+  if (companyProfileCache.has(cid)) return companyProfileCache.get(cid) ?? null;
+  const rows = await rpc<Record<string, unknown>>("get_company_profile", { p_company_id: cid })
+    .catch(() => [] as Record<string, unknown>[]);
+  const h = rows[0];
+  const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
+  const profile: CompanyProfile | null = h
+    ? {
+        name: s(h.name), address: s(h.address), city: s(h.city), state: s(h.state),
+        pinCode: s(h.pin_code), country: s(h.country), phone: s(h.phone), email: s(h.email),
+        gstin: s(h.gstin), pan: s(h.pan), website: s(h.website), logoUrl: s(h.logo_url),
+      }
+    : null;
+  companyProfileCache.set(cid, profile);
+  return profile;
+}
+
+/* ---------- Bank ledgers (invoice "Company's Bank Details" selector) ---------- */
+/** The company's own bank ledgers (get_bank_ledgers) across BOTH primary groups
+ *  — Bank Accounts + Bank OD A/c — so the invoice can print a REAL bank the user
+ *  picks, instead of the seeded placeholder. Returns [] when live mode is off or
+ *  the company has no bank ledgers. */
+export interface InvoiceBankAccount {
+  ledgerName: string;
+  bankName: string | null;
+  accountNumber: string | null;
+  ifsc: string | null;
+  branch: string | null;
+}
+export async function fetchBankLedgers(cid: number): Promise<InvoiceBankAccount[]> {
+  if (cid <= 0) return [];
+  const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
+  const groups = ["Bank Accounts", "Bank OD A/c"];
+  const perGroup = await Promise.all(
+    groups.map((g) =>
+      rpc<Record<string, unknown>>("get_bank_ledgers", { p_company_id: cid, p_primary_group: g })
+        .catch(() => [] as Record<string, unknown>[]),
+    ),
+  );
+  return perGroup
+    .flat()
+    .map((r) => ({
+      ledgerName: String(r.ledger_name ?? ""),
+      bankName: s(r.bank_name),
+      accountNumber: s(r.account_number),
+      ifsc: s(r.ifsc_code),
+      branch: s(r.branch_name),
+    }))
+    .filter((b) => b.ledgerName);
+}
+
 /* ---------- Cash/Bank L2: account-wise ---------- */
 export async function fetchCashBankAccounts(cid: number): Promise<CashBankAccount[]> {
   const rows = await rpc<Record<string, unknown>>("get_drill_cash_bank_accounts", { p_company_id: cid });

@@ -48,3 +48,14 @@ next-env.d.ts
 .ec2-deploy/
 
 start-prod.cjs
+
+# Local-only run/setup helpers + dev-server logs. Machine-specific paths
+# (and setup-local.ps1 copies AWS creds / SSH keys) — kept on each dev's box,
+# never committed so they can't disrupt the live app. (.claude/ above already
+# ignores the local launch.json.)
+/run-local.bat
+/run-local.cmd
+/setup-local.ps1
+/dev-server.log
+/.codex-dev-server.err.log
+/.codex-dev-server.out.log

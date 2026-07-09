@@ -108,13 +108,6 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
     window.dispatchEvent(
       new CustomEvent("riko:drill", { detail: { metric, label, windowFrom: data?.windowFrom, windowTo: data?.windowTo } }),
     );
-  // YoY deltas vs the same window one year earlier (data.prev). Shown under
-  // each flow tile in place of the function name. goodUp = is "up" favourable.
-  const pctDelta = (cur: number | null, prev: number | null | undefined, goodUp: boolean) => {
-    if (cur == null || prev == null || prev === 0) return undefined;
-    const up = cur >= prev;
-    return { text: `${Math.abs(((cur - prev) / prev) * 100).toFixed(0)}% vs PY`, favorable: up === goodUp, up };
-  };
   const scrollToChart = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -201,26 +194,18 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               voucher (BizAnalyst-style). Receivables/Payables keep their deep
               Outstanding screen. */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
-            <Kpi label="Sale" value={data.salesTotal !== null ? `₹${fLC(data.salesTotal)}` : "NA"} color="var(--green)" sub="Net sales this window" delta={pctDelta(data.salesTotal, data.prev?.salesTotal, true)} onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
-            <Kpi label="Sales Orders" value={data.salesOrderTotal !== null ? `₹${fLC(data.salesOrderTotal)}` : "NA"} color="var(--green)" sub="Booked · Sales Order vouchers" delta={pctDelta(data.salesOrderTotal, data.prev?.salesOrderTotal, true)} onClick={() => drill("sales_order", "Sales Orders")} drillLabel="Drill: sales order vouchers" />
-            <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fLC(data.purchasesTotal)}` : "NA"} color="var(--orange)" sub="Purchase − Debit Note" delta={pctDelta(data.purchasesTotal, data.prev?.purchasesTotal, false)} onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
-            <Kpi label="Purchase Orders" value={data.purchaseOrderTotal !== null ? `₹${fLC(data.purchaseOrderTotal)}` : "NA"} color="var(--orange)" sub="Booked · Purchase Order vouchers" delta={pctDelta(data.purchaseOrderTotal, data.prev?.purchaseOrderTotal, false)} onClick={() => drill("purchase_order", "Purchase Orders")} drillLabel="Drill: purchase order vouchers" />
-            <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fLC(data.receiptsTotal)}` : "NA"} color="var(--green)" sub="Money in · Receipt vouchers" delta={pctDelta(data.receiptsTotal, data.prev?.receiptsTotal, true)} onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
-            <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fLC(data.paymentsTotal)}` : "NA"} color="var(--red)" sub="Money out · Payment vouchers" delta={pctDelta(data.paymentsTotal, data.prev?.paymentsTotal, false)} onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
-            <Kpi label="Total Vouchers" value={data.totalVouchers !== null ? data.totalVouchers.toLocaleString("en-IN") : "NA"} color="var(--blue)" sub="All voucher types · this window" delta={pctDelta(data.totalVouchers, data.prev?.totalVouchers, true)} />
-            <Kpi
-              label="Cash + bank (net)"
-              value={data.cashBankNet !== null ? inr(data.cashBankNet) : "NA"}
-              color={(data.cashBankNet ?? 0) < 0 ? "var(--red)" : "var(--green)"}
-              sub="Final net (Assets − Liabilities)"
-              onClick={() => drill("cash_bank", "Cash + bank (net)")}
-              drillLabel="Drill: ledgers · Assets + / Liabilities −"
-            />
+            {/* Order: Sales · Purchase · Payment · Receipts · Receivables ·
+                Payables · Cash+Bank · Total Vouchers · Sales Orders · Purchase Orders.
+                Descriptive sub-captions and YoY deltas removed for a clean tile. */}
+            <Kpi label="Sale" value={data.salesTotal !== null ? `₹${fLC(data.salesTotal)}` : "NA"} color="var(--green)" onClick={() => drill("revenue", "Sale")} drillLabel="Drill: months · customers · invoices" />
+            <Kpi label="Journal" value={data.journalTotal !== null ? `₹${fLC(data.journalTotal)}` : "NA"} color="var(--blue)" />
+            <Kpi label="Purchases" value={data.purchasesTotal !== null ? `₹${fLC(data.purchasesTotal)}` : "NA"} color="var(--orange)" onClick={() => drill("purchases", "Purchases")} drillLabel="Drill: months · purchase vouchers" />
+            <Kpi label="Payments" value={data.paymentsTotal !== null ? `₹${fLC(data.paymentsTotal)}` : "NA"} color="var(--red)" onClick={() => drill("payments", "Payments")} drillLabel="Drill: payment vouchers → Dr/Cr" />
+            <Kpi label="Receipts" value={data.receiptsTotal !== null ? `₹${fLC(data.receiptsTotal)}` : "NA"} color="var(--green)" onClick={() => drill("receipts", "Receipts")} drillLabel="Drill: receipt vouchers → Dr/Cr" />
             <Kpi
               label="Receivables"
               value={data.receivablesTotal !== null ? inr(data.receivablesTotal) : "NA"}
               color="var(--orange)"
-              sub={data.receivableParties ? `${data.receivableParties} parties owe you` : "No open receivables"}
               onClick={() => goOutstanding("receivables")}
               drillLabel="Open Outstanding · who owes you"
             />
@@ -228,10 +213,19 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               label="Payables"
               value={data.payablesTotal !== null ? inr(data.payablesTotal) : "NA"}
               color="var(--red)"
-              sub={data.payableParties ? `${data.payableParties} parties you owe` : "No open payables"}
               onClick={() => goOutstanding("payables")}
               drillLabel="Open Outstanding · who you owe"
             />
+            <Kpi
+              label="Cash + bank (net)"
+              value={data.cashBankNet !== null ? inr(data.cashBankNet) : "NA"}
+              color={(data.cashBankNet ?? 0) < 0 ? "var(--red)" : "var(--green)"}
+              onClick={() => drill("cash_bank", "Cash + bank (net)")}
+              drillLabel="Drill: ledgers · Assets + / Liabilities −"
+            />
+            <Kpi label="Total Vouchers" value={data.totalVouchers !== null ? data.totalVouchers.toLocaleString("en-IN") : "NA"} color="var(--blue)" />
+            <Kpi label="Sales Orders" value={data.salesOrderTotal !== null ? `₹${fLC(data.salesOrderTotal)}` : "NA"} color="var(--green)" onClick={() => drill("sales_order", "Sales Orders")} drillLabel="Drill: sales order vouchers" />
+            <Kpi label="Purchase Orders" value={data.purchaseOrderTotal !== null ? `₹${fLC(data.purchaseOrderTotal)}` : "NA"} color="var(--orange)" onClick={() => drill("purchase_order", "Purchase Orders")} drillLabel="Drill: purchase order vouchers" />
           </div>
 
           {/* Revenue bars + net-result line — get_monthly_profit_breakdown

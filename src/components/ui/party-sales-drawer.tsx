@@ -45,7 +45,7 @@ import {
   type PartyMonthlyRow,
   type BillRow,
 } from "@/lib/outstanding-live";
-import { LiveInvoiceSheet } from "./live-invoice-sheet";
+import { VoucherInvoice } from "@/components/screens/daybook";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
 
 const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
@@ -60,12 +60,12 @@ const MONTH_ABBR = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", 
 
 export function PartySalesDrawer({
   cid,
-  companyName,
   party,
   onClose,
 }: {
   cid: number;
-  companyName: string;
+  /** Accepted for call-site compatibility; the invoice reads the live company name itself. */
+  companyName?: string;
   party: string;
   onClose: () => void;
 }) {
@@ -352,10 +352,15 @@ export function PartySalesDrawer({
       </div>
 
       {invoiceFor && (
-        <LiveInvoiceSheet
-          cid={cid}
-          companyName={companyName}
-          invoice={invoiceFor}
+        <VoucherInvoice
+          v={{
+            date: invoiceFor.invoice_date,
+            invoice: invoiceFor.invoice_number,
+            type: "Sales",
+            party: invoiceFor.party_name || party,
+            amount: invoiceFor.total_amount,
+            tallyId: invoiceFor.tally_id,
+          }}
           onClose={() => setInvoiceFor(null)}
         />
       )}

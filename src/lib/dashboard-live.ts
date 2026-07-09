@@ -162,6 +162,8 @@ export interface LiveDashboard {
    *  voucher_type 'Sales Order' / 'Purchase Order'). */
   salesOrderTotal: number | null;
   purchaseOrderTotal: number | null;
+  /** Journal voucher total over the window (get_voucher_total_amount 'Journal'). */
+  journalTotal: number | null;
   /** Count of ALL vouchers in the window (get_voucher_count — distinct
    *  vouchers excl. cancelled/deleted/optional; ties to the daybook count). */
   totalVouchers: number | null;
@@ -224,7 +226,7 @@ export async function fetchDashboardPeriods(): Promise<
   try {
     monthly = await rpc<MonthlyRow>("get_monthly_sales_data", { p_company_id: company.id });
   } catch {
-    return { company, periods: [], defaultLabel: "Latest 12 months" };
+    monthly = []; // fall through → synthesize default periods so the calendar still shows
   }
   const parsed = monthly
     .map((m) => ({ p: parseMonthLabel(m.month_label), total: num(m.total_sales) }))
@@ -233,14 +235,22 @@ export async function fetchDashboardPeriods(): Promise<
   const withSales = parsed.filter((x) => x.total > 0);
   const months = withSales.length ? withSales : parsed;
   const periods: DashboardPeriod[] = [];
-  const latest = months[months.length - 1];
-  if (latest) {
-    periods.push({ label: "Latest 12 months", from: iso(addDays(latest.p.end, -364)), to: iso(latest.p.end) });
-  }
+  // Anchor to the latest month that has data, or to TODAY when the company has
+  // no sales months at all — so the reporting-window calendar is ALWAYS shown.
+  const anchorEnd = months.length ? months[months.length - 1].p.end : new Date();
+  periods.push({ label: "Latest 12 months", from: iso(addDays(anchorEnd, -364)), to: iso(anchorEnd) });
   const fyStarts = new Set<number>();
-  for (const x of months) {
-    const e = x.p.end;
-    fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
+  if (months.length) {
+    for (const x of months) {
+      const e = x.p.end;
+      fyStarts.add(e.getMonth() >= 3 ? e.getFullYear() : e.getFullYear() - 1); // Apr+ → FY starts this year
+    }
+  } else {
+    // No sales months: offer the current FY + the four prior (anchored to today)
+    // so the picker has real, selectable windows even with an empty ledger.
+    const cy = anchorEnd.getFullYear();
+    const curFy = anchorEnd.getMonth() >= 3 ? cy : cy - 1; // Apr+ → FY starts this year
+    for (let y = curFy; y >= curFy - 4; y--) fyStarts.add(y);
   }
   [...fyStarts]
     .sort((a, b) => b - a)
@@ -378,7 +388,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
 
     const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast, purchTot, rcptTot, payTot,
            prevSales, prevPurch, prevRcpt, prevPay, prevPnl, cashBankAccts,
-           soTot, poTot, prevSo, prevPo, vchCount, prevVchCount] =
+           soTot, poTot, prevSo, prevPo, vchCount, prevVchCount, jrnlTot] =
       await Promise.all([
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: windowFrom, end_date: windowTo, p_company_id: cid })),
         safe(rpc<{ total_sales: number; record_count: number }>("get_sales_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
@@ -408,8 +418,10 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Sales Order", p_start_date: prevFrom, p_end_date: prevTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Purchase Order", p_start_date: prevFrom, p_end_date: prevTo })),
         // Total voucher count (all types) over the window + prior-year window.
-        safe(rpc<number>("get_voucher_count", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
-        safe(rpc<number>("get_voucher_count", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
+        safe(rpc<number>("get_voucher_count_by_date_range", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        safe(rpc<number>("get_voucher_count_by_date_range", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
+        // Journal voucher total over the window.
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Journal", p_start_date: windowFrom, p_end_date: windowTo })),
       ]);
 
     // Window filter on the per-year profit rows (fn is calendar-year).
@@ -479,6 +491,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       paymentsTotal: payTot.length ? num(payTot[0]) : null,
       salesOrderTotal: soTot.length ? num(soTot[0]) : null,
       purchaseOrderTotal: poTot.length ? num(poTot[0]) : null,
+      journalTotal: jrnlTot.length ? num(jrnlTot[0]) : null,
       totalVouchers: vchCount.length ? num(vchCount[0]) : null,
       profitMonths,
       cashFlow,
