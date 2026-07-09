@@ -222,6 +222,7 @@ export async function fetchSalesVoucherItems(
  *  isn't found. */
 export interface VoucherHeader {
   reference: string | null;
+  referenceDate: string | null;
   buyerGstin: string | null;
   buyerState: string | null;
   buyerPincode: string | null;
@@ -239,6 +240,7 @@ export async function fetchVoucherHeader(cid: number, tallyId: number): Promise<
   const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
   return {
     reference: s(h.reference),
+    referenceDate: s(h.reference_date),
     buyerGstin: s(h.buyer_gstin),
     buyerState: s(h.buyer_state),
     buyerPincode: s(h.buyer_pincode),
@@ -249,11 +251,12 @@ export async function fetchVoucherHeader(cid: number, tallyId: number): Promise<
 }
 
 /* ---------- Voucher invoice meta (dispatch / delivery / order grid) ---------- */
-/** Dispatch & order fields for the invoice meta grid (get_voucher_invoice_meta)
- *  — delivery note, dispatch doc/through, destination, buyer's order, terms of
- *  delivery. Only the cells Tally actually recorded come back non-null. */
+/** Dispatch & order fields for the invoice meta grid — from
+ *  get_voucher_dispatch_details (registered in ai_tool_definitions, so it stays
+ *  in the gateway catalog; get_voucher_invoice_meta was dropped when the catalog
+ *  was regenerated). Only cells Tally recorded come back non-null. reference_date
+ *  isn't in this RPC — the header (get_voucher_header) supplies it. */
 export interface VoucherInvoiceMeta {
-  referenceDate: string | null;
   deliveryNoteNo: string | null;
   deliveryNoteDate: string | null;
   dispatchDocNo: string | null;
@@ -261,25 +264,26 @@ export interface VoucherInvoiceMeta {
   destination: string | null;
   buyerOrderNo: string | null;
   orderDate: string | null;
+  orderReference: string | null;
   termsOfDelivery: string | null;
 }
 export async function fetchVoucherInvoiceMeta(cid: number, tallyId: number): Promise<VoucherInvoiceMeta | null> {
   if (cid <= 0 || !tallyId) return null;
-  const rows = await rpc<Record<string, unknown>>("get_voucher_invoice_meta", {
+  const rows = await rpc<Record<string, unknown>>("get_voucher_dispatch_details", {
     p_company_id: cid, p_tally_id: tallyId,
   }).catch(() => [] as Record<string, unknown>[]);
   const h = rows[0];
   if (!h) return null;
   const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
   return {
-    referenceDate: s(h.reference_date),
     deliveryNoteNo: s(h.delivery_note_no),
     deliveryNoteDate: s(h.delivery_note_date),
     dispatchDocNo: s(h.dispatch_doc_no),
     dispatchThrough: s(h.dispatch_through),
     destination: s(h.destination),
     buyerOrderNo: s(h.buyer_order_no),
-    orderDate: s(h.order_date),
+    orderDate: s(h.buyer_order_date),
+    orderReference: s(h.order_reference),
     termsOfDelivery: s(h.terms_of_delivery),
   };
 }
