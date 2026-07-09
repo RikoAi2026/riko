@@ -6,8 +6,9 @@
    Opened by a `riko:drill` CustomEvent { metric, label, windowFrom,
    windowTo } fired from any dashboard KPI tile. Holds an internal
    nav stack (breadcrumb + back): metric overview (L1/L2 breakdown)
-   → voucher list (L3) → VoucherDetailSheet (L4, the verifiable Dr/Cr
-   leaf). Every number traces to a real Tally voucher. Live-only:
+   → voucher list (L3) → VoucherInvoice (L4, the full Tax-Invoice modal
+   — same one the Day Book and Sales screens open). Every number traces
+   to a real Tally voucher. Live-only:
    reads via the gateway RPCs; no mock fallback.
    ═══════════════════════════════════════════════════════════════ */
 
@@ -24,7 +25,11 @@ import {
   fetchLedgerTransactions, fetchCashBankAccounts, fetchExpenseLedgers, fetchMonthlyCashFlow,
   type VoucherRow, type LedgerTxnRow,
 } from "@/lib/drilldown-live";
-import { VoucherDetailSheet } from "@/components/ui/voucher-detail-sheet";
+import { VoucherInvoice } from "@/components/screens/daybook";
+
+/** Minimal voucher descriptor to open the full Tax-Invoice modal (VoucherInvoice)
+ *  from a drill voucher row — the SAME invoice the Day Book and Sales screens show. */
+type InvoiceVoucher = { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number };
 import { MoMChart } from "@/components/dashboard/mom-chart";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
@@ -79,7 +84,7 @@ export function MetricDrillSheet() {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<DrillDetail | null>(null);
   const [stack, setStack] = useState<Frame[]>([{ kind: "overview" }]);
-  const [voucherTallyId, setVoucherTallyId] = useState<number | null>(null);
+  const [voucher, setVoucher] = useState<InvoiceVoucher | null>(null);
   const [periods, setPeriods] = useState<DashboardPeriod[]>([]);
   const [win, setWin] = useState<{ from: string | null; to: string | null }>({ from: null, to: null });
 
@@ -90,7 +95,7 @@ export function MetricDrillSheet() {
       setDetail(d);
       setWin({ from: d.windowFrom ?? null, to: d.windowTo ?? null });
       setStack([{ kind: "overview" }]);
-      setVoucherTallyId(null);
+      setVoucher(null);
       setOpen(true);
     };
     window.addEventListener("riko:drill", onDrill as EventListener);
@@ -180,18 +185,15 @@ export function MetricDrillSheet() {
                 <TxnsView
                   source={(top as Extract<Frame, { kind: "txns" }>).source}
                   cid={cid} from={from} to={to}
-                  onOpenVoucher={setVoucherTallyId}
+                  onOpenVoucher={setVoucher}
                 />
               )}
             </div>
           </motion.aside>
 
-          <VoucherDetailSheet
-            open={voucherTallyId != null}
-            cid={cid}
-            tallyId={voucherTallyId}
-            onClose={() => setVoucherTallyId(null)}
-          />
+          {voucher && (
+            <VoucherInvoice v={voucher} onClose={() => setVoucher(null)} />
+          )}
         </>
       )}
     </AnimatePresence>
@@ -518,7 +520,7 @@ async function buildOverview(
 /* ─────────────────────────── Txn list (L3) ─────────────────────────── */
 function TxnsView({
   source, cid, from, to, onOpenVoucher,
-}: { source: Source; cid: number; from: string | null; to: string | null; onOpenVoucher: (id: number) => void }) {
+}: { source: Source; cid: number; from: string | null; to: string | null; onOpenVoucher: (v: InvoiceVoucher) => void }) {
   const [rows, setRows] = useState<Array<VoucherRow | LedgerTxnRow>>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -559,7 +561,14 @@ function TxnsView({
           return (
             <button
               key={`${r.tally_id}-${i}`}
-              onClick={() => onOpenVoucher(r.tally_id)}
+              onClick={() => onOpenVoucher({
+                tallyId: r.tally_id,
+                party: r.party_name || "—",
+                type: r.voucher_type_name || "Voucher",
+                invoice: r.invoice_number || String(r.tally_id),
+                date: r.invoice_date || "",
+                amount,
+              })}
               className="w-full grid grid-cols-[1fr_auto] gap-3 items-center px-3 py-2.5 text-left"
               style={{ borderTop: i ? "1px solid var(--border)" : "none", background: "var(--bg-surface)", cursor: "pointer" }}
             >
