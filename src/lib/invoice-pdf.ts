@@ -94,9 +94,19 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   y += 10;
 
   // ── Header box: left = seller + buyer, right = meta grid ──
+  // Chunk the meta fields 2-per-row FIRST so the box can grow to give the grid
+  // comfortable, evenly-spaced rows when many fields are shown (avoids clutter).
+  const metaRows: ([string, string, string, string] | [string, string])[] = [];
+  for (let i = 0; i < d.metaPairs.length; i += 2) {
+    const a = d.metaPairs[i];
+    const bb = d.metaPairs[i + 1];
+    metaRows.push(bb ? [a.label, a.value, bb.label, bb.value] : [a.label, a.value]);
+  }
   const boxTop = y;
-  const infoH = 154;
   const sellerH = 86;
+  // Grow the box so each meta row is ≥27pt (roomy); the left seller/buyer column
+  // just gains a little bottom whitespace when there are many meta rows.
+  const infoH = Math.max(154, metaRows.length * 27);
   const midX = L + 300;
   doc.rect(L, boxTop, W, infoH);
   doc.line(midX, boxTop, midX, boxTop + infoH);
@@ -123,17 +133,8 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t(`GSTIN/UIN : ${d.buyer.gstin}`, L + 6, by); by += 9.5;
   t(`State Name : ${d.buyer.stateName}, Code : ${d.buyer.stateCode}`, L + 6, by);
 
-  // Meta grid (right) — only the pairs that have data (2 per row), so there are
-  // no blank cells. Always at least Invoice No. + Dated.
-  const metaRows: ([string, string, string, string] | [string, string])[] = [];
-  for (let i = 0; i < d.metaPairs.length; i += 2) {
-    const a = d.metaPairs[i];
-    const bb = d.metaPairs[i + 1];
-    metaRows.push(bb ? [a.label, a.value, bb.label, bb.value] : [a.label, a.value]);
-  }
-  // Rows fill the full box height (matches the seller/buyer column on the left)
-  // so the header reads as a complete grid — no empty gap when only a few cells
-  // are populated. Content is vertically centered within each row.
+  // Meta grid (right) — rows fill the (now comfortably-tall) box, evenly spaced,
+  // each cell's label + value vertically centered within its row.
   const rowH = infoH / metaRows.length;
   const midX2 = midX + (R - midX) / 2;
   const metaCell = (label: string, val: string, cx: number, cw: number, ry: number) => {
