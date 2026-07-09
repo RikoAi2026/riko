@@ -50,7 +50,7 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, fetchVoucherPartyDetails, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta, type VoucherPartyDetails } from "@/lib/drilldown-live";
 import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
 import { getDefaultBankLedger } from "@/lib/default-bank";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
@@ -1243,6 +1243,8 @@ export function VoucherInvoice({
   const [header, setHeader] = useState<VoucherHeader | null>(null);
   // Dispatch / delivery / order fields for the meta grid (get_voucher_invoice_meta).
   const [meta, setMeta] = useState<VoucherInvoiceMeta | null>(null);
+  // Party (buyer) ledger — real mailing address (get_voucher_party_details).
+  const [party, setParty] = useState<VoucherPartyDetails | null>(null);
   // Per-invoice field customisation (in-memory only — no DB, resets when the
   // invoice is reopened). The user can hide any meta field before printing.
   const [editFields, setEditFields] = useState(false);
@@ -1251,15 +1253,26 @@ export function VoucherInvoice({
   const resetFields = () => { setHiddenFields(new Set()); setEditFields(false); };
   const other = (() => {
     const base = { ...invParty(v.party, seed), pan: null as string | null };
-    if (!header) return base;
-    const code = header.buyerGstin?.slice(0, 2) || GST_STATE_CODE[(header.buyerState ?? "").toLowerCase()] || base.state.code;
-    const stateName = header.buyerState || base.state.name;
-    // Real state + PIN; the street line stays illustrative (no street column),
-    // but we drop the seeded city so it can't contradict the real state.
-    const addr = header.buyerState || header.buyerPincode
-      ? [base.addr[0], [stateName, header.buyerPincode].filter(Boolean).join(" - ")]
-      : base.addr;
-    return { name: base.name, gstin: header.buyerGstin || base.gstin, pan: null as string | null, state: { name: stateName, code, city: base.state.city }, addr };
+    if (!party && !header) return base;
+    // Prefer the party ledger (get_voucher_party_details) for the REAL street /
+    // city / GSTIN / state / PIN; fall back to the voucher header, then seeded.
+    const gstin = party?.gstin || header?.buyerGstin || base.gstin;
+    const stateName = party?.stateName || header?.buyerState || base.state.name;
+    const pincode = party?.pinCode || header?.buyerPincode || null;
+    const code = gstin?.slice(0, 2) || GST_STATE_CODE[(stateName ?? "").toLowerCase()] || base.state.code;
+    const pan = party?.pan ?? null;
+    let addr: string[];
+    if (party && (party.street || party.city)) {
+      // Real mailing address from the ledger: street, city, then "State - PIN".
+      addr = [party.street, party.city, [stateName, pincode].filter(Boolean).join(" - ")]
+        .filter((x): x is string => !!x && String(x).trim() !== "");
+    } else if (header?.buyerState || header?.buyerPincode) {
+      // Real state + PIN only (no street column) — drop the seeded city line.
+      addr = [base.addr[0], [stateName, pincode].filter(Boolean).join(" - ")];
+    } else {
+      addr = base.addr;
+    }
+    return { name: party?.ledgerName || base.name, gstin, pan, state: { name: stateName, code, city: base.state.city }, addr };
   })();
   const seller = purchaseSide ? other : company;
   const buyer = purchaseSide ? company : other;
@@ -1307,6 +1320,9 @@ export function VoucherInvoice({
       .catch(() => {});
     fetchVoucherInvoiceMeta(cid, v.tallyId)
       .then((m) => { if (alive) setMeta(m); })
+      .catch(() => {});
+    fetchVoucherPartyDetails(cid, v.tallyId)
+      .then((p) => { if (alive) setParty(p); })
       .catch(() => {});
     fetchCompanyProfile(cid)
       .then((p) => { if (alive) setCompanyProfile(p); })

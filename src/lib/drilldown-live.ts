@@ -238,12 +238,20 @@ export async function fetchVoucherHeader(cid: number, tallyId: number): Promise<
   const h = rows[0];
   if (!h) return null;
   const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
+  // First non-empty of several columns — many Sales vouchers leave the buyer_*
+  // cells blank and carry the real GSTIN / state / pincode on the party_* or
+  // consignee_* columns instead (see get_voucher_header source row). Fall
+  // through them so we print Tally's real party identity, not a seeded one.
+  const pick = (...vals: unknown[]): string | null => {
+    for (const v of vals) { const t = s(v); if (t) return t; }
+    return null;
+  };
   return {
     reference: s(h.reference),
     referenceDate: s(h.reference_date),
-    buyerGstin: s(h.buyer_gstin),
-    buyerState: s(h.buyer_state),
-    buyerPincode: s(h.buyer_pincode),
+    buyerGstin: pick(h.buyer_gstin, h.party_gstin, h.consignee_gstin),
+    buyerState: pick(h.buyer_state, h.state_name, h.consignee_state, h.place_of_supply),
+    buyerPincode: pick(h.buyer_pincode, h.consignee_pincode),
     placeOfSupply: s(h.place_of_supply),
     remarks: s(h.remarks),
     termsOfPayment: s(h.terms_of_payment),
@@ -285,6 +293,41 @@ export async function fetchVoucherInvoiceMeta(cid: number, tallyId: number): Pro
     orderDate: s(h.buyer_order_date),
     orderReference: s(h.order_reference),
     termsOfDelivery: s(h.terms_of_delivery),
+  };
+}
+
+/* ---------- Party (buyer) ledger details — real mailing address ---------- */
+/** The voucher's party ledger master (get_voucher_party_details) — the buyer's
+ *  REAL street / city / state / pincode / GSTIN / PAN from the ledger table
+ *  (replaces the illustrative street). Needs the RPC catalogued (register it in
+ *  ai_tool_definitions); returns null → caller keeps the seeded street. */
+export interface VoucherPartyDetails {
+  ledgerName: string | null;
+  street: string | null;
+  city: string | null;
+  stateName: string | null;
+  pinCode: string | null;
+  countryName: string | null;
+  gstin: string | null;
+  pan: string | null;
+}
+export async function fetchVoucherPartyDetails(cid: number, tallyId: number): Promise<VoucherPartyDetails | null> {
+  if (cid <= 0 || !tallyId) return null;
+  const rows = await rpc<Record<string, unknown>>("get_voucher_party_details", {
+    p_company_id: cid, p_tally_id: tallyId,
+  }).catch(() => [] as Record<string, unknown>[]);
+  const h = rows[0];
+  if (!h) return null;
+  const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
+  return {
+    ledgerName: s(h.ledger_name),
+    street: s(h.street),
+    city: s(h.city),
+    stateName: s(h.state_name),
+    pinCode: s(h.pin_code),
+    countryName: s(h.country_name),
+    gstin: s(h.gstin_number),
+    pan: s(h.pan),
   };
 }
 
