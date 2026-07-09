@@ -49,7 +49,7 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta } from "@/lib/drilldown-live";
 import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
 import { getDefaultBankLedger } from "@/lib/default-bank";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
@@ -1240,6 +1240,8 @@ export function VoucherInvoice({
   // Real party fields (GSTIN / state / pincode + reference + place of supply)
   // from get_voucher_header — replaces the seeded party values when present.
   const [header, setHeader] = useState<VoucherHeader | null>(null);
+  // Dispatch / delivery / order fields for the meta grid (get_voucher_invoice_meta).
+  const [meta, setMeta] = useState<VoucherInvoiceMeta | null>(null);
   const other = (() => {
     const base = { ...invParty(v.party, seed), pan: null as string | null };
     if (!header) return base;
@@ -1295,6 +1297,9 @@ export function VoucherInvoice({
     }
     fetchVoucherHeader(cid, v.tallyId)
       .then((h) => { if (alive) setHeader(h); })
+      .catch(() => {});
+    fetchVoucherInvoiceMeta(cid, v.tallyId)
+      .then((m) => { if (alive) setMeta(m); })
       .catch(() => {});
     fetchCompanyProfile(cid)
       .then((p) => { if (alive) setCompanyProfile(p); })
@@ -1419,10 +1424,33 @@ export function VoucherInvoice({
     }
     const taxTotal = taxRows.filter((r) => TAX_RE.test(r.label)).reduce((s, r) => s + r.amount, 0);
 
+    // Meta grid pairs — Invoice No + Dated always, then only the cells Tally
+    // recorded (reference/terms from the header; dispatch/order from the
+    // invoice-meta RPC). Empty cells are omitted so the grid has no blank rows.
+    const placeOfSupply = header?.placeOfSupply || items?.placeOfSupply || buyer.state.name;
+    const metaPairs: { label: string; value: string }[] = [
+      { label: "Invoice No.", value: v.invoice },
+      { label: "Dated", value: fmtDate(v.date) },
+    ];
+    const addMeta = (label: string, value: string | null | undefined) => {
+      const sval = (value ?? "").trim();
+      if (sval) metaPairs.push({ label, value: sval });
+    };
+    addMeta("Reference No. & Date", [header?.reference, meta?.referenceDate].filter(Boolean).join(" · "));
+    addMeta("Mode/Terms of Payment", header?.termsOfPayment ?? null);
+    addMeta("Dispatched through", meta?.dispatchThrough ?? null);
+    addMeta("Destination", meta?.destination ?? null);
+    addMeta("Delivery Note", meta?.deliveryNoteNo ? `${meta.deliveryNoteNo}${meta.deliveryNoteDate ? " · " + meta.deliveryNoteDate : ""}` : null);
+    addMeta("Dispatch Doc No.", meta?.dispatchDocNo ?? null);
+    addMeta("Buyer's Order No.", meta?.buyerOrderNo ? `${meta.buyerOrderNo}${meta.orderDate ? " · " + meta.orderDate : ""}` : null);
+    addMeta("Terms of Delivery", meta?.termsOfDelivery ?? null);
+    addMeta("Place of Supply", placeOfSupply);
+
     return {
       title,
       invoiceNo: v.invoice,
       date: fmtDate(v.date),
+      metaPairs,
       // Once the header RPC answers, print only what Tally recorded — a blank
       // cell, not a fabricated value. Seeded values remain for mock mode.
       termsOfPayment: header ? header.termsOfPayment ?? "" : ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4],
@@ -1462,7 +1490,7 @@ export function VoucherInvoice({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" style={{ background: "rgba(0,0,0,0.5)" }} onClick={onClose}>
+    <div className="fixed inset-0 z-[97] flex items-start justify-center p-3 sm:p-6 overflow-y-auto" style={{ background: "rgba(0,0,0,0.5)" }} onClick={onClose}>
       <motion.div
         initial={{ opacity: 0, y: 8, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1517,6 +1545,14 @@ export function VoucherInvoice({
               <div>{lab("Place of Supply")}<p className="font-semibold">{header?.placeOfSupply || buyer.state.name}</p></div>
               <div>{lab("Terms of Payment")}<p className="font-semibold">{header ? header.termsOfPayment ?? "—" : ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4]}</p></div>
               <div>{lab("Reference No.")}<p className="font-semibold">{header ? header.reference ?? "—" : `REF/${String(seed % 9999).padStart(4, "0")}`}</p></div>
+              {/* Dispatch / order cells — real from get_voucher_invoice_meta; each
+                  shows only when Tally recorded it, so no blank clutter. */}
+              {meta?.dispatchThrough && <div>{lab("Dispatched through")}<p className="font-semibold">{meta.dispatchThrough}</p></div>}
+              {meta?.destination && <div>{lab("Destination")}<p className="font-semibold">{meta.destination}</p></div>}
+              {meta?.deliveryNoteNo && <div>{lab("Delivery Note")}<p className="font-semibold">{meta.deliveryNoteNo}{meta.deliveryNoteDate ? ` · ${meta.deliveryNoteDate}` : ""}</p></div>}
+              {meta?.dispatchDocNo && <div>{lab("Dispatch Doc No.")}<p className="font-semibold">{meta.dispatchDocNo}</p></div>}
+              {meta?.buyerOrderNo && <div>{lab("Buyer's Order No.")}<p className="font-semibold">{meta.buyerOrderNo}{meta.orderDate ? ` · ${meta.orderDate}` : ""}</p></div>}
+              {meta?.termsOfDelivery && <div>{lab("Terms of Delivery")}<p className="font-semibold">{meta.termsOfDelivery}</p></div>}
             </div>
             <div className="p-3 sm:col-span-2">
               {lab("Buyer (Bill to)")}
@@ -1659,8 +1695,7 @@ export function VoucherInvoice({
               <table className="w-full text-[12px]" style={{ minWidth: 480 }}>
                 <thead>
                   <tr style={{ background: "var(--bg-secondary)", color: "var(--text-4)" }}>
-                    <th rowSpan={2} className="px-2 py-1.5 text-left font-semibold align-bottom">HSN/SAC</th>
-                    <th rowSpan={2} className="px-2 py-1.5 text-right font-semibold align-bottom" style={{ borderLeft: b }}>Taxable Value</th>
+                    <th rowSpan={2} className="px-2 py-1.5 text-right font-semibold align-bottom">Taxable Value</th>
                     {taxSummary.igst ? (
                       <th colSpan={2} className="px-2 py-1 text-center font-semibold" style={{ borderLeft: b }}>Integrated Tax</th>
                     ) : (
@@ -1684,8 +1719,7 @@ export function VoucherInvoice({
                 </thead>
                 <tbody>
                   <tr style={{ borderTop: b }}>
-                    <td className="px-2 py-1.5 tabular-nums">{taxSummary.hsn || "—"}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{money2(taxSummary.taxable)}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{money2(taxSummary.taxable)}</td>
                     {taxSummary.igst ? (
                       <>
                         <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{taxSummary.igst.rate}%</td>
@@ -1702,8 +1736,7 @@ export function VoucherInvoice({
                     <td className="px-2 py-1.5 text-right tabular-nums font-medium" style={{ borderLeft: b }}>{money2(taxSummary.totalTax)}</td>
                   </tr>
                   <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
-                    <td className="px-2 py-1.5 text-right font-bold">Total</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums font-bold" style={{ borderLeft: b }}>{money2(taxSummary.taxable)}</td>
+                    <td className="px-2 py-1.5 font-bold">Total</td>
                     <td colSpan={taxSummary.igst ? 2 : 4} style={{ borderLeft: b }} />
                     <td className="px-2 py-1.5 text-right tabular-nums font-bold" style={{ borderLeft: b }}>{money2(taxSummary.totalTax)}</td>
                   </tr>

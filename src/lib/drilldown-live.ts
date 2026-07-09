@@ -248,6 +248,42 @@ export async function fetchVoucherHeader(cid: number, tallyId: number): Promise<
   };
 }
 
+/* ---------- Voucher invoice meta (dispatch / delivery / order grid) ---------- */
+/** Dispatch & order fields for the invoice meta grid (get_voucher_invoice_meta)
+ *  — delivery note, dispatch doc/through, destination, buyer's order, terms of
+ *  delivery. Only the cells Tally actually recorded come back non-null. */
+export interface VoucherInvoiceMeta {
+  referenceDate: string | null;
+  deliveryNoteNo: string | null;
+  deliveryNoteDate: string | null;
+  dispatchDocNo: string | null;
+  dispatchThrough: string | null;
+  destination: string | null;
+  buyerOrderNo: string | null;
+  orderDate: string | null;
+  termsOfDelivery: string | null;
+}
+export async function fetchVoucherInvoiceMeta(cid: number, tallyId: number): Promise<VoucherInvoiceMeta | null> {
+  if (cid <= 0 || !tallyId) return null;
+  const rows = await rpc<Record<string, unknown>>("get_voucher_invoice_meta", {
+    p_company_id: cid, p_tally_id: tallyId,
+  }).catch(() => [] as Record<string, unknown>[]);
+  const h = rows[0];
+  if (!h) return null;
+  const s = (v: unknown): string | null => (v != null && String(v).trim() !== "" ? String(v).trim() : null);
+  return {
+    referenceDate: s(h.reference_date),
+    deliveryNoteNo: s(h.delivery_note_no),
+    deliveryNoteDate: s(h.delivery_note_date),
+    dispatchDocNo: s(h.dispatch_doc_no),
+    dispatchThrough: s(h.dispatch_through),
+    destination: s(h.destination),
+    buyerOrderNo: s(h.buyer_order_no),
+    orderDate: s(h.order_date),
+    termsOfDelivery: s(h.terms_of_delivery),
+  };
+}
+
 /* ---------- Company profile (real seller/company letterhead) ---------- */
 /** The company's own profile (get_company_profile) — legal name, address,
  *  GSTIN, PAN, state, contact. Replaces the seeded seller/company block on the

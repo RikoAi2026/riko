@@ -123,6 +123,9 @@ const RPC_ALLOWLIST = new Set([
   // Company letterhead — real seller/company GSTIN, address, State/Code, PAN
   // from company_profiles (get_company_profile). UI falls back to seeded until deployed.
   "get_company_profile",
+  // Invoice meta grid — dispatch / delivery / order fields from the voucher
+  // (get_voucher_invoice_meta). Cells render only when Tally recorded them.
+  "get_voucher_invoice_meta",
   // Dashboard drill-in (live)
   "get_monthly_profit_breakdown",
   "get_comprehensive_cash_flow",

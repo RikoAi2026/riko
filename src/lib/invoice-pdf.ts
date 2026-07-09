@@ -43,6 +43,8 @@ export interface InvoicePdfData {
   title: string;
   invoiceNo: string;
   date: string;
+  /** Meta-grid label/value pairs — only cells with data (no blank rows). */
+  metaPairs: { label: string; value: string }[];
   termsOfPayment: string;
   reference: string;
   placeOfSupply: string;
@@ -121,24 +123,26 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t(`GSTIN/UIN : ${d.buyer.gstin}`, L + 6, by); by += 9.5;
   t(`State Name : ${d.buyer.stateName}, Code : ${d.buyer.stateCode}`, L + 6, by);
 
-  // Meta grid (right)
-  const metaRows: ([string, string, string, string] | [string, string])[] = [
-    ["Invoice No.", d.invoiceNo, "Dated", d.date],
-    ["Delivery Note", "", "Mode/Terms of Payment", d.termsOfPayment],
-    ["Reference No. & Date", d.reference, "Other References", ""],
-    ["Buyer's Order No.", "", "Dated", ""],
-    ["Dispatch Doc No.", "", "Delivery Note Date", ""],
-    ["Dispatched through", "", "Destination", d.placeOfSupply],
-    ["Terms of Delivery", ""],
-  ];
+  // Meta grid (right) — only the pairs that have data (2 per row), so there are
+  // no blank cells. Always at least Invoice No. + Dated.
+  const metaRows: ([string, string, string, string] | [string, string])[] = [];
+  for (let i = 0; i < d.metaPairs.length; i += 2) {
+    const a = d.metaPairs[i];
+    const bb = d.metaPairs[i + 1];
+    metaRows.push(bb ? [a.label, a.value, bb.label, bb.value] : [a.label, a.value]);
+  }
+  // Rows fill the full box height (matches the seller/buyer column on the left)
+  // so the header reads as a complete grid — no empty gap when only a few cells
+  // are populated. Content is vertically centered within each row.
   const rowH = infoH / metaRows.length;
   const midX2 = midX + (R - midX) / 2;
   const metaCell = (label: string, val: string, cx: number, cw: number, ry: number) => {
+    const midY = ry + rowH / 2;
     doc.setFont("helvetica", "normal"); doc.setFontSize(6.2); grey(120);
-    t(label, cx + 4, ry + 8);
+    t(label, cx + 4, midY - 4);
     if (val) {
       doc.setFont("helvetica", "bold"); doc.setFontSize(8); grey(25);
-      t(val, cx + 4, ry + 17, { maxWidth: cw - 8 });
+      t(val, cx + 4, midY + 6, { maxWidth: cw - 8 });
     }
   };
   metaRows.forEach((row, i) => {
@@ -221,65 +225,62 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t(d.amountWords, L + 6, y + 22, { maxWidth: W - 12 });
   y += awH;
 
-  // ── Tax summary (HSN/SAC): one "Integrated Tax" column for IGST, or separate
-  //    "Central Tax" + "State Tax" columns for CGST/SGST — a standard GST invoice.
+  // ── Tax summary: one "Integrated Tax" column for IGST, or separate "Central
+  //    Tax" + "State Tax" columns for CGST/SGST — a standard GST invoice. (No
+  //    HSN/SAC column.)
   const ts = d.taxSummary;
   if (ts && ts.totalTax > 0) {
     const isIgst = !!ts.igst;
-    // leaf-column right edges as fractions of the table width
-    const fr = isIgst ? [0.24, 0.44, 0.6, 0.78, 1.0] : [0.18, 0.34, 0.44, 0.58, 0.68, 0.82, 1.0];
+    // leaf-column right edges as fractions of the table width (Taxable | tax… | Total)
+    const fr = isIgst ? [0.34, 0.54, 0.74, 1.0] : [0.26, 0.4, 0.56, 0.7, 0.86, 1.0];
     const X = [L, ...fr.map((f) => L + f * W)];
     const n = fr.length; // number of leaf columns
     const headH = 24, rowH = 16, totH = 16;
     const bottom = y + headH + rowH + totH;
     doc.rect(L, y, W, headH + rowH + totH);
-    // Internal Rate|Amount separators (inside a tax group) must start BELOW the
-    // group-header split so they don't slice through the "Integrated Tax" /
-    // "Central Tax" / "State Tax" label; all other separators run full height.
-    const innerSep = isIgst ? new Set([3]) : new Set([3, 5]);
+    // Internal Rate|Amount separators (inside a tax group) start BELOW the group
+    // header split so they don't slice the group label; others run full height.
+    const innerSep = isIgst ? new Set([2]) : new Set([2, 4]);
     for (let i = 1; i < n; i++) doc.line(X[i], innerSep.has(i) ? y + headH / 2 : y, X[i], bottom);
     doc.line(L, y + headH, R, y + headH);
     doc.line(L, y + headH + rowH, R, y + headH + rowH);
-    // split the header only across the tax-group columns (X[2] … left edge of Total)
-    doc.line(X[2], y + headH / 2, X[n - 1], y + headH / 2);
+    // split the header only across the tax-group columns (after Taxable … before Total)
+    doc.line(X[1], y + headH / 2, X[n - 1], y + headH / 2);
     const ctr = (s: string, x0: number, x1: number, yy: number) => t(s, (x0 + x1) / 2, yy, { align: "center" });
 
     doc.setFont("helvetica", "bold"); doc.setFontSize(6.6); grey(70);
-    ctr("HSN/SAC", X[0], X[1], y + headH / 2 + 2);
-    ctr("Taxable Value", X[1], X[2], y + headH / 2 + 2);
+    ctr("Taxable Value", X[0], X[1], y + headH / 2 + 2);
     ctr("Total Tax Amount", X[n - 1], X[n], y + headH / 2 + 2);
     if (isIgst) {
-      ctr("Integrated Tax", X[2], X[4], y + 9);
-      ctr("Rate", X[2], X[3], y + headH - 4);
-      ctr("Amount", X[3], X[4], y + headH - 4);
+      ctr("Integrated Tax", X[1], X[3], y + 9);
+      ctr("Rate", X[1], X[2], y + headH - 4);
+      ctr("Amount", X[2], X[3], y + headH - 4);
     } else {
-      ctr("Central Tax", X[2], X[4], y + 9);
-      ctr("State Tax", X[4], X[6], y + 9);
-      ctr("Rate", X[2], X[3], y + headH - 4);
-      ctr("Amount", X[3], X[4], y + headH - 4);
-      ctr("Rate", X[4], X[5], y + headH - 4);
-      ctr("Amount", X[5], X[6], y + headH - 4);
+      ctr("Central Tax", X[1], X[3], y + 9);
+      ctr("State Tax", X[3], X[5], y + 9);
+      ctr("Rate", X[1], X[2], y + headH - 4);
+      ctr("Amount", X[2], X[3], y + headH - 4);
+      ctr("Rate", X[3], X[4], y + headH - 4);
+      ctr("Amount", X[4], X[5], y + headH - 4);
     }
 
     // data row
     const dY = y + headH + 11;
     doc.setFont("helvetica", "normal"); doc.setFontSize(8); grey(30);
-    ctr(ts.hsn || "—", X[0], X[1], dY);
-    t(money(ts.taxable), X[2] - 4, dY, { align: "right" });
+    t(money(ts.taxable), X[1] - 4, dY, { align: "right" });
     if (isIgst && ts.igst) {
-      t(`${ts.igst.rate}%`, X[3] - 4, dY, { align: "right" });
-      t(money(ts.igst.amount), X[4] - 4, dY, { align: "right" });
+      t(`${ts.igst.rate}%`, X[2] - 4, dY, { align: "right" });
+      t(money(ts.igst.amount), X[3] - 4, dY, { align: "right" });
     } else {
-      if (ts.cgst) { t(`${ts.cgst.rate}%`, X[3] - 4, dY, { align: "right" }); t(money(ts.cgst.amount), X[4] - 4, dY, { align: "right" }); }
-      if (ts.sgst) { t(`${ts.sgst.rate}%`, X[5] - 4, dY, { align: "right" }); t(money(ts.sgst.amount), X[6] - 4, dY, { align: "right" }); }
+      if (ts.cgst) { t(`${ts.cgst.rate}%`, X[2] - 4, dY, { align: "right" }); t(money(ts.cgst.amount), X[3] - 4, dY, { align: "right" }); }
+      if (ts.sgst) { t(`${ts.sgst.rate}%`, X[4] - 4, dY, { align: "right" }); t(money(ts.sgst.amount), X[5] - 4, dY, { align: "right" }); }
     }
     t(money(ts.totalTax), R - 4, dY, { align: "right" });
 
     // total row
     const tY = y + headH + rowH + 11;
     doc.setFont("helvetica", "bold"); doc.setFontSize(8); grey(25);
-    t("Total", X[1] - 4, tY, { align: "right" });
-    t(money(ts.taxable), X[2] - 4, tY, { align: "right" });
+    t("Total", L + 4, tY);
     t(money(ts.totalTax), R - 4, tY, { align: "right" });
     y = bottom;
 
