@@ -35,6 +35,7 @@ import {
   Download,
   Share2,
   Landmark,
+  SlidersHorizontal,
 } from "lucide-react";
 import { usePendingEntries } from "@/lib/use-pending-entries";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
@@ -1242,6 +1243,12 @@ export function VoucherInvoice({
   const [header, setHeader] = useState<VoucherHeader | null>(null);
   // Dispatch / delivery / order fields for the meta grid (get_voucher_invoice_meta).
   const [meta, setMeta] = useState<VoucherInvoiceMeta | null>(null);
+  // Per-invoice field customisation (in-memory only — no DB, resets when the
+  // invoice is reopened). The user can hide any meta field before printing.
+  const [editFields, setEditFields] = useState(false);
+  const [hiddenFields, setHiddenFields] = useState<Set<string>>(new Set());
+  const hideField = (key: string) => setHiddenFields((s) => new Set(s).add(key));
+  const resetFields = () => { setHiddenFields(new Set()); setEditFields(false); };
   const other = (() => {
     const base = { ...invParty(v.party, seed), pan: null as string | null };
     if (!header) return base;
@@ -1377,6 +1384,29 @@ export function VoucherInvoice({
     ? "The seller block is your company profile from the books; only its bank details are illustrative."
     : "The seller-side GSTIN/address and bank are illustrative.";
 
+  // Invoice meta fields — the full standard set, one source for both the
+  // on-screen grid and the printed PDF. Each is user-removable per invoice via
+  // the "Edit fields" toggle; hidden keys are dropped from both. Raw value is ""
+  // when Tally didn't record it (shows "—" on screen, blank cell in the PDF).
+  const metaFields: { key: string; label: string; value: string }[] = [
+    { key: "invoice_no", label: "Invoice No.", value: v.invoice },
+    { key: "invoice_date", label: "Dated", value: fmtDate(v.date) },
+    { key: "voucher_type", label: "Voucher Type", value: v.type },
+    { key: "reference", label: "Reference No. & Date", value: [header?.reference, meta?.referenceDate].filter(Boolean).join(" · ") },
+    { key: "terms_of_payment", label: "Mode/Terms of Payment", value: header?.termsOfPayment ?? "" },
+    { key: "other_references", label: "Other References", value: "" },
+    { key: "buyer_order_no", label: "Buyer's Order No.", value: meta?.buyerOrderNo ?? "" },
+    { key: "buyer_order_date", label: "Buyer's Order Date", value: meta?.orderDate ?? "" },
+    { key: "delivery_note", label: "Delivery Note", value: meta?.deliveryNoteNo ?? "" },
+    { key: "delivery_note_date", label: "Delivery Note Date", value: meta?.deliveryNoteDate ?? "" },
+    { key: "dispatch_doc", label: "Dispatch Doc No.", value: meta?.dispatchDocNo ?? "" },
+    { key: "dispatched_through", label: "Dispatched through", value: meta?.dispatchThrough ?? "" },
+    { key: "destination", label: "Destination", value: meta?.destination ?? "" },
+    { key: "terms_of_delivery", label: "Terms of Delivery", value: meta?.termsOfDelivery ?? "" },
+    { key: "place_of_supply", label: "Place of Supply", value: header?.placeOfSupply || buyer.state.name },
+  ];
+  const visibleMeta = metaFields.filter((f) => !hiddenFields.has(f.key));
+
   // ── PDF download + share (Web Share attaches the file → WhatsApp on mobile) ──
   const fileBase = `${(v.type || "voucher").replace(/\s+/g, "-")}-${(v.invoice || String(v.tallyId)).replace(/[^\w.-]+/g, "") || v.tallyId}`;
   const buildPdfData = (): InvoicePdfData => {
@@ -1424,27 +1454,9 @@ export function VoucherInvoice({
     }
     const taxTotal = taxRows.filter((r) => TAX_RE.test(r.label)).reduce((s, r) => s + r.amount, 0);
 
-    // Meta grid pairs — Invoice No + Dated always, then only the cells Tally
-    // recorded (reference/terms from the header; dispatch/order from the
-    // invoice-meta RPC). Empty cells are omitted so the grid has no blank rows.
-    const placeOfSupply = header?.placeOfSupply || items?.placeOfSupply || buyer.state.name;
-    const metaPairs: { label: string; value: string }[] = [
-      { label: "Invoice No.", value: v.invoice },
-      { label: "Dated", value: fmtDate(v.date) },
-    ];
-    const addMeta = (label: string, value: string | null | undefined) => {
-      const sval = (value ?? "").trim();
-      if (sval) metaPairs.push({ label, value: sval });
-    };
-    addMeta("Reference No. & Date", [header?.reference, meta?.referenceDate].filter(Boolean).join(" · "));
-    addMeta("Mode/Terms of Payment", header?.termsOfPayment ?? null);
-    addMeta("Dispatched through", meta?.dispatchThrough ?? null);
-    addMeta("Destination", meta?.destination ?? null);
-    addMeta("Delivery Note", meta?.deliveryNoteNo ? `${meta.deliveryNoteNo}${meta.deliveryNoteDate ? " · " + meta.deliveryNoteDate : ""}` : null);
-    addMeta("Dispatch Doc No.", meta?.dispatchDocNo ?? null);
-    addMeta("Buyer's Order No.", meta?.buyerOrderNo ? `${meta.buyerOrderNo}${meta.orderDate ? " · " + meta.orderDate : ""}` : null);
-    addMeta("Terms of Delivery", meta?.termsOfDelivery ?? null);
-    addMeta("Place of Supply", placeOfSupply);
+    // Meta grid = the fields the user kept (visibleMeta), chunked 2-per-row in
+    // the PDF. Hidden fields don't print.
+    const metaPairs: { label: string; value: string }[] = visibleMeta.map((f) => ({ label: f.label, value: f.value }));
 
     return {
       title,
@@ -1538,21 +1550,49 @@ export function VoucherInvoice({
               {seller.pan ? <p style={{ color: "var(--text-3)" }}>PAN: <span style={{ color: "var(--text-1)" }}>{seller.pan}</span></p> : null}
               <p style={{ color: "var(--text-3)" }}>State: {seller.state.name}, Code: {seller.state.code}</p>
             </div>
-            <div className="p-3 grid grid-cols-2 gap-x-3 gap-y-1.5 content-start" style={{ borderBottom: b, borderLeft: b }}>
-              <div>{lab("Invoice No.")}<p className="font-semibold">{v.invoice}</p></div>
-              <div>{lab("Dated")}<p className="font-semibold">{fmtDate(v.date)}</p></div>
-              <div>{lab("Voucher Type")}<p className="font-semibold">{v.type}</p></div>
-              <div>{lab("Place of Supply")}<p className="font-semibold">{header?.placeOfSupply || buyer.state.name}</p></div>
-              <div>{lab("Terms of Payment")}<p className="font-semibold">{header ? header.termsOfPayment ?? "—" : ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4]}</p></div>
-              <div>{lab("Reference No.")}<p className="font-semibold">{header ? header.reference ?? "—" : `REF/${String(seed % 9999).padStart(4, "0")}`}</p></div>
-              {/* Dispatch / order cells — real from get_voucher_invoice_meta; each
-                  shows only when Tally recorded it, so no blank clutter. */}
-              {meta?.dispatchThrough && <div>{lab("Dispatched through")}<p className="font-semibold">{meta.dispatchThrough}</p></div>}
-              {meta?.destination && <div>{lab("Destination")}<p className="font-semibold">{meta.destination}</p></div>}
-              {meta?.deliveryNoteNo && <div>{lab("Delivery Note")}<p className="font-semibold">{meta.deliveryNoteNo}{meta.deliveryNoteDate ? ` · ${meta.deliveryNoteDate}` : ""}</p></div>}
-              {meta?.dispatchDocNo && <div>{lab("Dispatch Doc No.")}<p className="font-semibold">{meta.dispatchDocNo}</p></div>}
-              {meta?.buyerOrderNo && <div>{lab("Buyer's Order No.")}<p className="font-semibold">{meta.buyerOrderNo}{meta.orderDate ? ` · ${meta.orderDate}` : ""}</p></div>}
-              {meta?.termsOfDelivery && <div>{lab("Terms of Delivery")}<p className="font-semibold">{meta.termsOfDelivery}</p></div>}
+            <div className="p-3" style={{ borderBottom: b, borderLeft: b }}>
+              {/* Field customiser — remove any field for THIS invoice only (no DB).
+                  Hidden fields drop from both the screen and the printed PDF; the
+                  grid reflows so it never looks empty or misaligned. */}
+              <div className="flex items-center justify-end gap-2 mb-2 -mt-1">
+                {hiddenFields.size > 0 && (
+                  <button onClick={resetFields} className="text-[10px] font-medium cursor-pointer" style={{ color: "var(--text-4)" }} title="Restore all fields">
+                    Reset ({hiddenFields.size})
+                  </button>
+                )}
+                <button
+                  onClick={() => setEditFields((e) => !e)}
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
+                  style={{ color: editFields ? "var(--green)" : "var(--text-3)", border: `1px solid ${editFields ? "var(--green)" : "var(--border)"}` }}
+                  title="Remove fields from this invoice before printing"
+                >
+                  <SlidersHorizontal size={11} /> {editFields ? "Done" : "Edit fields"}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 content-start">
+                {visibleMeta.map((f) => (
+                  <div key={f.key} className="relative group">
+                    {lab(f.label)}
+                    <p className="font-semibold">{f.value || "—"}</p>
+                    {editFields && (
+                      <button
+                        onClick={() => hideField(f.key)}
+                        className="absolute -top-1 -right-1 inline-flex items-center justify-center rounded-full cursor-pointer"
+                        style={{ width: 16, height: 16, background: "var(--red)", color: "#fff" }}
+                        title={`Remove "${f.label}" from this invoice`}
+                        aria-label={`Remove ${f.label}`}
+                      >
+                        <X size={10} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {editFields && (
+                <p className="mt-2 text-[10px]" style={{ color: "var(--text-4)" }}>
+                  Tap ✕ on any field to remove it from this invoice (screen + PDF). This is one-time and isn&apos;t saved.
+                </p>
+              )}
             </div>
             <div className="p-3 sm:col-span-2">
               {lab("Buyer (Bill to)")}
