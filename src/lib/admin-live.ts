@@ -166,3 +166,69 @@ export function sendWelcomeEmail(email: string, userId?: string) {
 export function resetUserPassword(userEmail: string, newPassword: string) {
   return adminAction("admin/reset-user-password", { userEmail, newPassword });
 }
+
+/* ---------- Tools board (ai_tool_definitions CRUD, admin only) ---------- */
+
+export interface AdminToolDef {
+  tool_name: string;
+  rpc_function_name: string | null;
+  description: string;
+  input_schema: Record<string, unknown>;
+  execution_notes: string | null;
+  is_active: boolean;
+  is_manual_written: boolean;
+  tool_category: string | null;
+  source: string | null;
+  updated_at: string | null;
+}
+
+export interface UpsertToolInput {
+  tool_name: string;
+  rpc_function_name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  execution_notes?: string | null;
+  is_active?: boolean;
+}
+
+/** All tool definitions (active + inactive) for the admin Tools board. */
+export function listAdminTools() {
+  return adminRpc<AdminToolDef[]>("admin_list_tools", {});
+}
+
+/** Create or update a tool. The RPC validates that the referenced function exists,
+ *  is read-only (STABLE/IMMUTABLE), and is company-scoped — otherwise it errors. */
+export function upsertAdminTool(t: UpsertToolInput) {
+  return adminRpc<{ success: boolean; tool_name: string; action: string }>("admin_upsert_tool", {
+    _tool_name: t.tool_name,
+    _rpc_function_name: t.rpc_function_name,
+    _description: t.description,
+    _input_schema: t.input_schema,
+    _execution_notes: t.execution_notes ?? null,
+    _is_active: t.is_active ?? true,
+  });
+}
+
+/** Soft enable/disable a tool (no hard delete). */
+export function setToolActive(toolName: string, active: boolean) {
+  return adminRpc<{ success: boolean; tool_name: string; is_active: boolean }>("admin_set_tool_active", {
+    _tool_name: toolName,
+    _active: active,
+  });
+}
+
+/** Regenerate the S3 planner catalog from ai_tool_definitions NOW (instead of waiting
+ *  for the nightly run) and refresh the server cache. Hits a Next admin route directly. */
+export async function regenerateChatTools(): Promise<{ ok: boolean; data: Record<string, unknown> | null; error: string | null }> {
+  const token = await getValidIdToken().catch(() => null);
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (token) headers["x-riko-token"] = token;
+    const res = await fetch("/api/admin/tools/regenerate", { method: "POST", headers });
+    const j = (await res.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
+    if (!res.ok) return { ok: false, data: null, error: typeof j.error === "string" ? j.error : `HTTP ${res.status}` };
+    return { ok: true, data: j, error: null };
+  } catch (e) {
+    return { ok: false, data: null, error: e instanceof Error ? e.message : "Request failed" };
+  }
+}
