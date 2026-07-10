@@ -36,6 +36,20 @@ import type { ProvenanceTrace } from "./provenance";
 const MANUAL_BY_FN = new Map<string, ManualChatTool>();
 for (const mt of MANUAL_CHAT_TOOLS) if (!MANUAL_BY_FN.has(mt.fn)) MANUAL_BY_FN.set(mt.fn, mt);
 
+/* Committed ai_tool_definitions param schemas, keyed by fn — an immutable floor.
+ * MANUAL_BY_FN is rebuilt from the LIVE gateway catalog on every refresh
+ * (rebuildCatalog); if a live snapshot ever omits a tool's input_schema, this
+ * baseline keeps the planner prompt's param hints from silently disappearing. */
+const BASELINE_PARAMS_BY_FN = new Map<string, ToolParamSchema>();
+for (const mt of MANUAL_CHAT_TOOLS) if (mt.inputSchema && !BASELINE_PARAMS_BY_FN.has(mt.fn)) BASELINE_PARAMS_BY_FN.set(mt.fn, mt.inputSchema);
+
+/* The planner prompt's param hints come from ai_tool_definitions, looked up by fn —
+ * NOT from anything hand-attached to BRAIN_TOOLS. Live catalog first, committed
+ * baseline as the floor. This is the single source of a tool's params in the prompt. */
+function paramsSchemaFor(fn: string): ToolParamSchema | undefined {
+  return MANUAL_BY_FN.get(fn)?.inputSchema ?? BASELINE_PARAMS_BY_FN.get(fn);
+}
+
 /* ---------- public types ---------- */
 
 export interface CanonicalValue {
@@ -507,10 +521,6 @@ interface ToolDef {
    *  better one). The LLM never sees it, so it can't be mis-picked — the deterministic
    *  replacement for a regex "don't use X" repair. Still executable if referenced. */
   deprecated?: boolean;
-  /** JSON Schema of this tool's params (from ai_tool_definitions). When set, the
-   *  schema-aware planner lists these params + enums so the LLM can fill any of
-   *  them. Auto-attached for every tool whose fn is a manual tool. */
-  inputSchema?: ToolParamSchema;
   needsParty?: boolean;
   /** Required ENTITY slots the user must name for this tool to answer correctly
    *  (A1). Generalizes needsParty: a tool with needsParty is treated as needing
@@ -2150,7 +2160,6 @@ function rebuildCatalog(tools: ManualChatTool[]): void {
       fn: t.fn,
       title: (a) => (a.party ? `${t.tool.replace(/_/g, " ")} — ${a.party}` : t.tool.replace(/_/g, " ")),
       description: t.description,
-      inputSchema: t.inputSchema,
       args: (cid, a) => buildRpcArgs(t.inArgs, cid, planArgsToInput(a)),
       digest: genericDigest(t.fn),
     });
@@ -2158,12 +2167,9 @@ function rebuildCatalog(tools: ManualChatTool[]): void {
     GENERIC_FNS.add(t.fn); // schema-driven tier marker (S1.1 chart-engine gate)
   }
 
-  /* Auto-attach each tool's real JSON Schema (from ai_tool_definitions) to every
-   * curated ToolDef whose fn is a manual tool, so the schema-aware planner can list
-   * + fill that function's parameters generically — no per-tool schema upkeep. */
-  for (const def of BRAIN_TOOLS) {
-    if (!def.inputSchema && MANUAL_BY_FN.has(def.fn)) def.inputSchema = MANUAL_BY_FN.get(def.fn)!.inputSchema;
-  }
+  // NOTE: the planner prompt no longer reads params off BRAIN_TOOLS — `paramHint`
+  // sources every tool's schema straight from ai_tool_definitions by fn
+  // (paramsSchemaFor). So there is nothing to graft onto the curated ToolDefs here.
 }
 
 // Initial catalog = the committed baseline (identical result to the previous
@@ -2689,11 +2695,14 @@ function expandForComparison(plan: Plan): Plan {
 
 /** Compact per-tool parameter hint for the planner: schema property names with
  *  their enum values or type, and a * for required ones. This is what lets the
- *  LLM fill direction / metric / limit / stock_group / … for ANY rpc. */
+ *  LLM fill direction / metric / limit / stock_group / … for ANY rpc. Params are
+ *  read from the ai_tool_definitions catalog (by fn), NOT from BRAIN_TOOLS, so
+ *  every tool with a definition shows its params — none silently drop. */
 function paramHint(def: ToolDef): string {
-  const props = def.inputSchema?.properties;
+  const schema = paramsSchemaFor(def.fn);
+  const props = schema?.properties;
   if (!props) return "";
-  const req = new Set(def.inputSchema?.required ?? []);
+  const req = new Set(schema.required ?? []);
   const parts = Object.entries(props)
     .filter(([k]) => k !== "company_id")
     .map(([k, p]) => `${k}${req.has(k) ? "*" : ""}:${p.enum?.length ? p.enum.join("|") : (p.type ?? "string")}`);
