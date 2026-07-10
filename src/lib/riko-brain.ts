@@ -26,6 +26,7 @@ import { extractChartSpecs, bindChartSpec, earnsSupportingChart, type ChartSpec 
 import { rpc, num, iso, scalarOf, resolveLiveCompany } from "./founder-briefing-live";
 import { MANUAL_CHAT_TOOLS, type ManualChatTool, type ToolParamSchema } from "./chat-tools.generated";
 import { modelsForRole, type ModelRole, type ModelKey } from "./ai/model-config";
+import { IS_CLIENT_MODE } from "./feature-flags";
 import { buildDerivations } from "./ai/derivation-trace";
 import type { ProvenanceTrace } from "./provenance";
 
@@ -2251,7 +2252,14 @@ const KNOWN_GAPS: KnownGap[] = [
     neededData: "realigned RETURNS TABLE signature, or a movement-based valuation that doesn't rely on stock-in-hand postings",
   },
 ];
+/* TEMPORARILY DISABLED (flip to true to restore). The known-gap short-circuit was
+   pre-empting the planner: isPlannerPunt treated a matched gap as "not a punt", so
+   the nova-pro re-plan escalation never ran, and a canned decline fired before the
+   question got a real attempt — including before the new fallback assistant. With
+   this off, known-gap questions flow through the planner + fallback like any other. */
+const KNOWN_GAPS_ENABLED: boolean = false;
 function matchKnownGap(q: string): KnownGap | undefined {
+  if (!KNOWN_GAPS_ENABLED) return undefined;
   return KNOWN_GAPS.find((g) => g.match.test(q));
 }
 
@@ -2347,6 +2355,28 @@ async function bedrockChat(
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("bedrock-chat failed");
+}
+
+/* ---------- planner fallback (dev/local only) ----------
+   Last-resort answer path: when the planner produces no tool plan, hand the
+   standalone question to the external fallback chat API (teammate's DeepSeek-
+   over-Tally endpoint) and return its answer verbatim. The bearer token and the
+   plain-HTTP upstream stay behind the /api/chat-fallback server proxy. Returns
+   null on any failure so the caller degrades to the normal honest decline. */
+async function fallbackChat(question: string, companyId: number | string): Promise<string | null> {
+  try {
+    const res = await fetch("/api/chat-fallback", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question, company: String(companyId) }),
+    });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { answer?: string };
+    const text = String(j.answer ?? "").trim();
+    return text || null;
+  } catch {
+    return null;
+  }
 }
 
 /* ---------- gap telemetry (CFO-BRAIN-PLAN §9, Phase A′) ---------- */
@@ -4535,6 +4565,37 @@ async function runBrain(
           plannedTools: plan.tools.map((t) => t.def.tool),
           planCacheHit: plan.planCacheHit,
           repairs: plan.repairs,
+          conceptual: plan.conceptual,
+          answerPeriod,
+          totalMs: Date.now() - t0,
+        },
+      };
+    }
+  }
+
+  /* Planner fallback (DEV/LOCAL ONLY) — the planner produced no tool plan, so the
+     brain has no grounded way to answer. Instead of declining (or narrating a
+     definition from the KB), hand the standalone question to the external fallback
+     chat API and return its response verbatim, bypassing compute / retrieval /
+     synthesis entirely (requirement: "print whatever the api gives"). Fires on ANY
+     zero-tool question — including conceptual ones, which the planner otherwise
+     routes to the KB (e.g. "what's my current ratio?" gets tagged conceptual).
+     Never on the live (client) build. If the upstream fails we fall through to the
+     normal KB / decline path below. */
+  if (!IS_CLIENT_MODE && plan.tools.length === 0) {
+    emit({ id: "fallback", kind: "retrieve", label: "Asking the fallback assistant", status: "active" });
+    const fb = await fallbackChat(plan.standaloneQuestion || question, company.id);
+    emit({ id: "fallback", kind: "retrieve", label: "Fallback assistant", status: fb ? "done" : "skipped" });
+    if (fb) {
+      return {
+        answer: fb,
+        deterministic: true,
+        insights: [],
+        visuals: [],
+        trace: {
+          ...emptyTrace(question, company.id, company.name, t0),
+          planner: plan.planner,
+          plannedTools: [],
           conceptual: plan.conceptual,
           answerPeriod,
           totalMs: Date.now() - t0,
