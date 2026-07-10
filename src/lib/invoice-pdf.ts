@@ -103,11 +103,32 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
     metaRows.push(bb ? [a.label, a.value, bb.label, bb.value] : [a.label, a.value]);
   }
   const boxTop = y;
-  const sellerH = 86;
-  // Grow the box so each meta row is ≥27pt (roomy); the left seller/buyer column
-  // just gains a little bottom whitespace when there are many meta rows.
-  const infoH = Math.max(154, metaRows.length * 27);
   const midX = L + 300;
+  // Left column text width. Every seller/buyer line wraps to this, so a long or
+  // multi-line Tally address can't spill past the divider or draw on top of the
+  // next row. splitTextToSize also breaks embedded newlines into real lines.
+  const colW = midX - L - 12;
+  const LH = 9.5; // body line height
+  const wrap = (s: string): string[] => doc.splitTextToSize(String(s ?? ""), colW);
+
+  // Pre-wrap the variable-length text (measured in the font it renders in) so we
+  // can grow the box to fit however many lines it actually takes.
+  doc.setFont("helvetica", "normal"); doc.setFontSize(7.5);
+  const sellerAddr = d.seller.addr.flatMap(wrap);
+  const buyerAddr = d.buyer.addr.flatMap(wrap);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(9.5);
+  const sellerNameLines = wrap(d.seller.name);
+  const buyerNameLines = wrap(d.buyer.name);
+
+  // Block heights from the ACTUAL rendered line counts (name lines are taller).
+  const sellerBodyLines = sellerAddr.length + 1 /*gstin*/ + (d.seller.pan ? 1 : 0) + 1 /*state*/;
+  const sellerH = Math.max(86, 14 + sellerNameLines.length * 12 + sellerBodyLines * LH + 6);
+  const buyerBodyLines = buyerAddr.length + 1 /*gstin*/ + 1 /*state*/;
+  const buyerBlockH = 12 + 11 /*label*/ + buyerNameLines.length * 11 + buyerBodyLines * LH + 8;
+
+  // Grow the box so each meta row is ≥27pt AND the (possibly tall) left column
+  // fits without overflow.
+  const infoH = Math.max(154, metaRows.length * 27, sellerH + buyerBlockH);
   doc.rect(L, boxTop, W, infoH);
   doc.line(midX, boxTop, midX, boxTop + infoH);
   doc.line(L, boxTop + sellerH, midX, boxTop + sellerH);
@@ -115,11 +136,11 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   // Seller
   let sy = boxTop + 14;
   doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); grey(20);
-  t(d.seller.name, L + 6, sy); sy += 12;
+  for (const nl of sellerNameLines) { t(nl, L + 6, sy); sy += 12; }
   doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(70);
-  for (const l of d.seller.addr) { t(l, L + 6, sy); sy += 9.5; }
-  t(`GSTIN/UIN: ${d.seller.gstin}`, L + 6, sy); sy += 9.5;
-  if (d.seller.pan) { t(`PAN: ${d.seller.pan}`, L + 6, sy); sy += 9.5; }
+  for (const l of sellerAddr) { t(l, L + 6, sy); sy += LH; }
+  t(`GSTIN/UIN: ${d.seller.gstin}`, L + 6, sy); sy += LH;
+  if (d.seller.pan) { t(`PAN: ${d.seller.pan}`, L + 6, sy); sy += LH; }
   t(`State Name : ${d.seller.stateName}, Code : ${d.seller.stateCode}`, L + 6, sy);
 
   // Buyer
@@ -127,10 +148,10 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   doc.setFont("helvetica", "normal"); doc.setFontSize(6.8); grey(120);
   t("Buyer (Bill to)", L + 6, by); by += 11;
   doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); grey(20);
-  t(d.buyer.name, L + 6, by); by += 11;
+  for (const nl of buyerNameLines) { t(nl, L + 6, by); by += 11; }
   doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(70);
-  for (const l of d.buyer.addr) { t(l, L + 6, by); by += 9.5; }
-  t(`GSTIN/UIN : ${d.buyer.gstin}`, L + 6, by); by += 9.5;
+  for (const l of buyerAddr) { t(l, L + 6, by); by += LH; }
+  t(`GSTIN/UIN : ${d.buyer.gstin}`, L + 6, by); by += LH;
   t(`State Name : ${d.buyer.stateName}, Code : ${d.buyer.stateCode}`, L + 6, by);
 
   // Meta grid (right) — rows fill the (now comfortably-tall) box, evenly spaced,

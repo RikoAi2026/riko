@@ -204,7 +204,7 @@ export function DaybookScreen() {
           {/* Date-range control — windows are pure dates compared to
               invoice_date inside the fns (no TZ math anywhere). The
               voucher search now sits directly above the table it filters. */}
-          <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+          <div className="flex items-center justify-end gap-1.5 mb-1 flex-wrap">
             <DashboardDateRange
               key={cid}
               periods={periods}
@@ -1018,14 +1018,6 @@ function VoucherTable({
    lines as in Tally). Only the parties' GSTIN/address and the bank
    block are illustrative, seeded deterministically (hybrid demo). */
 
-const INV_STATES = [
-  { name: "Maharashtra", code: "27", city: "Mumbai" },
-  { name: "Karnataka", code: "29", city: "Bengaluru" },
-  { name: "Delhi", code: "07", city: "New Delhi" },
-  { name: "Gujarat", code: "24", city: "Ahmedabad" },
-  { name: "Tamil Nadu", code: "33", city: "Chennai" },
-  { name: "Telangana", code: "36", city: "Hyderabad" },
-];
 /** GST state → 2-digit code, for when a real state name is known but its GSTIN
  *  isn't (e.g. B2C sales). When a GSTIN IS present its first 2 digits win. */
 const GST_STATE_CODE: Record<string, string> = {
@@ -1043,20 +1035,10 @@ function stateFromCode(code: string): string {
   const hit = Object.entries(GST_STATE_CODE).find(([, c]) => c === code);
   return hit ? hit[0].replace(/\b\w/g, (m) => m.toUpperCase()) : "";
 }
-const SELLER = {
-  name: "Riko Technologies Pvt Ltd",
-  addr: ["402, Trade Centre, Bandra Kurla Complex", "Mumbai, Maharashtra - 400051"],
-  gstin: "27AABCR1234M1Z5",
-  state: { name: "Maharashtra", code: "27", city: "Mumbai" },
-  bank: { name: "HDFC Bank", ac: "50200012345678", ifsc: "HDFC0000123", branch: "Bandra Kurla Complex, Mumbai" },
-};
+/** Bank block stays blank until the user picks one of the company's real bank
+ *  ledgers (get_bank_ledgers). No fabricated placeholder account is shown. */
+const EMPTY_BANK = { name: "", ac: "", ifsc: "", branch: "" };
 
-/** Deterministic hash so a voucher always renders the same invoice. */
-function invHash(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
-  return Math.abs(h);
-}
 const money2 = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Whole-rupee amount → Indian-system words. */
@@ -1079,17 +1061,16 @@ function amountWords(value: number): string {
   return parts.join(" ");
 }
 
-/** Plausible, stable GSTIN + address for a party name. */
-function invParty(name: string, seed: number) {
-  const st = INV_STATES[seed % INV_STATES.length];
-  const L = (i: number) => String.fromCharCode(65 + ((seed >> i) % 26));
-  const pan = `${L(0)}${L(1)}${L(2)}${L(3)}${L(4)}${1000 + (seed % 9000)}${L(5)}`;
-  const areas = ["Industrial Estate", "Business Park", "Commercial Complex", "Tech Park", "Trade Centre"];
+/** Party identity is read live (get_voucher_party_details / get_voucher_header /
+ *  get_company_profile). Anything the books don't carry is left BLANK, never
+ *  fabricated — an empty GSTIN / address / state, exactly as Tally prints an
+ *  unset field. The name is the only always-known value. */
+function invParty(name: string) {
   return {
     name,
-    addr: [`${100 + (seed % 899)}, ${areas[seed % areas.length]}`, `${st.city}, ${st.name} - ${110000 + (seed % 789999)}`],
-    gstin: `${st.code}${pan}1Z${seed % 10}`,
-    state: st,
+    addr: [] as string[],
+    gstin: "",
+    state: { name: "", code: "", city: "" },
   };
 }
 
@@ -1195,7 +1176,6 @@ export function VoucherInvoice({
   onClose: () => void;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
-  const seed = invHash(`${v.invoice}|${v.type}|${v.party}`);
 
   // Our own company — the NAME is read live from the books; its GSTIN,
   // address and bank aren't exposed by the API, so those stay illustrative
@@ -1207,7 +1187,7 @@ export function VoucherInvoice({
   // (no source). companyProfile is fetched below by company id.
   const [companyProfile, setCompanyProfile] = useState<CompanyProfile | null>(null);
   const company = (() => {
-    const base = { ...invParty(liveName, invHash(`co|${liveName}`)), pan: null as string | null, bank: SELLER.bank };
+    const base = { ...invParty(liveName), pan: null as string | null, bank: EMPTY_BANK };
     const p = companyProfile;
     if (!p) return base;
     const code = p.gstin?.slice(0, 2) || GST_STATE_CODE[(p.state ?? "").toLowerCase()] || base.state.code;
@@ -1252,7 +1232,7 @@ export function VoucherInvoice({
   const hideField = (key: string) => setHiddenFields((s) => new Set(s).add(key));
   const resetFields = () => { setHiddenFields(new Set()); setEditFields(false); };
   const other = (() => {
-    const base = { ...invParty(v.party, seed), pan: null as string | null };
+    const base = { ...invParty(v.party), pan: null as string | null };
     if (!party && !header) return base;
     // Prefer the party ledger (get_voucher_party_details) for the REAL street /
     // city / GSTIN / state / PIN; fall back to the voucher header, then seeded.
@@ -1267,8 +1247,9 @@ export function VoucherInvoice({
       addr = [party.street, party.city, [stateName, pincode].filter(Boolean).join(" - ")]
         .filter((x): x is string => !!x && String(x).trim() !== "");
     } else if (header?.buyerState || header?.buyerPincode) {
-      // Real state + PIN only (no street column) — drop the seeded city line.
-      addr = [base.addr[0], [stateName, pincode].filter(Boolean).join(" - ")];
+      // Real state + PIN only — the books carry no street line, so we show none
+      // rather than fabricate one.
+      addr = [[stateName, pincode].filter(Boolean).join(" - ")].filter((x) => x !== "");
     } else {
       addr = base.addr;
     }
@@ -1397,8 +1378,8 @@ export function VoucherInvoice({
   // What the honesty notes say about the seller block depends on whether the
   // company profile came back live (get_company_profile) or stayed seeded.
   const sellerNote = companyProfile
-    ? "The seller block is your company profile from the books; only its bank details are illustrative."
-    : "The seller-side GSTIN/address and bank are illustrative.";
+    ? "The seller block is your company profile from the books; the bank block is blank until you pick a bank ledger."
+    : "The seller-side GSTIN, address and bank are left blank when the books don't carry them — nothing is fabricated.";
 
   // Invoice meta fields — the full standard set, one source for both the
   // on-screen grid and the printed PDF. Each is user-removable per invoice via
@@ -1419,7 +1400,7 @@ export function VoucherInvoice({
     { key: "dispatched_through", label: "Dispatched through", value: meta?.dispatchThrough ?? "" },
     { key: "destination", label: "Destination", value: meta?.destination ?? "" },
     { key: "terms_of_delivery", label: "Terms of Delivery", value: meta?.termsOfDelivery ?? "" },
-    { key: "place_of_supply", label: "Place of Supply", value: header?.placeOfSupply || buyer.state.name },
+    { key: "place_of_supply", label: "Place of Supply", value: header?.placeOfSupply || items?.placeOfSupply || buyer.state.name },
   ];
   const visibleMeta = metaFields.filter((f) => !hiddenFields.has(f.key));
 
@@ -1448,7 +1429,7 @@ export function VoucherInvoice({
       const round = r2(v.amount - items.taxable - items.cgst - items.sgst - items.igst);
       if (Math.abs(round) >= 0.01) taxRows.push({ label: "Rounding Off", amount: round });
       taxable = items.taxable;
-      note = `Read live from your Tally books: party, invoice no., date, value, company name, the posted stock-item lines (item, quantity, rate) with GST, and — when recorded on the voucher — the party's GSTIN, state, place of supply, reference no. and terms of payment. The party's street address is illustrative. ${sellerNote}`;
+      note = `Read live from your Tally books: party, invoice no., date, value, company name, the posted stock-item lines (item, quantity, rate) with GST, and — when recorded on the voucher — the party's GSTIN, state, place of supply, reference no. and terms of payment. The party's street address isn't in the books, so it's left blank. ${sellerNote}`;
     } else {
       // No stock lines (non-sales / not itemised) → the COMPLETED ledger
       // particulars (see reconcileVoucherLedger) so the PDF still carries the
@@ -1466,7 +1447,7 @@ export function VoucherInvoice({
           : [{ description: v.party, hsn: "", qty: "", rate: "", per: "", amount: v.amount }];
       taxRows = taxLegs.map((l) => ({ label: l.ledger_name, amount: legAmt(l) }));
       taxable = pdfItems.reduce((s, it) => s + it.amount, 0);
-      note = `Read live from your Tally books: party, invoice no., date, value, company name, the posted ledger particulars, and — when recorded — the party's GSTIN, state, place of supply, reference no. and terms of payment. The party's street address and the goods-only columns (HSN / Quantity / Rate) are illustrative or unavailable. ${sellerNote}`;
+      note = `Read live from your Tally books: party, invoice no., date, value, company name, the posted ledger particulars, and — when recorded — the party's GSTIN, state, place of supply, reference no. and terms of payment. The party's street address and the goods-only columns (HSN / Quantity / Rate) are left blank when the books don't carry them. ${sellerNote}`;
     }
     const taxTotal = taxRows.filter((r) => TAX_RE.test(r.label)).reduce((s, r) => s + r.amount, 0);
 
@@ -1479,10 +1460,9 @@ export function VoucherInvoice({
       invoiceNo: v.invoice,
       date: fmtDate(v.date),
       metaPairs,
-      // Once the header RPC answers, print only what Tally recorded — a blank
-      // cell, not a fabricated value. Seeded values remain for mock mode.
-      termsOfPayment: header ? header.termsOfPayment ?? "" : ["Net 30", "Advance", "On Delivery", "Net 15"][seed % 4],
-      reference: header ? header.reference ?? "" : `REF/${String(seed % 9999).padStart(4, "0")}`,
+      // Print only what Tally recorded — a blank cell, never a fabricated value.
+      termsOfPayment: header?.termsOfPayment ?? "",
+      reference: header?.reference ?? "",
       placeOfSupply: header?.placeOfSupply || items?.placeOfSupply || buyer.state.name,
       seller: { name: seller.name, addr: seller.addr, gstin: seller.gstin, stateName: seller.state.name, stateCode: seller.state.code, pan: seller.pan ?? undefined },
       buyer: { name: buyer.name, addr: buyer.addr, gstin: buyer.gstin, stateName: buyer.state.name, stateCode: buyer.state.code },
@@ -1840,7 +1820,7 @@ export function VoucherInvoice({
           <div className="mt-3 flex items-start gap-1.5 rounded-md p-2.5" style={{ background: "var(--bg-primary)", border: b }}>
             <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0, marginTop: 5 }} />
             <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
-              Read live from your Tally books: the party, invoice no., date, value, company name, the posted particulars below, and — when recorded on the voucher — the party&apos;s GSTIN, state, place of supply, reference no. and terms of payment. The party&apos;s street address remains illustrative. {sellerNote}
+              Read live from your Tally books: the party, invoice no., date, value, company name, the posted particulars below, and — when recorded on the voucher — the party&apos;s GSTIN, state, place of supply, reference no. and terms of payment. The party&apos;s street address isn&apos;t in the books, so it&apos;s left blank. {sellerNote}
             </p>
           </div>
           <p className="mt-2 text-center text-[10px]" style={{ color: "var(--text-4)" }}>This is a computer-generated invoice.</p>

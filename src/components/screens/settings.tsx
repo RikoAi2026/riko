@@ -51,7 +51,6 @@ import {
   type TeamMember,
   type MemberStatus,
 } from "@/lib/rbac";
-import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import {
   PENDING_INVITE_EXPIRY_DAYS,
   REMINDER_AUTOMATION_DEFAULTS,
@@ -127,21 +126,12 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ElementType }
   { id: "notifications", label: "Notifications", icon: Bell },
 ];
 
-/* Settings sub-tabs hidden from the client build (WIP / internal) —
-   Team, Approvals, Integrations, API Keys, Notifications. Dev shows all. */
-const CLIENT_HIDDEN_SETTINGS_TABS = new Set<SettingsTab>([
-  "team",
-  "approvals",
-  "integrations",
-  "api",
-  "notifications",
-  "bank", // dev-only for now
-]);
-const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter(
-  (t) => !IS_CLIENT_MODE || !CLIENT_HIDDEN_SETTINGS_TABS.has(t.id),
-);
-/* Client lands on Billing (Team + Profile are hidden/removed there); dev keeps Team. */
-const DEFAULT_SETTINGS_TAB: SettingsTab = IS_CLIENT_MODE ? "billing" : "team";
+/* Only Reminders and Bank Details are exposed in the tab bar right now — every
+   other Settings sub-tab is hidden. Their content components still exist and
+   stay reachable via the riko:settings-tab deep-link. */
+const VISIBLE_SETTINGS_TAB_IDS = new Set<SettingsTab>(["reminders", "bank"]);
+const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter((t) => VISIBLE_SETTINGS_TAB_IDS.has(t.id));
+const DEFAULT_SETTINGS_TAB: SettingsTab = "reminders";
 
 /* ------------------------------------------------------------------ */
 /*  Status pill color map                                             */

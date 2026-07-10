@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   UserRound,
+  Loader2,
 } from "lucide-react";
 import {
   RECEIVABLES,
@@ -40,6 +41,8 @@ import {
   type PartyMonthlyRow,
 } from "@/lib/outstanding-live";
 import { searchPartiesLifetime, type PartyLifetimeRow } from "@/lib/sales-live";
+import { fetchVouchersByType } from "@/lib/drilldown-live";
+import { VoucherInvoice } from "@/components/screens/daybook";
 import { MessageTemplateModal } from "./message-template-modal";
 import { PartyLedgerStatement } from "@/components/screens/ledger-report";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
@@ -98,11 +101,51 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
      "Amazon - Debtors" sibling ledger too, +₹3.15L). The lifetime stat
      prefers this; a flag appears when the monthly series disagrees. */
   const [exactLedger, setExactLedger] = useState<PartyLifetimeRow | null>(null);
+  /* Clicking a bill opens its underlying voucher as the full invoice document
+     (the same VoucherInvoice the Day Book / Sales drawer render). The billwise
+     fn carries no tally_id, so we resolve the voucher by its invoice number —
+     Sales for receivables, Purchase for payables. openingBill = the card key
+     showing a spinner; noVoucherFor = a card whose voucher couldn't be found. */
+  type InvoiceStub = { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number };
+  const [invoiceStub, setInvoiceStub] = useState<InvoiceStub | null>(null);
+  const [openingBill, setOpeningBill] = useState<string | null>(null);
+  const [noVoucherFor, setNoVoucherFor] = useState<string | null>(null);
+  const openBill = async (b: BillRow, key: string) => {
+    if (!isLive) return;
+    const term = (b.invoice_number || b.bill_name || "").trim();
+    if (!term) { setNoVoucherFor(key); return; }
+    setOpeningBill(key);
+    setNoVoucherFor(null);
+    try {
+      const voucherType = kind === "payable" ? "Purchase" : "Sales";
+      const { rows } = await fetchVouchersByType(cid as number, voucherType, null, null, term, 20, 0);
+      const wanted = (b.invoice_number ?? "").toLowerCase();
+      const match =
+        (wanted ? rows.find((r) => (r.invoice_number ?? "").toLowerCase() === wanted) : undefined) ??
+        rows.find((r) => (r.invoice_number ?? "") === term) ??
+        rows[0];
+      if (!match) { setNoVoucherFor(key); return; }
+      setInvoiceStub({
+        date: match.invoice_date ?? b.invoice_date ?? "",
+        invoice: match.invoice_number ?? term,
+        type: voucherType,
+        party: match.party_name ?? partyName,
+        amount: match.total_amount ?? Number(b.bill_amount) ?? 0,
+        tallyId: match.tally_id,
+      });
+    } catch {
+      setNoVoucherFor(key);
+    } finally {
+      setOpeningBill(null);
+    }
+  };
   useEffect(() => {
     if (!open || !isLive) {
       setMonthly(null);
       setExactLedger(null);
       setLiveBills([]);
+      setInvoiceStub(null);
+      setNoVoucherFor(null);
       return;
     }
     let mounted = true;
@@ -183,6 +226,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
   };
 
   return (
+    <>
     <AnimatePresence>
       {open && (
         <>
@@ -490,16 +534,27 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
                           const adjusted = Number(b.adjusted_amount) || 0;
                           const partPaid = adjusted > 0;
                           const overdue = Number(b.days_overdue) > 0;
+                          const cardKey = `${b.invoice_number}-${b.bill_name}-${i}`;
+                          const opening = openingBill === cardKey;
                           return (
                             <div
-                              key={`${b.invoice_number}-${b.bill_name}-${i}`}
-                              className="rounded-md p-2.5 flex flex-col gap-1.5"
+                              key={cardKey}
+                              onClick={() => openBill(b, cardKey)}
+                              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBill(b, cardKey); } }}
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Open the invoice for bill ${b.invoice_number || b.bill_name || ""}`}
+                              title="Open the invoice"
+                              className="rounded-md p-2.5 flex flex-col gap-1.5 cursor-pointer transition-all hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--green)]"
                               style={{ border: "1px solid var(--border)", background: "var(--bg-surface)" }}
                             >
                               {/* Line 1 — bill no (left) + status pill (right) */}
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-[13px] font-semibold truncate min-w-0" style={{ color: "var(--text-1)" }}>
-                                  {b.invoice_number || b.bill_name || "—"}
+                                <span className="text-[13px] font-semibold truncate min-w-0 inline-flex items-center gap-1.5" style={{ color: "var(--text-1)" }}>
+                                  {opening
+                                    ? <Loader2 size={12} className="animate-spin flex-shrink-0" style={{ color: "var(--green)" }} />
+                                    : <ReceiptText size={12} className="flex-shrink-0" style={{ color: "var(--text-4)" }} />}
+                                  <span className="truncate">{b.invoice_number || b.bill_name || "—"}</span>
                                 </span>
                                 <span
                                   className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full whitespace-nowrap flex-shrink-0"
@@ -533,6 +588,11 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
                                 {b.due_date ? `Due ${b.due_date} · ` : ""}
                                 {overdue ? `${b.days_overdue}d overdue` : "current"}
                               </div>
+                              {noVoucherFor === cardKey && (
+                                <div className="text-[11px]" style={{ color: "var(--red)" }}>
+                                  Couldn&apos;t find this bill&apos;s voucher in the books.
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -764,6 +824,13 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
         </>
       )}
     </AnimatePresence>
+
+    {/* Bill → full invoice document. Opens over the drawer (VoucherInvoice is a
+        z-[97] overlay) from a bill click in the Bills tab. */}
+    {invoiceStub && (
+      <VoucherInvoice v={invoiceStub} onClose={() => setInvoiceStub(null)} />
+    )}
+    </>
   );
 }
 
