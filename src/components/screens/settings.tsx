@@ -99,6 +99,7 @@ import { BulkImportModal } from "@/components/ui/bulk-import-modal";
 import { ContactManagerDrawer } from "@/components/ui/contact-manager-drawer";
 import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import { useRbac } from "@/lib/rbac-context";
+import { useAuth } from "@/lib/auth-context";
 import { rpc } from "@/lib/founder-briefing-live";
 import { useLiveCompany } from "@/lib/live-data";
 import { getDefaultBankLedger, setDefaultBankLedger } from "@/lib/default-bank";
@@ -717,6 +718,7 @@ function UsageBar({
 function IntegrationsTab() {
   // WA_EXPERIMENT: the WhatsApp tile's Configure opens the real connect flow.
   const [waOpen, setWaOpen] = useState(false);
+  const { user } = useAuth(); // registered phone → shown as the number that gets linked
   const integrations = [
     { id: "tally", name: "Tally Prime", desc: "Auto-sync vouchers every 2 hours", connected: true, color: "var(--blue)", logo: "T" },
     { id: "infini", name: "INFINI GST", desc: "GSTR-1, 3B, 2B filing APIs", connected: true, color: "var(--green)", logo: "G" },
@@ -811,7 +813,7 @@ function IntegrationsTab() {
           ))}
         </div>
       </SectionCard>
-      <WhatsAppLinkModal open={waOpen} onClose={() => setWaOpen(false)} />
+      <WhatsAppLinkModal open={waOpen} onClose={() => setWaOpen(false)} userPhone={user?.phone} />
     </div>
   );
 }

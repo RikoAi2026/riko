@@ -53,7 +53,7 @@ async function jfetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (body.data ?? body) as T;
 }
 
-function ModalBody({ onClose }: { onClose: () => void }) {
+function ModalBody({ onClose, userPhone }: { onClose: () => void; userPhone?: string }) {
   const [phase, setPhase] = React.useState<"loading" | "ready" | "connected" | "error">("loading");
   const [link, setLink] = React.useState<LinkStart | null>(null);
   const [status, setStatus] = React.useState<LinkStatus>({ connected: false });
@@ -248,6 +248,12 @@ function ModalBody({ onClose }: { onClose: () => void }) {
             </div>
 
             <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
+              {userPhone ? (
+                <>
+                  Send it from the WhatsApp on <b>{userPhone}</b> (your registered number) — that&apos;s the number that
+                  gets linked.{" "}
+                </>
+              ) : null}
               You message Riko first — nothing is ever sent to you without this opt-in. Reply <b>STOP</b> anytime to
               unsubscribe instantly.
             </p>
@@ -316,7 +322,7 @@ function ModalBody({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function WhatsAppLinkModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function WhatsAppLinkModal({ open, onClose, userPhone }: { open: boolean; onClose: () => void; userPhone?: string }) {
   return (
     <AnimatePresence>
       {open && (
@@ -330,7 +336,7 @@ export function WhatsAppLinkModal({ open, onClose }: { open: boolean; onClose: (
           style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(2px)" }}
           onClick={onClose}
         >
-          <ModalBody onClose={onClose} />
+          <ModalBody onClose={onClose} userPhone={userPhone} />
         </motion.div>
       )}
     </AnimatePresence>
