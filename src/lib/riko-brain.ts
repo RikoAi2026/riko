@@ -105,6 +105,10 @@ export interface BrainTrace {
   companyName: string;
   planner: "pattern" | "llm" | "none";
   plannedTools: string[];
+  /** DEV-only — the question rewritten to stand alone (multi-turn intent folded
+   *  in). Shown in the trace's "what the planner understood" view; equals the raw
+   *  question when it already stood alone. Undefined on pre-plan short-circuits. */
+  standaloneQuestion?: string;
   /** True when the LLM tool selection came from the in-memory plan cache. */
   planCacheHit?: boolean;
   /** Deterministic post-plan corrections applied by repairPlan (e.g. churn→customer_ltv). */
@@ -139,6 +143,20 @@ export interface BrainTrace {
   /** C1.5 — the chart specs rendered this turn, carried out so the turn buffer can
    *  store them (value-free) for the next question's cross-turn chart coherence. */
   chartSpecs?: ChartSpec[];
+  /** DEV-only raw LLM payloads for the "Why this answer" trace — the request body
+   *  actually sent and the raw reply, for the planner and the synthesis calls.
+   *  `plan` is undefined on a plan-cache hit; `synthesis` is undefined when no
+   *  synthesis call ran (pure deterministic table answer / decline). Hidden in
+   *  client mode (the whole trace panel gates on !IS_CLIENT_MODE). */
+  llmCalls?: {
+    plan?: { request: unknown; response: string; model: string };
+    synthesis?: { request: unknown; response: string; model: string };
+  };
+  /** DEV-only per-stage wall-clock (ms), filling the gaps `kbMs` / `synthesis.ms`
+   *  leave: `planMs` = planner LLM call, `guardMs` = provenance-guard block.
+   *  0 / undefined on paths where that stage didn't run. */
+  planMs?: number;
+  guardMs?: number;
   totalMs: number;
 }
 
@@ -2269,6 +2287,12 @@ interface Plan {
    *  (distinguishes a real failure from a genuine no-tool/conceptual answer; the
    *  old code silently flipped both to `{tools:[], conceptual:true}`). */
   parseError?: boolean;
+  /** DEV-only raw planner LLM call — the request body actually sent + the raw
+   *  model reply (before parsing) + the model that served + its wall-clock.
+   *  Undefined on a plan-cache hit (no call ran). Threaded onto BrainTrace and
+   *  surfaced in the dev "Why this answer" trace; never reaches client mode. */
+  llmCall?: { request: unknown; response: string; model: string };
+  planMs?: number;
 }
 
 /* NOTE: regex tool-mapping was REMOVED — no `patternPlan` fast-path and no
@@ -2760,15 +2784,30 @@ EXAMPLES — these show the DECOMPOSITION SHAPE, not answers to copy. An example
 
   // Structured contract: extract + normalize; one corrective retry on a malformed
   // reply, then an EXPLICIT decline — never the old silent flip to a KB/decline.
-  let parse = extractPlannerOutput((await bedrockChat(userTurn, 800, "router", systemPrompt, escalateModel)).text, question);
+  // DEV trace: capture the request body actually sent + the raw reply of the
+  // attempt that served (the retry, when the first was malformed) + its timing.
+  const planReqBody = (msg: string) => ({
+    role: "router" as const,
+    model: (escalateModel ?? modelsForRole("router")[0]) as string,
+    maxTokens: 800,
+    system: systemPrompt,
+    message: msg,
+  });
+  const p0 = Date.now();
+  let reqMessage = userTurn;
+  let res = await bedrockChat(userTurn, 800, "router", systemPrompt, escalateModel);
+  let rawResponse = res.text;
+  let parse = extractPlannerOutput(res.text, question);
   if (!parse.ok) {
-    parse = extractPlannerOutput(
-      (await bedrockChat(`${userTurn}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object described above — no prose, no code fences.`, 800, "router", systemPrompt, escalateModel)).text,
-      question,
-    );
+    reqMessage = `${userTurn}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object described above — no prose, no code fences.`;
+    res = await bedrockChat(reqMessage, 800, "router", systemPrompt, escalateModel);
+    rawResponse = res.text;
+    parse = extractPlannerOutput(res.text, question);
   }
+  const llmCall = { request: planReqBody(reqMessage), response: rawResponse, model: res.model };
+  const planMs = Date.now() - p0;
   if (!parse.ok) {
-    return { tools: [], conceptual: false, planner: "none", parseError: true, standaloneQuestion: question, aspects: [], uncovered: [], kbQuery: null };
+    return { tools: [], conceptual: false, planner: "none", parseError: true, standaloneQuestion: question, aspects: [], uncovered: [], kbQuery: null, llmCall, planMs };
   }
 
   const out = parse.value;
@@ -2788,7 +2827,7 @@ EXAMPLES — these show the DECOMPOSITION SHAPE, not answers to copy. An example
   if (!isRetry && tools.length && !hasPartyInput(specs) && !compare) {
     PLAN_CACHE.set(cacheKey, { tools: cacheableToolSpecs(specs), conceptual: out.conceptual, aspects: out.aspects, uncovered: out.uncovered, kbQuery: out.kbQuery });
   }
-  return { tools, conceptual, planner: "llm", compare, standaloneQuestion: standalone, aspects: out.aspects, uncovered: out.uncovered, kbQuery };
+  return { tools, conceptual, planner: "llm", compare, standaloneQuestion: standalone, aspects: out.aspects, uncovered: out.uncovered, kbQuery, llmCall, planMs };
 }
 
 /* ═══════════════ S1.1 — LLM chart engine (§5.3, phase C1) ═══════════════
@@ -3279,14 +3318,14 @@ async function synthesizeInsight(
   coverageNote = "",
   depth = false,
   kbHits: KbHit[] = [],
-): Promise<string> {
-  if (!canonicalLines.length && !insights.length) return "";
+): Promise<{ text: string; call?: { request: unknown; response: string; model: string; ms: number } }> {
+  if (!canonicalLines.length && !insights.length) return { text: "" };
   // No positive figures (all-zero / empty result, e.g. "no sales to X in FY23-24")
   // → there is nothing real to interpret; don't fabricate. The deterministic code
   // insight ("No sales …") stands on its own.
   const anyPositive =
     pools.cur.some((v) => v > 0) || pools.cnt.some((v) => v > 0) || pools.pct.some((v) => v > 0 && v !== 100);
-  if (!anyPositive) return "";
+  if (!anyPositive) return { text: "" };
   // Adaptive depth: an analytical/diagnostic ask gets a full CFO read in four
   // labelled sections; a simple lookup stays a crisp three-liner. Both draw from
   // the SAME verified figures and pass the SAME provenance guard — only the
@@ -3323,15 +3362,21 @@ ${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insig
     // answer, so a low cap truncates the answer mid-sentence. Give it room
     // (the MIS commentary uses 2400 for the same reason). Depth answers run
     // longer, so lift the cap when we asked for the full four-section read.
-    const r = await bedrockChat(prompt, depth ? 2400 : 1800);
+    const maxTokens = depth ? 2400 : 1800;
+    const s0 = Date.now();
+    const r = await bedrockChat(prompt, maxTokens);
+    const ms = Date.now() - s0;
+    // DEV trace: keep the request body + raw reply (pre-salvage) so the dev panel
+    // can show exactly what synthesis was asked and what it returned.
+    const call = { request: { role: "synthesis" as const, model: r.model, maxTokens, message: prompt }, response: r.text, model: r.model, ms };
     const text = r.text.trim();
-    if (!text) return "";
+    if (!text) return { text: "", call };
     // REPAIR, don't nuke: keep the grounded sentences, drop only ones with an
     // untraceable figure (shared salvage path). checkRatios=true — this insight is
     // ALWAYS grounded in tool figures, so an asserted ratio must be computed (S3).
-    return salvageProse(text, pools, true);
+    return { text: salvageProse(text, pools, true), call };
   } catch {
-    return "";
+    return { text: "" };
   }
 }
 
@@ -4925,7 +4970,9 @@ async function runBrain(
     const depth = wantsDepth(question, okRuns);
     // On the "numbers + guidance" ask (blended KB hits), the answering call itself
     // reads the notes and distils cited guidance into the read — no raw-chunk block.
-    let aiInsight = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : []);
+    const synthResult = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : []);
+    let aiInsight = synthResult.text;
+    const aiCall = synthResult.call; // DEV trace: raw synthesis request/response (undefined if no positive figures)
     emit({ id: "synthesize", kind: "synthesize", label: "Wrote the analysis", status: "done" });
     // Deterministic path: the figures come straight from tool canonicals/tables,
     // so they are grounded by construction — the guard has nothing to withhold.
@@ -4951,6 +4998,7 @@ async function runBrain(
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        standaloneQuestion: plan.standaloneQuestion,
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
@@ -4960,11 +5008,17 @@ async function runBrain(
         kbAdvisory: kb.advisory,
         kbCustomer: kb.customer,
         kbMs,
-        synthesis: { used: Boolean(aiInsight) },
+        synthesis: { used: Boolean(aiInsight), model: aiCall?.model, ms: aiCall?.ms },
         validator: { provenanceCount: poolCount, unprovenFigures: [], repaired: false, replaced: false },
         derivations,
         answerPeriod,
         chartSpecs: chosenChartSpecs,
+        llmCalls: {
+          plan: plan.llmCall,
+          synthesis: aiCall ? { request: aiCall.request, response: aiCall.response, model: aiCall.model } : undefined,
+        },
+        planMs: plan.planMs,
+        guardMs: 0, // deterministic bypass — figures are grounded by construction, guard is a no-op
         totalMs: Date.now() - t0,
       },
     };
@@ -5022,6 +5076,7 @@ async function runBrain(
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        standaloneQuestion: plan.standaloneQuestion,
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
@@ -5029,6 +5084,8 @@ async function runBrain(
         toolRuns: runs,
         kbMs,
         answerPeriod,
+        llmCalls: { plan: plan.llmCall },
+        planMs: plan.planMs,
         totalMs: Date.now() - t0,
       },
     };
@@ -5051,6 +5108,7 @@ async function runBrain(
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        standaloneQuestion: plan.standaloneQuestion,
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
@@ -5058,6 +5116,8 @@ async function runBrain(
         toolRuns: runs,
         kbMs,
         answerPeriod,
+        llmCalls: { plan: plan.llmCall },
+        planMs: plan.planMs,
         totalMs: Date.now() - t0,
       },
     };
@@ -5104,14 +5164,17 @@ ${convo ? `\nEARLIER IN THIS CHAT (for continuity — you may refer back to thes
 
 USER QUESTION: ${question}`;
 
+  const synthMaxTokens = depthFull ? 1800 : 1200;
   let answer = "";
   let synthMs = 0;
   let synthUsed = false;
   let synthModel: string | undefined;
+  let synthRawResponse = ""; // DEV trace: raw reply pre-scaffolding-strip / pre-guard
   emit({ id: "synthesize", kind: "synthesize", label: "Writing the answer", status: "active" });
   try {
     const s0 = Date.now();
-    const r = await bedrockChat(synthesisPrompt, depthFull ? 1800 : 1200);
+    const r = await bedrockChat(synthesisPrompt, synthMaxTokens);
+    synthRawResponse = r.text;
     answer = stripScaffolding(r.text, plan.tools.map((t) => t.def.tool));
     synthModel = r.model;
     synthMs = Date.now() - s0;
@@ -5131,6 +5194,7 @@ USER QUESTION: ${question}`;
   let unproven: string[] = [];
   let repaired = false;
   let replaced = false;
+  const g0 = Date.now(); // DEV trace: time the provenance-guard block
   emit({ id: "guard", kind: "guard", label: "Checking every figure traces to source", status: "active" });
   if (answer) {
     // S3 ratio guard runs on DATA answers only — a conceptual/definitional answer
@@ -5172,6 +5236,7 @@ USER QUESTION: ${question}`;
         : "Verified every figure traces to source",
     status: "done",
   });
+  const guardMs = Date.now() - g0;
 
   // Inline citations DEFERRED (2026-07-02): strip the synthesis model's [KB: …] tags from
   // the body (conceptual answers included) — the retrieved sources show in the "Why this
@@ -5192,6 +5257,7 @@ USER QUESTION: ${question}`;
       companyName: company.name,
       planner: plan.planner,
       plannedTools: plan.tools.map((t) => t.def.tool),
+      standaloneQuestion: plan.standaloneQuestion,
       planCacheHit: plan.planCacheHit,
       repairs: plan.repairs,
       conceptual: plan.conceptual,
@@ -5211,6 +5277,14 @@ USER QUESTION: ${question}`;
       derivations,
       answerPeriod,
       chartSpecs: chosenChartSpecs,
+      llmCalls: {
+        plan: plan.llmCall,
+        synthesis: synthUsed
+          ? { request: { role: "synthesis", model: synthModel, maxTokens: synthMaxTokens, message: synthesisPrompt }, response: synthRawResponse, model: synthModel ?? "" }
+          : undefined,
+      },
+      planMs: plan.planMs,
+      guardMs,
       totalMs: Date.now() - t0,
     },
   };
