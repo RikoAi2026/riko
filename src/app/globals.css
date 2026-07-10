@@ -77,21 +77,9 @@
   --radius-pill: 100px;
 }
 
-/* Reports statements (P&L / Balance Sheet) render inside an always-white
-   report card so they share one look with the rest of the Reports section.
-   Re-pin the theme tokens to their light values within that subtree so the
-   T-format tables stay dark-on-white even when the app is in dark mode. */
-.riko-statement {
-  color-scheme: light;
-  --bg-secondary: #F6F9F6;
-  --bg-surface: #FFFFFF;
-  --bg-hover: #EEF3EF;
-  --border: #E5EBE7;
-  --text-1: #0B1F12;
-  --text-2: #243329;
-  --text-3: #4A5A50;
-  --text-4: #66766B;
-}
+/* Reports statements (P&L / Balance Sheet) inherit the app theme tokens so the
+   T-format tables follow light/dark like the rest of the app. (Previously these
+   were re-pinned to light values to keep the card an always-white "paper".) */
 
 [data-theme="dark"] {
   /* Dark theme — uses Ink as primary surface (per manual: "White on ink") */

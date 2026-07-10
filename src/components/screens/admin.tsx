@@ -14,19 +14,21 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState } from "react";
-import { ShieldCheck, Gauge, Users, ScrollText, Lock, ScanLine, Database } from "lucide-react";
+import { ShieldCheck, Gauge, Users, ScrollText, Lock, ScanLine, Database, Wrench } from "lucide-react";
 import { SimulatedDataBanner } from "@/components/ui/simulated-data-banner";
 import { usePlatformAdmin } from "@/lib/platform-admin";
 import { KnowledgeKb2 } from "@/components/admin/knowledge-kb2";
 import { OcrIntake } from "@/components/admin/ocr-intake";
 import { PlatformOverview, UsersOrgs } from "@/components/admin/platform-sections";
+import { ToolsPanel } from "@/components/admin/tools-panel";
 
-type Tab = "overview" | "knowledge2" | "ocr" | "users" | "activity";
+type Tab = "overview" | "knowledge2" | "ocr" | "users" | "tools" | "activity";
 const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "knowledge2", label: "Knowledge", icon: Database },
   { id: "ocr", label: "Document OCR", icon: ScanLine },
   { id: "users", label: "Users & Orgs", icon: Users },
+  { id: "tools", label: "Tools", icon: Wrench },
   { id: "activity", label: "Activity", icon: ScrollText },
 ];
 
@@ -93,6 +95,7 @@ export function AdminScreen() {
       {tab === "knowledge2" && <KnowledgeKb2 />}
       {tab === "ocr" && <OcrIntake />}
       {tab === "users" && <UsersOrgs />}
+      {tab === "tools" && <ToolsPanel />}
       {tab === "activity" && <ActivityTab />}
     </div>
   );

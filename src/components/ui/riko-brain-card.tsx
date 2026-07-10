@@ -10,8 +10,8 @@
    the question; this card runs the pipeline on mount.
    ═══════════════════════════════════════════════════════════════ */
 
-import { Fragment, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight, Check, ScanSearch, Globe, FileText, HelpCircle } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight, Check, ScanSearch, Globe, FileText, HelpCircle, Copy, Braces, Timer, GitBranch, Compass } from "lucide-react";
 import { askRikoBrain, type BrainAnswer, type BrainAction, type BrainStep, type KbHit } from "@/lib/riko-brain";
 import { TraceableValue } from "@/components/work/traceable-value";
 import { getActiveId } from "@/lib/use-chat-history";
@@ -206,6 +206,160 @@ const DEFAULT_FOLLOWUPS = [
   "What's my cash runway?",
 ];
 
+/* Render a tool run's RPC arguments as compact key=value chips for the "Why
+   this answer" trace. Drops the always-present company id (internal noise) and
+   null/empty params, and strips the p_ prefix so the reader sees
+   `start_date 2024-04-01` rather than `p_start_date`. Objects (rare) stringify. */
+function formatArgs(args: Record<string, unknown>): { k: string; v: string }[] {
+  return Object.entries(args)
+    .filter(([k, v]) => k !== "p_company_id" && v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => ({
+      k: k.replace(/^p_/, ""),
+      v: typeof v === "object" ? JSON.stringify(v) : String(v),
+    }));
+}
+
+/* ---------- DEV-only trace helpers (never rendered in client mode) ---------- */
+
+/** ms → "820ms" / "1.4s" — matches the toggle button's own formatting. */
+function fmtMs(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** Section heading used throughout the trace (uppercase micro-label). */
+function TraceHead({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
+      {children}
+    </p>
+  );
+}
+
+/** Copy-to-clipboard button with a transient "Copied" state. */
+function CopyBtn({ text, label = "Copy", className = "" }: { text: string; label?: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      onClick={() => {
+        navigator.clipboard?.writeText(text);
+        setDone(true);
+        setTimeout(() => setDone(false), 1200);
+      }}
+      className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded cursor-pointer transition-opacity hover:opacity-80 ${className}`}
+      style={{ color: "var(--text-3)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
+    >
+      {done ? <Check size={11} /> : <Copy size={11} />}
+      {done ? "Copied" : label}
+    </button>
+  );
+}
+
+/** Self-managing collapsible row — keeps its (potentially large) body out of the
+ *  DOM until opened, so a multi-KB raw prompt costs nothing until inspected. */
+function Disclosure({ label, children, defaultOpen = false }: { label: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div>
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer text-left py-0.5"
+        style={{ color: "var(--text-2)" }}
+      >
+        {open ? <ChevronDown size={11} style={{ flexShrink: 0 }} /> : <ChevronRight size={11} style={{ flexShrink: 0 }} />}
+        {label}
+      </button>
+      {open && <div className="mt-1">{children}</div>}
+    </div>
+  );
+}
+
+/** Render a value as indented JSON, but EXPAND multiline string values into real
+ *  line breaks instead of escaped "\n" — the request bodies carry long prompt
+ *  strings (`system` / `message`) that are unreadable when escaped. This is a dev
+ *  trace, so readability wins over strict re-parseable JSON. Short/one-line
+ *  strings stay quoted on their line; scalars/objects/arrays nest normally. */
+function expandJson(value: unknown, level = 0): string {
+  const pad = "  ".repeat(level);
+  const padIn = "  ".repeat(level + 1);
+  if (value === null) return "null";
+  const kind = typeof value;
+  if (kind === "number" || kind === "boolean") return String(value);
+  if (kind === "string") {
+    const s = value as string;
+    if (!s.includes("\n")) return JSON.stringify(s); // single line → normal quoted string
+    // multiline → opening quote, raw lines (indented one level), closing quote
+    const body = s.split("\n").map((ln) => padIn + ln).join("\n");
+    return `"\n${body}\n${pad}"`;
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "[]";
+    return `[\n${value.map((v) => padIn + expandJson(v, level + 1)).join(",\n")}\n${pad}]`;
+  }
+  if (kind === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length === 0) return "{}";
+    return `{\n${entries.map(([k, v]) => `${padIn}${JSON.stringify(k)}: ${expandJson(v, level + 1)}`).join(",\n")}\n${pad}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** Pretty-print a captured payload for the trace. Objects (the request bodies)
+ *  expand directly; a response captured as a STRING may itself be JSON (the
+ *  planner returns JSON) — parse then expand it, else show the prose verbatim
+ *  (prose already carries real newlines). */
+function prettyJson(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (s.startsWith("{") || s.startsWith("[")) {
+      try {
+        return expandJson(JSON.parse(s));
+      } catch {
+        /* not clean JSON (code fences / leading prose) — show raw, honestly */
+      }
+    }
+    return value;
+  }
+  return expandJson(value);
+}
+
+/** A raw LLM payload (request/response) — collapsed by default; shows a char
+ *  count + copy button; renders pretty-printed JSON/text in a box that scrolls
+ *  both axes so long prompts stay readable without stretching the card. */
+function RawPayload({ label, value }: { label: string; value: unknown }) {
+  if (value === undefined || value === null) return null;
+  const text = prettyJson(value);
+  return (
+    <Disclosure
+      label={
+        <span className="flex items-center gap-1.5">
+          <Braces size={11} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+          {label}
+          <span style={{ color: "var(--text-4)" }}>· {text.length.toLocaleString()} chars</span>
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-1 ml-4">
+        <CopyBtn text={text} label="Copy" className="self-start" />
+        <pre
+          className="text-[11px] leading-relaxed p-2 rounded font-mono"
+          style={{
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border)",
+            color: "var(--text-2)",
+            maxHeight: 360,
+            overflow: "auto",
+            whiteSpace: "pre",
+            tabSize: 2,
+          }}
+        >
+          {text}
+        </pre>
+      </div>
+    </Disclosure>
+  );
+}
+
 export default function RikoBrainCard({
   question,
   initialResult = null,
@@ -281,7 +435,10 @@ export default function RikoBrainCard({
         // a stall. (onAction kept for callers that still want the signal.)
         if (r.action) {
           onActionRef.current?.(r.action);
-          askRikoBrain(question, { conversationId: getActiveId() ?? undefined, dataOnly: true })
+          // Keep the live step-log running on the fallback re-run too — without
+          // onStep the whole second brain pass emits nothing and the card sits on
+          // the first run's frozen checks. Same ids re-emit and update in place.
+          askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly: true })
             .then((r2) => {
               setResult(r2);
               onResultRef.current?.(r2);
@@ -349,6 +506,25 @@ export default function RikoBrainCard({
                 </p>
               </div>
             ))}
+            {/* Bridge the gaps between phases: the brain does real async work
+               (companion-tool selection after planning, chart+synthesis prep
+               after the tools run) during which NO step is active, so the list
+               of settled checks looks frozen. Whenever the answer isn't ready
+               and nothing is active, show a live spinner so the card always
+               reads as "still working", never stuck. Label reflects where we
+               are: tools not chosen yet → getting the data ready; tools done →
+               analysing what came back. */}
+            {!steps.some((s) => s.status === "active") && (
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin flex-shrink-0"
+                  style={{ borderColor: "var(--green)", borderTopColor: "transparent" }}
+                />
+                <p className="text-[12px] font-medium" style={{ color: "var(--text-1)" }}>
+                  {steps.some((s) => s.id.startsWith("compute:")) ? "Analyzing the results…" : "Getting the data ready…"}
+                </p>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -527,6 +703,41 @@ export default function RikoBrainCard({
       </button>
       {showTrace && (
         <div className="px-4 pb-3 pt-1 space-y-2" style={{ background: "var(--bg-primary)" }}>
+          {/* what the planner understood — the raw question, its standalone rewrite
+              (multi-turn intent folded in), the tools it chose, and the resolved
+              window. The raw plan JSON below carries the full aspect decomposition. */}
+          <div>
+            <TraceHead>What the planner understood</TraceHead>
+            <div className="flex flex-col gap-0.5 text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
+              <p className="flex items-start gap-1.5">
+                <Compass size={11} style={{ color: "var(--text-4)", flexShrink: 0, marginTop: 3 }} />
+                <span><span style={{ color: "var(--text-3)" }}>Asked:</span> {t.question}</span>
+              </p>
+              {t.standaloneQuestion && t.standaloneQuestion.trim() !== t.question.trim() && (
+                <p className="ml-[18px]"><span style={{ color: "var(--text-3)" }}>Read as:</span> {t.standaloneQuestion}</p>
+              )}
+              <p className="ml-[18px] flex flex-wrap items-center gap-x-1.5">
+                <span style={{ color: "var(--text-3)" }}>Planner:</span> {t.planner}
+                {t.planCacheHit ? <span style={{ color: "var(--text-4)" }}>· cached plan</span> : null}
+                {t.conceptual ? <span style={{ color: "var(--text-4)" }}>· conceptual</span> : null}
+                {t.answerPeriod?.label ? <span style={{ color: "var(--text-4)" }}>· window: {t.answerPeriod.label}</span> : null}
+              </p>
+              {t.plannedTools.length > 0 && (
+                <div className="ml-[18px] flex flex-wrap items-center gap-1 mt-0.5">
+                  <span style={{ color: "var(--text-3)" }}>Tools chosen:</span>
+                  {t.plannedTools.map((tool) => (
+                    <code
+                      key={tool}
+                      className="px-1.5 py-0.5 rounded font-mono text-[11px]"
+                      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-2)" }}
+                    >
+                      {tool}
+                    </code>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
           {t.derivations && t.derivations.length > 0 && (
             <div>
               <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
@@ -548,12 +759,43 @@ export default function RikoBrainCard({
               <p className="text-[12px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>
                 Data pulled (read-only from Tally)
               </p>
-              {t.toolRuns.map((r) => (
-                <p key={r.tool} className="text-[12px] leading-relaxed" style={{ color: "var(--text-2)" }}>
-                  {r.ok ? "✓" : "✗"} <code className="text-[12px]">{r.fn}</code> · {r.rowCount} row{r.rowCount === 1 ? "" : "s"} · {r.ms}ms
-                  {r.error ? ` · ${r.error}` : ""}
-                </p>
-              ))}
+              {t.toolRuns.map((r, i) => {
+                const params = formatArgs(r.args);
+                // Why this tool ran the way it did — same-tool repeats are the
+                // comparison clone / enrichment companion / per-entity fan-out.
+                const ctx: string[] = [];
+                if (r.isComparison) ctx.push("prior-period comparison");
+                else if (r.isCompanion) ctx.push("enrichment companion");
+                if (r.forEntity) ctx.push(`scoped to ${r.forEntity}`);
+                if (r.coverageShift) ctx.push(`asked ${r.coverageShift.asked} (no data) → showed ${r.coverageShift.shown}`);
+                return (
+                  <div key={`tr${i}`} className="text-[12px] leading-relaxed mb-1" style={{ color: "var(--text-2)" }}>
+                    <p>
+                      {r.ok ? "✓" : "✗"} <code className="text-[12px]">{r.fn}</code> · {r.rowCount} row{r.rowCount === 1 ? "" : "s"} · {r.ms}ms
+                      {r.error ? ` · ${r.error}` : ""}
+                    </p>
+                    {params.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-0.5 ml-4">
+                        {params.map((p) => (
+                          <span
+                            key={p.k}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[11px]"
+                            style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                          >
+                            <span style={{ color: "var(--text-4)" }}>{p.k}</span>
+                            <span style={{ color: "var(--text-2)" }}>{p.v}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {ctx.length > 0 && (
+                      <p className="ml-4 mt-0.5 text-[11px]" style={{ color: "var(--text-4)" }}>
+                        {ctx.join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
           {(t.kbStatic.length > 0 || t.kbAdvisory.length > 0 || t.kbCustomer.length > 0) && (
@@ -564,19 +806,137 @@ export default function RikoBrainCard({
               {[...t.kbStatic, ...t.kbAdvisory, ...t.kbCustomer].map((h, i) => {
                 const isWeb = h.sourceUri?.startsWith("http") ?? false;
                 const Icon = isWeb ? Globe : FileText;
-                return (
-                  <p key={i} className="text-[12px] flex items-start gap-1.5" style={{ color: "var(--text-2)", wordBreak: "break-word" }}>
-                    <Icon size={12} className="shrink-0 mt-[3px]" style={{ color: "var(--text-3)" }} />
+                const body = h.content?.trim() ?? "";
+                const label = (
+                  <span className="flex items-start gap-1.5" style={{ wordBreak: "break-word" }}>
+                    <Icon size={12} className="shrink-0" style={{ color: "var(--text-3)", marginTop: 2 }} />
                     <span><KbSourceLabel hit={h} /> · {(h.similarity * 100).toFixed(0)}% match</span>
-                  </p>
+                  </span>
+                );
+                // The full chunk body is in the trace — surface it on demand so the
+                // dev can see exactly what text informed (or should have informed) the answer.
+                return body ? (
+                  <Disclosure key={i} label={label}>
+                    <p className="ml-[18px] text-[11px] leading-relaxed whitespace-pre-wrap" style={{ color: "var(--text-3)", wordBreak: "break-word" }}>
+                      {body}
+                    </p>
+                  </Disclosure>
+                ) : (
+                  <p key={i} className="text-[12px] py-0.5" style={{ color: "var(--text-2)" }}>{label}</p>
                 );
               })}
             </div>
           )}
-          <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-            Planner: {t.planner} · {t.synthesis.used ? `synthesis: ${t.synthesis.model} (${t.synthesis.ms}ms)` : "no AI synthesis — rendered directly from tool results"} ·
-            guard checked {guard.provenanceCount} values
+          {/* plan adjustments — only shown when the planner corrected itself or
+              the one bounded re-plan hop fired (otherwise omitted, no noise). */}
+          {((t.repairs && t.repairs.length > 0) || t.replan) && (
+            <div>
+              <TraceHead>Plan adjustments</TraceHead>
+              {t.repairs && t.repairs.length > 0 && (
+                <p className="text-[12px] flex items-start gap-1.5" style={{ color: "var(--text-2)" }}>
+                  <GitBranch size={11} style={{ color: "var(--text-4)", flexShrink: 0, marginTop: 3 }} />
+                  <span><span style={{ color: "var(--text-3)" }}>Repaired:</span> {t.repairs.join(", ")}</span>
+                </p>
+              )}
+              {t.replan && (
+                <p className="text-[12px] flex items-start gap-1.5" style={{ color: "var(--text-2)" }}>
+                  <GitBranch size={11} style={{ color: "var(--text-4)", flexShrink: 0, marginTop: 3 }} />
+                  <span>
+                    <span style={{ color: "var(--text-3)" }}>Re-planned ({t.replan.stage}):</span>{" "}
+                    {t.replan.from.join(", ") || "—"} → {t.replan.to.join(", ") || "—"}
+                    {t.replan.reason ? <span style={{ color: "var(--text-4)" }}> · {t.replan.reason}</span> : null}
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
+          {/* figure guard — what the provenance validator checked and withheld. */}
+          <div>
+            <TraceHead>Figure guard</TraceHead>
+            <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
+              Checked {guard.provenanceCount} traceable value{guard.provenanceCount === 1 ? "" : "s"} against the answer.
+              {guard.repaired ? " Dropped sentences with untraceable figures; kept the grounded ones." : ""}
+              {guard.replaced ? " Withheld the AI summary and fell back to verified data." : ""}
+              {!guard.repaired && !guard.replaced && guard.unprovenFigures.length === 0 ? " Every figure traced to source." : ""}
+            </p>
+            {guard.unprovenFigures.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                <span className="text-[11px]" style={{ color: "var(--text-4)" }}>flagged:</span>
+                {guard.unprovenFigures.map((f, i) => (
+                  <span
+                    key={`uf${i}`}
+                    className="px-1.5 py-0.5 rounded font-mono text-[11px]"
+                    style={{ background: "color-mix(in srgb, #d97706 12%, transparent)", color: "#b45309", border: "1px solid color-mix(in srgb, #d97706 30%, transparent)" }}
+                  >
+                    {f}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {/* timing breakdown — per-stage wall-clock, proportional to the total. */}
+          {(() => {
+            const toolsMs = t.toolRuns.reduce((s, r) => s + r.ms, 0);
+            const stages = [
+              { k: "plan", ms: t.planMs ?? 0 },
+              { k: "tools", ms: toolsMs },
+              { k: "knowledge", ms: t.kbMs },
+              { k: "synthesis", ms: t.synthesis.ms ?? 0 },
+              { k: "guard", ms: t.guardMs ?? 0 },
+            ].filter((s) => s.ms > 0);
+            if (stages.length === 0) return null;
+            return (
+              <div>
+                <TraceHead>Timing</TraceHead>
+                <div className="flex flex-col gap-0.5">
+                  {stages.map((s) => (
+                    <div key={s.k} className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-2)" }}>
+                      <span className="w-16 shrink-0" style={{ color: "var(--text-3)" }}>{s.k}</span>
+                      <div className="flex-1 h-1.5 rounded overflow-hidden" style={{ background: "var(--bg-surface)" }}>
+                        <div className="h-full rounded" style={{ width: `${Math.min(100, (s.ms / Math.max(1, t.totalMs)) * 100)}%`, background: "var(--text-4)" }} />
+                      </div>
+                      <span className="w-12 text-right tabular-nums" style={{ color: "var(--text-3)" }}>{fmtMs(s.ms)}</span>
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-2 text-[11px] font-semibold mt-0.5" style={{ color: "var(--text-2)" }}>
+                    <span className="w-16 shrink-0 flex items-center gap-1"><Timer size={11} style={{ color: "var(--text-4)" }} />total</span>
+                    <div className="flex-1" />
+                    <span className="w-12 text-right tabular-nums">{fmtMs(t.totalMs)}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+          <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+            {t.synthesis.used
+              ? `Synthesis: ${t.synthesis.model ?? "—"}${t.synthesis.ms != null ? ` · ${fmtMs(t.synthesis.ms)}` : ""}`
+              : "No AI synthesis — rendered directly from tool results."}
           </p>
+          {/* raw LLM payloads — the exact request bodies + raw replies for the
+              planner and synthesis calls. Collapsed by default (the plan system
+              prompt is multi-KB). DEV-ONLY: contains the proprietary planner guide
+              and, in synthesis, customer KB text — never rendered in client mode. */}
+          {(t.llmCalls?.plan || t.llmCalls?.synthesis) && (
+            <div>
+              <TraceHead>Raw LLM payloads</TraceHead>
+              <div className="flex flex-col gap-1">
+                <RawPayload label="Plan request" value={t.llmCalls?.plan?.request} />
+                <RawPayload label="Plan response" value={t.llmCalls?.plan?.response} />
+                <RawPayload label="Synthesis request" value={t.llmCalls?.synthesis?.request} />
+                <RawPayload label="Synthesis response" value={t.llmCalls?.synthesis?.response} />
+              </div>
+              <p className="text-[11px] mt-1" style={{ color: "var(--text-4)" }}>
+                Token counts / cache hits aren&apos;t returned by the chat proxy yet — model + latency only.
+              </p>
+            </div>
+          )}
+          <button
+            onClick={() => navigator.clipboard?.writeText(JSON.stringify(t, null, 2))}
+            className="text-[11px] font-semibold px-2 py-1 rounded cursor-pointer transition-opacity hover:opacity-80"
+            style={{ color: "var(--text-3)", border: "1px solid var(--border)", background: "var(--bg-surface)" }}
+          >
+            Copy full trace (JSON)
+          </button>
         </div>
       )}
       </>)}

@@ -80,10 +80,17 @@ export const MONTHS = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "
 export const fL = (v: number) => (Math.abs(v) / 1e5).toFixed(1);
 export const fCr = (v: number) => (Math.abs(v) / 1e7).toFixed(2);
 
-/** Auto-scaled lakh/crore string WITH unit suffix: a value of ≥1 crore (100L)
- *  renders as "1.45Cr", otherwise "12.3L". Sign is dropped (matches fL/fCr);
- *  callers prepend ₹. Use wherever a `₹${fL(x)}L` tile could exceed 100L. */
-export const fLC = (v: number) => (Math.abs(v) >= 1e7 ? `${fCr(v)}Cr` : `${fL(v)}L`);
+/** Auto-scaled Indian-unit string WITH suffix, sized to the magnitude so small
+ *  values don't collapse to "0.0L": ≥1 crore → "1.45Cr", ≥1 lakh → "12.3L",
+ *  ≥10 thousand → "23.1K", below 10K → whole rupees ("2,360"). Sign is dropped
+ *  (matches fL/fCr); callers prepend ₹. */
+export const fLC = (v: number) => {
+  const a = Math.abs(v);
+  if (a >= 1e7) return `${fCr(v)}Cr`;
+  if (a >= 1e5) return `${fL(v)}L`;
+  if (a >= 1e4) return `${(a / 1e3).toFixed(1)}K`;
+  return `${Math.round(a).toLocaleString("en-IN")}`;
+};
 
 /**
  * Unified Indian currency formatter.

@@ -465,11 +465,11 @@ const todayLabel = () =>
 
 function LivePreviewHeader({ rep, title, pointInTime }: { rep: ReportsData; title: string; pointInTime?: boolean }) {
   return (
-    <div className="text-center py-5 border-b" style={{ borderColor: "#e5e7eb" }}>
+    <div className="text-center py-5 border-b" style={{ borderColor: "var(--border)" }}>
       <p className="text-xs uppercase tracking-widest text-gray-400 mb-2">{title}</p>
       <span
         className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full"
-        style={{ color: "#15803d", background: "#dcfce7" }}
+        style={{ color: "var(--green)", background: "var(--green-bg)" }}
       >
         <Radio size={9} /> Live from your Tally
       </span>
@@ -529,7 +529,7 @@ function ReportView({ doc, rep, children }: { doc: ReportDoc; rep: ReportsData; 
               </thead>
               <tbody>
                 {s.rows.map((r, ri) => (
-                  <tr key={ri} className="border-b" style={{ borderColor: "#f3f4f6" }}>
+                  <tr key={ri} className="border-b" style={{ borderColor: "var(--border)" }}>
                     {r.map((c, ci) => (
                       <td key={ci} className={`py-1.5 text-xs ${ci === 0 ? "text-gray-700" : "text-right font-mono text-gray-900"}`}>{c}</td>
                     ))}
@@ -553,9 +553,9 @@ function PnLLive({ rep }: { rep: ReportsData }) {
   const topExp = rep.expenseLedgers.slice(0, 10);
   const steps = [
     { label: "Revenue", value: p.revenue, color: "#22c55e" },
-    { label: "(-) COGS", value: -p.cogs, color: "#94a3b8" },
+    { label: "(-) COGS", value: -p.cogs, color: "var(--text-3)" },
     { label: "= Gross Profit", value: p.grossProfit, color: p.grossProfit >= 0 ? "#22c55e" : "#ef4444" },
-    ...topExp.slice(0, 5).map((e, i) => ({ label: `(-) ${e.ledger_name}`, value: -e.total_amount, color: i === 0 ? "#f97316" : "#94a3b8" })),
+    ...topExp.slice(0, 5).map((e, i) => ({ label: `(-) ${e.ledger_name}`, value: -e.total_amount, color: i === 0 ? "#f97316" : "var(--text-3)" })),
     { label: "= Net Result", value: p.netProfit, color: p.netProfit >= 0 ? "#22c55e" : "#ef4444" },
   ];
   const maxVal = Math.max(...steps.map((s) => Math.abs(s.value)), 1);
@@ -624,7 +624,7 @@ function ReceivablesLive({ rep }: { rep: ReportsData }) {
     <ReportView doc={doc} rep={rep}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {buckets.map((b) => (
-          <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "#f9fafb", border: `1px solid ${b.border}` }}>
+          <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "var(--bg-secondary)", border: `1px solid ${b.border}` }}>
             <p className="text-[12px] uppercase tracking-wider" style={{ color: b.color }}>{b.label}</p>
             <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{b.amount}</p>
             <p className="text-[12px] text-gray-400">{b.pct}% of total</p>
@@ -657,7 +657,7 @@ function PayablesAgeingLive({ rep }: { rep: ReportsData }) {
     <ReportView doc={doc} rep={rep}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {buckets.map((b) => (
-          <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "#f9fafb", border: "1px solid #e5e7eb" }}>
+          <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
             <p className="text-[12px] uppercase tracking-wider" style={{ color: b.color }}>{b.label}</p>
             <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{cmoney(b.amount)}</p>
             <p className="text-[12px] text-gray-400">{b.pct}% of total</p>
@@ -812,15 +812,8 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
   { id: "profit_and_loss", name: "Profit & Loss", kind: "statement", status: "live" },
   { id: "balance_sheet", name: "Balance Sheet", kind: "statement", status: "live" },
   { id: "ledger", name: "Ledger Report", kind: "rich", status: "live" },
-  { id: "receivables", name: "Receivables Ageing", kind: "rich", status: "live" },
-  { id: "payables", name: "Payables Ageing", kind: "rich", status: "live" },
-  { id: "daily_cash", name: "Daily Cash", kind: "rich", status: "live" },
-  { id: "pnl", name: "P&L Deep Dive", kind: "rich", status: "live" },
   { id: "sales_profit", name: "Sales/Expense & Profit", kind: "rich", status: "live" },
   { id: "stock", name: "Stock & Slow-Moving", kind: "rich", status: "live" },
-  { id: "bank", name: "Bank Balances", kind: "rich", status: "soon" },
-  { id: "tds", name: "TDS Liability", kind: "rich", status: "soon" },
-  { id: "gst", name: "GST Summary", kind: "rich", status: "soon" },
 ];
 
 /* ── Ledger Report: the same searchable, AJAX-paginated ledger list + detail
@@ -830,9 +823,9 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
 function LedgerReportLive() {
   return (
     <div className="space-y-4">
-      <div className="text-center py-5 border-b" style={{ borderColor: "#e5e7eb" }}>
+      <div className="text-center py-5 border-b" style={{ borderColor: "var(--border)" }}>
         <p className="text-xs uppercase tracking-widest text-gray-400 mb-2">Ledger Report</p>
-        <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: "#15803d", background: "#dcfce7" }}>
+        <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: "var(--green)", background: "var(--green-bg)" }}>
           <Radio size={9} /> Live from your Tally
         </span>
         <p className="text-xs text-gray-500 mt-2">Search a ledger, then view its opening balance, vouchers and closing balance.</p>
@@ -903,15 +896,15 @@ function StatementPanel({
 
   return (
     <div className="space-y-5">
-      <div className="text-center py-5 border-b" style={{ borderColor: "#e5e7eb" }}>
-        <p className="text-xs uppercase tracking-widest mb-2" style={{ color: "#6b7280" }}>{title}</p>
+      <div className="text-center py-5 border-b" style={{ borderColor: "var(--border)" }}>
+        <p className="text-xs uppercase tracking-widest mb-2" style={{ color: "var(--text-3)" }}>{title}</p>
         <span
           className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full"
-          style={{ color: "#15803d", background: "#dcfce7" }}
+          style={{ color: "var(--green)", background: "var(--green-bg)" }}
         >
           <Radio size={9} /> Tally&apos;s own computed report
         </span>
-        <p className="text-xs mt-2" style={{ color: "#6b7280" }}>{when}</p>
+        <p className="text-xs mt-2" style={{ color: "var(--text-3)" }}>{when}</p>
       </div>
       <ReportToolbar doc={doc} />
       {/* statement view (uses the app theme tokens, inside the white card) */}
@@ -1081,7 +1074,7 @@ export function ReportsScreen() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25 }}
           className="rounded-xl p-4 sm:p-6 shadow-lg"
-          style={{ background: "#ffffff", border: "1px solid #e5e7eb", color: "#111827" }}
+          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-1)" }}
         >
           {isStatement ? (
             <StatementPanel

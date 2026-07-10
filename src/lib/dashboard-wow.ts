@@ -549,7 +549,6 @@ export function useDashboardWow(): DashboardWow {
     const n = (v: number) => v.toLocaleString("en-IN");
     const stats: WowStat[] = [];
     if (s?.monthSpan?.count != null) stats.push({ key: "months", label: "Months on books", valueDisplay: n(s.monthSpan.count) });
-    if (s?.lifetimeInvoices != null) stats.push({ key: "vouchers", label: "Total vouchers", valueDisplay: n(s.lifetimeInvoices) });
     if (s?.lifetimeSales != null) stats.push({ key: "lifetime", label: "Lifetime sales", valueDisplay: formatINR(s.lifetimeSales), tone: "good" });
     if (skus != null) stats.push({ key: "skus", label: "Stock items", valueDisplay: n(skus) });
     if (stats.length > 0) {

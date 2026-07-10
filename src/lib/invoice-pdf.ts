@@ -25,6 +25,7 @@ export interface InvoicePdfParty {
   gstin: string;
   stateName: string;
   stateCode: string;
+  pan?: string;
 }
 export interface InvoicePdfItem {
   description: string;
@@ -42,6 +43,8 @@ export interface InvoicePdfData {
   title: string;
   invoiceNo: string;
   date: string;
+  /** Meta-grid label/value pairs — only cells with data (no blank rows). */
+  metaPairs: { label: string; value: string }[];
   termsOfPayment: string;
   reference: string;
   placeOfSupply: string;
@@ -54,6 +57,15 @@ export interface InvoicePdfData {
   taxable: number;
   taxTotal: number;
   taxWords: string;
+  /** HSN/SAC tax summary: Integrated Tax (igst) OR Central+State Tax (cgst/sgst). */
+  taxSummary: {
+    hsn: string;
+    taxable: number;
+    igst: { rate: number; amount: number } | null;
+    cgst: { rate: number; amount: number } | null;
+    sgst: { rate: number; amount: number } | null;
+    totalTax: number;
+  };
   bank: { name: string; ac: string; ifsc: string; branch: string };
   note: string;
 }
@@ -82,10 +94,41 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   y += 10;
 
   // ── Header box: left = seller + buyer, right = meta grid ──
+  // Chunk the meta fields 2-per-row FIRST so the box can grow to give the grid
+  // comfortable, evenly-spaced rows when many fields are shown (avoids clutter).
+  const metaRows: ([string, string, string, string] | [string, string])[] = [];
+  for (let i = 0; i < d.metaPairs.length; i += 2) {
+    const a = d.metaPairs[i];
+    const bb = d.metaPairs[i + 1];
+    metaRows.push(bb ? [a.label, a.value, bb.label, bb.value] : [a.label, a.value]);
+  }
   const boxTop = y;
-  const infoH = 154;
-  const sellerH = 86;
   const midX = L + 300;
+  // Left column text width. Every seller/buyer line wraps to this, so a long or
+  // multi-line Tally address can't spill past the divider or draw on top of the
+  // next row. splitTextToSize also breaks embedded newlines into real lines.
+  const colW = midX - L - 12;
+  const LH = 9.5; // body line height
+  const wrap = (s: string): string[] => doc.splitTextToSize(String(s ?? ""), colW);
+
+  // Pre-wrap the variable-length text (measured in the font it renders in) so we
+  // can grow the box to fit however many lines it actually takes.
+  doc.setFont("helvetica", "normal"); doc.setFontSize(7.5);
+  const sellerAddr = d.seller.addr.flatMap(wrap);
+  const buyerAddr = d.buyer.addr.flatMap(wrap);
+  doc.setFont("helvetica", "bold"); doc.setFontSize(9.5);
+  const sellerNameLines = wrap(d.seller.name);
+  const buyerNameLines = wrap(d.buyer.name);
+
+  // Block heights from the ACTUAL rendered line counts (name lines are taller).
+  const sellerBodyLines = sellerAddr.length + 1 /*gstin*/ + (d.seller.pan ? 1 : 0) + 1 /*state*/;
+  const sellerH = Math.max(86, 14 + sellerNameLines.length * 12 + sellerBodyLines * LH + 6);
+  const buyerBodyLines = buyerAddr.length + 1 /*gstin*/ + 1 /*state*/;
+  const buyerBlockH = 12 + 11 /*label*/ + buyerNameLines.length * 11 + buyerBodyLines * LH + 8;
+
+  // Grow the box so each meta row is ≥27pt AND the (possibly tall) left column
+  // fits without overflow.
+  const infoH = Math.max(154, metaRows.length * 27, sellerH + buyerBlockH);
   doc.rect(L, boxTop, W, infoH);
   doc.line(midX, boxTop, midX, boxTop + infoH);
   doc.line(L, boxTop + sellerH, midX, boxTop + sellerH);
@@ -93,10 +136,11 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   // Seller
   let sy = boxTop + 14;
   doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); grey(20);
-  t(d.seller.name, L + 6, sy); sy += 12;
+  for (const nl of sellerNameLines) { t(nl, L + 6, sy); sy += 12; }
   doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(70);
-  for (const l of d.seller.addr) { t(l, L + 6, sy); sy += 9.5; }
-  t(`GSTIN/UIN: ${d.seller.gstin}`, L + 6, sy); sy += 9.5;
+  for (const l of sellerAddr) { t(l, L + 6, sy); sy += LH; }
+  t(`GSTIN/UIN: ${d.seller.gstin}`, L + 6, sy); sy += LH;
+  if (d.seller.pan) { t(`PAN: ${d.seller.pan}`, L + 6, sy); sy += LH; }
   t(`State Name : ${d.seller.stateName}, Code : ${d.seller.stateCode}`, L + 6, sy);
 
   // Buyer
@@ -104,30 +148,23 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   doc.setFont("helvetica", "normal"); doc.setFontSize(6.8); grey(120);
   t("Buyer (Bill to)", L + 6, by); by += 11;
   doc.setFont("helvetica", "bold"); doc.setFontSize(9.5); grey(20);
-  t(d.buyer.name, L + 6, by); by += 11;
+  for (const nl of buyerNameLines) { t(nl, L + 6, by); by += 11; }
   doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(70);
-  for (const l of d.buyer.addr) { t(l, L + 6, by); by += 9.5; }
-  t(`GSTIN/UIN : ${d.buyer.gstin}`, L + 6, by); by += 9.5;
+  for (const l of buyerAddr) { t(l, L + 6, by); by += LH; }
+  t(`GSTIN/UIN : ${d.buyer.gstin}`, L + 6, by); by += LH;
   t(`State Name : ${d.buyer.stateName}, Code : ${d.buyer.stateCode}`, L + 6, by);
 
-  // Meta grid (right)
-  const metaRows: ([string, string, string, string] | [string, string])[] = [
-    ["Invoice No.", d.invoiceNo, "Dated", d.date],
-    ["Delivery Note", "", "Mode/Terms of Payment", d.termsOfPayment],
-    ["Reference No. & Date", d.reference, "Other References", ""],
-    ["Buyer's Order No.", "", "Dated", ""],
-    ["Dispatch Doc No.", "", "Delivery Note Date", ""],
-    ["Dispatched through", "", "Destination", d.placeOfSupply],
-    ["Terms of Delivery", ""],
-  ];
+  // Meta grid (right) — rows fill the (now comfortably-tall) box, evenly spaced,
+  // each cell's label + value vertically centered within its row.
   const rowH = infoH / metaRows.length;
   const midX2 = midX + (R - midX) / 2;
   const metaCell = (label: string, val: string, cx: number, cw: number, ry: number) => {
+    const midY = ry + rowH / 2;
     doc.setFont("helvetica", "normal"); doc.setFontSize(6.2); grey(120);
-    t(label, cx + 4, ry + 8);
+    t(label, cx + 4, midY - 4);
     if (val) {
       doc.setFont("helvetica", "bold"); doc.setFontSize(8); grey(25);
-      t(val, cx + 4, ry + 17, { maxWidth: cw - 8 });
+      t(val, cx + 4, midY + 6, { maxWidth: cw - 8 });
     }
   };
   metaRows.forEach((row, i) => {
@@ -210,24 +247,65 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t(d.amountWords, L + 6, y + 22, { maxWidth: W - 12 });
   y += awH;
 
-  // ── Tax summary ──
-  if (d.taxRows.length) {
-    const sTaxable = L + 250, sTax = L + 400;
-    doc.rect(L, y, W, 20);
-    doc.line(sTaxable, y, sTaxable, y + 20);
-    doc.line(sTax, y, sTax, y + 20);
-    doc.setFont("helvetica", "bold"); doc.setFontSize(6.8); grey(70);
-    t("HSN/SAC", L + 6, y + 13);
-    t("Taxable Value", sTaxable + 6, y + 13);
-    t("Total Tax Amount", R - 6, y + 13, { align: "right" });
+  // ── Tax summary: one "Integrated Tax" column for IGST, or separate "Central
+  //    Tax" + "State Tax" columns for CGST/SGST — a standard GST invoice. (No
+  //    HSN/SAC column.)
+  const ts = d.taxSummary;
+  if (ts && ts.totalTax > 0) {
+    const isIgst = !!ts.igst;
+    // leaf-column right edges as fractions of the table width (Taxable | tax… | Total)
+    const fr = isIgst ? [0.34, 0.54, 0.74, 1.0] : [0.26, 0.4, 0.56, 0.7, 0.86, 1.0];
+    const X = [L, ...fr.map((f) => L + f * W)];
+    const n = fr.length; // number of leaf columns
+    const headH = 24, rowH = 16, totH = 16;
+    const bottom = y + headH + rowH + totH;
+    doc.rect(L, y, W, headH + rowH + totH);
+    // Internal Rate|Amount separators (inside a tax group) start BELOW the group
+    // header split so they don't slice the group label; others run full height.
+    const innerSep = isIgst ? new Set([2]) : new Set([2, 4]);
+    for (let i = 1; i < n; i++) doc.line(X[i], innerSep.has(i) ? y + headH / 2 : y, X[i], bottom);
+    doc.line(L, y + headH, R, y + headH);
+    doc.line(L, y + headH + rowH, R, y + headH + rowH);
+    // split the header only across the tax-group columns (after Taxable … before Total)
+    doc.line(X[1], y + headH / 2, X[n - 1], y + headH / 2);
+    const ctr = (s: string, x0: number, x1: number, yy: number) => t(s, (x0 + x1) / 2, yy, { align: "center" });
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(6.6); grey(70);
+    ctr("Taxable Value", X[0], X[1], y + headH / 2 + 2);
+    ctr("Total Tax Amount", X[n - 1], X[n], y + headH / 2 + 2);
+    if (isIgst) {
+      ctr("Integrated Tax", X[1], X[3], y + 9);
+      ctr("Rate", X[1], X[2], y + headH - 4);
+      ctr("Amount", X[2], X[3], y + headH - 4);
+    } else {
+      ctr("Central Tax", X[1], X[3], y + 9);
+      ctr("State Tax", X[3], X[5], y + 9);
+      ctr("Rate", X[1], X[2], y + headH - 4);
+      ctr("Amount", X[2], X[3], y + headH - 4);
+      ctr("Rate", X[3], X[4], y + headH - 4);
+      ctr("Amount", X[4], X[5], y + headH - 4);
+    }
+
+    // data row
+    const dY = y + headH + 11;
     doc.setFont("helvetica", "normal"); doc.setFontSize(8); grey(30);
-    doc.rect(L, y + 20, W, 18);
-    doc.line(sTaxable, y + 20, sTaxable, y + 38);
-    doc.line(sTax, y + 20, sTax, y + 38);
-    t("—", L + 6, y + 32);
-    t(money(d.taxable), sTaxable + 6, y + 32);
-    t(money(d.taxTotal), R - 6, y + 32, { align: "right" });
-    y += 38;
+    t(money(ts.taxable), X[1] - 4, dY, { align: "right" });
+    if (isIgst && ts.igst) {
+      t(`${ts.igst.rate}%`, X[2] - 4, dY, { align: "right" });
+      t(money(ts.igst.amount), X[3] - 4, dY, { align: "right" });
+    } else {
+      if (ts.cgst) { t(`${ts.cgst.rate}%`, X[2] - 4, dY, { align: "right" }); t(money(ts.cgst.amount), X[3] - 4, dY, { align: "right" }); }
+      if (ts.sgst) { t(`${ts.sgst.rate}%`, X[4] - 4, dY, { align: "right" }); t(money(ts.sgst.amount), X[5] - 4, dY, { align: "right" }); }
+    }
+    t(money(ts.totalTax), R - 4, dY, { align: "right" });
+
+    // total row
+    const tY = y + headH + rowH + 11;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8); grey(25);
+    t("Total", L + 4, tY);
+    t(money(ts.totalTax), R - 4, tY, { align: "right" });
+    y = bottom;
+
     doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(90);
     t(`Tax Amount (in words): ${d.taxWords}`, L + 6, y + 12);
     y += 20;
@@ -264,6 +342,11 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   y += 10 + noteLines.length * 8.5 + 6;
   doc.setFontSize(7); grey(120);
   t("This is a Computer Generated Invoice", PW / 2, y, { align: "center" });
+
+  // Branding watermark
+  y += 14;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(22, 163, 74);
+  t("Created by RikoAI", PW / 2, y, { align: "center" });
 
   return doc;
 }

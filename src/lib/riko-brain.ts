@@ -26,6 +26,7 @@ import { extractChartSpecs, bindChartSpec, earnsSupportingChart, type ChartSpec 
 import { rpc, num, iso, scalarOf, resolveLiveCompany } from "./founder-briefing-live";
 import { MANUAL_CHAT_TOOLS, type ManualChatTool, type ToolParamSchema } from "./chat-tools.generated";
 import { modelsForRole, type ModelRole, type ModelKey } from "./ai/model-config";
+import { IS_CLIENT_MODE } from "./feature-flags";
 import { buildDerivations } from "./ai/derivation-trace";
 import type { ProvenanceTrace } from "./provenance";
 
@@ -35,6 +36,20 @@ import type { ProvenanceTrace } from "./provenance";
  * reachable without per-tool code. */
 const MANUAL_BY_FN = new Map<string, ManualChatTool>();
 for (const mt of MANUAL_CHAT_TOOLS) if (!MANUAL_BY_FN.has(mt.fn)) MANUAL_BY_FN.set(mt.fn, mt);
+
+/* Committed ai_tool_definitions param schemas, keyed by fn — an immutable floor.
+ * MANUAL_BY_FN is rebuilt from the LIVE gateway catalog on every refresh
+ * (rebuildCatalog); if a live snapshot ever omits a tool's input_schema, this
+ * baseline keeps the planner prompt's param hints from silently disappearing. */
+const BASELINE_PARAMS_BY_FN = new Map<string, ToolParamSchema>();
+for (const mt of MANUAL_CHAT_TOOLS) if (mt.inputSchema && !BASELINE_PARAMS_BY_FN.has(mt.fn)) BASELINE_PARAMS_BY_FN.set(mt.fn, mt.inputSchema);
+
+/* The planner prompt's param hints come from ai_tool_definitions, looked up by fn —
+ * NOT from anything hand-attached to BRAIN_TOOLS. Live catalog first, committed
+ * baseline as the floor. This is the single source of a tool's params in the prompt. */
+function paramsSchemaFor(fn: string): ToolParamSchema | undefined {
+  return MANUAL_BY_FN.get(fn)?.inputSchema ?? BASELINE_PARAMS_BY_FN.get(fn);
+}
 
 /* ---------- public types ---------- */
 
@@ -105,6 +120,10 @@ export interface BrainTrace {
   companyName: string;
   planner: "pattern" | "llm" | "none";
   plannedTools: string[];
+  /** DEV-only — the question rewritten to stand alone (multi-turn intent folded
+   *  in). Shown in the trace's "what the planner understood" view; equals the raw
+   *  question when it already stood alone. Undefined on pre-plan short-circuits. */
+  standaloneQuestion?: string;
   /** True when the LLM tool selection came from the in-memory plan cache. */
   planCacheHit?: boolean;
   /** Deterministic post-plan corrections applied by repairPlan (e.g. churn→customer_ltv). */
@@ -139,6 +158,20 @@ export interface BrainTrace {
   /** C1.5 — the chart specs rendered this turn, carried out so the turn buffer can
    *  store them (value-free) for the next question's cross-turn chart coherence. */
   chartSpecs?: ChartSpec[];
+  /** DEV-only raw LLM payloads for the "Why this answer" trace — the request body
+   *  actually sent and the raw reply, for the planner and the synthesis calls.
+   *  `plan` is undefined on a plan-cache hit; `synthesis` is undefined when no
+   *  synthesis call ran (pure deterministic table answer / decline). Hidden in
+   *  client mode (the whole trace panel gates on !IS_CLIENT_MODE). */
+  llmCalls?: {
+    plan?: { request: unknown; response: string; model: string };
+    synthesis?: { request: unknown; response: string; model: string };
+  };
+  /** DEV-only per-stage wall-clock (ms), filling the gaps `kbMs` / `synthesis.ms`
+   *  leave: `planMs` = planner LLM call, `guardMs` = provenance-guard block.
+   *  0 / undefined on paths where that stage didn't run. */
+  planMs?: number;
+  guardMs?: number;
   totalMs: number;
 }
 
@@ -338,9 +371,68 @@ interface Rendered {
 
 function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | null {
   if (!rows.length || typeof rows[0] !== "object" || rows[0] === null) return null;
+
+  // Some tools (e.g. get_ledger_report) return SUMMARY rows with the real
+  // per-line records nested under a column like `breakdown` — that array IS the
+  // detail the user asked for. Detect it from the DATA SHAPE (a column whose
+  // values are arrays of multi-field objects) rather than a fixed name, so this
+  // works for ANY tool / party / company. Then flatten it into the table (one
+  // row per line, tagged with the parent when several matched) instead of a
+  // summary whose nested cell can't render. Every value is read straight from
+  // the row — nothing is invented, re-computed, or re-ordered.
+  const isDetailArray = (v: unknown): v is Record<string, unknown>[] =>
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every((x) => x !== null && typeof x === "object" && !Array.isArray(x)) &&
+    Object.keys(v[0] as object).length >= 3; // real records, not tiny metadata arrays
+  const detailCols = Object.keys(rows[0]).filter((k) => rows.some((r) => isDetailArray(r[k])));
+  const PREFERRED_DETAIL = /^(breakdown|lines|transactions|bills|entries|vouchers|voucher_lines|ledger_entries|line_items|movements)$/i;
+  const detailKey =
+    detailCols.find((k) => PREFERRED_DETAIL.test(k)) ??
+    // else the richest array-of-records column (most total lines) = the real detail
+    detailCols
+      .map((k) => ({ k, n: rows.reduce((s, r) => s + (Array.isArray(r[k]) ? (r[k] as unknown[]).length : 0), 0) }))
+      .sort((a, b) => b.n - a.n)[0]?.k;
+  if (detailKey) {
+    // Attribute each line to its parent via a name-specific, row-distinguishing
+    // column (a *_name that differs across rows, NOT a group/type), so lines
+    // from different parents stay correctly labelled.
+    const strCols = Object.keys(rows[0]).filter((k) => typeof rows[0][k] === "string");
+    const distinct = (k: string) => new Set(rows.map((r) => String(r[k] ?? ""))).size;
+    const nameCol =
+      strCols.find((k) => /(_name$|^name$)/i.test(k) && distinct(k) === rows.length) ??
+      strCols.find((k) => /(_name$|^name$)/i.test(k)) ??
+      strCols.find((k) => GENERIC_NAME_COL.test(k) && !/group|type|status|basis|note/i.test(k));
+    const multi = rows.length > 1;
+    // Line columns with no per-line signal (Dr/Cr flag, repeated totals, group /
+    // period metadata) — dropped only so the useful columns fit the 7-col budget.
+    // Shape-specific names; harmless no-op for other tools' detail rows.
+    const DROP_LINE = /^(entry_type|voucher_total|reference|ledger_group|primary_group|result_type|period_start|period_end)$/i;
+    const detailRows = rows.flatMap((r) => {
+      const tag = nameCol ? String(r[nameCol] ?? "") : "";
+      const lines = (r[detailKey] as Record<string, unknown>[] | undefined) ?? [];
+      return lines.map((d) => {
+        const line: Record<string, unknown> = multi && nameCol ? { ledger: tag } : {};
+        for (const [k, v] of Object.entries(d)) {
+          if (DROP_LINE.test(k)) continue;
+          // Drop a line column that just repeats the parent tag (e.g. party_name
+          // == ledger) — generic dedup, independent of the column's name.
+          if (multi && nameCol && typeof v === "string" && v === tag) continue;
+          line[k] = v;
+        }
+        return line;
+      });
+    });
+    if (detailRows.length) return renderRows(detailRows, Math.max(maxRows, 60));
+  }
+
   const cols = Object.keys(rows[0])
     .filter((c) => !HIDE_COLS.test(c))
     .filter((c) => rows.some((r) => r[c] !== null && r[c] !== undefined && r[c] !== ""))
+    // Skip nested columns (arrays / objects like `breakdown`): they aren't
+    // scalar cells and would stringify to "[object Object]". Their detail is
+    // drill-in material, not a summary-table column.
+    .filter((c) => !rows.some((r) => typeof r[c] === "object" && r[c] !== null))
     .sort((a, b) => COL_PRIORITY(a) - COL_PRIORITY(b))
     .slice(0, 7);
   if (!cols.length) return null;
@@ -348,6 +440,10 @@ function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | n
   const provenance: number[] = [];
   const fmtCell = (c: string, v: unknown): string => {
     if (v === null || v === undefined) return "—";
+    // Never emit "[object Object]": arrays collapse to a readable count, plain
+    // objects to a dash. (Nested columns are already filtered out above; this
+    // is the belt-and-suspenders for a value that's scalar in most rows.)
+    if (typeof v === "object") return Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : "—";
     if (typeof v === "number" || (typeof v === "string" && v !== "" && !isNaN(Number(v)))) {
       const n = Number(v);
       if (COUNT_COL.test(c) && !CURRENCY_COL.test(c)) {
@@ -426,10 +522,6 @@ interface ToolDef {
    *  better one). The LLM never sees it, so it can't be mis-picked — the deterministic
    *  replacement for a regex "don't use X" repair. Still executable if referenced. */
   deprecated?: boolean;
-  /** JSON Schema of this tool's params (from ai_tool_definitions). When set, the
-   *  schema-aware planner lists these params + enums so the LLM can fill any of
-   *  them. Auto-attached for every tool whose fn is a manual tool. */
-  inputSchema?: ToolParamSchema;
   needsParty?: boolean;
   /** Required ENTITY slots the user must name for this tool to answer correctly
    *  (A1). Generalizes needsParty: a tool with needsParty is treated as needing
@@ -1200,11 +1292,32 @@ export const BRAIN_TOOLS: ToolDef[] = [
           num(oldest.outstanding_amount)));
       }
       const open = buckets.reduce((s, b) => s + b.value, 0);
-      const visuals: BrainVisual[] = open > 0
-        ? [{ kind: "donut", title: "Receivables by age", currency: true,
-             centerValue: fmtINR(open), centerLabel: "open",
-             series: buckets.filter((b) => b.value > 0) }]
-        : [];
+      const filled = buckets.filter((b) => b.value > 0);
+      // The aging donut only tells a story when the money is SPREAD across ≥2 buckets.
+      // When every open bill sits in ONE bucket (uniformly stale books — the common
+      // "nothing's been paid in ages" case, e.g. all bills 800+ days), a one-slice donut
+      // is a solid ring that reads as "no chart". Fall back to WHO owes — outstanding by
+      // party, the collection list — the more useful cut when aging doesn't differentiate.
+      // Deterministic, summed from cells (no LLM), so a chart always lands.
+      let visuals: BrainVisual[] = [];
+      if (filled.length >= 2) {
+        visuals = [{ kind: "donut", title: "Receivables by age", currency: true,
+                     centerValue: fmtINR(open), centerLabel: "open", series: filled }];
+      } else if (open > 0) {
+        const byParty = new Map<string, number>();
+        for (const r of rs) {
+          const p = String(r.party_name ?? "—");
+          byParty.set(p, (byParty.get(p) ?? 0) + num(r.outstanding_amount));
+        }
+        const top = [...byParty.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
+        if (top.length >= 2) {
+          // Distinct title from the receivables-ledger chart ("Top parties by outstanding"):
+          // this tool is the OPEN/overdue-bill lens, so a "who owes me money" answer that
+          // pairs both reads as two different cuts, not two same-named charts that disagree.
+          visuals = [{ kind: "bars", title: "Top parties by overdue amount", currency: true,
+                       series: top.map(([label, value]) => ({ label, value })) }];
+        }
+      }
       return { canonicals: [], rows: rs, insights, visuals };
     },
   },
@@ -1814,6 +1927,11 @@ type GenericNumberKind = CanonicalValue["kind"];
 const GENERIC_CURRENCY_COL = /(total_(?:amount|value)|sales_value|revenue|amount|balance|outstanding|profit|gross_margin|cogs|value|sales|payable|receivable|income|turnover|inflow|outflow|spend)/i;
 const GENERIC_PERCENT_COL = /(margin_percent|percent|pct|rate)/i;
 const GENERIC_COUNT_COL = /(count|quantity|qty|units|invoices?|txns?|transactions?|vouchers?)/i;
+// Non-additive numeric ATTRIBUTES — an age / day-count / duration / turnover-days
+// qualifier. Meaningful to SORT or FILTER by, meaningless to SUM (ten 30-day bills
+// aren't "300 days"). Consulted ONLY for a column that is NOT already a ₹/count/%
+// measure, so it can never mis-claim a money column like `overdue_amount`.
+const GENERIC_ATTRIBUTE_COL = /(\bdays_|_days\b|overdue|ageing|aging|\bage\b|tenure|duration|\bdso\b|\bdpo\b|\bdio\b)/i;
 const GENERIC_NAME_COL = /(party|customer|client|vendor|supplier|ledger|item|product|stock.*name|name|account)/i;
 // A time/period dimension. When such a column VARIES across rows the table is a
 // series — summing across it (esp. a percent) is meaningless, so the digest
@@ -2007,32 +2125,57 @@ function genericDigest(fn: string): ToolDef["digest"] {
 }
 
 
+/* The curated ToolDefs (the array literal above), snapshotted BEFORE any generic
+ * entries are appended — the fixed base that every rebuild restores to. */
+const CURATED_BASE: ToolDef[] = [...BRAIN_TOOLS];
+
 /* fns that route through `genericDigest` (schema-driven tier) — the S1.1 chart
  * engine's gate: only these tables get the LLM chart-spec pass (curated tools
  * declare their own visuals). A curated fn and a generic fn never collide (the
  * loop skips any fn already curated), so membership here is a clean tier marker. */
 const GENERIC_FNS = new Set<string>();
-for (const t of MANUAL_CHAT_TOOLS) {
-  if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
-  BRAIN_TOOLS.push({
-    tool: t.tool,
-    fn: t.fn,
-    title: (a) => (a.party ? `${t.tool.replace(/_/g, " ")} — ${a.party}` : t.tool.replace(/_/g, " ")),
-    description: t.description,
-    inputSchema: t.inputSchema,
-    args: (cid, a) => buildRpcArgs(t.inArgs, cid, planArgsToInput(a)),
-    digest: genericDigest(t.fn),
-  });
-  CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
-  GENERIC_FNS.add(t.fn);
+
+/* Rebuild BRAIN_TOOLS + its derived indices (MANUAL_BY_FN, CURATED_FNS, GENERIC_FNS) from a set
+ * of manual tools. Runs once at load (the committed baseline) and again in the
+ * browser whenever a newer catalog snapshot arrives from /api/tools/catalog.
+ * Mutates BRAIN_TOOLS *in place* (length=0 + push) so the exported const binding —
+ * and every closure that captured it (candidatesFor, buildPlanEntries, toolDef, …)
+ * — keeps pointing at the same live array. Does NOT clear PLAN_CACHE (that only
+ * matters at runtime; see ensureFreshCatalog) so it is safe to call at module load,
+ * before PLAN_CACHE is defined. */
+function rebuildCatalog(tools: ManualChatTool[]): void {
+  MANUAL_BY_FN.clear();
+  for (const mt of tools) if (!MANUAL_BY_FN.has(mt.fn)) MANUAL_BY_FN.set(mt.fn, mt);
+
+  BRAIN_TOOLS.length = 0;
+  BRAIN_TOOLS.push(...CURATED_BASE);
+
+  CURATED_FNS.clear();
+  for (const d of CURATED_BASE) CURATED_FNS.add(d.fn);
+  GENERIC_FNS.clear();
+
+  for (const t of tools) {
+    if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
+    BRAIN_TOOLS.push({
+      tool: t.tool,
+      fn: t.fn,
+      title: (a) => (a.party ? `${t.tool.replace(/_/g, " ")} — ${a.party}` : t.tool.replace(/_/g, " ")),
+      description: t.description,
+      args: (cid, a) => buildRpcArgs(t.inArgs, cid, planArgsToInput(a)),
+      digest: genericDigest(t.fn),
+    });
+    CURATED_FNS.add(t.fn); // dedupe the two receivables/payables aliases sharing one fn
+    GENERIC_FNS.add(t.fn); // schema-driven tier marker (S1.1 chart-engine gate)
+  }
+
+  // NOTE: the planner prompt no longer reads params off BRAIN_TOOLS — `paramHint`
+  // sources every tool's schema straight from ai_tool_definitions by fn
+  // (paramsSchemaFor). So there is nothing to graft onto the curated ToolDefs here.
 }
 
-/* Auto-attach each tool's real JSON Schema (from ai_tool_definitions) to every
- * curated ToolDef whose fn is a manual tool, so the schema-aware planner can list
- * + fill that function's parameters generically — no per-tool schema upkeep. */
-for (const def of BRAIN_TOOLS) {
-  if (!def.inputSchema && MANUAL_BY_FN.has(def.fn)) def.inputSchema = MANUAL_BY_FN.get(def.fn)!.inputSchema;
-}
+// Initial catalog = the committed baseline (identical result to the previous
+// inline build). The browser refreshes from /api/tools/catalog at runtime.
+rebuildCatalog(MANUAL_CHAT_TOOLS);
 
 /* ---------- planning ---------- */
 
@@ -2109,7 +2252,14 @@ const KNOWN_GAPS: KnownGap[] = [
     neededData: "realigned RETURNS TABLE signature, or a movement-based valuation that doesn't rely on stock-in-hand postings",
   },
 ];
+/* TEMPORARILY DISABLED (flip to true to restore). The known-gap short-circuit was
+   pre-empting the planner: isPlannerPunt treated a matched gap as "not a punt", so
+   the nova-pro re-plan escalation never ran, and a canned decline fired before the
+   question got a real attempt — including before the new fallback assistant. With
+   this off, known-gap questions flow through the planner + fallback like any other. */
+const KNOWN_GAPS_ENABLED: boolean = false;
 function matchKnownGap(q: string): KnownGap | undefined {
+  if (!KNOWN_GAPS_ENABLED) return undefined;
   return KNOWN_GAPS.find((g) => g.match.test(q));
 }
 
@@ -2151,6 +2301,12 @@ interface Plan {
    *  (distinguishes a real failure from a genuine no-tool/conceptual answer; the
    *  old code silently flipped both to `{tools:[], conceptual:true}`). */
   parseError?: boolean;
+  /** DEV-only raw planner LLM call — the request body actually sent + the raw
+   *  model reply (before parsing) + the model that served + its wall-clock.
+   *  Undefined on a plan-cache hit (no call ran). Threaded onto BrainTrace and
+   *  surfaced in the dev "Why this answer" trace; never reaches client mode. */
+  llmCall?: { request: unknown; response: string; model: string };
+  planMs?: number;
 }
 
 /* NOTE: regex tool-mapping was REMOVED — no `patternPlan` fast-path and no
@@ -2199,6 +2355,28 @@ async function bedrockChat(
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("bedrock-chat failed");
+}
+
+/* ---------- planner fallback (dev/local only) ----------
+   Last-resort answer path: when the planner produces no tool plan, hand the
+   standalone question to the external fallback chat API (teammate's DeepSeek-
+   over-Tally endpoint) and return its answer verbatim. The bearer token and the
+   plain-HTTP upstream stay behind the /api/chat-fallback server proxy. Returns
+   null on any failure so the caller degrades to the normal honest decline. */
+async function fallbackChat(question: string, companyId: number | string): Promise<string | null> {
+  try {
+    const res = await fetch("/api/chat-fallback", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question, company: String(companyId) }),
+    });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { answer?: string };
+    const text = String(j.answer ?? "").trim();
+    return text || null;
+  } catch {
+    return null;
+  }
 }
 
 /* ---------- gap telemetry (CFO-BRAIN-PLAN §9, Phase A′) ---------- */
@@ -2281,6 +2459,35 @@ interface CachedPlan {
 }
 
 const PLAN_CACHE = new Map<string, CachedPlan>();
+
+/* ── Runtime catalog refresh (browser) ─────────────────────────────
+   riko-brain plans client-side, so it can't read S3 directly. It fetches the
+   catalog snapshot from /api/tools/catalog (which the server builds from the S3
+   artifact the gen-chat-tools Lambda writes) and rebuilds BRAIN_TOOLS when a NEWER
+   snapshot arrives — so a tool added to ai_tool_definitions reaches the planner
+   without a web redeploy. Throttled to CATALOG_TTL_MS; any failure is swallowed so
+   the current (baseline or last-good) catalog stays intact. */
+let builtGeneratedAt = "baseline"; // matches the initial rebuildCatalog(MANUAL_CHAT_TOOLS)
+let catalogFetchedAtMs = 0;
+const CATALOG_TTL_MS = 300_000;
+
+async function ensureFreshCatalog(force = false): Promise<void> {
+  if (typeof window === "undefined") return; // browser-only; server/eval keeps baseline
+  if (!force && Date.now() - catalogFetchedAtMs < CATALOG_TTL_MS) return;
+  catalogFetchedAtMs = Date.now(); // stamp up-front so concurrent plans don't double-fetch
+  try {
+    const res = await fetch("/api/tools/catalog", { cache: "no-store" });
+    if (!res.ok) return;
+    const snap = (await res.json()) as { tools?: ManualChatTool[]; generatedAt?: string };
+    if (!Array.isArray(snap.tools) || typeof snap.generatedAt !== "string") return;
+    if (snap.generatedAt === builtGeneratedAt) return; // unchanged — nothing to rebuild
+    rebuildCatalog(snap.tools);
+    PLAN_CACHE.clear(); // a removed/renamed tool must not survive in a cached plan
+    builtGeneratedAt = snap.generatedAt;
+  } catch {
+    /* offline / endpoint down → keep the current catalog */
+  }
+}
 const VOLATILE_PLAN_INPUTS = new Set([
   "start_date", "end_date", "p_start_date", "p_end_date",
   "from_date", "to_date", "p_from_date", "p_to_date",
@@ -2518,11 +2725,14 @@ function expandForComparison(plan: Plan): Plan {
 
 /** Compact per-tool parameter hint for the planner: schema property names with
  *  their enum values or type, and a * for required ones. This is what lets the
- *  LLM fill direction / metric / limit / stock_group / … for ANY rpc. */
+ *  LLM fill direction / metric / limit / stock_group / … for ANY rpc. Params are
+ *  read from the ai_tool_definitions catalog (by fn), NOT from BRAIN_TOOLS, so
+ *  every tool with a definition shows its params — none silently drop. */
 function paramHint(def: ToolDef): string {
-  const props = def.inputSchema?.properties;
+  const schema = paramsSchemaFor(def.fn);
+  const props = schema?.properties;
   if (!props) return "";
-  const req = new Set(def.inputSchema?.required ?? []);
+  const req = new Set(schema.required ?? []);
   const parts = Object.entries(props)
     .filter(([k]) => k !== "company_id")
     .map(([k, p]) => `${k}${req.has(k) ? "*" : ""}:${p.enum?.length ? p.enum.join("|") : (p.type ?? "string")}`);
@@ -2545,6 +2755,7 @@ async function llmPlan(
   opts: { retryHint?: string; escalate?: boolean } = {},
 ): Promise<Plan> {
   void dataOnly; // action hand-off is disabled in chat (f822fd6) — we always plan DATA tools.
+  await ensureFreshCatalog(); // pick up tools added to ai_tool_definitions without a redeploy
   const cacheKey = planCacheKey(question);
   // E2 re-plan: a retry BYPASSES the plan cache (both read and write) so it neither
   // returns the same failed plan nor poisons the cache with a one-off recovery plan.
@@ -2612,15 +2823,30 @@ EXAMPLES — these show the DECOMPOSITION SHAPE, not answers to copy. An example
 
   // Structured contract: extract + normalize; one corrective retry on a malformed
   // reply, then an EXPLICIT decline — never the old silent flip to a KB/decline.
-  let parse = extractPlannerOutput((await bedrockChat(userTurn, 800, "router", systemPrompt, escalateModel)).text, question);
+  // DEV trace: capture the request body actually sent + the raw reply of the
+  // attempt that served (the retry, when the first was malformed) + its timing.
+  const planReqBody = (msg: string) => ({
+    role: "router" as const,
+    model: (escalateModel ?? modelsForRole("router")[0]) as string,
+    maxTokens: 800,
+    system: systemPrompt,
+    message: msg,
+  });
+  const p0 = Date.now();
+  let reqMessage = userTurn;
+  let res = await bedrockChat(userTurn, 800, "router", systemPrompt, escalateModel);
+  let rawResponse = res.text;
+  let parse = extractPlannerOutput(res.text, question);
   if (!parse.ok) {
-    parse = extractPlannerOutput(
-      (await bedrockChat(`${userTurn}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object described above — no prose, no code fences.`, 800, "router", systemPrompt, escalateModel)).text,
-      question,
-    );
+    reqMessage = `${userTurn}\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object described above — no prose, no code fences.`;
+    res = await bedrockChat(reqMessage, 800, "router", systemPrompt, escalateModel);
+    rawResponse = res.text;
+    parse = extractPlannerOutput(res.text, question);
   }
+  const llmCall = { request: planReqBody(reqMessage), response: rawResponse, model: res.model };
+  const planMs = Date.now() - p0;
   if (!parse.ok) {
-    return { tools: [], conceptual: false, planner: "none", parseError: true, standaloneQuestion: question, aspects: [], uncovered: [], kbQuery: null };
+    return { tools: [], conceptual: false, planner: "none", parseError: true, standaloneQuestion: question, aspects: [], uncovered: [], kbQuery: null, llmCall, planMs };
   }
 
   const out = parse.value;
@@ -2640,7 +2866,7 @@ EXAMPLES — these show the DECOMPOSITION SHAPE, not answers to copy. An example
   if (!isRetry && tools.length && !hasPartyInput(specs) && !compare) {
     PLAN_CACHE.set(cacheKey, { tools: cacheableToolSpecs(specs), conceptual: out.conceptual, aspects: out.aspects, uncovered: out.uncovered, kbQuery: out.kbQuery });
   }
-  return { tools, conceptual, planner: "llm", compare, standaloneQuestion: standalone, aspects: out.aspects, uncovered: out.uncovered, kbQuery };
+  return { tools, conceptual, planner: "llm", compare, standaloneQuestion: standalone, aspects: out.aspects, uncovered: out.uncovered, kbQuery, llmCall, planMs };
 }
 
 /* ═══════════════ S1.1 — LLM chart engine (§5.3, phase C1) ═══════════════
@@ -2665,12 +2891,44 @@ export interface ChartTableInput {
   existingChart?: string;
 }
 
-/** The classifier role a column plays, for the prompt (temporal/dimension/measure). */
+/** A chart that can't actually convey anything: a series/composition kind bound to
+ *  ≤1 data point (a one-slice donut is a solid ring; a one-bar chart is a lone bar).
+ *  Used so a DEGENERATE curated digest visual doesn't lock out a better engine primary
+ *  — "charted one useless slice" must count as "charted nothing usable", not "charted". */
+function chartIsThin(v: BrainVisual): boolean {
+  if (v.kind === "donut" || v.kind === "bars" || v.kind === "stacked" || v.kind === "line") {
+    return (v.series?.length ?? 0) < 2;
+  }
+  return false; // waterfall/other kinds carry their own semantics — never treat as thin
+}
+
+/** Two chart series show the SAME data — same labels + (rounded) values. Used to drop
+ *  an engine "supporting" cut that merely RESTATES the primary under a different title
+ *  (e.g. an `outstanding_amount by party_name` bars that duplicates the digest's own
+ *  party-outstanding fallback). A title-only dedup misses these — the LLM renames them. */
+function sameChartSeries(
+  a?: { label: string; value: number }[],
+  b?: { label: string; value: number }[],
+): boolean {
+  const A = a ?? [], B = b ?? [];
+  if (!A.length || A.length !== B.length) return false;
+  const key = (s: { label: string; value: number }) => `${s.label}:${Math.round(s.value)}`;
+  const bk = new Set(B.map(key));
+  return A.every((s) => bk.has(key(s)));
+}
+
+/** The classifier role a column plays, for the prompt
+ *  (temporal/dimension/measure/attribute). */
 export function chartColumnRole(key: string): string {
   if (GENERIC_PERIOD_COL.test(key)) return "temporal";
   if (GENERIC_NAME_COL.test(key)) return "dimension";
   const k = genericKind(key);
   if (k.headline) return k.kind === "currency" ? "measure (₹)" : k.kind === "percent" ? "measure (%)" : "measure (count)";
+  // Not a summable measure. A day/age/duration qualifier is a NON-ADDITIVE attribute
+  // (sort/filter only, never a bar height); everything else is opaque "other". Both
+  // are surfaced so the engine knows they are NOT measures — the fix for it grabbing
+  // `days_overdue` as the measure just because the question said "overdues".
+  if (GENERIC_ATTRIBUTE_COL.test(key)) return "attribute (non-additive — sort/filter only)";
   return "other";
 }
 
@@ -2737,10 +2995,11 @@ ${priorBlock}
 ${tableBlocks}
 
 RULES:
-- For each table, give ONE "primary" chart — the one that best ANSWERS THE QUESTION. Choose the measure the user actually asked about (e.g. a margin question → a margin/percent column, NOT a sales-amount column) and the most meaningful dimension (e.g. cost centre / party / product — the primary breakdown, not an incidental code column).
+- The measure (the bar height / the quantity plotted) MUST be a column whose role is "measure (…)". NEVER use a "dimension", "temporal", "attribute", or "other" column as the measure. An "attribute (non-additive …)" column — an age, a day-count, a rate-like qualifier — is NOT a quantity to plot; summing it is meaningless (ten 30-day-overdue bills are not "300 days"). You MAY use such a column to SORT or FILTER (e.g. keep only bills over 90 days), never as the measure.
+- For each table, give ONE "primary" chart — the one that best ANSWERS THE QUESTION. Default the primary measure to the VALUE the business cares about — the ₹ amount / money at stake ("measure (₹)") — EVEN WHEN the question's wording matches an attribute column (an overdue/aging question → chart the ₹ outstanding, by party or aged — NOT the days-overdue number). Only make a "measure (%)"/rate column the primary when the user EXPLICITLY asks about that rate or ratio. Pick the most meaningful dimension (party / product / cost centre — the real breakdown, not an incidental code column).
 - You MAY ALSO add up to 2 "supporting" charts across all tables — a DIFFERENT, insightful cut of the SAME data that reveals something a CFO would flag (a concentration/composition, a standout outlier, or a trend over time). A supporting chart must use a different measure/dimension/kind than the primary. Only add one if it genuinely helps — the app will DROP a supporting chart whose data shows nothing notable, so propose freely but never force filler.
 - kind: "line" for a value over TIME (a temporal column); "bars" to rank a value across categories; "donut" or "stacked" for parts-of-a-whole composition; "none" if NO chart would genuinely help.
-- dimension = the category/time column; measure = the numeric column. BOTH must be EXACT column names from that table.
+- dimension = the category/time column; measure = a "measure (…)" numeric column (never an attribute/other column). BOTH must be EXACT column names from that table.
 - title = a short LABEL with NO numbers in it. For a supporting chart, also give a short "reason" (why it matters).
 - Output ONLY this JSON — no prose, no fences:
 {"charts":[{"table":"<fn>","role":"primary|supporting","kind":"bars|line|donut|stacked|none","dimension":"<column>","measure":"<column>","title":"<label>","reason":"<why, supporting only>"}]}`;
@@ -3098,14 +3357,14 @@ async function synthesizeInsight(
   coverageNote = "",
   depth = false,
   kbHits: KbHit[] = [],
-): Promise<string> {
-  if (!canonicalLines.length && !insights.length) return "";
+): Promise<{ text: string; call?: { request: unknown; response: string; model: string; ms: number } }> {
+  if (!canonicalLines.length && !insights.length) return { text: "" };
   // No positive figures (all-zero / empty result, e.g. "no sales to X in FY23-24")
   // → there is nothing real to interpret; don't fabricate. The deterministic code
   // insight ("No sales …") stands on its own.
   const anyPositive =
     pools.cur.some((v) => v > 0) || pools.cnt.some((v) => v > 0) || pools.pct.some((v) => v > 0 && v !== 100);
-  if (!anyPositive) return "";
+  if (!anyPositive) return { text: "" };
   // Adaptive depth: an analytical/diagnostic ask gets a full CFO read in four
   // labelled sections; a simple lookup stays a crisp three-liner. Both draw from
   // the SAME verified figures and pass the SAME provenance guard — only the
@@ -3142,15 +3401,21 @@ ${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insig
     // answer, so a low cap truncates the answer mid-sentence. Give it room
     // (the MIS commentary uses 2400 for the same reason). Depth answers run
     // longer, so lift the cap when we asked for the full four-section read.
-    const r = await bedrockChat(prompt, depth ? 2400 : 1800);
+    const maxTokens = depth ? 2400 : 1800;
+    const s0 = Date.now();
+    const r = await bedrockChat(prompt, maxTokens);
+    const ms = Date.now() - s0;
+    // DEV trace: keep the request body + raw reply (pre-salvage) so the dev panel
+    // can show exactly what synthesis was asked and what it returned.
+    const call = { request: { role: "synthesis" as const, model: r.model, maxTokens, message: prompt }, response: r.text, model: r.model, ms };
     const text = r.text.trim();
-    if (!text) return "";
+    if (!text) return { text: "", call };
     // REPAIR, don't nuke: keep the grounded sentences, drop only ones with an
     // untraceable figure (shared salvage path). checkRatios=true — this insight is
     // ALWAYS grounded in tool figures, so an asserted ratio must be computed (S3).
-    return salvageProse(text, pools, true);
+    return { text: salvageProse(text, pools, true), call };
   } catch {
-    return "";
+    return { text: "" };
   }
 }
 
@@ -4308,6 +4573,37 @@ async function runBrain(
     }
   }
 
+  /* Planner fallback (DEV/LOCAL ONLY) — the planner produced no tool plan, so the
+     brain has no grounded way to answer. Instead of declining (or narrating a
+     definition from the KB), hand the standalone question to the external fallback
+     chat API and return its response verbatim, bypassing compute / retrieval /
+     synthesis entirely (requirement: "print whatever the api gives"). Fires on ANY
+     zero-tool question — including conceptual ones, which the planner otherwise
+     routes to the KB (e.g. "what's my current ratio?" gets tagged conceptual).
+     Never on the live (client) build. If the upstream fails we fall through to the
+     normal KB / decline path below. */
+  if (!IS_CLIENT_MODE && plan.tools.length === 0) {
+    emit({ id: "fallback", kind: "retrieve", label: "Asking the fallback assistant", status: "active" });
+    const fb = await fallbackChat(plan.standaloneQuestion || question, company.id);
+    emit({ id: "fallback", kind: "retrieve", label: "Fallback assistant", status: fb ? "done" : "skipped" });
+    if (fb) {
+      return {
+        answer: fb,
+        deterministic: true,
+        insights: [],
+        visuals: [],
+        trace: {
+          ...emptyTrace(question, company.id, company.name, t0),
+          planner: plan.planner,
+          plannedTools: [],
+          conceptual: plan.conceptual,
+          answerPeriod,
+          totalMs: Date.now() - t0,
+        },
+      };
+    }
+  }
+
   /* A2 (early decline): a COMPUTE question for a known-unsupported metric (current
      ratio, etc.) declines with the precise reason HERE — before the conceptual/KB
      path, which can otherwise narrate a fabricated ratio from KB context (bare
@@ -4569,7 +4865,8 @@ async function runBrain(
        else keep the deriver floor (source "deriver"), else respect `kind:"none"`.
      • CURATED run: KEEP the hand-authored digest visual (domain logic — aging buckets,
        bridges — that column-picking can't reproduce). The engine only GAP-FILLS a
-       curated run whose digest charted NOTHING (a clear "something > nothing" win).
+       curated run whose digest charted NOTHING USABLE — no visual, or only a degenerate
+       ≤1-point one (`chartIsThin`) — a clear "something > nothing" win.
      • BOTH tiers: SUPPORTING ("wow") charts — bind each, render ONLY those that pass
        the deterministic insight gate (`earnsSupportingChart`), dedup vs the primary,
        globally cap at 2 by strength, grounded "why this matters" caption.
@@ -4598,8 +4895,10 @@ async function runBrain(
         } else if (r.visuals?.length) {
           r.visuals = r.visuals.map((v) => ({ ...v, source: "deriver" as const }));
         }
-      } else if (!(r.visuals?.length) && primary?.length) {
-        // curated GAP-FILL only: the digest charted nothing → use the engine's primary.
+      } else if (!(r.visuals ?? []).some((v) => !chartIsThin(v)) && primary?.length) {
+        // curated GAP-FILL / RESCUE: the digest charted nothing USABLE (no visual, or only
+        // a degenerate ≤1-point donut/bars — e.g. every bill in one aging bucket) → let the
+        // engine's primary stand in rather than render a one-slice ring.
         r.visuals = primary.map((v) => ({ ...v, source: "llm" as const }));
         if (g?.primary) chosenChartSpecs.push(g.primary);
       }
@@ -4608,7 +4907,10 @@ async function runBrain(
         const bound = bindChartSpec(sp, r.rows ?? [], { scope: r.periodLabel });
         const v = bound?.[0];
         if (!v) continue;
-        if ((r.visuals ?? []).some((pv) => pv.kind === v.kind && pv.title === v.title)) continue; // dup of primary
+        // Drop a supporting cut that duplicates an existing visual — by title OR by
+        // identical data (the engine often re-proposes the primary's party/outstanding
+        // cut under a fresh title, which now collides with the degenerate-aging fallback).
+        if ((r.visuals ?? []).some((pv) => pv.kind === v.kind && (pv.title === v.title || sameChartSeries(pv.series, v.series)))) continue;
         const verdict = earnsSupportingChart(v);
         if (!verdict.earned) continue;
         supPool.push({ run: r, spec: sp, strength: verdict.strength ?? 0, visual: { ...v, source: "llm" as const, subtitle: verdict.caption } });
@@ -4738,7 +5040,9 @@ async function runBrain(
     const depth = wantsDepth(question, okRuns);
     // On the "numbers + guidance" ask (blended KB hits), the answering call itself
     // reads the notes and distils cited guidance into the read — no raw-chunk block.
-    let aiInsight = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : []);
+    const synthResult = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : []);
+    let aiInsight = synthResult.text;
+    const aiCall = synthResult.call; // DEV trace: raw synthesis request/response (undefined if no positive figures)
     emit({ id: "synthesize", kind: "synthesize", label: "Wrote the analysis", status: "done" });
     // Deterministic path: the figures come straight from tool canonicals/tables,
     // so they are grounded by construction — the guard has nothing to withhold.
@@ -4764,6 +5068,7 @@ async function runBrain(
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        standaloneQuestion: plan.standaloneQuestion,
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
@@ -4773,11 +5078,17 @@ async function runBrain(
         kbAdvisory: kb.advisory,
         kbCustomer: kb.customer,
         kbMs,
-        synthesis: { used: Boolean(aiInsight) },
+        synthesis: { used: Boolean(aiInsight), model: aiCall?.model, ms: aiCall?.ms },
         validator: { provenanceCount: poolCount, unprovenFigures: [], repaired: false, replaced: false },
         derivations,
         answerPeriod,
         chartSpecs: chosenChartSpecs,
+        llmCalls: {
+          plan: plan.llmCall,
+          synthesis: aiCall ? { request: aiCall.request, response: aiCall.response, model: aiCall.model } : undefined,
+        },
+        planMs: plan.planMs,
+        guardMs: 0, // deterministic bypass — figures are grounded by construction, guard is a no-op
         totalMs: Date.now() - t0,
       },
     };
@@ -4835,6 +5146,7 @@ async function runBrain(
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        standaloneQuestion: plan.standaloneQuestion,
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
@@ -4842,6 +5154,8 @@ async function runBrain(
         toolRuns: runs,
         kbMs,
         answerPeriod,
+        llmCalls: { plan: plan.llmCall },
+        planMs: plan.planMs,
         totalMs: Date.now() - t0,
       },
     };
@@ -4864,6 +5178,7 @@ async function runBrain(
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
         plannedTools: plan.tools.map((t) => t.def.tool),
+        standaloneQuestion: plan.standaloneQuestion,
         planCacheHit: plan.planCacheHit,
         repairs: plan.repairs,
         conceptual: plan.conceptual,
@@ -4871,6 +5186,8 @@ async function runBrain(
         toolRuns: runs,
         kbMs,
         answerPeriod,
+        llmCalls: { plan: plan.llmCall },
+        planMs: plan.planMs,
         totalMs: Date.now() - t0,
       },
     };
@@ -4917,14 +5234,17 @@ ${convo ? `\nEARLIER IN THIS CHAT (for continuity — you may refer back to thes
 
 USER QUESTION: ${question}`;
 
+  const synthMaxTokens = depthFull ? 1800 : 1200;
   let answer = "";
   let synthMs = 0;
   let synthUsed = false;
   let synthModel: string | undefined;
+  let synthRawResponse = ""; // DEV trace: raw reply pre-scaffolding-strip / pre-guard
   emit({ id: "synthesize", kind: "synthesize", label: "Writing the answer", status: "active" });
   try {
     const s0 = Date.now();
-    const r = await bedrockChat(synthesisPrompt, depthFull ? 1800 : 1200);
+    const r = await bedrockChat(synthesisPrompt, synthMaxTokens);
+    synthRawResponse = r.text;
     answer = stripScaffolding(r.text, plan.tools.map((t) => t.def.tool));
     synthModel = r.model;
     synthMs = Date.now() - s0;
@@ -4944,6 +5264,7 @@ USER QUESTION: ${question}`;
   let unproven: string[] = [];
   let repaired = false;
   let replaced = false;
+  const g0 = Date.now(); // DEV trace: time the provenance-guard block
   emit({ id: "guard", kind: "guard", label: "Checking every figure traces to source", status: "active" });
   if (answer) {
     // S3 ratio guard runs on DATA answers only — a conceptual/definitional answer
@@ -4985,6 +5306,7 @@ USER QUESTION: ${question}`;
         : "Verified every figure traces to source",
     status: "done",
   });
+  const guardMs = Date.now() - g0;
 
   // Inline citations DEFERRED (2026-07-02): strip the synthesis model's [KB: …] tags from
   // the body (conceptual answers included) — the retrieved sources show in the "Why this
@@ -5005,6 +5327,7 @@ USER QUESTION: ${question}`;
       companyName: company.name,
       planner: plan.planner,
       plannedTools: plan.tools.map((t) => t.def.tool),
+      standaloneQuestion: plan.standaloneQuestion,
       planCacheHit: plan.planCacheHit,
       repairs: plan.repairs,
       conceptual: plan.conceptual,
@@ -5024,6 +5347,14 @@ USER QUESTION: ${question}`;
       derivations,
       answerPeriod,
       chartSpecs: chosenChartSpecs,
+      llmCalls: {
+        plan: plan.llmCall,
+        synthesis: synthUsed
+          ? { request: { role: "synthesis", model: synthModel, maxTokens: synthMaxTokens, message: synthesisPrompt }, response: synthRawResponse, model: synthModel ?? "" }
+          : undefined,
+      },
+      planMs: plan.planMs,
+      guardMs,
       totalMs: Date.now() - t0,
     },
   };
