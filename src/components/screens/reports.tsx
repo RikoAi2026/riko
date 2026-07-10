@@ -812,15 +812,8 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
   { id: "profit_and_loss", name: "Profit & Loss", kind: "statement", status: "live" },
   { id: "balance_sheet", name: "Balance Sheet", kind: "statement", status: "live" },
   { id: "ledger", name: "Ledger Report", kind: "rich", status: "live" },
-  { id: "receivables", name: "Receivables Ageing", kind: "rich", status: "live" },
-  { id: "payables", name: "Payables Ageing", kind: "rich", status: "live" },
-  { id: "daily_cash", name: "Daily Cash", kind: "rich", status: "live" },
-  { id: "pnl", name: "P&L Deep Dive", kind: "rich", status: "live" },
   { id: "sales_profit", name: "Sales/Expense & Profit", kind: "rich", status: "live" },
   { id: "stock", name: "Stock & Slow-Moving", kind: "rich", status: "live" },
-  { id: "bank", name: "Bank Balances", kind: "rich", status: "soon" },
-  { id: "tds", name: "TDS Liability", kind: "rich", status: "soon" },
-  { id: "gst", name: "GST Summary", kind: "rich", status: "soon" },
 ];
 
 /* ── Ledger Report: the same searchable, AJAX-paginated ledger list + detail
