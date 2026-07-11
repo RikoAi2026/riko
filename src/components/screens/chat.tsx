@@ -5421,6 +5421,18 @@ export function ChatScreen({
   // "Analyzed in X.Xs" chip. Null = not thinking.
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  // "Jump to latest" button — shown only when the user has scrolled up
+  // away from the newest message.
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const scrollToBottom = () => {
+    const el = scrollerRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+  const handleThreadScroll = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setShowScrollBtn(el.scrollHeight - el.scrollTop - el.clientHeight > 200);
+  };
   // Live mode (one /api/riko/health probe per page load). When true,
   // questions no mock intent covers route to riko-brain instead of the
   // "I didn't quite catch that" dead end, and the + menu offers a live
@@ -5441,6 +5453,7 @@ export function ChatScreen({
     const el = scrollerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBtn(distanceFromBottom > 200);
     if (distanceFromBottom < 120) {
       el.scrollTop = el.scrollHeight;
     }
@@ -6217,6 +6230,7 @@ export function ChatScreen({
         <ChatOutline turns={userTurns} onJump={jumpToTurn} />
         <div
           ref={scrollerRef}
+          onScroll={handleThreadScroll}
           role="log"
           aria-live="polite"
           aria-label="Chat conversation with Riko"
@@ -6447,6 +6461,18 @@ export function ChatScreen({
             )}
           </div>
         </div>
+        {/* Jump-to-latest — floats above the composer while scrolled up. */}
+        {showScrollBtn && (
+          <button
+            onClick={scrollToBottom}
+            aria-label="Scroll to latest message"
+            title="Scroll to latest"
+            className="absolute left-1/2 -translate-x-1/2 z-20 bottom-[150px] md:bottom-[84px] inline-flex items-center justify-center w-9 h-9 rounded-full cursor-pointer transition-opacity hover:opacity-90"
+            style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-2)", boxShadow: "0 2px 8px rgba(0,0,0,0.15)" }}
+          >
+            <ChevronDown size={18} />
+          </button>
+        )}
         <div className={`mx-auto w-full ${threadMax}`}>
           <InputBar
             value={input}
