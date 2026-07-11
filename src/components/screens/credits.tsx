@@ -36,7 +36,6 @@ const COST_ROWS: { feature: keyof typeof CREDIT_COSTS; label: string; icon: type
 
 const PLANS: { id: PlanType; name: string; price: string; blurb: string; perks: string[] }[] = [
   { id: "trial", name: "Trial", price: "Free", blurb: "Try Riko, no card needed", perks: [`${TIER_LIMITS.TRIAL.dailyCredits} credits/day`, `Up to ${TIER_LIMITS.TRIAL.totalCap} banked`, "Resets every 12h"] },
-  { id: "monthly", name: "Monthly", price: "₹499/mo", blurb: "For regular use", perks: [`${TIER_LIMITS.MONTHLY.dailyCredits} credits/day`, `+${TIER_LIMITS.MONTHLY.monthlyBonus} bonus monthly`, `Cap ${TIER_LIMITS.MONTHLY.dailyCap}`] },
   { id: "yearly", name: "Yearly", price: "₹4,999/yr", blurb: "Best value", perks: [`${TIER_LIMITS.YEARLY.purchasedUpfront} credits upfront`, "2 months free", "Priority support"] },
 ];
 
@@ -237,7 +236,7 @@ export function CreditsScreen() {
       {/* Subscription tiers */}
       <Card>
         <H><Crown size={14} style={{ color: "var(--green)" }} /> Plan</H>
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5">
           {PLANS.map((plan) => {
             const active = balance.planType === plan.id;
             return (
