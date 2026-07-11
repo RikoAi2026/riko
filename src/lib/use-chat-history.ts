@@ -8,14 +8,12 @@
    tab-switch (the module outlives the component) and a "history"
    list can read the same source. It is ALSO persisted to localStorage,
    so conversations + the active chat survive a full page reload /
-   navigation. The curated SEEDS are written once on first run, then
-   treated as real data (they age naturally and are never overwritten).
-
-   Honesty: seeded with sample conversations on first run; real chats persist.
+   navigation. New users start with an empty history; every conversation
+   shown is one the user actually had.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
-import type { ChatMessage, Intent } from "@/components/screens/chat";
+import type { ChatMessage } from "@/components/screens/chat";
 import { resetBrainConversation } from "@/lib/riko-brain";
 
 export interface Conversation {
@@ -34,72 +32,35 @@ export interface Conversation {
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
-/* ── Seeds: a believable recent history for the demo ──────────── */
-function u(id: string, text: string): ChatMessage {
-  return { id, role: "user", text };
-}
-function a(id: string, intent: Intent): ChatMessage {
-  return { id, role: "assistant", intent };
-}
+/* Legacy demo-seed conversation IDs. Existing users may have these in
+ * localStorage from earlier builds — the loader below strips them on
+ * first load. Real conversations a user actually had are preserved. */
+const LEGACY_SEED_IDS = new Set([
+  "conv-seed-1",
+  "conv-seed-2",
+  "conv-seed-3",
+  "conv-seed-4",
+]);
 
-function buildSeeds(now: number): Conversation[] {
-  return [
-    {
-      id: "conv-seed-1",
-      title: "Who's overdue past 90 days?",
-      company: "Bandra Soap",
-      createdAt: now - 3 * HOUR,
-      lastActive: now - 3 * HOUR,
-      messages: [
-        u("s1-u1", "Who owes me money past 90 days?"),
-        a("s1-a1", "receivables"),
-      ],
-    },
-    {
-      id: "conv-seed-2",
-      title: "How's the business this month?",
-      company: "Bandra Soap",
-      createdAt: now - DAY - 2 * HOUR,
-      lastActive: now - DAY - 2 * HOUR,
-      messages: [
-        u("s2-u1", "How's the business this month?"),
-        a("s2-a1", "mis"),
-      ],
-    },
-    {
-      id: "conv-seed-3",
-      title: "Explore financing — Amazon receivable",
-      company: "Bandra Soap",
-      createdAt: now - 3 * DAY,
-      lastActive: now - 3 * DAY,
-      messages: [
-        u("s3-u1", "Explore financing for my Amazon receivable"),
-        a("s3-a1", "financing"),
-      ],
-    },
-    {
-      id: "conv-seed-4",
-      title: "Revenue trend this year",
-      company: "Bandra Soap",
-      createdAt: now - 6 * DAY,
-      lastActive: now - 6 * DAY,
-      messages: [
-        u("s4-u1", "Show me the revenue trend this year"),
-        a("s4-a1", "revenue-trend"),
-      ],
-    },
-  ];
-}
-
-/* ── Persistence (localStorage; degrades to in-memory) ──────────── */
-const STORAGE_KEY = "riko_chat_history_v1";
+/* ── Persistence (localStorage; degrades to in-memory) ──────────────
+ * Scoped PER USER (`STORAGE_PREFIX:<userId>`) so two accounts signed
+ * into the same browser see different histories. `LEGACY_STORAGE_KEY`
+ * is the old un-scoped location; on the first setActiveUser call with
+ * a real userId we migrate that legacy blob into the user's namespace
+ * (so existing users don't lose their real chats). Migration runs at
+ * most once per browser (guarded by `MIGRATED_KEY`). */
+const STORAGE_PREFIX = "riko_chat_history_v1:";
+const LEGACY_STORAGE_KEY = "riko_chat_history_v1";
+const MIGRATED_KEY = "riko_chat_history_v1_migrated";
 const ACTIVE_KEY = "riko_chat_active_v1";
 
-/** Read + shape-guard the stored conversations. null = nothing valid stored. */
-function loadConversationsFromStorage(): Conversation[] | null {
+const historyKey = (userId: string): string => STORAGE_PREFIX + userId;
+
+/** Read + shape-guard the stored conversations at `key`. null = nothing valid stored. */
+function loadFromKey(key: string): Conversation[] | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
@@ -116,13 +77,35 @@ function loadConversationsFromStorage(): Conversation[] | null {
   }
 }
 
-/** Write the current store to localStorage (best-effort). */
+/** Write the current store to the current user's key. No-op if no user is
+ *  scoped yet (avoids writing to a stray/legacy key). */
 function persist(): void {
   if (typeof window === "undefined") return;
+  if (!_activeUserKey) return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(_conversations));
+    window.localStorage.setItem(_activeUserKey, JSON.stringify(_conversations));
   } catch {
     /* quota exceeded / private mode → keep working in-memory only */
+  }
+}
+
+/** Move the legacy un-scoped chat blob into `userId`'s namespace, once.
+ *  Called on the first setActiveUser call with a real userId. */
+function migrateLegacyOnce(userId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (window.localStorage.getItem(MIGRATED_KEY)) return;
+    const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      const dest = historyKey(userId);
+      if (!window.localStorage.getItem(dest)) {
+        window.localStorage.setItem(dest, legacy);
+      }
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    }
+    window.localStorage.setItem(MIGRATED_KEY, "1");
+  } catch {
+    /* ignore */
   }
 }
 
@@ -142,11 +125,32 @@ try {
 } catch {
   _now = 1_749_400_000_000; // stable fallback (~Jun 2026) if Date.now is unavailable
 }
-const _loaded = loadConversationsFromStorage();
-let _conversations: Conversation[] = _loaded ?? buildSeeds(_now);
-if (!_loaded) persist(); // first run → write the seeds once, then they're real data
-let _activeId: string | null = loadActiveIdFromStorage(); // survives reload now
+/* Start empty — no history is loaded until `setActiveUser(userId)` is called
+ * by the AuthProvider effect. This guarantees a fresh render can never leak
+ * another account's chats before we've scoped. */
+let _conversations: Conversation[] = [];
+let _activeUserKey: string | null = null;
+let _activeId: string | null = loadActiveIdFromStorage(); // survives reload
 let _seq = 0;
+
+/** Scope the store to a user. Loads their conversations from localStorage,
+ *  strips any legacy demo-seed IDs, and (once per browser) migrates the old
+ *  un-scoped blob into the first user's namespace. Calling with `null`
+ *  (sign-out) empties the store. Notifies subscribers so the UI re-renders. */
+export function setActiveUser(userId: string | null): void {
+  const newKey = userId ? historyKey(userId) : null;
+  if (newKey === _activeUserKey) return;
+  _activeUserKey = newKey;
+  if (userId) migrateLegacyOnce(userId);
+  const loaded = newKey ? loadFromKey(newKey) : null;
+  const purged = (loaded ?? []).filter((c) => !LEGACY_SEED_IDS.has(c.id));
+  _conversations = purged;
+  // Persist only when we actually stripped legacy seed IDs from an existing
+  // stored blob — don't touch new users' localStorage on first sign-in.
+  if (loaded !== null && purged.length !== loaded.length) persist();
+  _activeId = null; // reset the "active chat" cursor across user swaps
+  notify();
+}
 
 const _subs = new Set<() => void>();
 function notify() {
@@ -274,15 +278,9 @@ export function togglePin(id: string): void {
   }
 }
 
-/** Reset to the curated seeds (wired into "Reset demo"). */
+/** Wipe all conversations from the store (and localStorage). */
 export function clearChatHistory(): void {
-  let stamp = _now;
-  try {
-    stamp = Date.now();
-  } catch {
-    /* keep _now */
-  }
-  _conversations = buildSeeds(stamp);
+  _conversations = [];
   setActiveId(null);
   persist();
   resetBrainConversation(); // clear the brain's multi-turn memory too
