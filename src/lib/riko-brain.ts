@@ -26,7 +26,6 @@ import { extractChartSpecs, bindChartSpec, earnsSupportingChart, type ChartSpec 
 import { rpc, num, iso, scalarOf, resolveLiveCompany } from "./founder-briefing-live";
 import { MANUAL_CHAT_TOOLS, type ManualChatTool, type ToolParamSchema } from "./chat-tools.generated";
 import { modelsForRole, type ModelRole, type ModelKey } from "./ai/model-config";
-import { IS_CLIENT_MODE } from "./feature-flags";
 import { buildDerivations } from "./ai/derivation-trace";
 import type { ProvenanceTrace } from "./provenance";
 
@@ -4577,16 +4576,16 @@ async function runBrain(
     }
   }
 
-  /* Planner fallback (DEV/LOCAL ONLY) — the planner produced no tool plan, so the
-     brain has no grounded way to answer. Instead of declining (or narrating a
-     definition from the KB), hand the standalone question to the external fallback
-     chat API and return its response verbatim, bypassing compute / retrieval /
-     synthesis entirely (requirement: "print whatever the api gives"). Fires on ANY
-     zero-tool question — including conceptual ones, which the planner otherwise
-     routes to the KB (e.g. "what's my current ratio?" gets tagged conceptual).
-     Never on the live (client) build. If the upstream fails we fall through to the
-     normal KB / decline path below. */
-  if (!IS_CLIENT_MODE && plan.tools.length === 0) {
+  /* Planner fallback — the planner produced no tool plan, so the brain has no
+     grounded way to answer. Instead of declining (or narrating a definition from
+     the KB), hand the standalone question to the external fallback chat API and
+     return its response verbatim, bypassing compute / retrieval / synthesis
+     entirely (requirement: "print whatever the api gives"). Fires on ANY zero-tool
+     question — including conceptual ones, which the planner otherwise routes to the
+     KB (e.g. "what's my current ratio?" gets tagged conceptual). Runs in every mode
+     (dev and live). If the upstream fails we fall through to the normal KB / decline
+     path below. */
+  if (plan.tools.length === 0) {
     emit({ id: "fallback", kind: "retrieve", label: "Asking the fallback assistant", status: "active" });
     const fb = await fallbackChat(plan.standaloneQuestion || question, company.id);
     emit({ id: "fallback", kind: "retrieve", label: "Fallback assistant", status: fb ? "done" : "skipped" });
