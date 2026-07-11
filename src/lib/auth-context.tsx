@@ -19,6 +19,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { setActiveUser } from "@/lib/use-chat-history";
 
 const REGION = process.env.NEXT_PUBLIC_COGNITO_REGION || "ap-south-1";
 const CLIENT_ID = process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID || "72v9q1qorrm7m5eupp4vpp2f4u";
@@ -234,6 +235,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  // Scope chat history to the signed-in user. On sign-in / sign-out / account
+  // switch this loads the right user's conversations and prevents one account
+  // from ever seeing another's history (localStorage is browser-shared).
+  useEffect(() => {
+    setActiveUser(user?.id ?? null);
+  }, [user?.id]);
 
   const signUp = useCallback(
     async (email: string, password: string, fullName: string, phone: string): Promise<AuthResult> => {
