@@ -227,6 +227,10 @@ export interface BrainAction {
 export interface BrainAnswer {
   answer: string;
   deterministic: boolean; // true = zero LLM creativity in the numbers path
+  /** true when the answer came verbatim from the external fallback chat API
+   *  (planner found no tool). The chat card shows an AI-disclaimer for these,
+   *  since the text is ungrounded — no tool, no provenance guard. */
+  fromFallback?: boolean;
   insights: BrainInsight[];
   visuals: BrainVisual[];
   /** set instead of an answer when the user asked to run a procedure/report */
@@ -4590,6 +4594,7 @@ async function runBrain(
       return {
         answer: fb,
         deterministic: true,
+        fromFallback: true,
         insights: [],
         visuals: [],
         trace: {

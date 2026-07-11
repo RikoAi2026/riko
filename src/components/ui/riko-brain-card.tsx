@@ -11,7 +11,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight, Check, ScanSearch, Globe, FileText, HelpCircle, Copy, Braces, Timer, GitBranch, Compass } from "lucide-react";
+import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight, Check, ScanSearch, Globe, FileText, HelpCircle, Copy, Braces, Timer, GitBranch, Compass, Info } from "lucide-react";
 import { askRikoBrain, type BrainAnswer, type BrainAction, type BrainStep, type KbHit } from "@/lib/riko-brain";
 import { TraceableValue } from "@/components/work/traceable-value";
 import { getActiveId } from "@/lib/use-chat-history";
@@ -632,6 +632,20 @@ export default function RikoBrainCard({
       <div className="px-4 py-3">
         <BrainMarkdown text={result.answer} />
       </div>
+
+      {/* AI disclaimer — only for ungrounded fallback-API answers (no tool ran,
+          no provenance guard), so the user knows to double-check the figures. */}
+      {result.fromFallback && (
+        <div className="px-4 pb-3">
+          <p
+            className="flex items-center gap-1.5 text-[12px]"
+            style={{ color: "var(--text-3)" }}
+          >
+            <Info size={12} style={{ flexShrink: 0 }} />
+            Riko is AI and can make mistakes. Please double-check the information.
+          </p>
+        </div>
+      )}
 
       {/* insights — code-computed, shown inline on every viewport (the answer's
           actual read; light enough to always keep on the card). The right-hand
