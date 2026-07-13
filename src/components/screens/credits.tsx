@@ -168,9 +168,9 @@ export function CreditsScreen() {
             { k: "Purchased", v: balance.purchased },
             { k: "Referral", v: balance.referral },
           ].map((p) => (
-            <div key={p.k} className="rounded-lg px-2 py-1.5 text-center" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
+            <div key={p.k} className="rounded-lg px-1.5 py-1.5 text-center overflow-hidden" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
               <p className="text-[14px] font-bold tabular-nums" style={{ color: "var(--text-1)" }}>{fmtCredits(p.v)}</p>
-              <p className="text-[12px] uppercase tracking-wide" style={{ color: "var(--text-4)" }}>{p.k}</p>
+              <p className="text-[10px] uppercase tracking-normal leading-tight truncate" style={{ color: "var(--text-4)" }}>{p.k}</p>
             </div>
           ))}
         </div>
