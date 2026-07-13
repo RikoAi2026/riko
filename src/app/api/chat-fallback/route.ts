@@ -11,11 +11,8 @@
    - the upstream is plain HTTP (http://3.6.36.123/…), which a browser on
      an HTTPS page would refuse to call (mixed content) — the server can.
 
-   DEV/LOCAL ONLY. The client (live) box is built with
-   NEXT_PUBLIC_RIKO_MODE=client → IS_CLIENT_MODE, and this route then
-   answers 404 so the fallback can never fire in front of a customer.
-   The brain also gates the call on !IS_CLIENT_MODE; this is the belt to
-   that suspenders.
+   Runs in every mode (dev and live). The brain hands the standalone
+   question here whenever the planner can't map it to any tool.
 
    Config (all optional — the defaults are the values the teammate shared,
    so the fallback works with zero setup on dev/local):
@@ -24,7 +21,6 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { NextRequest, NextResponse } from "next/server";
-import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +31,6 @@ const FALLBACK_TOKEN =
   "tally_68d5ed29064d5359cf7513d23b6511b74f4e7ab85984dc87";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  // Live box: the fallback is dev-only. Behave as if the route doesn't exist.
-  if (IS_CLIENT_MODE) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
-  }
-
   let body: { question?: unknown; company?: unknown };
   try {
     body = (await req.json()) as typeof body;
