@@ -11,16 +11,15 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState, useEffect } from "react";
-import { Eye, EyeOff, Loader2, ArrowRight, MailCheck, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Loader2, ArrowRight, MailCheck } from "lucide-react";
 import { RikoMark } from "@/components/ui/riko-mark";
 import { useAuth } from "@/lib/auth-context";
 import { TIER_LIMITS } from "@/lib/credits";
-import { WIP_TABS_HIDDEN } from "@/lib/feature-flags";
 
 type Mode = "signin" | "signup" | "confirm";
 
 export function AuthScreen() {
-  const { signIn, signUp, confirmSignUp, resendCode, signInDemo } = useAuth();
+  const { signIn, signUp, confirmSignUp, resendCode } = useAuth();
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -100,16 +99,6 @@ export function AuthScreen() {
     const res = await resendCode(email);
     setNotice(res.ok ? "A fresh code is on its way." : null);
     if (!res.ok) setError(res.error ?? "Couldn't resend the code.");
-  };
-
-  const doDemo = async () => {
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    const res = await signInDemo();
-    setBusy(false);
-    if (!res.ok) setError(res.error ?? "Couldn't open the demo right now.");
-    // on success the AuthProvider sets the session → this screen unmounts
   };
 
   const field = "w-full text-[13px] px-3 py-2.5 rounded-md outline-none transition-colors";
@@ -269,31 +258,6 @@ export function AuthScreen() {
             </p>
           )}
 
-          {mode !== "confirm" && !WIP_TABS_HIDDEN && (
-            <>
-              <div className="flex items-center gap-2 py-0.5">
-                <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
-                <span className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>or</span>
-                <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
-              </div>
-              <button
-                type="button"
-                onClick={doDemo}
-                disabled={busy}
-                className="flex items-center justify-center gap-1.5 text-[12.5px] font-semibold px-3 py-2.5 rounded-md cursor-pointer disabled:opacity-60"
-                style={{ background: "var(--bg-primary)", color: "var(--text-2)", border: "1px solid var(--border)" }}
-              >
-                <Sparkles size={13} style={{ color: "var(--green)" }} />
-                Continue to the demo
-              </button>
-            </>
-          )}
-
-          {!WIP_TABS_HIDDEN && (
-            <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-4)" }}>
-              The demo opens a shared sample account so you can explore everything instantly. Real sign-ups get their own private books and credits.
-            </p>
-          )}
         </div>
       </div>
     </div>

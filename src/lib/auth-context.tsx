@@ -20,17 +20,17 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { setActiveUser } from "@/lib/use-chat-history";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 const REGION = process.env.NEXT_PUBLIC_COGNITO_REGION || "ap-south-1";
-const CLIENT_ID = process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID || "72v9q1qorrm7m5eupp4vpp2f4u";
+// Mode-aware pool client: dev builds authenticate against the riko-dev pool
+// (the one the dev gateway's rpc-api verifies — dev RDS identities); only
+// client-mode builds (app.rikoai.in) default to the riko-prod pool client.
+const CLIENT_ID =
+  process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID ||
+  (IS_CLIENT_MODE ? "72v9q1qorrm7m5eupp4vpp2f4u" : "2rlfiqa2vubejifcqho9oufcer");
 const COGNITO_URL = `https://cognito-idp.${REGION}.amazonaws.com/`;
 const TOKENS_KEY = "riko_auth_tokens";
-
-// Shared, always-ready demo account (pre-confirmed in Cognito, has a wallet).
-// Powers the one-click "Continue to demo" button so anyone can see the full
-// app without signing up. Not sensitive — a throwaway demo identity.
-const DEMO_EMAIL = process.env.NEXT_PUBLIC_DEMO_EMAIL || "demo@rikoai.in";
-const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD || "RikoDemo2026";
 
 export interface RikoUser {
   id: string; // Cognito sub — also the credit wallet key
@@ -57,7 +57,6 @@ interface AuthContextValue {
   signUp: (email: string, password: string, fullName: string, phone: string) => Promise<AuthResult>;
   confirmSignUp: (email: string, code: string) => Promise<AuthResult>;
   resendCode: (email: string) => Promise<AuthResult>;
-  signInDemo: () => Promise<AuthResult>;
   signOut: () => void;
   /** Update the signed-in user's name / phone in Cognito (email is immutable). */
   updateProfile: (fullName: string, phone: string) => Promise<AuthResult>;
@@ -327,9 +326,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // One-click demo: just a normal sign-in with the shared demo credentials.
-  const signInDemo = useCallback(() => signIn(DEMO_EMAIL, DEMO_PASSWORD), [signIn]);
-
   const signOut = useCallback(() => {
     const t = readTokens();
     if (t?.accessToken) {
@@ -391,7 +387,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signInDemo, signOut, updateProfile }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signOut, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );
