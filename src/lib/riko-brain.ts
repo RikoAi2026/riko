@@ -367,7 +367,9 @@ export function fmtINR(n: number): string {
 
 const HIDE_COLS = /(^|_)(id|tally_id|total_count|row_count|result_type|requested_|matched_|contact_number|email)($|_)|^(calculation_basis|party_match_note|party_breakdown|active_party_names|active_party_match_count)$/i;
 const CURRENCY_COL = /(value|balance|sales|purchase|amount|debit|credit|rate|total|net|profit|income|expense|outstanding|receivable|payable|cash|bank)/i;
-const COUNT_COL = /(qty|quantity|count|rank|days?_|invoice_count|record_count|months_of)/i;
+// Count columns — explicit count words + plural count-nouns (so `total_invoices`
+// reads as a count, not ₹, even though it contains the currency word "total").
+const COUNT_COL = /(qty|quantity|count|rank|days?_|months_of|num(?:ber)?_|no_of|invoices|bills|vouchers|orders|txns|transactions|records|entries|deductees)/i;
 const COL_PRIORITY = (c: string): number => {
   if (/party|customer|supplier|ledger|name|item|month|label|type/i.test(c)) return 0;
   if (/date/i.test(c)) return 2;
@@ -470,7 +472,10 @@ function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | n
     if (typeof v === "object") return Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : "—";
     if (typeof v === "number" || (typeof v === "string" && v !== "" && !isNaN(Number(v)))) {
       const n = Number(v);
-      if (COUNT_COL.test(c) && !CURRENCY_COL.test(c)) {
+      // A count-noun column wins over the currency match (e.g. `total_invoices`
+      // matches CURRENCY via "total" but is a count) — UNLESS it also carries an
+      // amount/value word (e.g. `orders_value`), which keeps it as currency.
+      if (COUNT_COL.test(c) && !/(amount|value)/i.test(c)) {
         provenance.push(n);
         return n.toLocaleString("en-IN");
       }
