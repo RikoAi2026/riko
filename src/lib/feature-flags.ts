@@ -46,6 +46,7 @@ export const CLIENT_HIDDEN_TABS: ReadonlySet<string> = new Set<string>([
   // "reports" is client-visible: the full Reports screen (all report types)
   // is shown to clients — the RPCs it needs are all on the prod gateway.
   "entries",          // voucher entry + maker-checker queue — WIP, kept on dev only
+  "create-entry",     // Create Entry (voucher/ledger/group/stock creation → push-to-tally) — WIP, dev only
   "upload-templates", // "Imports" — OCR/batch-import pipeline still WIP (live OCR is debug-only)
   "icici",            // "ICICI Desk" — bank-partner-specific demo scenario, not general-client
   "tds",              // mock-heavy compliance — not live-wired yet
@@ -89,7 +90,8 @@ export const WIP_TABS_HIDDEN: boolean =
    move it out of CLIENT_HIDDEN_TABS instead.
    ───────────────────────────────────────────────────────────────── */
 export const DEV_VISIBLE_WIP_TABS: ReadonlySet<string> = new Set<string>([
-  // (empty) — "reports" graduated to clients (removed from CLIENT_HIDDEN_TABS).
+  // "reports" graduated to clients (removed from CLIENT_HIDDEN_TABS).
+  "create-entry", // push-to-tally voucher creation — reviewable on dev, hidden from clients
 ]);
 
 /** Is a nav tab / screen visible right now? Tabs outside the WIP set are
