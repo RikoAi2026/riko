@@ -18,6 +18,7 @@ import type { BrainInsight } from "@/lib/riko-brain";
 import {
   BRAIN_RESULT_EVENT,
   BrainVisualStack,
+  BrainTableStack,
   getLastBrainResult,
   type BrainResultDetail,
 } from "@/components/ui/brain-visuals";
@@ -88,7 +89,8 @@ export default function BrainResultPanel() {
     return () => window.removeEventListener(BRAIN_RESULT_EVENT, h as EventListener);
   }, []);
 
-  if (!result || result.visuals.length === 0) {
+  const tables = result?.tables ?? [];
+  if (!result || (result.visuals.length === 0 && tables.length === 0)) {
     return (
       <div className="h-full flex flex-col items-center justify-center text-center gap-3 px-6">
         <span className="inline-block w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--green)", borderTopColor: "transparent" }} />
@@ -110,19 +112,32 @@ export default function BrainResultPanel() {
       </div>
 
       {/* Insights live on the chat card (riko-brain-card), so the panel is
-          charts-only — no duplicate "What this means" here. */}
+          charts + full-table only — no duplicate "What this means" here. */}
 
       {/* Charts */}
-      <div>
-        <p className="text-[12px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
-          The numbers, visualised
-        </p>
-        <BrainVisualStack visuals={result.visuals} />
-      </div>
+      {result.visuals.length > 0 && (
+        <div>
+          <p className="text-[12px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
+            The numbers, visualised
+          </p>
+          <BrainVisualStack visuals={result.visuals} />
+        </div>
+      )}
+
+      {/* Full, untruncated table(s) — the chat card shows only a top-N preview,
+          so the complete data lives here (scrollable) and in the Table PDF. */}
+      {tables.length > 0 && (
+        <div>
+          <p className="text-[12px] font-bold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-3)" }}>
+            Full table{tables.length === 1 ? "" : "s"}
+          </p>
+          <BrainTableStack tables={tables} />
+        </div>
+      )}
 
       <p className="text-[12px] leading-relaxed pt-1" style={{ color: "var(--text-4)" }}>
         Every figure is read live from your Tally books (read-only) and verified before display.
-        Use the download / share icons above to export this view.
+        Use the download icons above to export the charts or the full table as a PDF.
       </p>
     </div>
   );

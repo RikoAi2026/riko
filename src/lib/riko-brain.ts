@@ -96,6 +96,9 @@ export interface ToolRun {
   error?: string;
   title: string;
   renderedTable?: string;
+  /** Full, untruncated table (all rows/cols, formatted) for the side panel +
+   *  "Download table (PDF)". `renderedTable` above is the inline top-N preview. */
+  fullTable?: BrainTable;
   summary?: string;
   canonicals: CanonicalValue[];
   insights?: BrainInsight[];
@@ -232,6 +235,11 @@ export interface BrainAnswer {
   fromFallback?: boolean;
   insights: BrainInsight[];
   visuals: BrainVisual[];
+  /** Full, untruncated tables (one per tool run that produced rows) for the
+   *  side panel's scrollable full-table view + "Download table (PDF)". The
+   *  inline chat answer keeps only the top-N markdown preview. Absent/empty
+   *  when the answer had no tabular tool output (conceptual / refusal turns). */
+  tables?: BrainTable[];
   /** set instead of an answer when the user asked to run a procedure/report */
   action?: BrainAction;
   /** Set (A3) when the brain needs a missing entity before it can answer: the
@@ -370,6 +378,19 @@ interface Rendered {
   table: string;
   summary: string;
   provenance: number[];
+  /** Column headers (human-cased) for the full-table view + PDF export. */
+  columns: string[];
+  /** EVERY row, formatted, untruncated — the side panel renders these in full
+   *  and the "Download table (PDF)" export uses them. `table` above is just the
+   *  top-`maxRows` markdown preview shown inline in the chat card. */
+  allRows: string[][];
+}
+
+/** A fully-formatted, untruncated table for the side panel + PDF export. */
+export interface BrainTable {
+  title: string;
+  columns: string[];
+  rows: string[][];
 }
 
 function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | null {
@@ -464,7 +485,26 @@ function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | n
     return String(v).slice(0, 48);
   };
 
-  const head = cols.map((c) => c.replace(/^p_/, "").replace(/_/g, " ")).join(" | ");
+  // fmtCell (above) pushes numbers onto `provenance` as a side effect, so it is
+  // only ever called on the SHOWN rows — harvesting provenance from all rows
+  // would widen the guard's figure pool. `fmtCellPure` is the same formatter
+  // without that side effect, used to build the full-table cells.
+  const fmtCellPure = (c: string, v: unknown): string => {
+    if (v === null || v === undefined) return "—";
+    if (typeof v === "object") return Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : "—";
+    if (typeof v === "number" || (typeof v === "string" && v !== "" && !isNaN(Number(v)))) {
+      const n = Number(v);
+      if (COUNT_COL.test(c) && !CURRENCY_COL.test(c)) return n.toLocaleString("en-IN");
+      if (CURRENCY_COL.test(c)) return fmtINR(n);
+      return String(v);
+    }
+    if (/date/i.test(c) && typeof v === "string") return v.slice(0, 10);
+    return String(v).slice(0, 48);
+  };
+  const columns = cols.map((c) => c.replace(/^p_/, "").replace(/_/g, " "));
+  const allRows = rows.map((r) => cols.map((c) => fmtCellPure(c, r[c])));
+
+  const head = columns.join(" | ");
   const sep = cols.map(() => "---").join(" | ");
   const shown = rows.slice(0, maxRows);
   const body = shown.map((r) => cols.map((c) => fmtCell(c, r[c])).join(" | ")).join("\n");
@@ -473,6 +513,8 @@ function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | n
     table: `| ${head} |\n| ${sep} |\n${body.split("\n").map((l) => `| ${l} |`).join("\n")}${more}`,
     summary: `${rows.length} row${rows.length === 1 ? "" : "s"}`,
     provenance,
+    columns,
+    allRows,
   };
 }
 
@@ -4200,6 +4242,9 @@ async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name
       ok: true,
       rowCount: digested.rows?.length ?? rows.length,
       renderedTable: rendered?.table,
+      fullTable: rendered
+        ? { title: def.title(effArgs), columns: rendered.columns, rows: rendered.allRows }
+        : undefined,
       summary: rendered?.summary,
       canonicals: digested.canonicals,
       insights: digested.insights,
@@ -5022,6 +5067,11 @@ async function runBrain(
     const table = r.renderedTable ?? "";
     return [head, canon, table].filter(Boolean).join("\n\n");
   });
+  // Full, untruncated tables for the side panel + "Download table (PDF)". One
+  // per tool run that produced rows; the inline answer keeps only the preview.
+  const answerTables = okRuns
+    .map((r) => r.fullTable)
+    .filter((t): t is BrainTable => Boolean(t && t.columns.length && t.rows.length));
   // proven figure lines — fed to BOTH the insight pass and the synthesis turn.
   const canonicalLines = okRuns.flatMap((r) =>
     r.canonicals.map((c) => `- ${c.label} (from ${c.source}): ${c.formatted}`),
@@ -5068,6 +5118,7 @@ async function runBrain(
       deterministic: true,
       insights,
       visuals,
+      tables: answerTables,
       trace: {
         ...emptyTrace(question, company.id, company.name, t0),
         planner: plan.planner,
@@ -5325,6 +5376,7 @@ USER QUESTION: ${question}`;
     deterministic: !synthUsed || replaced,
     insights,
     visuals,
+    tables: answerTables,
     trace: {
       question,
       companyId: company.id,

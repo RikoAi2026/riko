@@ -37,7 +37,7 @@ import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
 import RikoBrainCard from "@/components/ui/riko-brain-card";
 import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-card";
 import BrainResultPanel from "@/components/ui/brain-result-panel";
-import { BRAIN_RESULT_EVENT, getLastBrainResult } from "@/components/ui/brain-visuals";
+import { BRAIN_RESULT_EVENT, BRAIN_OPEN_PANEL_EVENT, getLastBrainResult, publishBrainResult, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
 import { useLiveMode, useLiveCompanyName } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
@@ -124,7 +124,8 @@ const DeadStockTreemap = dynamic(
   }
 );
 import {
-  downloadChartAsPng,
+  downloadChartsAsPdf,
+  downloadTableAsPdf,
   shareToWhatsApp,
   slugify,
 } from "@/components/ui/chart-export";
@@ -5194,16 +5195,24 @@ function ResultPanel({
   hasMessages,
   onAsk,
   onClose,
+  forceBrain = false,
 }: {
   currentIntent: Intent | null;
   hasMessages: boolean;
   onAsk: (q: string) => void;
   /** Desktop only — collapse the canvas back to a single-column thread. */
   onClose?: () => void;
+  /** Render the brain result panel regardless of the latest intent — set when
+   *  the user clicked an older card's "in the side panel" pill. */
+  forceBrain?: boolean;
 }) {
   const intent = currentIntent;
-  const Renderer = intent ? RESULT_RENDERERS[intent] : null;
-  const label = intent ? INTENT_LABELS[intent] : "Result";
+  // When force-opened from an old card, show the brain panel even if the latest
+  // turn's intent isn't riko-brain.
+  const showBrain = intent === "riko-brain" || forceBrain;
+  const active = !!intent || forceBrain;
+  const Renderer = intent && !forceBrain ? RESULT_RENDERERS[intent] : null;
+  const label = showBrain ? (INTENT_LABELS["riko-brain"] ?? "Live answer") : intent ? INTENT_LABELS[intent] : "Result";
 
   // Ref to the scrollable content area — passed to exporters so they
   // can find the chart's canvas or svg and rasterize it.
@@ -5216,15 +5225,35 @@ function ResultPanel({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const handleDownload = async () => {
-    if (!intent) return;
-    const filename = `riko-${slugify(label)}-${new Date().toISOString().slice(0, 10)}.png`;
-    const ok = await downloadChartAsPng(contentRef.current, filename);
-    setToast(ok ? `Downloaded ${filename}` : "Export unavailable for this view");
+  // The full tables come from the last published brain result (the panel body
+  // renders them too). Read at click time so the button reflects live state.
+  const [tableCount, setTableCount] = useState(0);
+  useEffect(() => {
+    const sync = () => setTableCount(getLastBrainResult()?.tables?.length ?? 0);
+    sync();
+    window.addEventListener(BRAIN_RESULT_EVENT, sync as EventListener);
+    return () => window.removeEventListener(BRAIN_RESULT_EVENT, sync as EventListener);
+  }, []);
+
+  const stamp = () => new Date().toISOString().slice(0, 10);
+
+  const handleDownloadCharts = async () => {
+    if (!active) return;
+    const filename = `riko-${slugify(label)}-charts-${stamp()}.pdf`;
+    const ok = await downloadChartsAsPdf(contentRef.current, filename, label);
+    setToast(ok ? `Downloaded ${filename}` : "No charts to export for this view");
+  };
+
+  const handleDownloadTable = async () => {
+    if (!active) return;
+    const tables = getLastBrainResult()?.tables ?? [];
+    const filename = `riko-${slugify(label)}-table-${stamp()}.pdf`;
+    const ok = await downloadTableAsPdf(tables, filename);
+    setToast(ok ? `Downloaded ${filename}` : "No table to export for this view");
   };
 
   const handleShare = () => {
-    if (!intent) return;
+    if (!active) return;
     shareToWhatsApp(
       `Sharing from Riko · ${label}\n\nBandra Soap Pvt Ltd · FY 2024-25\nOpen Riko to see the live chart.`
     );
@@ -5248,7 +5277,7 @@ function ResultPanel({
           >
             Result
           </span>
-          {intent && (
+          {active && (
             <>
               <span style={{ color: "var(--text-4)" }}>·</span>
               <span
@@ -5261,17 +5290,28 @@ function ResultPanel({
           )}
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
-          {intent && (
+          {active && (
             <>
               <button
-                onClick={handleDownload}
+                onClick={handleDownloadCharts}
                 className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
                 style={{ color: "var(--text-3)" }}
-                title="Download as PNG"
-                aria-label="Download result as PNG"
+                title="Download charts as PDF"
+                aria-label="Download charts as PDF"
               >
                 <Download size={14} />
               </button>
+              {tableCount > 0 && (
+                <button
+                  onClick={handleDownloadTable}
+                  className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
+                  style={{ color: "var(--text-3)" }}
+                  title="Download full table as PDF"
+                  aria-label="Download full table as PDF"
+                >
+                  <FileSpreadsheet size={14} />
+                </button>
+              )}
               <button
                 onClick={handleShare}
                 className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
@@ -5301,7 +5341,7 @@ function ResultPanel({
          follow-ups live in the chat on the left as <Chips>, avoiding
          duplication across panels. */}
       <div ref={contentRef} className="flex-1 overflow-y-auto px-5 py-4">
-        {intent === "riko-brain" ? (
+        {showBrain ? (
           <BrainResultPanel />
         ) : Renderer ? (
           <div>
@@ -5990,6 +6030,34 @@ export function ChatScreen({
       ? brainReady
       : !!RESULT_RENDERERS[currentIntent]);
   const [canvasDismissed, setCanvasDismissed] = useState(false);
+  // Force the canvas open on demand — set when the user clicks a chat card's
+  // "in the side panel" pill (even for an OLDER card whose answer is no longer
+  // the latest, so currentHasOutput would be false). The click re-publishes that
+  // card's result so the panel shows its charts + full table.
+  const [manualPanelOpen, setManualPanelOpen] = useState(false);
+  // Mirror the live canvas-visible state into a ref so the pill's toggle handler
+  // (registered once, below) can read it without going stale.
+  const canvasVisibleRef = useRef(false);
+  useEffect(() => {
+    // The pill on a chat card TOGGLES the panel: if the canvas is already open
+    // showing THIS card's result → close it; otherwise open it with this card's
+    // result (switching from another card counts as "open this one", not close).
+    const toggle = (e: Event) => {
+      const detail = (e as CustomEvent).detail as BrainResultDetail | undefined;
+      if (!detail) return;
+      const showingThis = canvasVisibleRef.current && getLastBrainResult()?.question === detail.question;
+      if (showingThis) {
+        setCanvasDismissed(true);
+        setManualPanelOpen(false);
+      } else {
+        publishBrainResult(detail); // repaint the panel with this card's result
+        setCanvasDismissed(false);
+        setManualPanelOpen(true);
+      }
+    };
+    window.addEventListener(BRAIN_OPEN_PANEL_EVENT, toggle as EventListener);
+    return () => window.removeEventListener(BRAIN_OPEN_PANEL_EVENT, toggle as EventListener);
+  }, []);
   // A chat-answer export ("make a spreadsheet of this") opened in the side
   // canvas — the rendered .xls/.doc, previewed like any other deliverable.
   const [exportPreview, setExportPreview] = useState<{ filename: string; format: "xlsx" | "docx"; html: string } | null>(null);
@@ -5997,6 +6065,9 @@ export function ChatScreen({
   useEffect(() => {
     if (currentIntent !== prevIntentRef.current) {
       prevIntentRef.current = currentIntent;
+      // A new turn supersedes a manual open — the panel should track the fresh
+      // answer (or close for a conversational turn), not the clicked-open one.
+      setManualPanelOpen(false);
       // A fresh result re-opens the canvas even if the user had hidden it.
       // riko-brain opens via its own effect below (visuals arrive async).
       if (
@@ -6019,7 +6090,11 @@ export function ChatScreen({
   useEffect(() => {
     if (brainReady) setCanvasDismissed(false);
   }, [brainReady]);
-  const canvasVisible = (currentHasOutput || !!exportPreview) && !canvasDismissed;
+  const canvasVisible = (currentHasOutput || manualPanelOpen || !!exportPreview) && !canvasDismissed;
+  // Keep the pill's toggle handler (registered once) reading the live value.
+  useEffect(() => {
+    canvasVisibleRef.current = canvasVisible;
+  }, [canvasVisible]);
   const currentLabel = currentIntent ? INTENT_LABELS[currentIntent] : "Result";
 
   /* Outline of user turns for the long-conversation "jump to" navigator.
@@ -6446,8 +6521,12 @@ export function ChatScreen({
               <ThinkingLive startedAt={thinkingStartedAt} />
             )}
             {/* Reopen affordance — there's a result, but the user hid the
-                canvas (desktop only; mobile shows output inline). */}
-            {currentHasOutput && canvasDismissed && (
+                canvas (desktop only; mobile shows output inline). Skipped for
+                riko-brain: each brain card carries its own "in the side panel"
+                pill (PanelPointer) that reopens the canvas AND re-publishes that
+                card's charts + table, so this global button would just duplicate
+                it. Kept for the legacy mock renderers, which have no pill. */}
+            {currentHasOutput && canvasDismissed && currentIntent !== "riko-brain" && (
               <div className="hidden md:flex justify-center mt-3">
                 <button
                   onClick={() => setCanvasDismissed(false)}
@@ -6508,7 +6587,11 @@ export function ChatScreen({
                 currentIntent={currentIntent}
                 hasMessages={messages.length > 0}
                 onAsk={handleSend}
-                onClose={() => setCanvasDismissed(true)}
+                forceBrain={manualPanelOpen && currentIntent !== "riko-brain"}
+                onClose={() => {
+                  setCanvasDismissed(true);
+                  setManualPanelOpen(false);
+                }}
               />
             )}
           </motion.div>
