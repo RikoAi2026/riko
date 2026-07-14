@@ -3397,6 +3397,83 @@ function wantsDepth(question: string, okRuns: ToolRun[]): boolean {
   return primaries.size >= 3;
 }
 
+/** An ANSWER-SAFE, bounded view of a tool's table for the synthesis LLM.
+ *
+ *  The synthesis model used to see only distilled scalars + pre-ranked insight
+ *  sentences, so any answer living in the ROWS (best/worst month, biggest vendor,
+ *  largest expense line) was invisible to it. Handing it the raw table instead has
+ *  two failure modes we must dodge: (1) a big ledger blows the context; (2) a naive
+ *  top-N truncation hides the very row that answers the question.
+ *
+ *  So we do NOT just dump rows. We compute, over ALL rows, the per-numeric-column
+ *  extremes (highest/lowest, with their labels) and total — the answer to any
+ *  "highest/lowest/total X" ask is stated explicitly and survives truncation. THEN
+ *  we include the rows themselves up to a budget: in full when they fit, else a
+ *  top+bottom slice by the primary column with an explicit "+N more omitted (bounded
+ *  between …)" note, so the model can't mistake a truncated tail for the whole set.
+ *
+ *  Every figure here is copied verbatim from the tool rows (never re-computed beyond
+ *  a max/min/sum, which the guard's ratio check ignores) and — because the caller
+ *  harvests this block into the provenance pool — a restatement of it stays proven. */
+function digestTableForSynthesis(run: ToolRun, rowBudget = 30): string {
+  const rows = run.rows ?? [];
+  if (rows.length < 2) return ""; // 0–1 rows: the canonicals already carry it
+  const keys = Object.keys(rows[0]).filter(
+    (k) =>
+      !HIDE_COLS.test(k) &&
+      rows.some((r) => r[k] !== null && r[k] !== undefined && r[k] !== "") &&
+      !rows.some((r) => typeof r[k] === "object" && r[k] !== null),
+  );
+  if (!keys.length) return "";
+  const labelKey = [...keys].sort((a, b) => COL_PRIORITY(a) - COL_PRIORITY(b))[0];
+  const numVal = (r: Record<string, unknown>, k: string): number => {
+    const v = r[k];
+    return typeof v === "number" ? v : typeof v === "string" && v !== "" && !isNaN(Number(v)) ? Number(v) : NaN;
+  };
+  const numKeys = keys.filter(
+    (k) => k !== labelKey && (CURRENCY_COL.test(k) || COUNT_COL.test(k)) && rows.some((r) => Number.isFinite(numVal(r, k))),
+  );
+  if (!numKeys.length) return "";
+  const isCount = (k: string) => COUNT_COL.test(k) && !/(amount|value)/i.test(k);
+  const fmtNum = (k: string, n: number) => (isCount(k) ? n.toLocaleString("en-IN") : fmtINR(n));
+  const human = (k: string) => k.replace(/_/g, " ");
+  const label = (r: Record<string, unknown>) => String(r[labelKey] ?? "—");
+
+  // Per-column facts computed over EVERY row — present even when the rows below are
+  // truncated, so "highest/lowest/total" is always answerable and unmissable.
+  const facts = numKeys
+    .map((k) => {
+      const withVal = rows.filter((r) => Number.isFinite(numVal(r, k)));
+      if (!withVal.length) return "";
+      const hi = withVal.reduce((a, b) => (numVal(b, k) > numVal(a, k) ? b : a));
+      const lo = withVal.reduce((a, b) => (numVal(b, k) < numVal(a, k) ? b : a));
+      const total = withVal.reduce((s, r) => s + numVal(r, k), 0);
+      return `- ${human(k)}: highest ${label(hi)} ${fmtNum(k, numVal(hi, k))}, lowest ${label(lo)} ${fmtNum(k, numVal(lo, k))}, total ${fmtNum(k, total)}.`;
+    })
+    .filter(Boolean);
+
+  const primary = numKeys[0];
+  const line = (r: Record<string, unknown>) =>
+    `${label(r)} — ${numKeys.map((k) => `${human(k)} ${fmtNum(k, numVal(r, k))}`).join(", ")}`;
+
+  let rowLines: string[];
+  if (rows.length <= rowBudget) {
+    rowLines = rows.map(line);
+  } else {
+    const byPrimary = [...rows].sort((a, b) => numVal(b, primary) - numVal(a, primary));
+    const half = Math.floor(rowBudget / 2);
+    const top = byPrimary.slice(0, rowBudget - half);
+    const bottom = byPrimary.slice(-half);
+    const omitted = rows.length - top.length - bottom.length;
+    rowLines = [
+      ...top.map(line),
+      `… (+${omitted} more rows omitted, each between ${fmtNum(primary, numVal(bottom[0], primary))} and ${fmtNum(primary, numVal(top[top.length - 1], primary))} on ${human(primary)}) …`,
+      ...bottom.map(line),
+    ];
+  }
+  return [`### ${run.title} — ${rows.length} rows`, facts.join("\n"), rowLines.join("\n")].filter(Boolean).join("\n");
+}
+
 async function synthesizeInsight(
   companyName: string,
   question: string,
@@ -3407,6 +3484,7 @@ async function synthesizeInsight(
   coverageNote = "",
   depth = false,
   kbHits: KbHit[] = [],
+  dataBlocks: string[] = [],
 ): Promise<{ text: string; call?: { request: unknown; response: string; model: string; ms: number } }> {
   if (!canonicalLines.length && !insights.length) return { text: "" };
   // No positive figures (all-zero / empty result, e.g. "no sales to X in FY23-24")
@@ -3421,12 +3499,12 @@ async function synthesizeInsight(
   // narrative shape differs.
   const formatBlock = depth
     ? `The VERIFIED figures below were already pulled from their books. Write a CFO-grade read in FOUR labelled sections, plain prose (no tables, no headings beyond the labels):
-Bottom line: the single most important result in ONE sentence — the headline figure and what it means (for a "why/what changed" ask, name the biggest DRIVER from the CHANGES below and its magnitude).
-What happened: 2–4 sentences of real analysis — the numbers behind the headline, what drove the move, the composition/trend, and how the parts relate (margin structure, mix, above- vs below-the-line). Tell the story with the figures.
+Bottom line: answer EXACTLY what the user asked in ONE sentence — name the specific month/party/figure/winner they want, singling out that ONE answer even when several candidates appear in the figures ("best/worst/top month" → NAME that single month and its figure, not just a nearby spike; "current outstanding" → lead with the ONE figure they mean, receivables/money owed to you unless they say payables, not both sides). The COMPUTED INSIGHTS are ranked by SIZE, not by fit to this question — use them to SUPPORT the answer, never to replace or bury it. For a "why/what changed" ask, name the biggest DRIVER from the CHANGES below and its magnitude.
+What happened: 2–4 sentences of real analysis relevant to what they asked — the numbers behind the answer, what drove it, the composition/trend, and how the parts relate (margin structure, mix, above- vs below-the-line). Tell the story with the figures.
 Why it matters: the implication a founder might miss — the risk or structural signal (concentration, runway pressure, a collections/credit gap, a one-off spike flagged in plain prose, never celebrated).
 What I'd do: 1–3 concrete, prioritised next actions, numbered.`
     : `The VERIFIED figures below were already pulled from their books. Write a short analytical read in THREE labelled lines, plain prose (no tables, no headings beyond the labels), each 1–2 sentences:
-The picture: LEAD with the single most important signal — the FIRST computed insight is the headline; for a "why/what changed" ask, name the biggest DRIVER from the CHANGES below and what it means.
+The picture: FIRST answer EXACTLY what was asked — name the specific month/party/figure/winner the user wants, singling out that ONE answer even when several candidates appear ("best/worst/top month" → NAME that single month and its figure, not just a nearby spike; "current outstanding" → lead with the ONE figure they mean, receivables/money owed to you unless they say payables, not both sides). The COMPUTED INSIGHTS are ranked by SIZE, not by fit — use them to SUPPORT, not replace, the answer; for a "why/what changed" ask, name the biggest DRIVER from the CHANGES below and what it means.
 What to watch: the one risk or shift a founder might miss (concentration, trend, or a one-off spike — flag it in plain prose, never as a label, and never celebrate it).
 The move: one concrete next action.`;
   // KB notes INFORM the guidance when genuinely relevant — distilled into plain advice, in
@@ -3440,12 +3518,15 @@ The move: one concrete next action.`;
   const guidanceRule = kbNotes
     ? `\nKNOWLEDGE-BASE NOTES (best-practice / rules — use them to INFORM your advice where genuinely relevant; they NEVER supply the client's figures):\n${kbNotes}\n\nGUIDANCE: When the notes above genuinely fit the situation, let them shape your closing recommendation — a rule, threshold, or best-practice, distilled into your OWN words as plain advice. Do NOT quote a note verbatim, and do NOT add citation tags, source names, or square brackets of any kind. Do NOT invent a number or restate the client's figures.`
     : "";
-  const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}".
+  const dataSection = dataBlocks.length
+    ? `\n\nDATA (the actual rows behind the tables shown to the user — READ THESE to answer a "which/what/highest/lowest/biggest" ask; each column line states the highest/lowest/total over ALL rows, so trust those even where the row list is truncated):\n${dataBlocks.join("\n\n")}`
+    : "";
+  const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}". Answer EXACTLY that first — the specific thing, named and singled out — before any analysis; where a term is ambiguous, read it to its most common Indian-SMB meaning and lead with that single reading rather than hedging across every possibility.
 ${coverageNote ? `${coverageNote}\n` : ""}${formatBlock}
-RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number. ₹ in Indian L/Cr exactly as written. Don't restate the question. If a section has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it. When a COMPUTED INSIGHT states a change/direction (grew/fell/up/down by X%), state the SAME direction — never the opposite.
+RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number (reading the highest/lowest/total already stated in DATA, or picking a named row from it, is NOT calculating — do that freely). ₹ in Indian L/Cr exactly as written. Don't parrot the question back, but DO answer it directly and specifically. If a section has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it. When a COMPUTED INSIGHT states a change/direction (grew/fell/up/down by X%), state the SAME direction — never the opposite.
 
 VERIFIED FIGURES:
-${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS:\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}${driversBlock}${guidanceRule}`;
+${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS (pre-ranked by size, NOT by fit to the question — supporting signals, not necessarily the answer):\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}${driversBlock}${dataSection}${guidanceRule}`;
   try {
     // DeepSeek-R1 is a REASONING model — it spends tokens thinking before the
     // answer, so a low cap truncates the answer mid-sentence. Give it room
@@ -5081,6 +5162,14 @@ async function runBrain(
   const canonicalLines = okRuns.flatMap((r) =>
     r.canonicals.map((c) => `- ${c.label} (from ${c.source}): ${c.formatted}`),
   );
+  // Answer-safe table digests — so synthesis can read the ROWS (best/worst month,
+  // biggest vendor, largest line) instead of only the pre-ranked scalar summary. Each
+  // block states per-column extremes/totals over ALL rows, so a truncated tail never
+  // hides the answer. Harvest them into the pool too: the extreme rows of a big table
+  // fall outside the top-N renderedTable already pooled above, so a restatement of one
+  // would otherwise be dropped by the guard.
+  const dataBlocks = okRuns.map((r) => digestTableForSynthesis(r)).filter(Boolean);
+  for (const b of dataBlocks) harvestInto(pools, b);
   const allRendered = okRuns.length > 0 && okRuns.every((r) => r.renderedTable || r.canonicals.length);
   const kbHitsAll = [...kb.static, ...kb.advisory, ...kb.customer];
   const noKbNeeded = !plan.conceptual && kbHitsAll.length === 0;
@@ -5099,7 +5188,7 @@ async function runBrain(
     const depth = wantsDepth(question, okRuns);
     // On the "numbers + guidance" ask (blended KB hits), the answering call itself
     // reads the notes and distils cited guidance into the read — no raw-chunk block.
-    const synthResult = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : []);
+    const synthResult = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : [], dataBlocks);
     let aiInsight = synthResult.text;
     const aiCall = synthResult.call; // DEV trace: raw synthesis request/response (undefined if no positive figures)
     emit({ id: "synthesize", kind: "synthesize", label: "Wrote the analysis", status: "done" });
@@ -5266,12 +5355,12 @@ async function runBrain(
   // CFO read; a simple lookup stays crisp. Same guard either way.
   const depthFull = wantsDepth(question, okRuns);
   const rule6 = depthFull
-    ? `6. Give a CFO-grade read, not a data dump. DIAGNOSE in four beats: (a) BOTTOM LINE — the single most important result in one sentence (KEY INSIGHTS are pre-ranked, so the FIRST is your headline; for a "why / what changed" ask, name the biggest DRIVER and its magnitude from PERIOD-OVER-PERIOD CHANGES); (b) WHAT HAPPENED — 2–4 sentences of real analysis: the numbers behind the headline, what drove the move, the composition/trend, how the parts relate (margin structure, mix, above- vs below-the-line); (c) WHY IT MATTERS — the implication a founder might miss (concentration, runway pressure, a collections/credit gap, a one-off spike flagged in plain prose, never celebrated); (d) WHAT I'D DO — 1–3 concrete, prioritised next actions. Call out any one-off spike in plain prose (e.g. "unusually, …"); do NOT use a literal "ANOMALY" label. Charts render separately — interpret, don't describe.`
-    : `6. Be genuinely insightful, not a data dump. DIAGNOSE — lead with the SINGLE most important signal: KEY INSIGHTS are pre-ranked, so the FIRST is your headline; for a "why / what changed" question, name the biggest DRIVER and what it means (use PERIOD-OVER-PERIOD CHANGES). Then (b) 2–4 short sentences of analysis — what the numbers MEAN (what drove the move, trend, concentration, risk); (c) ONE concrete recommended next action. Call out any one-off spike in plain prose (e.g. "unusually, …") and never celebrate an unexplained one — do NOT use a literal "ANOMALY" label. Charts render separately — interpret, don't describe.`;
+    ? `6. Give a CFO-grade read, not a data dump. DIAGNOSE in four beats: (a) DIRECT ANSWER — answer EXACTLY what the user asked, in one sentence, naming the specific month/party/figure/winner they want and singling out that ONE answer even when the data shows several candidates. Read the question's intent and answer the literal ask: "best/worst/top month" → explicitly NAME that single month and its figure (not just a nearby spike); "current outstanding" → lead with the ONE figure they mean (receivables — money owed to you — unless they say payables), not a receivables-and-payables dump. KEY INSIGHTS are ranked by SIZE, not by fit to THIS question, so use them to SUPPORT your answer — never let a bigger but off-topic insight replace or bury the literal answer. For a "why / what changed" ask, the direct answer names the biggest DRIVER and its magnitude from PERIOD-OVER-PERIOD CHANGES. (b) WHAT HAPPENED — 2–4 sentences of real analysis RELEVANT TO WHAT THEY ASKED: the numbers behind the answer, what drove it, the composition/trend, how the parts relate (margin structure, mix, above- vs below-the-line); (c) WHY IT MATTERS — the implication a founder might miss (concentration, runway pressure, a collections/credit gap, a one-off spike flagged in plain prose, never celebrated); (d) WHAT I'D DO — 1–3 concrete, prioritised next actions. Call out any one-off spike in plain prose (e.g. "unusually, …"); do NOT use a literal "ANOMALY" label. Charts render separately — interpret, don't describe.`
+    : `6. Be genuinely insightful, not a data dump. FIRST answer EXACTLY what was asked — name the specific month/party/figure/winner the user wants and single out that ONE answer even when the data shows several candidates: "best/worst/top month" → NAME that single month and its figure (not just a nearby spike); "current outstanding" → lead with the ONE figure they mean (receivables — money owed to you — unless they say payables), not both sides. KEY INSIGHTS are ranked by SIZE, not by fit to THIS question — use them to SUPPORT the answer, never to replace or bury it; for a "why / what changed" question the direct answer names the biggest DRIVER and what it means (use PERIOD-OVER-PERIOD CHANGES). Then (b) 1–3 short sentences of analysis relevant to what they asked — what the numbers MEAN (what drove it, trend, concentration, risk); (c) ONE concrete recommended next action. Call out any one-off spike in plain prose (e.g. "unusually, …") and never celebrate an unexplained one — do NOT use a literal "ANOMALY" label. Charts render separately — interpret, don't describe.`;
   const rule7 = depthFull
-    ? `7. Use ₹ Indian formatting (L/Cr) exactly as given. No preamble, no restating the question — open straight on the bottom line.`
-    : `7. Use ₹ Indian formatting (L/Cr) exactly as given. Keep it crisp — no preamble, no restating the question.`;
-  const synthesisPrompt = `You are Riko, an AI accountant for an Indian SMB (${company.name}). Answer the user's question using ONLY the material below. Today is ${iso(new Date())}.
+    ? `7. Use ₹ Indian formatting (L/Cr) exactly as given. No preamble and don't parrot the question back — but DO answer it directly and specifically, opening straight on the direct answer.`
+    : `7. Use ₹ Indian formatting (L/Cr) exactly as given. Keep it crisp — no preamble, don't parrot the question back, but DO open on the direct, specific answer to it.`;
+  const synthesisPrompt = `You are Riko, an AI accountant for an Indian SMB (${company.name}). Answer the user's question using ONLY the material below. Today is ${iso(new Date())}. Your FIRST job is to answer EXACTLY what they asked — the specific thing, named and singled out — and only then add analysis; where a term is ambiguous, read it to its most common Indian-SMB meaning and lead with that single reading rather than hedging across every possibility.
 ${coverageNote ? `\n${coverageNote}\n` : ""}
 RULES (non-negotiable):
 1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES, KEY INSIGHTS, or the tables below. NEVER invent, estimate, add, subtract, or back-calculate a number.
