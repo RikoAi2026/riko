@@ -17,7 +17,7 @@ import {
   X, Loader2, AlertTriangle, Mail, KeyRound, CheckCircle2, Smartphone,
   Building2, Activity, CreditCard, Receipt, Clock, Copy, Send,
 } from "lucide-react";
-import { getUserDetail, sendWelcomeEmail, resetUserPassword, type UserDetail } from "@/lib/admin-live";
+import { getUserDetail, getUserWallet, sendWelcomeEmail, resetUserPassword, availableCredits, type UserDetail, type AdminUserWallet } from "@/lib/admin-live";
 
 const toast = (m: string) =>
   typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("riko:toast", { detail: m }));
@@ -57,6 +57,9 @@ export function UserDetailDrawer({
   userId, userEmail, userName, onClose, initialReset,
 }: { userId: string; userEmail: string; userName?: string | null; onClose: () => void; initialReset?: boolean }) {
   const [d, setD] = useState<UserDetail | null>(null);
+  // The REAL spendable wallet (same RPC the app header reads, fetched as
+  // this user) — authoritative for Remaining/Purchased; null → fallback.
+  const [wallet, setWallet] = useState<AdminUserWallet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"" | "welcome" | "reset">("");
@@ -66,12 +69,14 @@ export function UserDetailDrawer({
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setWallet(null);
     void getUserDetail(userId).then((r) => {
       if (!alive) return;
       if (r.ok && r.data) setD(r.data);
       else setError(r.error ?? "unavailable");
       setLoading(false);
     });
+    void getUserWallet(userId).then((w) => { if (alive) setWallet(w); });
     return () => { alive = false; };
   }, [userId]);
 
@@ -166,19 +171,37 @@ export function UserDetailDrawer({
               </div>
             </Section>
 
-            {/* Credits */}
-            {d.credits && (
-              <Section icon={CreditCard} title="Credits">
-                <div className="grid grid-cols-3 gap-2">
-                  <Stat label="Remaining" value={fmtNum(d.credits.remaining_credits)} accent={d.credits.remaining_credits < 0 ? "var(--red)" : "var(--green)"} />
-                  <Stat label="Used" value={fmtNum(d.credits.used_credits)} />
-                  <Stat label="Purchased" value={fmtNum(d.credits.purchased_credits)} />
-                </div>
-                <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
-                  Plan {d.credits.plan_type || "—"}{d.credits.is_trial_active ? ` · trial ends ${fmtDate(d.credits.trial_end_date)}` : ""}
-                </p>
-              </Section>
-            )}
+            {/* Credits — read from the LIVE wallet (get_user_credit_balance, the
+                same pool model the app header and chat gate use), so the numbers
+                here always match what the user sees. Falls back to the
+                user_credits pool columns if the wallet RPC is unreachable. */}
+            {d.credits && (() => {
+              const c = d.credits;
+              const remaining = wallet ? wallet.total : availableCredits(c).remaining;
+              const purchased = wallet ? wallet.purchased : c.purchased_credits;
+              const used = wallet ? wallet.usedCredits : c.used_credits;
+              const referral = wallet ? wallet.referral : c.referral_credits;
+              return (
+                <Section icon={CreditCard} title="Credits">
+                  <div className="grid grid-cols-3 gap-2">
+                    <Stat label="Remaining" value={fmtNum(remaining)} accent={remaining < 0 ? "var(--red)" : "var(--green)"} />
+                    <Stat label="Used (lifetime)" value={fmtNum(used)} />
+                    <Stat label="Purchased pool" value={fmtNum(purchased)} />
+                  </div>
+                  <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
+                    Plan {(wallet?.planType ?? c.plan_type) || "—"}{c.is_trial_active ? ` · trial ends ${fmtDate(c.trial_end_date)}` : ""}
+                    {wallet
+                      ? ` · pools: ${fmtNum(wallet.daily)} daily · ${fmtNum(wallet.monthly)} monthly · ${fmtNum(wallet.purchased)} purchased · ${fmtNum(wallet.referral)} referral`
+                      : (referral ?? 0) > 0 ? ` · ${fmtNum(referral)} referral` : ""}
+                  </p>
+                  {!wallet && (
+                    <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>
+                      Live wallet unreachable — showing the purchased + referral pool columns (banked daily/monthly credits not visible).
+                    </p>
+                  )}
+                </Section>
+              );
+            })()}
 
             {/* Companies */}
             <Section icon={Building2} title={`Companies connected (${d.companies.length})`}>

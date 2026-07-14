@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { StatCard, type StatCardData } from "@/components/ui/stat-card";
 import {
-  listAdminUsers, getPlatformStats, sendWelcomeEmail,
+  listAdminUsers, getPlatformStats, getUserWallet, sendWelcomeEmail,
   type AdminUser, type PlatformStats,
 } from "@/lib/admin-live";
 import { UserDetailDrawer } from "./user-detail-drawer";
@@ -130,6 +130,10 @@ export function UsersOrgs() {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<AdminUser | null>(null);
   const [resetMode, setResetMode] = useState(false);
+  // Live wallet totals per user (get_user_credit_balance — the same number the
+  // user's own app header shows). The roster RPC's credits_remaining uses a
+  // broken total−used formula, so the Credits column reads this map instead.
+  const [wallets, setWallets] = useState<Record<string, number | null>>({});
 
   async function quickWelcome(u: AdminUser, e: React.MouseEvent) {
     e.stopPropagation();
@@ -142,11 +146,22 @@ export function UsersOrgs() {
 
   useEffect(() => {
     let alive = true;
-    void listAdminUsers(200, 0).then((r) => {
+    void listAdminUsers(200, 0).then(async (r) => {
       if (!alive) return;
       if (r.ok && r.data) setPage(r.data);
       else setError(r.error ?? "unavailable");
       setLoading(false);
+      // Hydrate the live wallet total per user in parallel batches of 6 so the
+      // Credits column matches what each user's own app header shows.
+      const list = r.ok && r.data ? r.data.users : [];
+      const BATCH = 6;
+      for (let i = 0; i < list.length && alive; i += BATCH) {
+        await Promise.all(list.slice(i, i + BATCH).map(async (u) => {
+          const w = await getUserWallet(u.id).catch(() => null);
+          if (!alive) return;
+          setWallets((prev) => ({ ...prev, [u.id]: w ? w.total : null }));
+        }));
+      }
     });
     return () => { alive = false; };
   }, []);
@@ -252,7 +267,13 @@ export function UsersOrgs() {
                     </td>
                     <td className="px-3 py-2.5 align-top tabular-nums whitespace-nowrap" style={{ color: u.total_queries > 0 ? "var(--text-1)" : "var(--text-4)" }}>{fmtNum(u.total_queries)}</td>
                     <td className="px-3 py-2.5 align-top whitespace-nowrap tabular-nums" style={{ color: "var(--text-2)" }}>{fmtDate(u.created_at)}</td>
-                    <td className="px-3 py-2.5 align-top tabular-nums whitespace-nowrap" style={{ color: u.credits_remaining < 0 ? "var(--red)" : "var(--text-2)" }}>{fmtNum(u.credits_remaining)}</td>
+                    <td className="px-3 py-2.5 align-top tabular-nums whitespace-nowrap" style={{ color: (wallets[u.id] ?? u.credits_remaining) < 0 ? "var(--red)" : "var(--text-2)" }}>
+                      {u.id in wallets
+                        ? wallets[u.id] != null
+                          ? fmtNum(wallets[u.id] as number)
+                          : <span title="Live wallet unreachable — roster estimate">≈ {fmtNum(u.credits_remaining)}</span>
+                        : <Loader2 size={11} className="animate-spin inline" />}
+                    </td>
                     <td className="px-3 py-2.5 align-top"><Badge label={u.subscription_status} tone={u.subscription_status === "free" || u.subscription_status === "none" ? "neutral" : "gold"} /></td>
                     <td className="px-3 py-2.5 align-top whitespace-nowrap">
                       <div className="flex items-center gap-1.5">

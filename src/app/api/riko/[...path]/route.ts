@@ -266,7 +266,16 @@ async function proxy(
   // verifies it and scopes per-user credit calls to the real account; the dev
   // header stays as the fallback the live-data screens ride.
   const rikoToken = req.headers.get("x-riko-token");
-  if (rikoToken) headers["authorization"] = `Bearer ${rikoToken}`;
+  // Staff-only wallet inspection: a platform admin may read a SPECIFIC user's
+  // self-scoped wallet (get_user_credit_balance) by naming them in
+  // x-riko-admin-user. That id becomes the dev-auth identity for this call and
+  // the JWT is withheld, so the gateway resolves the TARGET user, not the admin.
+  const adminUser = req.headers.get("x-riko-admin-user");
+  if (adminUser && resolvePlatformAdmin(req).is) {
+    headers["x-dev-user-id"] = adminUser;
+  } else if (rikoToken) {
+    headers["authorization"] = `Bearer ${rikoToken}`;
+  }
   const init: RequestInit = { method, headers, cache: "no-store" };
   if (method === "POST") init.body = await req.text();
 
