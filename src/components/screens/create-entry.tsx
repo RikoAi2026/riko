@@ -57,7 +57,10 @@ const fieldStyle: React.CSSProperties = {
 };
 
 const labelCls = "block text-[12px] font-semibold mb-1";
-const inputCls = "w-full text-[13px] px-3 py-2 rounded-lg outline-none";
+// No width here — header fields add w-full, line-row fields set their own
+// widths (w-full + w-[70px] on one element fight in the generated CSS).
+const baseFieldCls = "text-[13px] px-3 py-2 rounded-lg outline-none";
+const inputCls = `w-full ${baseFieldCls}`;
 
 function fmtINR(v: number): string {
   return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -440,7 +443,7 @@ function VoucherForm() {
               <select
                 value={l.ledgerId}
                 onChange={(e) => updateLine(l.key, { ledgerId: e.target.value })}
-                className={`${inputCls} flex-1 min-w-0`}
+                className={`${baseFieldCls} flex-1 min-w-0`}
                 style={fieldStyle}
                 aria-label="Ledger"
               >
@@ -457,7 +460,7 @@ function VoucherForm() {
               <select
                 value={l.side}
                 onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
-                className={`${inputCls} w-[70px] flex-shrink-0`}
+                className={`${baseFieldCls} w-[70px] flex-shrink-0`}
                 style={fieldStyle}
                 aria-label="Dr or Cr"
               >
@@ -472,7 +475,7 @@ function VoucherForm() {
                 value={l.amount}
                 onChange={(e) => updateLine(l.key, { amount: e.target.value })}
                 placeholder="0.00"
-                className={`${inputCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
                 style={fieldStyle}
                 aria-label="Amount"
               />
