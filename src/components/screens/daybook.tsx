@@ -228,29 +228,42 @@ export function DaybookScreen() {
           ) : (
             <>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-                {rangeRows.slice(0, 8).map((r) => (
-                  <div
-                    key={r.type}
-                    className="rounded-md p-3"
-                    style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-                  >
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <span
-                        aria-hidden
-                        style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-3)" }}
-                      />
-                      <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
-                        {r.type}
-                      </p>
-                    </div>
-                    <p
-                      className="text-lg font-semibold tabular-nums"
-                      style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                {rangeRows.slice(0, 8).map((r) => {
+                  // Tapping a type tile sets the table's voucher-type filter to
+                  // that type (and scrolls down to it) — same as the donut.
+                  const isActive = voucherTypeFilter === r.type;
+                  return (
+                    <button
+                      key={r.type}
+                      type="button"
+                      onClick={() => selectVoucherType(r.type)}
+                      title={`Filter the table to ${r.type} vouchers`}
+                      className="rounded-md p-3 text-left cursor-pointer transition-colors"
+                      style={{
+                        background: isActive ? "var(--bg-hover)" : "var(--bg-surface)",
+                        border: `1px solid ${isActive ? "var(--green)" : "var(--border)"}`,
+                      }}
+                      onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-hover)"; }}
+                      onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-surface)"; }}
                     >
-                      {r.amount !== 0 ? inr(r.amount) : "₹0"}
-                    </p>
-                  </div>
-                ))}
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span
+                          aria-hidden
+                          style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-3)" }}
+                        />
+                        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+                          {r.type}
+                        </p>
+                      </div>
+                      <p
+                        className="text-lg font-semibold tabular-nums"
+                        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                      >
+                        {r.amount !== 0 ? inr(r.amount) : "₹0"}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Voucher type breakdown — horizontal bars (fn totals over
