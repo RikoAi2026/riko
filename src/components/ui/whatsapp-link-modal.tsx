@@ -31,6 +31,7 @@ interface LinkStart {
 interface LinkStatus {
   connected: boolean;
   phone?: string;
+  companyName?: string;
   optedOut?: boolean;
 }
 
@@ -53,7 +54,11 @@ async function jfetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (body.data ?? body) as T;
 }
 
-function ModalBody({ onClose, userPhone }: { onClose: () => void; userPhone?: string }) {
+function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; userPhone?: string; companyId?: number }) {
+  // Pin the company the user is currently viewing — without this the backend
+  // falls back to the account's first membership (lowest id), which surprised
+  // multi-company users (2026-07-14).
+  const linkStartBody = JSON.stringify(companyId ? { companyId } : {});
   const [phase, setPhase] = React.useState<"loading" | "ready" | "connected" | "error">("loading");
   const [link, setLink] = React.useState<LinkStart | null>(null);
   const [status, setStatus] = React.useState<LinkStatus>({ connected: false });
@@ -73,7 +78,7 @@ function ModalBody({ onClose, userPhone }: { onClose: () => void; userPhone?: st
           setPhase("connected");
           return;
         }
-        const ls = await jfetch<LinkStart>("/api/riko/whatsapp/link-start", { method: "POST", body: "{}" });
+        const ls = await jfetch<LinkStart>("/api/riko/whatsapp/link-start", { method: "POST", body: linkStartBody });
         if (dead) return;
         setLink(ls);
         setPhase("ready");
@@ -112,7 +117,7 @@ function ModalBody({ onClose, userPhone }: { onClose: () => void; userPhone?: st
       setStatus({ connected: false });
       setLink(null);
       setPhase("loading");
-      const ls = await jfetch<LinkStart>("/api/riko/whatsapp/link-start", { method: "POST", body: "{}" });
+      const ls = await jfetch<LinkStart>("/api/riko/whatsapp/link-start", { method: "POST", body: linkStartBody });
       setLink(ls);
       setPhase("ready");
     } catch (e) {
@@ -300,11 +305,18 @@ function ModalBody({ onClose, userPhone }: { onClose: () => void; userPhone?: st
               WhatsApp connected
             </p>
             <p className="text-xs mt-0.5" style={{ color: "var(--text-3)" }}>
-              {prettyPhone(status.phone)} {status.optedOut ? "· unsubscribed (send START to resume)" : ""}
+              {status.companyName ? (
+                <>
+                  Linked to <b style={{ color: "var(--text-2)" }}>{status.companyName}</b> · {prettyPhone(status.phone)}
+                </>
+              ) : (
+                prettyPhone(status.phone)
+              )}
+              {status.optedOut ? " · unsubscribed (send START to resume)" : ""}
             </p>
             <p className="text-[12px] mt-3 text-center px-6 leading-relaxed" style={{ color: "var(--text-4)" }}>
               Ask things like <i>“sales this month”</i>, <i>“who owes me money”</i> or <i>“cash & bank balance”</i> —
-              right from WhatsApp.
+              right from WhatsApp. Multiple businesses? Send <b>switch company</b> to change which one answers.
             </p>
             <button
               type="button"
@@ -322,7 +334,17 @@ function ModalBody({ onClose, userPhone }: { onClose: () => void; userPhone?: st
   );
 }
 
-export function WhatsAppLinkModal({ open, onClose, userPhone }: { open: boolean; onClose: () => void; userPhone?: string }) {
+export function WhatsAppLinkModal({
+  open,
+  onClose,
+  userPhone,
+  companyId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  userPhone?: string;
+  companyId?: number;
+}) {
   return (
     <AnimatePresence>
       {open && (
@@ -336,7 +358,7 @@ export function WhatsAppLinkModal({ open, onClose, userPhone }: { open: boolean;
           style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(2px)" }}
           onClick={onClose}
         >
-          <ModalBody onClose={onClose} userPhone={userPhone} />
+          <ModalBody onClose={onClose} userPhone={userPhone} companyId={companyId} />
         </motion.div>
       )}
     </AnimatePresence>
