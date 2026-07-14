@@ -128,10 +128,11 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ElementType }
   { id: "notifications", label: "Notifications", icon: Bell },
 ];
 
-/* Only Reminders and Bank Details are exposed in the tab bar right now — every
-   other Settings sub-tab is hidden. Their content components still exist and
-   stay reachable via the riko:settings-tab deep-link. */
-const VISIBLE_SETTINGS_TAB_IDS = new Set<SettingsTab>(["reminders", "bank"]);
+/* Only Reminders, Bank Details and Integrations are exposed in the tab bar —
+   every other Settings sub-tab is hidden (mock-only content). Their content
+   components still exist and stay reachable via the riko:settings-tab
+   deep-link. Integrations joined when the WhatsApp connect card went live. */
+const VISIBLE_SETTINGS_TAB_IDS = new Set<SettingsTab>(["reminders", "bank", "integrations"]);
 const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter((t) => VISIBLE_SETTINGS_TAB_IDS.has(t.id));
 const DEFAULT_SETTINGS_TAB: SettingsTab = "reminders";
 
