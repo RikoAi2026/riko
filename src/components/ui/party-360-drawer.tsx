@@ -249,7 +249,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 30, stiffness: 300 }}
-            className="fixed top-0 right-0 bottom-0 z-[70] flex flex-col w-full md:w-[400px]"
+            className="fixed top-0 right-0 bottom-0 z-[70] flex flex-col w-full md:w-[640px]"
             style={{
               background: "var(--bg-surface)",
               borderLeft: "1px solid var(--border)",
