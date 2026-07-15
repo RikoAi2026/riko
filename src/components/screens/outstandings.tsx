@@ -189,44 +189,6 @@ function RunDropdown({ partyName }: { partyName: string }) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  rikoSuggestion — per-row inline chip computed from a party's       */
-/*  aging + contact state + promise history. Returns null for the      */
-/*  "no comment needed" case so most rows stay visually clean and      */
-/*  the chip carries weight only when it appears.                      */
-/* ------------------------------------------------------------------ */
-type RikoRowSuggestion = { icon: string; text: string; color: string };
-
-function rikoSuggestion(party: Receivable): RikoRowSuggestion | null {
-  // 90+ days — recommend a call before the automated reminder fires
-  if (party.days > 90) {
-    return {
-      icon: "📞",
-      text: "call before the next reminder fires",
-      color: "var(--red)",
-    };
-  }
-  // 60-90 days — recommend escalating to Firm tone
-  if (party.days > 60) {
-    return {
-      icon: "⚠️",
-      text: "escalate to Firm tone on the next batch",
-      color: "var(--orange)",
-    };
-  }
-  // No-contact parties — flag for contact-master update
-  const contact = getPartyContact(party.name);
-  if (!contact.phone && !contact.email) {
-    return {
-      icon: "🔍",
-      text: "no contact on file — won't reach via WhatsApp/Email",
-      color: "var(--orange)",
-    };
-  }
-  // Default: clean active relationship, no chip
-  return null;
-}
-
-/* ------------------------------------------------------------------ */
 /*  AutoReminderBody — the same content as AutoReminderHero but        */
 /*  designed to live INSIDE the <AgentInResidence> shell. Drops the    */
 /*  outer rounded card chrome (AgentInResidence provides it) and the   */
@@ -1417,7 +1379,6 @@ export default function OutstandingsScreen() {
                           <th className="py-2.5 px-3 text-right font-medium">Avg Collection</th>
                           <th className="py-2.5 px-3 text-right font-medium">Oldest Due</th>
                           <th className="py-2.5 px-3 text-left font-medium">Next Follow-Up</th>
-                          <th className="py-2.5 px-3 text-right font-medium">Promises</th>
                           <th className="py-2.5 px-3 text-left font-medium">Remark</th>
                         </>
                       ) : (
@@ -1484,7 +1445,7 @@ export default function OutstandingsScreen() {
                         </td>
 
                         <td
-                          className={`${DENSITY_PY[density]} px-3 font-medium truncate max-w-[180px] sticky left-0`}
+                          className={`${DENSITY_PY[density]} px-3 font-medium max-w-[260px] sticky left-0`}
                           style={{ color: "var(--text-2)", background: "inherit" }}
                         >
                           <button
@@ -1493,7 +1454,7 @@ export default function OutstandingsScreen() {
                               e.stopPropagation();
                               openParty(r.name);
                             }}
-                            className="truncate text-left transition-colors cursor-pointer hover:underline"
+                            className="text-left transition-colors cursor-pointer hover:underline whitespace-normal break-words"
                             style={{
                               color: "var(--text-2)",
                               textUnderlineOffset: 2,
@@ -1520,23 +1481,6 @@ export default function OutstandingsScreen() {
                               On acct: {fmt(r.onAccount)}
                             </div>
                           ) : null}
-                          {/* Per-row Riko suggests — contextual chip
-                              computed from aging + contact + promise
-                              state. Returns null for clean rows so
-                              the table doesn't get visually noisy. */}
-                          {(() => {
-                            const s = rikoSuggestion(r);
-                            if (!s) return null;
-                            return (
-                              <p
-                                className="text-[12px] mt-0.5 leading-tight flex items-center gap-1"
-                                style={{ color: s.color }}
-                              >
-                                <span aria-hidden>{s.icon}</span>
-                                <span className="italic">Riko: {s.text}</span>
-                              </p>
-                            );
-                          })()}
                         </td>
 
                         {viewMode === "detailed" ? (
@@ -1573,7 +1517,7 @@ export default function OutstandingsScreen() {
                                   : "var(--text-4)",
                               }}
                             >
-                              {r.avgPayDays != null ? `${r.avgPayDays}d` : "—"}
+                              {r.avgPayDays != null ? `${Math.round(r.avgPayDays)}d` : "—"}
                             </td>
 
                             {/* Oldest Due (renamed from "Days"). Aging color. */}
@@ -1619,30 +1563,6 @@ export default function OutstandingsScreen() {
                               >
                                 {fu.nextFollowUpDate ? formatDate(fu.nextFollowUpDate) : "+ Add"}
                               </button>
-                            </td>
-
-                            {/* Promises to Pay — amount + date when set. */}
-                            <td
-                              className={`${DENSITY_PY[density]} px-3 text-right text-[12px] tabular-nums`}
-                            >
-                              {r.promiseAmount && r.promiseDate ? (
-                                <div className="flex flex-col items-end leading-tight">
-                                  <span
-                                    className="font-semibold"
-                                    style={{ color: "var(--blue)" }}
-                                  >
-                                    {fmt(r.promiseAmount)}
-                                  </span>
-                                  <span
-                                    className="text-[12px]"
-                                    style={{ color: "var(--text-4)" }}
-                                  >
-                                    by {formatDate(r.promiseDate, { includeYear: false })}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span style={{ color: "var(--text-4)" }}>—</span>
-                              )}
                             </td>
 
                             {/* Remark — free-text note, truncated. Click to
@@ -1737,7 +1657,7 @@ export default function OutstandingsScreen() {
                               title="Configure auto-reminders for this party"
                             >
                               <BellRing size={11} />
-                              Auto
+                              Auto reminder
                             </button>
                             {/* Manual one-off Remind — opens WAMe modal. */}
                             <button
@@ -1994,7 +1914,7 @@ export default function OutstandingsScreen() {
                         <MobileMetric label="Oldest Due" value={`${r.days}d`} valueColor={ag.fg} />
                         <MobileMetric
                           label="Avg Coll."
-                          value={r.avgPayDays != null ? `${r.avgPayDays}d` : "—"}
+                          value={r.avgPayDays != null ? `${Math.round(r.avgPayDays)}d` : "—"}
                           muted={r.avgPayDays == null}
                         />
                         <MobileMetric
@@ -2078,7 +1998,7 @@ export default function OutstandingsScreen() {
                           onClick={() => setAutoReminderTarget(r.name)}
                         >
                           <BellRing size={11} />
-                          Auto
+                          Auto reminder
                         </button>
                         <button
                           className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-40 flex items-center gap-1.5"

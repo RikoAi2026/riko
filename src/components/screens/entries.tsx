@@ -50,6 +50,7 @@ import {
   type AgentInResidenceConfig,
 } from "@/components/screens-shared/agent-in-residence";
 import { usePendingEntries, addPendingEntry } from "@/lib/use-pending-entries";
+import { useOcrDrafts } from "@/lib/use-ocr-drafts";
 
 /* ── Format money compactly ─────────────────────────────────── */
 function fmt(v: number): string {
@@ -106,7 +107,17 @@ export function EntriesScreen() {
   // approver's queue. Nothing is written to Tally — these are pending
   // review (maker ≠ checker carried on createdByRole).
   const pending = usePendingEntries();
-  const allEntries = useMemo(() => [...pending, ...ENTRIES], [pending.length]);
+  // Server-backed OCR drafts (persist across reload, unlike `pending`). See
+  // plan §MVP-1 / use-ocr-drafts.ts. Dedup by id: an OCR draft the user just
+  // added via chat may appear in both `pending` (in-memory) and `ocrDrafts`
+  // (once the server round-trip returns); `pending` wins to preserve any
+  // in-flight state changes the user made this session.
+  const ocrDrafts = useOcrDrafts();
+  const allEntries = useMemo(() => {
+    const pendingIds = new Set(pending.map((e) => e.id));
+    const ocrOnly = ocrDrafts.filter((d) => !pendingIds.has(d.id));
+    return [...pending, ...ocrOnly, ...ENTRIES];
+  }, [pending, ocrDrafts]);
 
   /* ── Filter entries by tab + type + source + search ────────── */
   const filteredEntries = useMemo(() => {

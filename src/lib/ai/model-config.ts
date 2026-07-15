@@ -32,7 +32,10 @@ export interface ModelSpec {
 
 /* The model KEYS the bedrock-chat lambda understands. Nova Pro in ap-south-1
    is reached through the cross-region APAC inference profile (bare on-demand
-   throughput isn't supported). deepseek-r1 is US-routed (no APAC profile). */
+   throughput isn't supported). deepseek-r1 is US-routed (no APAC profile).
+   deepseek-v3.2 is IN-REGION in ap-south-1 — no cross-region profile at all
+   (AWS supports only In-Region for this model, and Mumbai is on that list),
+   so it never leaves the region and needs no CRIS multi-ARN IAM grant. */
 export const MODELS = {
   "nova-pro": {
     provider: "bedrock",
@@ -52,6 +55,12 @@ export const MODELS = {
     region: "us-west-2",
     maxTokens: 2048,
   },
+  "deepseek-v3.2": {
+    provider: "bedrock",
+    modelId: "deepseek.v3.2",
+    region: "ap-south-1",
+    maxTokens: 2048,
+  },
   // Upgrade path — flip ROLE_MODELS.synthesis to "claude-sonnet":
   // "claude-sonnet": { provider: "bedrock", modelId: "apac.anthropic.claude-sonnet-4-...", region: "ap-south-1", maxTokens: 2048 },
   // Future non-Bedrock provider (added without touching call sites):
@@ -61,8 +70,16 @@ export const MODELS = {
 export type ModelKey = keyof typeof MODELS;
 
 /** Named roles in the brain pipeline. `router` plans/classifies (cheap);
- *  `synthesis` writes the grounded CFO narrative (best reasoning). */
-export type ModelRole = "router" | "synthesis";
+ *  `synthesis` writes the grounded CFO narrative for everyday Tally chat;
+ *  `synthesisAttachment` writes the answer when the session has uploaded
+ *  documents — a reasoning-heavy, multi-document task (e.g. "which of these
+ *  invoices are out of state") where a reasoning model is materially more
+ *  reliable, so it leads with deepseek-v3.2;
+ *  `extraction` reads OCR'd document text and returns structured accounting
+ *  fields + a free-form document type (the OCR-stack processor's LLM read —
+ *  resolved through this registry so the model is a one-line swap, never
+ *  hardcoded in the pipeline). */
+export type ModelRole = "router" | "synthesis" | "synthesisAttachment" | "extraction";
 
 /* Named role → ORDERED fallback chain of model keys. THIS is what you edit to
    switch models. The chain is a resilience fallback (throttle / empty / error),
@@ -82,6 +99,19 @@ export type ModelRole = "router" | "synthesis";
 export const ROLE_MODELS: Record<ModelRole, readonly ModelKey[]> = {
   router: ["nova-2-lite", "deepseek-r1"],
   synthesis: ["nova-pro", "deepseek-r1", "nova-2-lite"],
+  // Attachment answers are multi-document reasoning (enumerate/compare N uploaded
+  // docs) — where nova-pro intermittently drops an item. Lead with the reasoning
+  // model deepseek-v3.2 (in-region), falling back to the tuned nova-pro chain so
+  // an answer never dead-ends. Everyday Tally chat stays on `synthesis` (nova-pro),
+  // untouched — this only fires when the session has uploads.
+  synthesisAttachment: ["deepseek-v3.2", "nova-pro", "deepseek-r1"],
+  // Document extraction from OCR text is a MECHANICAL field-pull, not deep
+  // reasoning — so nova-pro (fast, non-reasoning) LEADS for latency, with
+  // deepseek-v3.2 (in-region reasoning model) as the fallback for messy docs.
+  // The reasoning model's latency is better spent at synthesisAttachment above.
+  // Swap this chain (or add a model to MODELS) to re-tier — no pipeline change;
+  // the OCR-stack processor reads the resolved id.
+  extraction: ["nova-pro", "deepseek-v3.2", "deepseek-r1"],
 };
 
 /* Runtime (in-memory) override — settable from the BROWSER (where env vars are

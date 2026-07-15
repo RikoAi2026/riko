@@ -14,10 +14,11 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight, Check, ScanSearch, Globe, FileText, HelpCircle, Copy, Braces, Timer, GitBranch, Compass, Info } from "lucide-react";
 import { askRikoBrain, type BrainAnswer, type BrainAction, type BrainStep, type KbHit } from "@/lib/riko-brain";
 import { TraceableValue } from "@/components/work/traceable-value";
-import { getActiveId } from "@/lib/use-chat-history";
+import { getActiveId, getSessionAttachments } from "@/lib/use-chat-history";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
-import { publishBrainResult, BrainVisualStack } from "@/components/ui/brain-visuals";
+import { publishBrainResult, BrainVisualStack, BrainTableStack, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { InsightList } from "@/components/ui/brain-result-panel";
+import { downloadTableAsPdf } from "@/components/ui/chart-export";
 
 /* ---------- mini-markdown (exactly the subset riko-brain emits) ----------
    **bold**, _italic_, ### headings, - lists, | tables |, --- separators.
@@ -360,12 +361,98 @@ function RawPayload({ label, value }: { label: string; value: unknown }) {
   );
 }
 
+import type { SessionAttachmentSummary } from "@/lib/use-chat-history";
+
+/* The bridge between a chat card and the right-hand canvas. On desktop it's a
+ *  clickable pill that force-opens the panel showing THIS card's charts + full
+ *  table (re-published on click, so scrolling back to an old answer restores its
+ *  own result). On mobile there is no canvas, so the charts render inline and
+ *  the full table sits behind a "View full table" disclosure with its own PDF
+ *  download. */
+function PanelPointer({ question, result }: { question: string; result: BrainAnswer }) {
+  const [showTable, setShowTable] = useState(false);
+  const tables = result.tables ?? [];
+  const nCharts = result.visuals.length;
+  const hasCharts = nCharts > 0;
+  const hasTables = tables.length > 0;
+  if (!hasCharts && !hasTables) return null;
+
+  const openPanel = () => {
+    const detail: BrainResultDetail = {
+      question,
+      answer: result.answer,
+      insights: result.insights,
+      visuals: result.visuals,
+      tables,
+      deterministic: result.deterministic,
+    };
+    window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail }));
+  };
+
+  const pillText = hasCharts && hasTables
+    ? `${nCharts} chart${nCharts === 1 ? "" : "s"} + full table in the side panel`
+    : hasCharts
+      ? `${nCharts} chart${nCharts === 1 ? "" : "s"} in the side panel — export or share from there`
+      : "Open the full table in the side panel";
+
+  const downloadTable = async () => {
+    await downloadTableAsPdf(tables, `riko-${question.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "table"}-${new Date().toISOString().slice(0, 10)}.pdf`);
+  };
+
+  return (
+    <>
+      {/* mobile: no canvas — render inline */}
+      <div className="px-4 pb-3 md:hidden space-y-3">
+        {hasCharts && <BrainVisualStack visuals={result.visuals} />}
+        {hasTables && (
+          <div className="space-y-2">
+            <button
+              onClick={() => setShowTable((s) => !s)}
+              className="flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer"
+              style={{ color: "var(--green)" }}
+            >
+              {showTable ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              {showTable ? "Hide full table" : `View full table (${tables.reduce((n, t) => n + t.rows.length, 0)} rows)`}
+            </button>
+            {showTable && (
+              <>
+                <BrainTableStack tables={tables} />
+                <button
+                  onClick={downloadTable}
+                  className="flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer"
+                  style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-2)" }}
+                >
+                  <FileText size={12} style={{ color: "var(--green)" }} />
+                  Download full table (PDF)
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* desktop: clickable pill → opens the canvas with this result */}
+      <button
+        onClick={openPanel}
+        className="hidden md:flex items-center gap-1.5 mx-4 mb-3 px-3 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+        style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
+        title="Show / hide the side panel"
+      >
+        <PanelRight size={12} style={{ color: "var(--green)" }} />
+        {pillText}
+        <ChevronRight size={12} style={{ marginLeft: "auto", color: "var(--text-4)" }} />
+      </button>
+    </>
+  );
+}
+
 export default function RikoBrainCard({
   question,
   initialResult = null,
   onResult,
   onAction,
   dataOnly = false,
+  sessionAttachments: sessionAttachmentsFromProp,
 }: {
   question: string;
   /** cached answer from a restored conversation — when present the card renders
@@ -379,6 +466,11 @@ export default function RikoBrainCard({
   /** force a DATA answer, skipping the router's action routing — used by chat's
    *  "Just answer in chat" so a run-command resolves to data instead of stalling */
   dataOnly?: boolean;
+  /** Optional: attachments computed by the parent from CURRENT React state.
+   *  Chat.tsx passes these to bypass a race with the localStorage module cache
+   *  (which is updated by an effect that may lag the state that added the
+   *  attachment). When absent, the card falls back to the module cache. */
+  sessionAttachments?: SessionAttachmentSummary[];
 }) {
   const [result, setResult] = useState<BrainAnswer | null>(initialResult);
   const [error, setError] = useState<string | null>(null);
@@ -407,6 +499,7 @@ export default function RikoBrainCard({
           answer: initialResult.answer,
           insights: initialResult.insights,
           visuals: initialResult.visuals,
+          tables: initialResult.tables ?? [],
           deterministic: initialResult.deterministic,
         });
       }
@@ -426,7 +519,12 @@ export default function RikoBrainCard({
       });
     // conversationId lets the brain see this thread's prior turns, so
     // follow-ups ("and last month?") resolve against earlier questions.
-    askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly })
+    askRikoBrain(question, {
+      conversationId: getActiveId() ?? undefined,
+      onStep,
+      dataOnly,
+      sessionAttachments: sessionAttachmentsFromProp ?? getSessionAttachments(getActiveId()),
+    })
       .then((r) => {
         // Graceful fallback: if the router decides this is a skill/workflow, DON'T
         // hand off to a hanging "Starting…" card. Skills launch from the classifier
@@ -438,7 +536,12 @@ export default function RikoBrainCard({
           // Keep the live step-log running on the fallback re-run too — without
           // onStep the whole second brain pass emits nothing and the card sits on
           // the first run's frozen checks. Same ids re-emit and update in place.
-          askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly: true })
+          askRikoBrain(question, {
+              conversationId: getActiveId() ?? undefined,
+              onStep,
+              dataOnly: true,
+              sessionAttachments: sessionAttachmentsFromProp ?? getSessionAttachments(getActiveId()),
+            })
             .then((r2) => {
               setResult(r2);
               onResultRef.current?.(r2);
@@ -448,6 +551,7 @@ export default function RikoBrainCard({
                   answer: r2.answer,
                   insights: r2.insights,
                   visuals: r2.visuals,
+                  tables: r2.tables ?? [],
                   deterministic: r2.deterministic,
                 });
               }
@@ -463,6 +567,7 @@ export default function RikoBrainCard({
           answer: r.answer,
           insights: r.insights,
           visuals: r.visuals,
+          tables: r.tables ?? [],
           deterministic: r.deterministic,
         });
       })
@@ -656,22 +761,11 @@ export default function RikoBrainCard({
         </div>
       )}
 
-      {/* visuals: inline on mobile (no canvas there); on desktop they
-          render in the right-hand panel, so show a pointer instead. */}
-      {result.visuals.length > 0 && (
-        <>
-          <div className="px-4 pb-3 md:hidden">
-            <BrainVisualStack visuals={result.visuals} />
-          </div>
-          <div
-            className="hidden md:flex items-center gap-1.5 mx-4 mb-3 px-3 py-1.5 rounded-lg text-[12px] font-semibold"
-            style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
-          >
-            <PanelRight size={12} style={{ color: "var(--green)" }} />
-            {result.visuals.length} chart{result.visuals.length === 1 ? "" : "s"} in the side panel — export or share from there
-          </div>
-        </>
-      )}
+      {/* visuals + full table: inline on mobile (no canvas there); on desktop
+          they render in the right-hand panel, so show a CLICKABLE opener that
+          re-publishes THIS card's result and force-opens the panel (so an older
+          card in a long thread can restore its own charts + table). */}
+      <PanelPointer question={question} result={result} />
 
       {/* contextual follow-ups — live (route back through the brain), never
           mock. Derived from the tools that actually answered this question. */}

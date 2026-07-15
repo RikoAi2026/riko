@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { WhatsAppLinkModal } from "@/components/ui/whatsapp-link-modal";
 import {
   Users,
   UserPlus,
@@ -98,6 +99,7 @@ import { BulkImportModal } from "@/components/ui/bulk-import-modal";
 import { ContactManagerDrawer } from "@/components/ui/contact-manager-drawer";
 import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import { useRbac } from "@/lib/rbac-context";
+import { useAuth } from "@/lib/auth-context";
 import { rpc } from "@/lib/founder-briefing-live";
 import { useLiveCompany } from "@/lib/live-data";
 import { getDefaultBankLedger, setDefaultBankLedger } from "@/lib/default-bank";
@@ -126,10 +128,11 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ElementType }
   { id: "notifications", label: "Notifications", icon: Bell },
 ];
 
-/* Only Reminders and Bank Details are exposed in the tab bar right now — every
-   other Settings sub-tab is hidden. Their content components still exist and
-   stay reachable via the riko:settings-tab deep-link. */
-const VISIBLE_SETTINGS_TAB_IDS = new Set<SettingsTab>(["reminders", "bank"]);
+/* Only Reminders, Bank Details and Integrations are exposed in the tab bar —
+   every other Settings sub-tab is hidden (mock-only content). Their content
+   components still exist and stay reachable via the riko:settings-tab
+   deep-link. Integrations joined when the WhatsApp connect card went live. */
+const VISIBLE_SETTINGS_TAB_IDS = new Set<SettingsTab>(["reminders", "bank", "integrations"]);
 const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter((t) => VISIBLE_SETTINGS_TAB_IDS.has(t.id));
 const DEFAULT_SETTINGS_TAB: SettingsTab = "reminders";
 
@@ -714,10 +717,14 @@ function UsageBar({
 /*  IntegrationsTab                                                   */
 /* ================================================================== */
 function IntegrationsTab() {
+  // WA_EXPERIMENT: the WhatsApp tile's Configure opens the real connect flow.
+  const [waOpen, setWaOpen] = useState(false);
+  const { user } = useAuth(); // registered phone → shown as the number that gets linked
+  const cid = useLiveCompany(); // pin the link to the company being viewed, not the backend default
   const integrations = [
     { id: "tally", name: "Tally Prime", desc: "Auto-sync vouchers every 2 hours", connected: true, color: "var(--blue)", logo: "T" },
     { id: "infini", name: "INFINI GST", desc: "GSTR-1, 3B, 2B filing APIs", connected: true, color: "var(--green)", logo: "G" },
-    { id: "wame", name: "WAMe (WhatsApp)", desc: "Meta WABA — purpose-built for WhatsApp throughput", connected: true, color: "#25D366", logo: "W" },
+    { id: "wame", name: "WAMe (WhatsApp)", desc: "Ask Riko about your books on WhatsApp — connect your number", connected: true, color: "#25D366", logo: "W" },
     { id: "msg91", name: "MSG91 (Email + SMS)", desc: "Resend email + TRAI DLT SMS", connected: true, color: "var(--blue)", logo: "M" },
     { id: "razorpay", name: "Razorpay", desc: "Payment gateway settlements", connected: false, color: "var(--purple)", logo: "R" },
     { id: "zoho", name: "Zoho Books", desc: "Alternative to Tally sync", connected: false, color: "var(--red)", logo: "Z" },
@@ -792,6 +799,7 @@ function IntegrationsTab() {
               </p>
               <button
                 type="button"
+                onClick={intg.id === "wame" ? () => setWaOpen(true) : undefined}
                 className="text-xs font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors mt-auto"
                 style={{
                   background: intg.connected
@@ -807,6 +815,7 @@ function IntegrationsTab() {
           ))}
         </div>
       </SectionCard>
+      <WhatsAppLinkModal open={waOpen} onClose={() => setWaOpen(false)} userPhone={user?.phone} companyId={cid || undefined} />
     </div>
   );
 }

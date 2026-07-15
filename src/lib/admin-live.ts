@@ -112,6 +112,47 @@ export interface UserDetailCredits {
   trial_start_date: string | null; trial_end_date: string | null;
   is_trial_active: boolean; last_credit_grant: string | null;
 }
+
+/** FALLBACK available-credits estimate from user_credits columns, used only
+ *  when the live wallet RPC is unreachable. purchased_credits / referral_credits
+ *  are CURRENT POOL BALANCES (verified against get_user_credit_balance), so the
+ *  estimate is simply their sum — it just can't see banked daily/monthly credits.
+ *  used_credits is a lifetime counter and must NOT be subtracted. */
+export function availableCredits(c: UserDetailCredits): { remaining: number } {
+  return { remaining: (c.purchased_credits ?? 0) + (c.referral_credits ?? 0) };
+}
+
+/* ---------- the REAL spendable wallet (same source as the app header) ---------- */
+
+export interface AdminUserWallet {
+  daily: number; monthly: number; purchased: number; referral: number;
+  total: number; usedCredits: number; planType: string | null;
+}
+
+/** A user's live wallet via get_user_credit_balance — the SAME pool model the
+ *  app header and the chat credit-gate read, so admin numbers always agree with
+ *  what the user sees. Fetched AS that user through the staff-gated
+ *  x-riko-admin-user impersonation header (see the /api/riko proxy). */
+export async function getUserWallet(userId: string): Promise<AdminUserWallet | null> {
+  const token = await getValidIdToken().catch(() => null);
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-riko-admin-user": userId };
+    if (token) headers["x-riko-token"] = token;
+    const res = await fetch(`/api/riko/rpc/get_user_credit_balance`, { method: "POST", headers, body: "{}" });
+    const j = (await res.json().catch(() => ({}))) as { success?: boolean; data?: unknown };
+    if (!res.ok || j.success === false) return null;
+    const r = (Array.isArray(j.data) ? j.data[0] : j.data) as Record<string, unknown> | undefined;
+    if (!r) return null;
+    const n = (v: unknown) => Number(v ?? 0) || 0;
+    return {
+      daily: n(r.daily), monthly: n(r.monthly), purchased: n(r.purchased), referral: n(r.referral),
+      total: n(r.total), usedCredits: n(r.used_credits),
+      planType: r.plan_type == null ? null : String(r.plan_type),
+    };
+  } catch {
+    return null;
+  }
+}
 export interface UserDetail {
   profile: {
     id: string; email: string; full_name: string | null; phone: string | null;
@@ -132,6 +173,16 @@ export interface UserDetail {
 /** Full usage detail for one user (profile, credits, companies, usage timeline, billing). */
 export function getUserDetail(userId: string) {
   return adminRpc<UserDetail>("admin_user_detail", { p_user_id: userId });
+}
+
+/** Total credits the user has EVER purchased — summed from credit_transactions
+ *  (the purchase ledger), the source of truth, via admin_user_purchased_credits.
+ *  Returns null if the RPC isn't deployed yet (caller falls back to the pool). */
+export async function getUserPurchasedCredits(userId: string): Promise<number | null> {
+  const r = await adminRpc<number>("admin_user_purchased_credits", { _user_id: userId });
+  if (!r.ok || r.data == null) return null;
+  const n = Number(r.data);
+  return Number.isFinite(n) ? n : null;
 }
 
 /* ---------- write actions (separate deployed Lambdas via the proxy) ---------- */

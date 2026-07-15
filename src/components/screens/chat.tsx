@@ -28,6 +28,7 @@ import {
   getActiveId,
   setActiveId,
   saveConversation,
+  extractSessionAttachmentsFromMessages,
 } from "@/lib/use-chat-history";
 import {
   ChatEntryLaunch,
@@ -35,9 +36,13 @@ import {
 } from "@/components/ui/chat-entry-launch";
 import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
 import RikoBrainCard from "@/components/ui/riko-brain-card";
-import ChatOcrLiveCard, { stashOcrFile } from "@/components/ui/chat-ocr-live-card";
+import { presignAndUpload, pollOcrStatus, type OcrStatus } from "@/lib/ocr-live";
+import { resolveLiveCompany } from "@/lib/founder-briefing-live";
+import { ocrToPurchaseEntry } from "@/lib/ocr-to-entry";
+import { addPendingEntry } from "@/lib/use-pending-entries";
+import { useRbac } from "@/lib/rbac-context";
 import BrainResultPanel from "@/components/ui/brain-result-panel";
-import { BRAIN_RESULT_EVENT, getLastBrainResult } from "@/components/ui/brain-visuals";
+import { BRAIN_RESULT_EVENT, BRAIN_OPEN_PANEL_EVENT, getLastBrainResult, publishBrainResult, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
 import { useLiveMode, useLiveCompanyName } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
@@ -124,7 +129,8 @@ const DeadStockTreemap = dynamic(
   }
 );
 import {
-  downloadChartAsPng,
+  downloadChartsAsPdf,
+  downloadTableAsPdf,
   shareToWhatsApp,
   slugify,
 } from "@/components/ui/chart-export";
@@ -216,9 +222,14 @@ export type ChatMessage =
       role: "user";
       text: string;
       intent?: Intent;
-      /** Set when this user message represents a file attachment.
-       *  The text becomes the Riko-generated "Uploaded ..." summary. */
+      /** Set when this user message represents a file attachment (single-file
+       *  legacy path). New multi-file sends use `attachments` (plural) below —
+       *  this stays for backward compat with persisted messages. */
       attachment?: { fileName: string; kind: UploadKind };
+      /** Plural: set when this user message attached one OR MORE files. Preferred
+       *  over the singular `attachment` above. Renderers should prefer this if
+       *  present. */
+      attachments?: Array<{ fileName: string; kind: UploadKind }>;
       /** Set when this user message is a procedure invocation
        *  ("run MIS for May"). The assistant's reply will render a
        *  ChatProcedureLaunch widget keyed by this spec. */
@@ -226,6 +237,66 @@ export type ChatMessage =
       /** Set when this user message is a voucher-creation request
        *  ("create a sales invoice"). Renders ChatEntryLaunch. */
       voucherSpec?: ChatVoucherSpec;
+      /** OCR extraction results, snapshotted onto the user turn that
+       *  attached the file (see MVP-1 UX-redesign in plan). Same shape as
+       *  the assistant-side field below — brain reads either. Singular form kept
+       *  for backward compat with pre-multi-file messages. */
+      ocrDocumentId?: string;
+      /** Plural: multi-file sends persist all extracts here (one per attached
+       *  file). Preferred over the singular `ocrExtract` for reading. */
+      ocrExtracts?: Array<{
+        documentId?: string;
+        fileName: string;
+        documentType?: string | null;
+        confidence?: number | null;
+        /** Read-anything rebuild: a bounded slice of the document's full OCR text
+         *  (lets the brain answer arbitrary questions — IFSC, signatory, etc.), the
+         *  LLM's one-line purpose, and money direction (in/out). */
+        rawText?: string | null;
+        purpose?: string | null;
+        direction?: string | null;
+        finance: {
+          counterpartyName: string | null;
+          documentNumber: string | null;
+          documentDate: string | null;
+          dueDate: string | null;
+          currency: string | null;
+          subtotal: string | null;
+          taxAmount: string | null;
+          totalAmount: string | null;
+        };
+        lineItems: Array<{
+          description: string | null;
+          quantity: string | null;
+          unitPrice: string | null;
+          totalAmount: string | null;
+        }>;
+        extractedAt: number;
+      }>;
+      ocrExtract?: {
+        /** Textract's classification (invoice/receipt/bill/unknown). Below is
+         *  a template-fit — untrustworthy when this isn't invoice-shaped. */
+        documentType?: string | null;
+        /** OCR pipeline's confidence 0..1 (score set by the processor). */
+        confidence?: number | null;
+        finance: {
+          counterpartyName: string | null;
+          documentNumber: string | null;
+          documentDate: string | null;
+          dueDate: string | null;
+          currency: string | null;
+          subtotal: string | null;
+          taxAmount: string | null;
+          totalAmount: string | null;
+        };
+        lineItems: Array<{
+          description: string | null;
+          quantity: string | null;
+          unitPrice: string | null;
+          totalAmount: string | null;
+        }>;
+        extractedAt: number;
+      };
     }
   | {
       id: string;
@@ -260,6 +331,39 @@ export type ChatMessage =
       /** Live OCR scan: the attached file's name (the File object
        *  itself is stashed non-persistently, keyed by message id). */
       ocrFileName?: string;
+      /** Live OCR scan: server document id, set once the upload lands. Persisted
+       *  in the chat message so a page reload can re-hydrate the card via the
+       *  OCR status endpoint (the File object itself does not survive reload). */
+      ocrDocumentId?: string;
+      /** Live OCR scan: the extracted fields, snapshotted into the message once
+       *  Textract completes. Read by riko-brain to inject a compact "attachment
+       *  context" block scoped to THIS chat session only (see plan §MVP-1).
+       *  Kept small — vendor/date/totals + a few line items — so persisting the
+       *  whole conversation in localStorage stays cheap. */
+      ocrExtract?: {
+        /** Textract's classification (invoice/receipt/bill/unknown). Below is
+         *  a template-fit — untrustworthy when this isn't invoice-shaped. */
+        documentType?: string | null;
+        /** OCR pipeline's confidence 0..1 (score set by the processor). */
+        confidence?: number | null;
+        finance: {
+          counterpartyName: string | null;
+          documentNumber: string | null;
+          documentDate: string | null;
+          dueDate: string | null;
+          currency: string | null;
+          subtotal: string | null;
+          taxAmount: string | null;
+          totalAmount: string | null;
+        };
+        lineItems: Array<{
+          description: string | null;
+          quantity: string | null;
+          unitPrice: string | null;
+          totalAmount: string | null;
+        }>;
+        extractedAt: number;
+      };
       /** "make a spreadsheet/document of this" → a real .xls/.doc was
        *  generated from the prior live answer; render a confirmation. */
       exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string; previewHtml: string };
@@ -574,9 +678,16 @@ function classifyIntent(text: string): Intent {
 
   // Order matters — more specific first
 
+  // Question-shaped asks are ANALYTICAL, never a create-command. Skip the
+  // create-entry regex when the message opens with an interrogative — otherwise
+  // "how much tax did I pay on invoice 12 to Google" trips `invoice.*to\b`.
+  const isQuestion = /^(how|what|which|when|where|why|who|whose|did|does|do|is|are|was|were|has|have|had|can|could|should|would|will|show me|tell me|give me|list|find)\b/.test(q);
+
   // Tally write-back: create-entry takes priority so "create invoice"
   // doesn't fall into "revenue" or "customers" intents.
-  if (/create.*(sales.*)?invoice|create.*voucher|record.*(payment|receipt)|bill.*from|invoice.*to\b|draft.*(entry|voucher)|new.*(entry|voucher)/.test(q))
+  // Loose branches (`bill.*from`, `invoice.*to\b`) are anchored to the start
+  // so a question mentioning an invoice-to-vendor doesn't trip them.
+  if (!isQuestion && /create.*(sales.*)?invoice|create.*voucher|record.*(payment|receipt)|^bill\s+from\b|^invoice\s+to\b|draft.*(entry|voucher)|new.*(entry|voucher)/.test(q))
     return "create-entry";
 
   // Banking/lending intent — checked EARLY so a financing query that also
@@ -706,10 +817,14 @@ function Chips({
 function UserBubble({
   text,
   attachment,
+  attachments,
 }: {
   text: string;
   attachment?: { fileName: string; kind: UploadKind };
+  attachments?: Array<{ fileName: string; kind: UploadKind }>;
 }) {
+  // Prefer plural if present; fall back to singular for pre-multi-file messages.
+  const list = attachments && attachments.length > 0 ? attachments : attachment ? [attachment] : [];
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -724,18 +839,22 @@ function UserBubble({
           color: "var(--text-1)",
         }}
       >
-        {attachment && (
+        {list.length > 0 && (
           <div
-            className="flex items-center gap-2 px-3 py-2"
+            className="flex flex-col gap-1 px-3 py-2"
             style={{
               background: "color-mix(in srgb, var(--green) 10%, transparent)",
               borderBottom: "1px solid color-mix(in srgb, var(--green) 20%, transparent)",
             }}
           >
-            <FileText size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
-            <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-2)" }}>
-              {attachment.fileName}
-            </p>
+            {list.map((a, i) => (
+              <div key={`${a.fileName}-${i}`} className="flex items-center gap-2">
+                <FileText size={14} style={{ color: "var(--green)", flexShrink: 0 }} />
+                <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-2)" }}>
+                  {a.fileName}
+                </p>
+              </div>
+            ))}
           </div>
         )}
         <div className="px-4 py-2.5">{text}</div>
@@ -840,8 +959,10 @@ function RikoMsg({ children }: { children: React.ReactNode }) {
 
 /* ── ThinkingLive — shown WHILE Riko is "thinking" (fake delay).
    Counts up in real-time so the user sees "Analyzing · 0.3s / 0.7s / 1.2s".
-   Replaces the old 3-dot typing indicator. */
-function ThinkingLive({ startedAt }: { startedAt: number }) {
+   Replaces the old 3-dot typing indicator.
+   `label` overrides the default "Analyzing" — used for e.g. "Reading the file…"
+   while a paperclip PDF is being uploaded + OCR'd (see plan §MVP-1 UX-redesign). */
+function ThinkingLive({ startedAt, label }: { startedAt: number; label?: string }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -867,7 +988,7 @@ function ThinkingLive({ startedAt }: { startedAt: number }) {
           animate={{ opacity: [0.35, 1, 0.35] }}
           transition={{ duration: 1.1, repeat: Infinity, ease: "easeInOut" }}
         />
-        <span>Analyzing</span>
+        <span>{label ?? "Analyzing"}</span>
         <span
           className="tabular-nums"
           style={{ fontFamily: "'Space Grotesk', sans-serif", color: "var(--text-2)" }}
@@ -4701,36 +4822,50 @@ function AddSourceItem({
   );
 }
 
+/** ChatGPT-style attachment: filename + classified kind + the actual File.
+ *  The File is only used transiently in the parent's send handler (for the
+ *  real OCR upload). The rest survives in the persisted message shape as
+ *  `attachment: {fileName, kind}` — File objects don't serialize. */
+export interface ChatAttachment {
+  fileName: string;
+  kind: UploadKind;
+  file: File;
+}
+
 function InputBar({
   value,
   onChange,
   onSend,
   onSendFile,
-  onScanDocument,
+  onStageFile,
+  onUnstageFile,
   placeholder = "Ask Riko anything...",
 }: {
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
-  /** Send a file (PDF / CSV / Excel) as an attachment. The caller
-   *  classifies the filename into an UploadKind and fires the
-   *  corresponding upload-* intent. */
-  onSendFile?: (fileName: string) => void;
-  /** Live OCR scan (riko-ocr-dev pipeline). Only passed when live
-   *  mode is connected — the menu item renders only then. */
-  onScanDocument?: (file: File) => void;
+  /** Send a file (PDF / CSV / Excel / image) with the currently-typed message.
+   *  Parent kicks off the real upload flow (OCR for PDF/image; CSV path is the
+   *  legacy mock for now). Called with the staged attachment + typed text. */
+  onSendFile?: (attachments: ChatAttachment[], text: string) => void;
+  /** Fired the moment a PDF/image is attached, so the parent can start OCR while
+   *  the user is still typing — the read finishes behind the typing, not after Send. */
+  onStageFile?: (file: File) => void;
+  /** Fired when a chip is removed, so the parent can cancel a not-yet-started prefetch. */
+  onUnstageFile?: (file: File) => void;
   placeholder?: string;
 }) {
   // Track keyboard inset. On desktop this stays 0.
   const [kbInset, setKbInset] = useState(0);
-  // Pending attachment waiting for the user to hit send (or add a note).
-  const [attachment, setAttachment] = useState<{ fileName: string; kind: UploadKind } | null>(null);
+  // Pending attachments (0..N) waiting for the user to hit send.
+  // Each includes the actual File — needed for the OCR upload in the parent's
+  // handleSendFile. Files are dropped at send time (not persisted in the message).
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   // Drag-over visual state
   const [dragOver, setDragOver] = useState(false);
   // "+" add-source menu (upload / connect Drive / Tally)
   const [menuOpen, setMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const scanInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -4760,29 +4895,43 @@ function InputBar({
   const pickFile = (f: File) => {
     const name = f.name || "uploaded-file";
     const kind = classifyUpload(name);
-    // A single bill / invoice / photo (PDF or image) → run the REAL OCR
-    // pipeline inline (the same one behind /debug/ocr), so the field
-    // extraction is genuine, not a canned procedure. Batches (CSV/Excel)
-    // keep the attach → procedure path.
     const isDoc = f.type === "application/pdf" || f.type.startsWith("image/");
-    const ocrKinds = ["bill", "invoice", "scanned-bill-photo", "purchase-order", "gr-note"];
-    if (isDoc && onScanDocument && ocrKinds.includes(kind)) {
-      onScanDocument(f);
-      return;
+    // Multi-file batching is doc-only (PDF/image) — spreadsheets still ride the
+    // single-file legacy mock (MVP-2 wires real spreadsheet upload). If the user
+    // tries to mix, toast a warning and keep the current selection.
+    if (attachments.length > 0) {
+      const batchIsDocs = attachments.every(
+        (a) => a.file.type === "application/pdf" || a.file.type.startsWith("image/"),
+      );
+      if (!batchIsDocs || !isDoc) {
+        window.dispatchEvent(new CustomEvent("riko:toast", {
+          detail: "Multi-file attach supports PDF/image only. Send the current file first, then attach the other one.",
+        }));
+        return;
+      }
     }
-    setAttachment({ fileName: name, kind });
+    setAttachments((prev) => [...prev, { fileName: name, kind, file: f }]);
+    // Prefetch: start OCR immediately for docs so it overlaps the user's typing.
+    if (isDoc) onStageFile?.(f);
+  };
+
+  const removeAttachment = (idx: number) => {
+    const f = attachments[idx]?.file;
+    if (f) onUnstageFile?.(f);
+    setAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleSendLocal = () => {
-    if (attachment && onSendFile) {
-      onSendFile(attachment.fileName);
-      setAttachment(null);
+    if (attachments.length > 0 && onSendFile) {
+      onSendFile(attachments, value);
+      setAttachments([]);
+      onChange("");
       return;
     }
     onSend();
   };
 
-  const canSend = !!attachment || value.trim().length > 0;
+  const canSend = attachments.length > 0 || value.trim().length > 0;
 
   return (
     <div
@@ -4806,42 +4955,48 @@ function InputBar({
         if (!onSendFile) return;
         e.preventDefault();
         setDragOver(false);
-        const file = e.dataTransfer.files?.[0];
-        if (file) pickFile(file);
+        const files = Array.from(e.dataTransfer.files ?? []);
+        for (const f of files) pickFile(f);
       }}
     >
-      {/* Pending attachment chip — shows filename + detected kind */}
-      {attachment && (
-        <div
-          className="mb-2 flex items-center gap-2 rounded-lg px-3 py-2"
-          style={{
-            background: "color-mix(in srgb, var(--green) 10%, var(--bg-surface))",
-            border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
-          }}
-        >
-          <span className="inline-flex items-center" aria-hidden>
-            {(() => {
-              const Icon = UPLOAD_KIND_ICON[attachment.kind];
-              return <Icon size={16} style={{ color: "var(--text-2)" }} />;
-            })()}
-          </span>
-          <div className="flex-1 min-w-0">
-            <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
-              {attachment.fileName}
-            </p>
-            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-              Detected as <strong>{UPLOAD_KIND_META[attachment.kind].label}</strong> ·{" "}
-              Riko will draft entries and route to approval
-            </p>
-          </div>
-          <button
-            onClick={() => setAttachment(null)}
-            className="rounded-md cursor-pointer p-1 transition-colors hover:opacity-70"
-            aria-label="Remove attachment"
-            style={{ color: "var(--text-3)" }}
-          >
-            <X size={14} />
-          </button>
+      {/* Pending attachment chips — one row per file, each removable. */}
+      {attachments.length > 0 && (
+        <div className="mb-2 flex flex-col gap-1.5">
+          {attachments.map((a, idx) => {
+            const Icon = UPLOAD_KIND_ICON[a.kind];
+            const isDoc = a.file.type === "application/pdf" || a.file.type.startsWith("image/");
+            const sub = isDoc
+              ? "Riko will read this and answer your question"
+              : `Detected as ${UPLOAD_KIND_META[a.kind].label}`;
+            return (
+              <div
+                key={`${a.fileName}-${idx}`}
+                className="flex items-center gap-2 rounded-lg px-3 py-2"
+                style={{
+                  background: "color-mix(in srgb, var(--green) 10%, var(--bg-surface))",
+                  border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
+                }}
+              >
+                <span className="inline-flex items-center" aria-hidden>
+                  <Icon size={16} style={{ color: "var(--text-2)" }} />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[12px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                    {a.fileName}
+                  </p>
+                  <p className="text-[12px]" style={{ color: "var(--text-3)" }}>{sub}</p>
+                </div>
+                <button
+                  onClick={() => removeAttachment(idx)}
+                  className="rounded-md cursor-pointer p-1 transition-colors hover:opacity-70"
+                  aria-label={`Remove ${a.fileName}`}
+                  style={{ color: "var(--text-3)" }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -4877,24 +5032,12 @@ function InputBar({
               ref={fileInputRef}
               type="file"
               className="hidden"
-              accept=".pdf,.csv,.xls,.xlsx"
+              accept=".pdf,.csv,.xls,.xlsx,image/*"
+              multiple
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) pickFile(file);
+                const files = Array.from(e.target.files ?? []);
+                for (const f of files) pickFile(f);
                 // Reset so picking the same file twice still fires
-                e.target.value = "";
-              }}
-            />
-            {/* Live OCR scan input — PDF or photo; on phones the OS
-                picker offers the camera natively for image types. */}
-            <input
-              ref={scanInputRef}
-              type="file"
-              className="hidden"
-              accept="application/pdf,image/png,image/jpeg"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file && onScanDocument) onScanDocument(file);
                 e.target.value = "";
               }}
             />
@@ -4904,9 +5047,9 @@ function InputBar({
               style={{
                 width: 36,
                 height: 36,
-                color: attachment || menuOpen ? "var(--green)" : "var(--text-3)",
+                color: attachments.length > 0 || menuOpen ? "var(--green)" : "var(--text-3)",
                 background:
-                  attachment || menuOpen
+                  attachments.length > 0 || menuOpen
                     ? "color-mix(in srgb, var(--green) 12%, transparent)"
                     : "transparent",
               }}
@@ -4954,18 +5097,6 @@ function InputBar({
                       window.dispatchEvent(new CustomEvent("riko:open-batch-tray"));
                     }}
                   />
-                  {onScanDocument && (
-                    <AddSourceItem
-                      icon={ScanLine}
-                      label="Scan with live OCR"
-                      sub="PDF or photo → real extraction (Textract)"
-                      badge="Live"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        scanInputRef.current?.click();
-                      }}
-                    />
-                  )}
                   <div className="my-1 h-px" style={{ background: "var(--border)" }} />
                   <AddSourceItem
                     icon={Cloud}
@@ -5011,7 +5142,7 @@ function InputBar({
               handleSendLocal();
             }
           }}
-          placeholder={attachment ? "Add a note (optional)..." : placeholder}
+          placeholder={attachments.length > 0 ? "Add a note (optional)..." : placeholder}
           aria-label="Ask Riko a question"
           className="flex-1 bg-transparent text-sm min-w-0 py-2"
           style={{ color: "var(--text-1)" }}
@@ -5194,16 +5325,24 @@ function ResultPanel({
   hasMessages,
   onAsk,
   onClose,
+  forceBrain = false,
 }: {
   currentIntent: Intent | null;
   hasMessages: boolean;
   onAsk: (q: string) => void;
   /** Desktop only — collapse the canvas back to a single-column thread. */
   onClose?: () => void;
+  /** Render the brain result panel regardless of the latest intent — set when
+   *  the user clicked an older card's "in the side panel" pill. */
+  forceBrain?: boolean;
 }) {
   const intent = currentIntent;
-  const Renderer = intent ? RESULT_RENDERERS[intent] : null;
-  const label = intent ? INTENT_LABELS[intent] : "Result";
+  // When force-opened from an old card, show the brain panel even if the latest
+  // turn's intent isn't riko-brain.
+  const showBrain = intent === "riko-brain" || forceBrain;
+  const active = !!intent || forceBrain;
+  const Renderer = intent && !forceBrain ? RESULT_RENDERERS[intent] : null;
+  const label = showBrain ? (INTENT_LABELS["riko-brain"] ?? "Live answer") : intent ? INTENT_LABELS[intent] : "Result";
 
   // Ref to the scrollable content area — passed to exporters so they
   // can find the chart's canvas or svg and rasterize it.
@@ -5216,15 +5355,35 @@ function ResultPanel({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const handleDownload = async () => {
-    if (!intent) return;
-    const filename = `riko-${slugify(label)}-${new Date().toISOString().slice(0, 10)}.png`;
-    const ok = await downloadChartAsPng(contentRef.current, filename);
-    setToast(ok ? `Downloaded ${filename}` : "Export unavailable for this view");
+  // The full tables come from the last published brain result (the panel body
+  // renders them too). Read at click time so the button reflects live state.
+  const [tableCount, setTableCount] = useState(0);
+  useEffect(() => {
+    const sync = () => setTableCount(getLastBrainResult()?.tables?.length ?? 0);
+    sync();
+    window.addEventListener(BRAIN_RESULT_EVENT, sync as EventListener);
+    return () => window.removeEventListener(BRAIN_RESULT_EVENT, sync as EventListener);
+  }, []);
+
+  const stamp = () => new Date().toISOString().slice(0, 10);
+
+  const handleDownloadCharts = async () => {
+    if (!active) return;
+    const filename = `riko-${slugify(label)}-charts-${stamp()}.pdf`;
+    const ok = await downloadChartsAsPdf(contentRef.current, filename, label);
+    setToast(ok ? `Downloaded ${filename}` : "No charts to export for this view");
+  };
+
+  const handleDownloadTable = async () => {
+    if (!active) return;
+    const tables = getLastBrainResult()?.tables ?? [];
+    const filename = `riko-${slugify(label)}-table-${stamp()}.pdf`;
+    const ok = await downloadTableAsPdf(tables, filename);
+    setToast(ok ? `Downloaded ${filename}` : "No table to export for this view");
   };
 
   const handleShare = () => {
-    if (!intent) return;
+    if (!active) return;
     shareToWhatsApp(
       `Sharing from Riko · ${label}\n\nBandra Soap Pvt Ltd · FY 2024-25\nOpen Riko to see the live chart.`
     );
@@ -5248,7 +5407,7 @@ function ResultPanel({
           >
             Result
           </span>
-          {intent && (
+          {active && (
             <>
               <span style={{ color: "var(--text-4)" }}>·</span>
               <span
@@ -5261,17 +5420,28 @@ function ResultPanel({
           )}
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
-          {intent && (
+          {active && (
             <>
               <button
-                onClick={handleDownload}
+                onClick={handleDownloadCharts}
                 className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
                 style={{ color: "var(--text-3)" }}
-                title="Download as PNG"
-                aria-label="Download result as PNG"
+                title="Download charts as PDF"
+                aria-label="Download charts as PDF"
               >
                 <Download size={14} />
               </button>
+              {tableCount > 0 && (
+                <button
+                  onClick={handleDownloadTable}
+                  className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
+                  style={{ color: "var(--text-3)" }}
+                  title="Download full table as PDF"
+                  aria-label="Download full table as PDF"
+                >
+                  <FileSpreadsheet size={14} />
+                </button>
+              )}
               <button
                 onClick={handleShare}
                 className="p-1.5 rounded-md cursor-pointer transition-opacity hover:opacity-70"
@@ -5301,7 +5471,7 @@ function ResultPanel({
          follow-ups live in the chat on the left as <Chips>, avoiding
          duplication across panels. */}
       <div ref={contentRef} className="flex-1 overflow-y-auto px-5 py-4">
-        {intent === "riko-brain" ? (
+        {showBrain ? (
           <BrainResultPanel />
         ) : Renderer ? (
           <div>
@@ -5399,6 +5569,7 @@ export function ChatScreen({
   onOpenTab,
 }: ChatScreenProps = {}) {
   const { current: COMPANY } = useCompany();
+  const { role: rbacRole } = useRbac();
   // Chat opens on the empty state (greeting + example-query prompts).
   // The proactive working-capital nudge is rendered INSIDE that empty
   // state (see below) rather than seeded as a message — so the banking
@@ -5420,6 +5591,9 @@ export function ChatScreen({
   // the final duration to persist on the assistant message for the
   // "Analyzed in X.Xs" chip. Null = not thinking.
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null);
+  // Optional override for the thinking bubble text. Default is "Analyzing"; the
+  // OCR-attached-file flow flips this to "Reading the file…" during upload+extract.
+  const [thinkingLabel, setThinkingLabel] = useState<string | undefined>(undefined);
   const scrollerRef = useRef<HTMLDivElement>(null);
   // "Jump to latest" button — shown only when the user has scrolled up
   // away from the newest message.
@@ -5815,70 +5989,241 @@ export function ChatScreen({
     }, delay);
   };
 
-  /** File-attachment path. Called by InputBar when the user picks a
-   *  PDF / CSV / Excel file and hits send. We classify the filename,
-   *  drop a "Uploaded X" user bubble, then after the OCR delay drop
-   *  the matching upload-* assistant card. */
-  const handleSendFile = (fileName: string) => {
-    const kind = classifyUpload(fileName);
-    const intent = intentForUploadKind(kind);
-    const uId = nextId("u");
-    const aId = nextId("a");
-    const delay = delayFor(intent);
-    const meta = UPLOAD_KIND_META[kind];
-    const userText = input.trim()
-      ? `${input.trim()} · Attached ${fileName}`
-      : `Uploaded ${fileName} · ${meta.label}`;
+  /** Speculative OCR: keyed by the File object, holds the in-flight (or done)
+   *  status started the moment the file was attached. handleSendFile awaits these
+   *  instead of uploading at send time, so the read overlaps the user's typing. */
+  const ocrPrefetch = useRef<Map<File, Promise<OcrStatus | null>>>(new Map());
+  const ocrStageTimers = useRef<Map<File, ReturnType<typeof setTimeout>>>(new Map());
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: uId,
-        role: "user",
-        text: userText,
-        intent,
-        attachment: { fileName, kind },
-      },
-    ]);
-    setInput("");
-    const startedAt = performance.now();
-    setThinkingStartedAt(Date.now());
-
-    window.setTimeout(() => {
-      const elapsed = Math.round(performance.now() - startedAt);
-      setThinkingStartedAt(null);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: aId,
-          role: "assistant",
-          intent,
-          thinkingDurationMs: elapsed,
-          attachment: { fileName, kind },
-        },
-      ]);
-    }, delay);
+  // The actual presign→upload→poll, memoised per File.
+  const startOcr = (file: File) => {
+    if (ocrPrefetch.current.has(file)) return;
+    ocrPrefetch.current.set(file, (async (): Promise<OcrStatus | null> => {
+      try {
+        const company = await resolveLiveCompany();
+        if (!company) return null;
+        const docId = await presignAndUpload(company.id, file, () => {}, {
+          companyId: company.id,
+          conversationId: activeConvoId,
+        });
+        const st = await pollOcrStatus(docId, () => {});
+        return st.document.processing_status === "failed" ? null : st;
+      } catch {
+        return null;
+      }
+    })());
   };
 
-  /** Live OCR scan path. The File object can't live in persisted chat
-   *  state, so it's stashed in a module map keyed by the assistant
-   *  message id; ChatOcrLiveCard picks it up on mount and runs the
-   *  riko-ocr-dev pipeline (presign → S3 → Textract → review). */
-  const handleScanDocument = (file: File) => {
+  // Debounced stage: only begin OCR if the file stays attached >1.2s, so an
+  // instant attach-then-remove misclick doesn't spend a Textract call.
+  const stageFileForOcr = (file: File) => {
+    if (ocrPrefetch.current.has(file) || ocrStageTimers.current.has(file)) return;
+    const t = setTimeout(() => {
+      ocrStageTimers.current.delete(file);
+      startOcr(file);
+    }, 1200);
+    ocrStageTimers.current.set(file, t);
+  };
+
+  // Cancel a not-yet-started prefetch when the chip is removed before the debounce.
+  const unstageFile = (file: File) => {
+    const t = ocrStageTimers.current.get(file);
+    if (t) {
+      clearTimeout(t);
+      ocrStageTimers.current.delete(file);
+    }
+  };
+
+  /** File-attachment path. Called by InputBar when the user picks a file
+   *  and hits send with (optional) text.
+   *  - PDF / image → real OCR + brain flow: presign → poll Textract →
+   *    persist extract onto the USER message → auto-save summary to customer
+   *    RAG + auto-draft a purchase Entry → hand off to riko-brain, which
+   *    reads the extract via getSessionAttachments() and answers using both
+   *    the file and any relevant Tally data.
+   *  - CSV / xlsx → legacy mock (MVP-2 will replace with real spreadsheet parse). */
+  const handleSendFile = (attaches: ChatAttachment[], text: string) => {
+    if (attaches.length === 0) return;
+    const isDocAttach = (a: ChatAttachment) =>
+      a.file.type === "application/pdf" || a.file.type.startsWith("image/");
+
+    // Single non-doc file → legacy CSV/xlsx mock (MVP-2 rewires).
+    if (attaches.length === 1 && !isDocAttach(attaches[0])) {
+      const { fileName, kind } = attaches[0];
+      const intent = intentForUploadKind(kind);
+      const uId = nextId("u");
+      const aId = nextId("a");
+      const delay = delayFor(intent);
+      const meta = UPLOAD_KIND_META[kind];
+      const userText = text.trim()
+        ? `${text.trim()} · Attached ${fileName}`
+        : `Uploaded ${fileName} · ${meta.label}`;
+      setMessages((prev) => [
+        ...prev,
+        { id: uId, role: "user", text: userText, intent, attachment: { fileName, kind } },
+      ]);
+      setInput("");
+      const startedAt = performance.now();
+      setThinkingStartedAt(Date.now());
+      window.setTimeout(() => {
+        const elapsed = Math.round(performance.now() - startedAt);
+        setThinkingStartedAt(null);
+        setMessages((prev) => [
+          ...prev,
+          { id: aId, role: "assistant", intent, thinkingDurationMs: elapsed, attachment: { fileName, kind } },
+        ]);
+      }, delay);
+      return;
+    }
+
+    // All-docs batch (1..N PDFs/images). One user turn with all chips; parallel OCR;
+    // each extract lands into the message's ocrExtracts array; brain fires once
+    // with all attachments in session context so it can pick the relevant one(s)
+    // from the user's prompt.
     const uId = nextId("u");
-    const aId = nextId("a");
-    stashOcrFile(aId, file);
+    const messageAttachments = attaches.map((a) => ({ fileName: a.fileName, kind: a.kind }));
     setMessages((prev) => [
       ...prev,
-      {
-        id: uId,
-        role: "user",
-        text: `Scan ${file.name} with live OCR`,
-        intent: "ocr-live",
-      },
-      { id: aId, role: "assistant", intent: "ocr-live", ocrFileName: file.name },
+      { id: uId, role: "user", text, attachments: messageAttachments },
     ]);
     setInput("");
+    setThinkingLabel(attaches.length > 1 ? `Reading ${attaches.length} files…` : "Reading the file…");
+    setThinkingStartedAt(Date.now());
+
+    (async () => {
+      try {
+        const company = await resolveLiveCompany();
+        if (!company) throw new Error("live mode not connected");
+
+        // Parallel presign+poll per file. A failure of one file doesn't sink the
+        // whole batch — its slot in `results` stays null and the brain sees just
+        // the ones that succeeded.
+        const results = await Promise.all(
+          attaches.map(async (a, idx) => {
+            try {
+              const progress = () =>
+                setThinkingLabel(
+                  attaches.length > 1
+                    ? `Reading ${attaches.length} files… (${idx + 1}/${attaches.length})`
+                    : "Reading the document…",
+                );
+              // Send cancels the debounce: clear a still-pending timer so it can't
+              // double-fire later. Then prefer the prefetch (OCR already ran behind
+              // the user's typing); fall back to uploading now if absent/failed.
+              const pending = ocrStageTimers.current.get(a.file);
+              if (pending) {
+                clearTimeout(pending);
+                ocrStageTimers.current.delete(a.file);
+              }
+              let st = await (ocrPrefetch.current.get(a.file) ?? Promise.resolve(null));
+              ocrPrefetch.current.delete(a.file);
+              if (!st) {
+                progress();
+                const docId = await presignAndUpload(company.id, a.file, progress, {
+                  companyId: company.id,
+                  conversationId: activeConvoId,
+                });
+                st = await pollOcrStatus(docId, () => {});
+              }
+              if (!st || st.document.processing_status === "failed") return null;
+              return { attach: a, status: st };
+            } catch {
+              return null;
+            }
+          }),
+        );
+
+        const successes = results.filter(
+          (r): r is { attach: ChatAttachment; status: OcrStatus } => r !== null,
+        );
+
+        // Build the ocrExtracts array from every successful extract, then persist
+        // it onto the SAME user message. Side effects (RAG index + auto-draft)
+        // fire per file, filtered by real document_type.
+        const extractsForMsg: NonNullable<Extract<ChatMessage, { role: "user" }>["ocrExtracts"]> = [];
+        for (const { attach: a, status: st } of successes) {
+          // A finance row is always present, but its fields may be null for a
+          // non-financial doc (report/contract). Keep the extract regardless — the
+          // raw-text + purpose channel still lets the brain answer about it.
+          const fin = st.financeDocument;
+          extractsForMsg.push({
+            documentId: st.document.id,
+            fileName: a.fileName,
+            documentType: st.document.document_type,
+            confidence: st.document.confidence_score != null
+              ? Number(st.document.confidence_score) : null,
+            // Cap the persisted OCR text so localStorage stays cheap; the brain
+            // slices it further when rendering.
+            rawText: st.document.raw_ocr_text ? st.document.raw_ocr_text.slice(0, 4000) : null,
+            purpose: st.document.purpose ?? null,
+            direction: st.document.direction ?? null,
+            finance: {
+              counterpartyName: fin?.counterparty_name ?? null,
+              documentNumber: fin?.document_number ?? null,
+              documentDate: fin?.document_date ?? null,
+              dueDate: fin?.due_date ?? null,
+              currency: fin?.currency ?? null,
+              subtotal: fin?.subtotal ?? null,
+              taxAmount: fin?.tax_amount ?? null,
+              totalAmount: fin?.total_amount ?? null,
+            },
+            lineItems: st.lineItems.slice(0, 20).map((li) => ({
+              description: li.description,
+              quantity: li.quantity,
+              unitPrice: li.unit_price,
+              totalAmount: li.total_amount,
+            })),
+            extractedAt: Date.now(),
+          });
+
+          // NOTE: uploads previously indexed into the legacy pgvector customer KB
+          // via saveToCustomerKb — a dead-end write (chat retrieves from KB v2, not
+          // this store), so it burned embedding cost for data nothing reads. Removed
+          // (legacy-RAG teardown, Stage 1). The in-session attachment channel already
+          // carries the extract to the brain; durable cross-session recall is the
+          // separate KB-v2 customer-KB persistence work.
+
+          // Per-file auto-draft — a purchase entry only for purchase-side docs
+          // (invoice/bill/receipt, matched free-form now that the type is the
+          // document's own title, e.g. "Tax Invoice"). Debit/credit notes, vouchers,
+          // statements etc. are NOT auto-drafted as purchases.
+          const docType = st.document.document_type ?? "";
+          if (/\b(invoice|bill|receipt)\b/i.test(docType) && !/\b(debit|credit)\s*note\b/i.test(docType)) {
+            const draft = ocrToPurchaseEntry(st, { createdByRole: rbacRole, fileName: a.fileName });
+            if (draft.ok && draft.entry) addPendingEntry(draft.entry);
+          }
+        }
+
+        if (extractsForMsg.length > 0) {
+          setMessages((prev) => prev.map((m) => (
+            m.id === uId && m.role === "user" ? { ...m, ocrExtracts: extractsForMsg } : m
+          )));
+        }
+
+        // Hand off to riko-brain. Empty user text → summarize-and-prompt default.
+        setThinkingStartedAt(null);
+        setThinkingLabel(undefined);
+        const aId = nextId("a");
+        const brainQ = text.trim() || (
+          attaches.length > 1
+            ? "Give me a short summary of each attached document (one line per file) and ask what I'd like to know."
+            : "Give me a short 1-2 sentence summary of this attached document and ask what I'd like to know."
+        );
+        setMessages((prev) => [
+          ...prev,
+          { id: aId, role: "assistant", intent: "riko-brain", brainQuestion: brainQ },
+        ]);
+      } catch (err) {
+        setThinkingStartedAt(null);
+        setThinkingLabel(undefined);
+        const aId = nextId("a");
+        const msg = err instanceof Error ? err.message : "scan failed";
+        setMessages((prev) => [
+          ...prev,
+          { id: aId, role: "assistant", intent: "unknown", brainResult: { answer: `Couldn't read the file: ${msg}. Try re-uploading, or check that live mode is connected.`, deterministic: true, insights: [], visuals: [], trace: undefined as unknown as BrainAnswer["trace"] } as BrainAnswer },
+        ]);
+      }
+    })();
   };
 
   /* Consume initialQuestion from parent (e.g. Dashboard → Causal Chain node
@@ -5990,6 +6335,34 @@ export function ChatScreen({
       ? brainReady
       : !!RESULT_RENDERERS[currentIntent]);
   const [canvasDismissed, setCanvasDismissed] = useState(false);
+  // Force the canvas open on demand — set when the user clicks a chat card's
+  // "in the side panel" pill (even for an OLDER card whose answer is no longer
+  // the latest, so currentHasOutput would be false). The click re-publishes that
+  // card's result so the panel shows its charts + full table.
+  const [manualPanelOpen, setManualPanelOpen] = useState(false);
+  // Mirror the live canvas-visible state into a ref so the pill's toggle handler
+  // (registered once, below) can read it without going stale.
+  const canvasVisibleRef = useRef(false);
+  useEffect(() => {
+    // The pill on a chat card TOGGLES the panel: if the canvas is already open
+    // showing THIS card's result → close it; otherwise open it with this card's
+    // result (switching from another card counts as "open this one", not close).
+    const toggle = (e: Event) => {
+      const detail = (e as CustomEvent).detail as BrainResultDetail | undefined;
+      if (!detail) return;
+      const showingThis = canvasVisibleRef.current && getLastBrainResult()?.question === detail.question;
+      if (showingThis) {
+        setCanvasDismissed(true);
+        setManualPanelOpen(false);
+      } else {
+        publishBrainResult(detail); // repaint the panel with this card's result
+        setCanvasDismissed(false);
+        setManualPanelOpen(true);
+      }
+    };
+    window.addEventListener(BRAIN_OPEN_PANEL_EVENT, toggle as EventListener);
+    return () => window.removeEventListener(BRAIN_OPEN_PANEL_EVENT, toggle as EventListener);
+  }, []);
   // A chat-answer export ("make a spreadsheet of this") opened in the side
   // canvas — the rendered .xls/.doc, previewed like any other deliverable.
   const [exportPreview, setExportPreview] = useState<{ filename: string; format: "xlsx" | "docx"; html: string } | null>(null);
@@ -5997,6 +6370,9 @@ export function ChatScreen({
   useEffect(() => {
     if (currentIntent !== prevIntentRef.current) {
       prevIntentRef.current = currentIntent;
+      // A new turn supersedes a manual open — the panel should track the fresh
+      // answer (or close for a conversational turn), not the clicked-open one.
+      setManualPanelOpen(false);
       // A fresh result re-opens the canvas even if the user had hidden it.
       // riko-brain opens via its own effect below (visuals arrive async).
       if (
@@ -6019,7 +6395,11 @@ export function ChatScreen({
   useEffect(() => {
     if (brainReady) setCanvasDismissed(false);
   }, [brainReady]);
-  const canvasVisible = (currentHasOutput || !!exportPreview) && !canvasDismissed;
+  const canvasVisible = (currentHasOutput || manualPanelOpen || !!exportPreview) && !canvasDismissed;
+  // Keep the pill's toggle handler (registered once) reading the live value.
+  useEffect(() => {
+    canvasVisibleRef.current = canvasVisible;
+  }, [canvasVisible]);
   const currentLabel = currentIntent ? INTENT_LABELS[currentIntent] : "Result";
 
   /* Outline of user turns for the long-conversation "jump to" navigator.
@@ -6195,7 +6575,8 @@ export function ChatScreen({
           onChange={setInput}
           onSend={() => handleSend()}
           onSendFile={handleSendFile}
-          onScanDocument={liveMode === true ? handleScanDocument : undefined}
+          onStageFile={stageFileForOcr}
+          onUnstageFile={unstageFile}
         />
       </motion.div>
       </div>
@@ -6247,7 +6628,7 @@ export function ChatScreen({
               if (m.role === "user") {
                 return (
                   <div key={m.id} id={`chat-msg-${m.id}`}>
-                    <UserBubble text={m.text} attachment={m.attachment} />
+                    <UserBubble text={m.text} attachment={m.attachment} attachments={m.attachments} />
                   </div>
                 );
               }
@@ -6372,6 +6753,9 @@ export function ChatScreen({
               // re-renders it instead of re-running the brain.
               if (m.intent === "riko-brain" && m.brainQuestion) {
                 const q = m.brainQuestion;
+                // Compute session attachments from THIS render's messages array
+                // (bypasses the module cache race — see extractSessionAttachmentsFromMessages).
+                const sessionAttachments = extractSessionAttachmentsFromMessages(messages);
                 return (
                   <RikoMsg key={m.id}>
                     <RikoBrainCard
@@ -6382,6 +6766,7 @@ export function ChatScreen({
                       // fallback: a run-command that isn't caught by the classifier
                       // resolves to a real data answer, not a dead "Starting…".
                       dataOnly={true}
+                      sessionAttachments={sessionAttachments}
                       initialResult={m.brainResult ?? null}
                       onResult={(result) => {
                         setMessages((prev) =>
@@ -6423,14 +6808,6 @@ export function ChatScreen({
                   </RikoMsg>
                 );
               }
-              // Live OCR scan — the document pipeline, inline.
-              if (m.intent === "ocr-live" && m.ocrFileName) {
-                return (
-                  <RikoMsg key={m.id}>
-                    <ChatOcrLiveCard messageId={m.id} fileName={m.ocrFileName} />
-                  </RikoMsg>
-                );
-              }
               const Renderer = EXCHANGE_RENDERERS[m.intent];
               return (
                 <div key={m.id}>
@@ -6443,11 +6820,15 @@ export function ChatScreen({
               );
             })}
             {thinkingStartedAt !== null && (
-              <ThinkingLive startedAt={thinkingStartedAt} />
+              <ThinkingLive startedAt={thinkingStartedAt} label={thinkingLabel} />
             )}
             {/* Reopen affordance — there's a result, but the user hid the
-                canvas (desktop only; mobile shows output inline). */}
-            {currentHasOutput && canvasDismissed && (
+                canvas (desktop only; mobile shows output inline). Skipped for
+                riko-brain: each brain card carries its own "in the side panel"
+                pill (PanelPointer) that reopens the canvas AND re-publishes that
+                card's charts + table, so this global button would just duplicate
+                it. Kept for the legacy mock renderers, which have no pill. */}
+            {currentHasOutput && canvasDismissed && currentIntent !== "riko-brain" && (
               <div className="hidden md:flex justify-center mt-3">
                 <button
                   onClick={() => setCanvasDismissed(false)}
@@ -6479,8 +6860,9 @@ export function ChatScreen({
             onChange={setInput}
             onSend={() => handleSend()}
             onSendFile={handleSendFile}
-            onScanDocument={liveMode === true ? handleScanDocument : undefined}
-          />
+            onStageFile={stageFileForOcr}
+            onUnstageFile={unstageFile}
+            />
         </div>
       </div>
 
@@ -6508,7 +6890,11 @@ export function ChatScreen({
                 currentIntent={currentIntent}
                 hasMessages={messages.length > 0}
                 onAsk={handleSend}
-                onClose={() => setCanvasDismissed(true)}
+                forceBrain={manualPanelOpen && currentIntent !== "riko-brain"}
+                onClose={() => {
+                  setCanvasDismissed(true);
+                  setManualPanelOpen(false);
+                }}
               />
             )}
           </motion.div>

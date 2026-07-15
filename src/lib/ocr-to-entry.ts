@@ -238,10 +238,13 @@ export function sampleOcrStatus(): OcrStatus {
     document: {
       id: "sample",
       file_name: OCR_SAMPLE.fileName,
-      document_type: "bill",
+      document_type: "Purchase Bill",
       processing_status: "extracted",
       confidence_score: "0.92",
       extraction_route: "sample",
+      raw_ocr_text: null,
+      purpose: "Sample purchase bill used when the live OCR backend is unconfigured.",
+      direction: "out",
       normalized_json: {
         validation: { status: "ok", warnings: [] },
         duplicate: false,

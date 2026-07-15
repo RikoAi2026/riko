@@ -55,6 +55,11 @@ import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
 import { getDefaultBankLedger } from "@/lib/default-bank";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
 
+/* Invoice declaration — editable per user and persisted (company-wide default). */
+const DEFAULT_DECLARATION =
+  "We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct.";
+const DECLARATION_KEY = "riko_invoice_declaration";
+
 const TYPE_COLORS: Record<string, string> = {
   Sales: "var(--green)",
   Purchase: "var(--orange)",
@@ -228,29 +233,42 @@ export function DaybookScreen() {
           ) : (
             <>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-                {rangeRows.slice(0, 8).map((r) => (
-                  <div
-                    key={r.type}
-                    className="rounded-md p-3"
-                    style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-                  >
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <span
-                        aria-hidden
-                        style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-3)" }}
-                      />
-                      <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
-                        {r.type}
-                      </p>
-                    </div>
-                    <p
-                      className="text-lg font-semibold tabular-nums"
-                      style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                {rangeRows.slice(0, 8).map((r) => {
+                  // Tapping a type tile sets the table's voucher-type filter to
+                  // that type (and scrolls down to it) — same as the donut.
+                  const isActive = voucherTypeFilter === r.type;
+                  return (
+                    <button
+                      key={r.type}
+                      type="button"
+                      onClick={() => selectVoucherType(r.type)}
+                      title={`Filter the table to ${r.type} vouchers`}
+                      className="rounded-md p-3 text-left cursor-pointer transition-colors"
+                      style={{
+                        background: isActive ? "var(--bg-hover)" : "var(--bg-surface)",
+                        border: `1px solid ${isActive ? "var(--green)" : "var(--border)"}`,
+                      }}
+                      onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-hover)"; }}
+                      onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-surface)"; }}
                     >
-                      {r.amount !== 0 ? inr(r.amount) : "₹0"}
-                    </p>
-                  </div>
-                ))}
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span
+                          aria-hidden
+                          style={{ width: 5, height: 5, borderRadius: 999, background: TYPE_COLORS[r.type] ?? "var(--text-3)" }}
+                        />
+                        <p className="text-[12px] uppercase tracking-wider font-medium" style={{ color: "var(--text-4)" }}>
+                          {r.type}
+                        </p>
+                      </div>
+                      <p
+                        className="text-lg font-semibold tabular-nums"
+                        style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                      >
+                        {r.amount !== 0 ? inr(r.amount) : "₹0"}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Voucher type breakdown — horizontal bars (fn totals over
@@ -1230,6 +1248,17 @@ export function VoucherInvoice({
   const [editFields, setEditFields] = useState(false);
   const [hiddenFields, setHiddenFields] = useState<Set<string>>(new Set());
   const hideField = (key: string) => setHiddenFields((s) => new Set(s).add(key));
+  // Declaration text — editable inline and persisted to localStorage so the
+  // user's wording carries to every future invoice.
+  const [declaration, setDeclaration] = useState<string>(DEFAULT_DECLARATION);
+  const [editingDecl, setEditingDecl] = useState(false);
+  useEffect(() => {
+    try { const s = window.localStorage.getItem(DECLARATION_KEY); if (s != null) setDeclaration(s); } catch { /* ignore */ }
+  }, []);
+  const saveDeclaration = (text: string) => {
+    setDeclaration(text);
+    try { window.localStorage.setItem(DECLARATION_KEY, text); } catch { /* ignore */ }
+  };
   const resetFields = () => { setHiddenFields(new Set()); setEditFields(false); };
   const other = (() => {
     const base = { ...invParty(v.party), pan: null as string | null };
@@ -1330,7 +1359,13 @@ export function VoucherInvoice({
   // Particulars for the invoice = the ledger legs OTHER than the party (the
   // party is the buyer, shown in the header), each with a single Amount — the
   // way Tally's voucher shows it. Total = their sum = the voucher value.
-  const partics = view ? view.lines.filter((l) => !l.isParty) : [];
+  // Non-party legs, with the tax ledgers (CGST/SGST/IGST) always sorted to the
+  // end of the table — item/expense legs first, taxes last, before the total.
+  const partics = view
+    ? view.lines
+        .filter((l) => !l.isParty)
+        .sort((a, b) => (TAX_RE.test(a.ledger_name) ? 1 : 0) - (TAX_RE.test(b.ledger_name) ? 1 : 0))
+    : [];
   const particsTotal = r2(partics.reduce((s, l) => s + (l.debit || l.credit), 0));
   // Rounding = grand total − taxable − GST (matches Tally's "Rounding Off" line).
   const itemRound = hasItems && items ? r2(v.amount - items.taxable - items.cgst - items.sgst - items.igst) : 0;
@@ -1389,7 +1424,7 @@ export function VoucherInvoice({
     { key: "invoice_no", label: "Invoice No.", value: v.invoice },
     { key: "invoice_date", label: "Dated", value: fmtDate(v.date) },
     { key: "voucher_type", label: "Voucher Type", value: v.type },
-    { key: "reference", label: "Reference No. & Date", value: [header?.reference, header?.referenceDate].filter(Boolean).join(" · ") },
+    { key: "reference", label: "Supplier Invoice No. & Date", value: [header?.reference, header?.referenceDate].filter(Boolean).join(" · ") },
     { key: "terms_of_payment", label: "Mode/Terms of Payment", value: header?.termsOfPayment ?? "" },
     { key: "other_references", label: "Other References", value: meta?.orderReference ?? "" },
     { key: "buyer_order_no", label: "Buyer's Order No.", value: meta?.buyerOrderNo ?? "" },
@@ -1476,6 +1511,7 @@ export function VoucherInvoice({
       taxSummary,
       bank: invoiceBank,
       note,
+      declaration,
     };
   };
   const onDownload = async () => {
@@ -1565,9 +1601,9 @@ export function VoucherInvoice({
                   <SlidersHorizontal size={11} /> {editFields ? "Done" : "Edit fields"}
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 content-start">
-                {visibleMeta.map((f) => (
-                  <div key={f.key} className="relative group">
+              <div className="grid grid-cols-2 content-start rounded-md overflow-hidden" style={{ border: b }}>
+                {visibleMeta.map((f, i) => (
+                  <div key={f.key} className="relative group px-2 py-1.5" style={{ borderBottom: b, borderRight: i % 2 === 0 ? b : undefined }}>
                     {lab(f.label)}
                     <p className="font-semibold">{f.value || "—"}</p>
                     {editFields && (
@@ -1723,72 +1759,6 @@ export function VoucherInvoice({
             <p className="font-semibold">INR {amountWords(v.amount)} Only</p>
           </div>
 
-          {/* Tax summary (HSN/SAC) — a single "Integrated Tax" column for IGST,
-              or "Central Tax" + "State Tax" columns for CGST/SGST, exactly like a
-              standard GST tax invoice. */}
-          {taxSummary.totalTax > 0 && (
-            <div className="mt-3 rounded-md overflow-x-auto" style={{ border: b }}>
-              <table className="w-full text-[12px]" style={{ minWidth: 480 }}>
-                <thead>
-                  <tr style={{ background: "var(--bg-secondary)", color: "var(--text-4)" }}>
-                    <th rowSpan={2} className="px-2 py-1.5 text-right font-semibold align-bottom">Taxable Value</th>
-                    {taxSummary.igst ? (
-                      <th colSpan={2} className="px-2 py-1 text-center font-semibold" style={{ borderLeft: b }}>Integrated Tax</th>
-                    ) : (
-                      <>
-                        <th colSpan={2} className="px-2 py-1 text-center font-semibold" style={{ borderLeft: b }}>Central Tax</th>
-                        <th colSpan={2} className="px-2 py-1 text-center font-semibold" style={{ borderLeft: b }}>State Tax</th>
-                      </>
-                    )}
-                    <th rowSpan={2} className="px-2 py-1.5 text-right font-semibold align-bottom" style={{ borderLeft: b }}>Total Tax Amount</th>
-                  </tr>
-                  <tr style={{ background: "var(--bg-secondary)", color: "var(--text-4)" }}>
-                    <th className="px-2 py-1 text-right font-medium" style={{ borderLeft: b }}>Rate</th>
-                    <th className="px-2 py-1 text-right font-medium">Amount</th>
-                    {!taxSummary.igst && (
-                      <>
-                        <th className="px-2 py-1 text-right font-medium" style={{ borderLeft: b }}>Rate</th>
-                        <th className="px-2 py-1 text-right font-medium">Amount</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style={{ borderTop: b }}>
-                    <td className="px-2 py-1.5 text-right tabular-nums">{money2(taxSummary.taxable)}</td>
-                    {taxSummary.igst ? (
-                      <>
-                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{taxSummary.igst.rate}%</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(taxSummary.igst.amount)}</td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{taxSummary.cgst ? `${taxSummary.cgst.rate}%` : "—"}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{taxSummary.cgst ? money2(taxSummary.cgst.amount) : "—"}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{taxSummary.sgst ? `${taxSummary.sgst.rate}%` : "—"}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{taxSummary.sgst ? money2(taxSummary.sgst.amount) : "—"}</td>
-                      </>
-                    )}
-                    <td className="px-2 py-1.5 text-right tabular-nums font-medium" style={{ borderLeft: b }}>{money2(taxSummary.totalTax)}</td>
-                  </tr>
-                  <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
-                    <td className="px-2 py-1.5 font-bold">Total</td>
-                    <td colSpan={taxSummary.igst ? 2 : 4} style={{ borderLeft: b }} />
-                    <td className="px-2 py-1.5 text-right tabular-nums font-bold" style={{ borderLeft: b }}>{money2(taxSummary.totalTax)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Tax amount in words */}
-          {taxSummary.totalTax > 0 && (
-            <div className="mt-2 rounded-md p-3" style={{ border: b }}>
-              {lab("Tax Amount (in words)")}
-              <p className="font-semibold">INR {amountWords(taxSummary.totalTax)} Only</p>
-            </div>
-          )}
-
           {/* Bank + declaration + signatory */}
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-md p-3" style={{ border: b }}>
@@ -1806,8 +1776,30 @@ export function VoucherInvoice({
             </div>
             <div className="rounded-md p-3 flex flex-col justify-between" style={{ border: b }}>
               <div>
-                {lab("Declaration")}
-                <p style={{ color: "var(--text-3)" }}>We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct.</p>
+                <div className="flex items-center justify-between gap-2">
+                  {lab("Declaration")}
+                  <button
+                    type="button"
+                    onClick={() => setEditingDecl((val) => !val)}
+                    className="text-[10px] font-semibold inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer flex-shrink-0"
+                    style={{ color: editingDecl ? "var(--green)" : "var(--text-4)", border: `1px solid ${editingDecl ? "var(--green)" : "var(--border)"}` }}
+                    title="Edit the declaration text (saved for future invoices)"
+                  >
+                    <SlidersHorizontal size={9} /> {editingDecl ? "Done" : "Edit"}
+                  </button>
+                </div>
+                {editingDecl ? (
+                  <textarea
+                    value={declaration}
+                    onChange={(e) => saveDeclaration(e.target.value)}
+                    rows={3}
+                    placeholder="Declaration shown on the invoice…"
+                    className="w-full mt-1 px-2 py-1.5 rounded-md text-[12px] outline-none resize-y"
+                    style={{ border: "1px solid var(--border)", background: "var(--bg-secondary)", color: "var(--text-2)" }}
+                  />
+                ) : (
+                  <p style={{ color: "var(--text-3)" }}>{declaration}</p>
+                )}
               </div>
               <div className="mt-4 text-right">
                 <p className="font-semibold">for {seller.name}</p>
@@ -1816,14 +1808,7 @@ export function VoucherInvoice({
             </div>
           </div>
 
-          {/* Honest footer for the hybrid demo */}
-          <div className="mt-3 flex items-start gap-1.5 rounded-md p-2.5" style={{ background: "var(--bg-primary)", border: b }}>
-            <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--green)", flexShrink: 0, marginTop: 5 }} />
-            <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
-              Read live from your Tally books: the party, invoice no., date, value, company name, the posted particulars below, and — when recorded on the voucher — the party&apos;s GSTIN, state, place of supply, reference no. and terms of payment. The party&apos;s street address isn&apos;t in the books, so it&apos;s left blank. {sellerNote}
-            </p>
-          </div>
-          <p className="mt-2 text-center text-[10px]" style={{ color: "var(--text-4)" }}>This is a computer-generated invoice.</p>
+          <p className="mt-3 text-center text-[10px]" style={{ color: "var(--text-4)" }}>This is a computer-generated invoice.</p>
           <p className="mt-1 text-center text-[11px] font-bold tracking-wide" style={{ color: "var(--green)" }}>Created by RikoAI</p>
         </div>
       </motion.div>
