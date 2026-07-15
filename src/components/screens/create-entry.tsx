@@ -15,7 +15,7 @@
    - Ledger / Party ← get_company_ledgers
    ═══════════════════════════════════════════════════════════════ */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
   BookOpen,
@@ -27,6 +27,9 @@ import {
   AlertCircle,
   Loader2,
   CloudUpload,
+  ChevronDown,
+  Search,
+  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useRpc, useLiveCompany } from "@/lib/live-data";
@@ -85,8 +88,19 @@ const newLine = (side: LineDraft["side"]): LineDraft => ({
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-/* Party dropdown: the groups Tally treats as parties. */
-const PARTY_GROUPS = new Set(["Sundry Debtors", "Sundry Creditors"]);
+/* Tally's built-in accounting voucher types — always present in any company,
+   even before one is used. Merged with the company's actual distinct types
+   (get_distinct_voucher_types) so the dropdown always offers the full set. */
+const STANDARD_VOUCHER_TYPES = [
+  "Contra",
+  "Payment",
+  "Receipt",
+  "Journal",
+  "Sales",
+  "Purchase",
+  "Credit Note",
+  "Debit Note",
+];
 
 export function CreateEntryScreen() {
   const [activeTab, setActiveTab] = useState<CreateTab>("voucher");
@@ -164,6 +178,175 @@ function ComingSoon({ icon: Icon, noun, what }: { icon: LucideIcon; noun: string
   );
 }
 
+/* ── Ledger combobox ────────────────────────────────────────────
+   Searchable single-select over the company's ledgers. A company can have
+   tens of thousands of ledgers (co 77 ≈ 30k), so a native <select> that
+   renders every option janks the browser — this renders only the matches
+   (capped) while keeping every ledger reachable by typing. */
+function LedgerCombobox({
+  ledgers,
+  value,
+  onChange,
+  placeholder,
+  loading,
+  ariaLabel,
+}: {
+  ledgers: LedgerOption[];
+  value: string; // ledger tally_id as string ("" = unset)
+  onChange: (v: string) => void;
+  placeholder: string;
+  loading?: boolean;
+  ariaLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const selected = useMemo(
+    () => ledgers.find((l) => String(l.ledger_tally_id) === value) ?? null,
+    [ledgers, value],
+  );
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? ledgers.filter(
+          (l) =>
+            l.ledger_name.toLowerCase().includes(q) ||
+            (l.primary_group ?? "").toLowerCase().includes(q),
+        )
+      : ledgers;
+    return list.slice(0, 100);
+  }, [ledgers, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const pick = (l: LedgerOption) => {
+    onChange(String(l.ledger_tally_id));
+    setOpen(false);
+    setQuery("");
+  };
+
+  return (
+    <div ref={wrapRef} className="relative w-full">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`${baseFieldCls} w-full flex items-center justify-between gap-2 text-left`}
+        style={fieldStyle}
+        aria-label={ariaLabel}
+      >
+        <span className="truncate" style={{ color: selected ? "var(--text-1)" : "var(--text-4)" }}>
+          {loading ? "Loading ledgers…" : selected ? selected.ledger_name : placeholder}
+        </span>
+        <span className="flex items-center gap-1 flex-shrink-0">
+          {selected && (
+            <span
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange("");
+              }}
+              className="p-0.5 rounded cursor-pointer hover:opacity-70"
+              style={{ color: "var(--text-4)" }}
+              aria-label="Clear selection"
+            >
+              <X size={13} />
+            </span>
+          )}
+          <ChevronDown size={14} style={{ color: "var(--text-4)" }} />
+        </span>
+      </button>
+
+      {open && (
+        <div
+          className="absolute z-30 mt-1 w-full rounded-lg overflow-hidden"
+          style={{
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
+          }}
+        >
+          <div className="p-2" style={{ borderBottom: "1px solid var(--border)" }}>
+            <div
+              className="flex items-center gap-2 px-2 py-1.5 rounded-md"
+              style={{ background: "var(--bg-secondary)" }}
+            >
+              <Search size={13} style={{ color: "var(--text-4)" }} />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search ledgers…"
+                className="w-full bg-transparent outline-none text-[13px]"
+                style={{ color: "var(--text-1)" }}
+              />
+            </div>
+          </div>
+          <div className="max-h-64 overflow-y-auto">
+            {matches.length === 0 ? (
+              <div className="px-3 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>
+                {loading ? "Loading…" : "No ledgers match."}
+              </div>
+            ) : (
+              matches.map((l) => {
+                const isSel = String(l.ledger_tally_id) === value;
+                return (
+                  <button
+                    key={l.ledger_tally_id}
+                    type="button"
+                    onClick={() => pick(l)}
+                    className="w-full text-left px-3 py-2 flex flex-col cursor-pointer"
+                    style={{
+                      background: isSel
+                        ? "color-mix(in srgb, var(--green) 12%, transparent)"
+                        : "transparent",
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = "var(--bg-hover)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = isSel
+                        ? "color-mix(in srgb, var(--green) 12%, transparent)"
+                        : "transparent";
+                    }}
+                  >
+                    <span className="text-[13px] truncate" style={{ color: "var(--text-1)" }}>
+                      {l.ledger_name}
+                    </span>
+                    {l.primary_group && (
+                      <span className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                        {l.primary_group}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          {query.trim() === "" && ledgers.length > matches.length && (
+            <div
+              className="px-3 py-1.5 text-[11px]"
+              style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}
+            >
+              Showing {matches.length} of {ledgers.length.toLocaleString("en-IN")} — type to search
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── Voucher tab ────────────────────────────────────────────── */
 
 function VoucherForm() {
@@ -175,20 +358,33 @@ function VoucherForm() {
     "get_distinct_voucher_types",
     cid ? { p_company_id: cid } : null,
   );
+  // p_limit above the largest company's ledger count (co 77 ≈ 30.5k) so every
+  // ledger loads; the searchable combobox keeps a 30k list usable.
   const ledgersQ = useRpc<LedgerOption>(
     "get_company_ledgers",
-    cid ? { p_company_id: cid, p_limit: 10000, p_offset: 0 } : null,
+    cid ? { p_company_id: cid, p_search: null, p_limit: 40000, p_offset: 0 } : null,
   );
 
-  const voucherTypes = useMemo(
-    () => (typesQ.data ?? []).filter((t): t is string => typeof t === "string" && t.length > 0),
-    [typesQ.data],
-  );
+  // All distinct voucher types from Tally: the built-in accounting types
+  // (always available) unioned with the company's actual distinct types.
+  const voucherTypes = useMemo(() => {
+    const fromDb = (typesQ.data ?? []).filter(
+      (t): t is string => typeof t === "string" && t.trim().length > 0,
+    );
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of [...STANDARD_VOUCHER_TYPES, ...fromDb]) {
+      const name = t.trim();
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        out.push(name);
+      }
+    }
+    return out;
+  }, [typesQ.data]);
+
   const ledgers = useMemo(() => ledgersQ.data ?? [], [ledgersQ.data]);
-  const partyLedgers = useMemo(
-    () => ledgers.filter((l) => l.primary_group && PARTY_GROUPS.has(l.primary_group)),
-    [ledgers],
-  );
 
   /* Form state */
   const [voucherType, setVoucherType] = useState("");
@@ -369,21 +565,14 @@ function VoucherForm() {
             <label className={labelCls} style={{ color: "var(--text-3)" }}>
               Party (optional)
             </label>
-            <select
+            <LedgerCombobox
+              ledgers={ledgers}
               value={partyId}
-              onChange={(e) => setPartyId(e.target.value)}
-              className={inputCls}
-              style={fieldStyle}
-            >
-              <option value="">
-                {ledgersQ.loading ? "Loading ledgers…" : "No party / auto-detect"}
-              </option>
-              {partyLedgers.map((l) => (
-                <option key={l.ledger_tally_id} value={String(l.ledger_tally_id)}>
-                  {l.ledger_name}
-                </option>
-              ))}
-            </select>
+              onChange={setPartyId}
+              placeholder="No party / auto-detect"
+              loading={ledgersQ.loading}
+              ariaLabel="Party ledger"
+            />
           </div>
           <div>
             <label className={labelCls} style={{ color: "var(--text-3)" }}>
@@ -440,23 +629,16 @@ function VoucherForm() {
         <div className="space-y-2">
           {lines.map((l) => (
             <div key={l.key} className="flex items-center gap-2">
-              <select
-                value={l.ledgerId}
-                onChange={(e) => updateLine(l.key, { ledgerId: e.target.value })}
-                className={`${baseFieldCls} flex-1 min-w-0`}
-                style={fieldStyle}
-                aria-label="Ledger"
-              >
-                <option value="">
-                  {ledgersQ.loading ? "Loading ledgers…" : "Select ledger"}
-                </option>
-                {ledgers.map((opt) => (
-                  <option key={opt.ledger_tally_id} value={String(opt.ledger_tally_id)}>
-                    {opt.ledger_name}
-                    {opt.primary_group ? ` — ${opt.primary_group}` : ""}
-                  </option>
-                ))}
-              </select>
+              <div className="flex-1 min-w-0">
+                <LedgerCombobox
+                  ledgers={ledgers}
+                  value={l.ledgerId}
+                  onChange={(v) => updateLine(l.key, { ledgerId: v })}
+                  placeholder="Select ledger"
+                  loading={ledgersQ.loading}
+                  ariaLabel="Ledger"
+                />
+              </div>
               <select
                 value={l.side}
                 onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
