@@ -17,7 +17,7 @@ import {
   X, Loader2, AlertTriangle, Mail, KeyRound, CheckCircle2, Smartphone,
   Building2, Activity, CreditCard, Receipt, Clock, Copy, Send,
 } from "lucide-react";
-import { getUserDetail, getUserWallet, sendWelcomeEmail, resetUserPassword, availableCredits, type UserDetail, type AdminUserWallet } from "@/lib/admin-live";
+import { getUserDetail, getUserWallet, getUserPurchasedCredits, sendWelcomeEmail, resetUserPassword, availableCredits, type UserDetail, type AdminUserWallet } from "@/lib/admin-live";
 
 const toast = (m: string) =>
   typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("riko:toast", { detail: m }));
@@ -60,6 +60,9 @@ export function UserDetailDrawer({
   // The REAL spendable wallet (same RPC the app header reads, fetched as
   // this user) — authoritative for Remaining/Purchased; null → fallback.
   const [wallet, setWallet] = useState<AdminUserWallet | null>(null);
+  // Total ever purchased, summed from credit_transactions
+  // (admin_user_purchased_credits) — the source-of-truth purchased figure.
+  const [purchasedTotal, setPurchasedTotal] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"" | "welcome" | "reset">("");
@@ -70,6 +73,7 @@ export function UserDetailDrawer({
     let alive = true;
     setLoading(true);
     setWallet(null);
+    setPurchasedTotal(null);
     void getUserDetail(userId).then((r) => {
       if (!alive) return;
       if (r.ok && r.data) setD(r.data);
@@ -77,6 +81,7 @@ export function UserDetailDrawer({
       setLoading(false);
     });
     void getUserWallet(userId).then((w) => { if (alive) setWallet(w); });
+    void getUserPurchasedCredits(userId).then((n) => { if (alive) setPurchasedTotal(n); });
     return () => { alive = false; };
   }, [userId]);
 
@@ -178,15 +183,19 @@ export function UserDetailDrawer({
             {d.credits && (() => {
               const c = d.credits;
               const remaining = wallet ? wallet.total : availableCredits(c).remaining;
-              const purchased = wallet ? wallet.purchased : c.purchased_credits;
+              // Purchased pool = the ledger-summed value from admin_user_purchased_credits.
+              // Until the RPC actually returns (not deployed / not allowlisted yet), show 0
+              // rather than falling back to the wallet pool.
+              const purchasedShown = purchasedTotal ?? 0;
               const used = wallet ? wallet.usedCredits : c.used_credits;
               const referral = wallet ? wallet.referral : c.referral_credits;
               return (
                 <Section icon={CreditCard} title="Credits">
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Stat label="Credit limit" value={fmtNum(c.total_credits)} accent="var(--blue)" />
                     <Stat label="Remaining" value={fmtNum(remaining)} accent={remaining < 0 ? "var(--red)" : "var(--green)"} />
-                    <Stat label="Used (lifetime)" value={fmtNum(used)} />
-                    <Stat label="Purchased pool" value={fmtNum(purchased)} />
+                    <Stat label="Used (lifetime)" value={fmtNum(used)} accent="var(--orange, #f97316)" />
+                    <Stat label="Purchased pool" value={fmtNum(purchasedShown)} />
                   </div>
                   <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
                     Plan {(wallet?.planType ?? c.plan_type) || "—"}{c.is_trial_active ? ` · trial ends ${fmtDate(c.trial_end_date)}` : ""}

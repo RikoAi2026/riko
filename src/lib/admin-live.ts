@@ -175,6 +175,16 @@ export function getUserDetail(userId: string) {
   return adminRpc<UserDetail>("admin_user_detail", { p_user_id: userId });
 }
 
+/** Total credits the user has EVER purchased — summed from credit_transactions
+ *  (the purchase ledger), the source of truth, via admin_user_purchased_credits.
+ *  Returns null if the RPC isn't deployed yet (caller falls back to the pool). */
+export async function getUserPurchasedCredits(userId: string): Promise<number | null> {
+  const r = await adminRpc<number>("admin_user_purchased_credits", { _user_id: userId });
+  if (!r.ok || r.data == null) return null;
+  const n = Number(r.data);
+  return Number.isFinite(n) ? n : null;
+}
+
 /* ---------- write actions (separate deployed Lambdas via the proxy) ---------- */
 
 async function adminAction(
