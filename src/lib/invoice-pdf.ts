@@ -68,6 +68,8 @@ export interface InvoicePdfData {
   };
   bank: { name: string; ac: string; ifsc: string; branch: string };
   note: string;
+  /** Declaration text shown in the invoice footer (user-editable). */
+  declaration: string;
 }
 
 const money = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -247,70 +249,6 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t(d.amountWords, L + 6, y + 22, { maxWidth: W - 12 });
   y += awH;
 
-  // ── Tax summary: one "Integrated Tax" column for IGST, or separate "Central
-  //    Tax" + "State Tax" columns for CGST/SGST — a standard GST invoice. (No
-  //    HSN/SAC column.)
-  const ts = d.taxSummary;
-  if (ts && ts.totalTax > 0) {
-    const isIgst = !!ts.igst;
-    // leaf-column right edges as fractions of the table width (Taxable | tax… | Total)
-    const fr = isIgst ? [0.34, 0.54, 0.74, 1.0] : [0.26, 0.4, 0.56, 0.7, 0.86, 1.0];
-    const X = [L, ...fr.map((f) => L + f * W)];
-    const n = fr.length; // number of leaf columns
-    const headH = 24, rowH = 16, totH = 16;
-    const bottom = y + headH + rowH + totH;
-    doc.rect(L, y, W, headH + rowH + totH);
-    // Internal Rate|Amount separators (inside a tax group) start BELOW the group
-    // header split so they don't slice the group label; others run full height.
-    const innerSep = isIgst ? new Set([2]) : new Set([2, 4]);
-    for (let i = 1; i < n; i++) doc.line(X[i], innerSep.has(i) ? y + headH / 2 : y, X[i], bottom);
-    doc.line(L, y + headH, R, y + headH);
-    doc.line(L, y + headH + rowH, R, y + headH + rowH);
-    // split the header only across the tax-group columns (after Taxable … before Total)
-    doc.line(X[1], y + headH / 2, X[n - 1], y + headH / 2);
-    const ctr = (s: string, x0: number, x1: number, yy: number) => t(s, (x0 + x1) / 2, yy, { align: "center" });
-
-    doc.setFont("helvetica", "bold"); doc.setFontSize(6.6); grey(70);
-    ctr("Taxable Value", X[0], X[1], y + headH / 2 + 2);
-    ctr("Total Tax Amount", X[n - 1], X[n], y + headH / 2 + 2);
-    if (isIgst) {
-      ctr("Integrated Tax", X[1], X[3], y + 9);
-      ctr("Rate", X[1], X[2], y + headH - 4);
-      ctr("Amount", X[2], X[3], y + headH - 4);
-    } else {
-      ctr("Central Tax", X[1], X[3], y + 9);
-      ctr("State Tax", X[3], X[5], y + 9);
-      ctr("Rate", X[1], X[2], y + headH - 4);
-      ctr("Amount", X[2], X[3], y + headH - 4);
-      ctr("Rate", X[3], X[4], y + headH - 4);
-      ctr("Amount", X[4], X[5], y + headH - 4);
-    }
-
-    // data row
-    const dY = y + headH + 11;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8); grey(30);
-    t(money(ts.taxable), X[1] - 4, dY, { align: "right" });
-    if (isIgst && ts.igst) {
-      t(`${ts.igst.rate}%`, X[2] - 4, dY, { align: "right" });
-      t(money(ts.igst.amount), X[3] - 4, dY, { align: "right" });
-    } else {
-      if (ts.cgst) { t(`${ts.cgst.rate}%`, X[2] - 4, dY, { align: "right" }); t(money(ts.cgst.amount), X[3] - 4, dY, { align: "right" }); }
-      if (ts.sgst) { t(`${ts.sgst.rate}%`, X[4] - 4, dY, { align: "right" }); t(money(ts.sgst.amount), X[5] - 4, dY, { align: "right" }); }
-    }
-    t(money(ts.totalTax), R - 4, dY, { align: "right" });
-
-    // total row
-    const tY = y + headH + rowH + 11;
-    doc.setFont("helvetica", "bold"); doc.setFontSize(8); grey(25);
-    t("Total", L + 4, tY);
-    t(money(ts.totalTax), R - 4, tY, { align: "right" });
-    y = bottom;
-
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); grey(90);
-    t(`Tax Amount (in words): ${d.taxWords}`, L + 6, y + 12);
-    y += 20;
-  }
-
   // ── Declaration + bank + signatory ──
   const decH = 74;
   doc.rect(L, y, W, decH);
@@ -319,7 +257,7 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t("Declaration", L + 6, y + 12);
   doc.setFont("helvetica", "normal"); doc.setFontSize(7.3); grey(70);
   const decl = doc.splitTextToSize(
-    "We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct.",
+    d.declaration,
     midX - L - 12,
   ) as string[];
   t(decl, L + 6, y + 23);
@@ -335,12 +273,9 @@ export function buildInvoicePdf(d: InvoicePdfData): jsPDF {
   t("Authorised Signatory", R - 6, y + decH - 8, { align: "right" });
   y += decH;
 
-  // Footer note
-  doc.setFont("helvetica", "normal"); doc.setFontSize(6.8); grey(150);
-  const noteLines = doc.splitTextToSize(d.note, W) as string[];
-  t(noteLines, L, y + 10);
-  y += 10 + noteLines.length * 8.5 + 6;
-  doc.setFontSize(7); grey(120);
+  // Footer
+  y += 10;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(7); grey(120);
   t("This is a Computer Generated Invoice", PW / 2, y, { align: "center" });
 
   // Branding watermark
