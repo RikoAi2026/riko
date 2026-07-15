@@ -102,6 +102,7 @@ import { useRbac } from "@/lib/rbac-context";
 import { useAuth } from "@/lib/auth-context";
 import { rpc } from "@/lib/founder-briefing-live";
 import { useLiveCompany } from "@/lib/live-data";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { getDefaultBankLedger, setDefaultBankLedger } from "@/lib/default-bank";
 
 /* ------------------------------------------------------------------ */
@@ -133,7 +134,12 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ElementType }
    components still exist and stay reachable via the riko:settings-tab
    deep-link. Integrations joined when the WhatsApp connect card went live. */
 const VISIBLE_SETTINGS_TAB_IDS = new Set<SettingsTab>(["reminders", "bank", "integrations"]);
-const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter((t) => VISIBLE_SETTINGS_TAB_IDS.has(t.id));
+// Integrations (WhatsApp connect card) is dev-only until the WA backend is wired
+// on the client box — hide it in client mode (prod) so customers don't see a
+// card they can't use yet. Graduate it by dropping this client-mode guard.
+const VISIBLE_SETTINGS_TABS = SETTINGS_TABS.filter(
+  (t) => VISIBLE_SETTINGS_TAB_IDS.has(t.id) && !(IS_CLIENT_MODE && t.id === "integrations"),
+);
 const DEFAULT_SETTINGS_TAB: SettingsTab = "reminders";
 
 /* ------------------------------------------------------------------ */
