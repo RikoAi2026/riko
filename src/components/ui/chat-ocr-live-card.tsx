@@ -87,12 +87,48 @@ type Phase =
   | { kind: "done"; status: OcrStatus; action: "confirm" | "reject"; savedToKb: boolean }
   | { kind: "error"; message: string };
 
+/** Snapshot of the extracted fields the parent chat can persist onto the
+ *  message so a page reload keeps the extract, and riko-brain can inject
+ *  it into the current session's context (see plan §MVP-1). Kept small. */
+export interface OcrExtractSnapshot {
+  documentId: string;
+  finance: {
+    counterpartyName: string | null;
+    documentNumber: string | null;
+    documentDate: string | null;
+    dueDate: string | null;
+    currency: string | null;
+    subtotal: string | null;
+    taxAmount: string | null;
+    totalAmount: string | null;
+  };
+  lineItems: Array<{
+    description: string | null;
+    quantity: string | null;
+    unitPrice: string | null;
+    totalAmount: string | null;
+  }>;
+  extractedAt: number;
+}
+
 export default function ChatOcrLiveCard({
   messageId,
   fileName,
+  conversationId,
+  onExtracted,
 }: {
   messageId: string;
   fileName: string;
+  /** Chat session id this upload belongs to. Persisted server-side so the
+   *  brain surfaces this attachment only in the current session's context
+   *  (see plan §MVP-1 / file-upload feature). Null if the card was opened
+   *  from a flow that has no chat session (currently: never — chat always
+   *  has an activeConvoId, but keeping the prop optional for future
+   *  non-chat callers). */
+  conversationId?: string | null;
+  /** Fires once when Textract finishes so the parent can persist the extract
+   *  into the message state (see chat.tsx ChatMessage.ocrExtract). */
+  onExtracted?: (snapshot: OcrExtractSnapshot) => void;
 }) {
   const { role } = useRbac();
   const [phase, setPhase] = useState<Phase>({ kind: "working", label: "Preparing upload…" });
@@ -112,8 +148,14 @@ export default function ChatOcrLiveCard({
       try {
         const company = await resolveLiveCompany();
         if (!company) throw new Error("live mode not connected");
-        const docId = await presignAndUpload(company.id, file, (p) =>
-          setPhase({ kind: "working", label: p === "presigning" ? "Securing an upload slot…" : "Uploading to document storage…" }),
+        const docId = await presignAndUpload(
+          company.id,
+          file,
+          (p) => setPhase({
+            kind: "working",
+            label: p === "presigning" ? "Securing an upload slot…" : "Uploading to document storage…",
+          }),
+          { companyId: company.id, conversationId: conversationId ?? null },
         );
         setPhase({ kind: "working", label: "Reading the document (Textract)…" });
         const status = await pollOcrStatus(docId, (s) => {
@@ -124,10 +166,37 @@ export default function ChatOcrLiveCard({
           throw new Error(status.document.error ?? "extraction failed");
         }
         setPhase({ kind: "review", status });
+        // Snapshot the extract onto the parent message so a page reload keeps it
+        // and riko-brain can inject it into THIS session's context.
+        if (onExtracted && status.financeDocument) {
+          const f = status.financeDocument;
+          onExtracted({
+            documentId: status.document.id,
+            finance: {
+              counterpartyName: f.counterparty_name,
+              documentNumber: f.document_number,
+              documentDate: f.document_date,
+              dueDate: f.due_date,
+              currency: f.currency,
+              subtotal: f.subtotal,
+              taxAmount: f.tax_amount,
+              totalAmount: f.total_amount,
+            },
+            // cap at 20 line items — enough for chat context, keeps localStorage small
+            lineItems: status.lineItems.slice(0, 20).map((li) => ({
+              description: li.description,
+              quantity: li.quantity,
+              unitPrice: li.unit_price,
+              totalAmount: li.total_amount,
+            })),
+            extractedAt: Date.now(),
+          });
+        }
       } catch (e) {
         setPhase({ kind: "error", message: e instanceof Error ? e.message : "scan failed" });
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messageId]);
 
   const decide = async (status: OcrStatus, action: "confirm" | "reject") => {

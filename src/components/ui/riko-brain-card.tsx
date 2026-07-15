@@ -14,7 +14,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Database, BookOpen, ShieldCheck, ShieldAlert, Sparkles, PanelRight, Check, ScanSearch, Globe, FileText, HelpCircle, Copy, Braces, Timer, GitBranch, Compass, Info } from "lucide-react";
 import { askRikoBrain, type BrainAnswer, type BrainAction, type BrainStep, type KbHit } from "@/lib/riko-brain";
 import { TraceableValue } from "@/components/work/traceable-value";
-import { getActiveId } from "@/lib/use-chat-history";
+import { getActiveId, getSessionAttachments } from "@/lib/use-chat-history";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { publishBrainResult, BrainVisualStack, BrainTableStack, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { InsightList } from "@/components/ui/brain-result-panel";
@@ -361,6 +361,8 @@ function RawPayload({ label, value }: { label: string; value: unknown }) {
   );
 }
 
+import type { SessionAttachmentSummary } from "@/lib/use-chat-history";
+
 /* The bridge between a chat card and the right-hand canvas. On desktop it's a
  *  clickable pill that force-opens the panel showing THIS card's charts + full
  *  table (re-published on click, so scrolling back to an old answer restores its
@@ -450,6 +452,7 @@ export default function RikoBrainCard({
   onResult,
   onAction,
   dataOnly = false,
+  sessionAttachments: sessionAttachmentsFromProp,
 }: {
   question: string;
   /** cached answer from a restored conversation — when present the card renders
@@ -463,6 +466,11 @@ export default function RikoBrainCard({
   /** force a DATA answer, skipping the router's action routing — used by chat's
    *  "Just answer in chat" so a run-command resolves to data instead of stalling */
   dataOnly?: boolean;
+  /** Optional: attachments computed by the parent from CURRENT React state.
+   *  Chat.tsx passes these to bypass a race with the localStorage module cache
+   *  (which is updated by an effect that may lag the state that added the
+   *  attachment). When absent, the card falls back to the module cache. */
+  sessionAttachments?: SessionAttachmentSummary[];
 }) {
   const [result, setResult] = useState<BrainAnswer | null>(initialResult);
   const [error, setError] = useState<string | null>(null);
@@ -511,7 +519,12 @@ export default function RikoBrainCard({
       });
     // conversationId lets the brain see this thread's prior turns, so
     // follow-ups ("and last month?") resolve against earlier questions.
-    askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly })
+    askRikoBrain(question, {
+      conversationId: getActiveId() ?? undefined,
+      onStep,
+      dataOnly,
+      sessionAttachments: sessionAttachmentsFromProp ?? getSessionAttachments(getActiveId()),
+    })
       .then((r) => {
         // Graceful fallback: if the router decides this is a skill/workflow, DON'T
         // hand off to a hanging "Starting…" card. Skills launch from the classifier
@@ -523,7 +536,12 @@ export default function RikoBrainCard({
           // Keep the live step-log running on the fallback re-run too — without
           // onStep the whole second brain pass emits nothing and the card sits on
           // the first run's frozen checks. Same ids re-emit and update in place.
-          askRikoBrain(question, { conversationId: getActiveId() ?? undefined, onStep, dataOnly: true })
+          askRikoBrain(question, {
+              conversationId: getActiveId() ?? undefined,
+              onStep,
+              dataOnly: true,
+              sessionAttachments: sessionAttachmentsFromProp ?? getSessionAttachments(getActiveId()),
+            })
             .then((r2) => {
               setResult(r2);
               onResultRef.current?.(r2);

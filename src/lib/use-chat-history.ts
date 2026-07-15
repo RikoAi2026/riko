@@ -182,6 +182,130 @@ export function getConversation(id: string): Conversation | undefined {
   return _conversations.find((c) => c.id === id);
 }
 
+/** Compact snapshot of an OCR-extracted file that lives in a chat message. */
+export interface SessionAttachmentSummary {
+  documentId?: string;
+  fileName: string;
+  /** Textract's classification (invoice / receipt / bill / unknown). For anything
+   *  that isn't invoice/receipt/bill, the "finance" fields below are unreliable —
+   *  Textract's AnalyzeExpense fits arbitrary tabular content into an invoice
+   *  template, so numbers may reflect a first-row cell rather than a true total. */
+  documentType?: string | null;
+  /** OCR-side confidence 0..1. Below 0.85 = review-queue territory. */
+  confidence?: number | null;
+  /** Read-anything rebuild: a bounded slice of the document's full OCR text (so the
+   *  brain can answer arbitrary questions), the LLM's one-line purpose, and money
+   *  direction (in/out). Absent on pre-rebuild messages. */
+  rawText?: string | null;
+  purpose?: string | null;
+  direction?: string | null;
+  finance: {
+    counterpartyName: string | null;
+    documentNumber: string | null;
+    documentDate: string | null;
+    dueDate: string | null;
+    currency: string | null;
+    subtotal: string | null;
+    taxAmount: string | null;
+    totalAmount: string | null;
+  };
+  lineItems: Array<{
+    description: string | null;
+    quantity: string | null;
+    unitPrice: string | null;
+    totalAmount: string | null;
+  }>;
+  extractedAt: number;
+}
+
+/** Return the OCR-extracted attachments that live IN this chat session's
+ *  messages — used by riko-brain to inject a session-scoped attachment
+ *  context block into the synthesis prompt (see plan §MVP-1). Returns []
+ *  if the conversation isn't known or has no OCR extracts yet. */
+export function getSessionAttachments(convoId: string | null | undefined): SessionAttachmentSummary[] {
+  if (!convoId) return [];
+  const convo = _conversations.find((c) => c.id === convoId);
+  if (!convo) return [];
+  return extractSessionAttachmentsFromMessages(convo.messages);
+}
+
+interface MessageWithMaybeExtract {
+  ocrDocumentId?: string;
+  /** Singular — legacy / single-file path. */
+  ocrExtract?: {
+    documentType?: string | null;
+    confidence?: number | null;
+    rawText?: string | null;
+    purpose?: string | null;
+    direction?: string | null;
+    finance: SessionAttachmentSummary["finance"];
+    lineItems: SessionAttachmentSummary["lineItems"];
+    extractedAt: number;
+  };
+  /** Plural — new multi-file path (one entry per attached file). */
+  ocrExtracts?: Array<{
+    documentId?: string;
+    fileName: string;
+    documentType?: string | null;
+    confidence?: number | null;
+    rawText?: string | null;
+    purpose?: string | null;
+    direction?: string | null;
+    finance: SessionAttachmentSummary["finance"];
+    lineItems: SessionAttachmentSummary["lineItems"];
+    extractedAt: number;
+  }>;
+  ocrFileName?: string;
+  attachment?: { fileName: string };
+  attachments?: Array<{ fileName: string }>;
+}
+
+/** Same as `getSessionAttachments` but reads from a caller-supplied messages
+ *  array — bypasses the module cache (which is updated by an effect and can
+ *  be stale relative to the current React state). Chat.tsx uses this to feed
+ *  RikoBrainCard the freshest attachments the same tick they were added. */
+export function extractSessionAttachmentsFromMessages(
+  messages: MessageWithMaybeExtract[],
+): SessionAttachmentSummary[] {
+  const out: SessionAttachmentSummary[] = [];
+  for (const m of messages) {
+    // Prefer plural (multi-file) if present.
+    if (m.ocrExtracts && m.ocrExtracts.length > 0) {
+      for (const ex of m.ocrExtracts) {
+        out.push({
+          documentId: ex.documentId,
+          fileName: ex.fileName,
+          documentType: ex.documentType ?? null,
+          confidence: ex.confidence ?? null,
+          rawText: ex.rawText ?? null,
+          purpose: ex.purpose ?? null,
+          direction: ex.direction ?? null,
+          finance: ex.finance,
+          lineItems: ex.lineItems,
+          extractedAt: ex.extractedAt,
+        });
+      }
+      continue;
+    }
+    // Fall back to singular for pre-multi-file messages.
+    const ex = m.ocrExtract;
+    if (!ex) continue;
+    out.push({
+      documentId: m.ocrDocumentId,
+      fileName: m.ocrFileName ?? m.attachment?.fileName ?? "attachment",
+      documentType: ex.documentType ?? null,
+      confidence: ex.confidence ?? null,
+      rawText: ex.rawText ?? null,
+      purpose: ex.purpose ?? null,
+      direction: ex.direction ?? null,
+      finance: ex.finance,
+      lineItems: ex.lineItems,
+      extractedAt: ex.extractedAt,
+    });
+  }
+  return out;
+}
+
 export function newConversationId(): string {
   _seq += 1;
   let stamp = 0;

@@ -2803,6 +2803,7 @@ async function llmPlan(
   convo = "",
   dataOnly = false,
   opts: { retryHint?: string; escalate?: boolean } = {},
+  sessionAttachments: BrainSessionAttachment[] = [],
 ): Promise<Plan> {
   void dataOnly; // action hand-off is disabled in chat (f822fd6) — we always plan DATA tools.
   await ensureFreshCatalog(); // pick up tools added to ai_tool_definitions without a redeploy
@@ -2811,7 +2812,11 @@ async function llmPlan(
   // returns the same failed plan nor poisons the cache with a one-off recovery plan.
   const isRetry = Boolean(opts.retryHint);
   const escalateModel: ModelKey | undefined = opts.escalate ? "nova-pro" : undefined;
-  const cached = isRetry || extractPartyName(question) ? undefined : PLAN_CACHE.get(cacheKey);
+  // Attachments change routing — a cached plan built WITHOUT them would route this
+  // "what's on the attached PDF" back to Tally tools. Bypass cache when attachments
+  // are present so the fresh planner call sees them and returns tools:[].
+  const cached = isRetry || extractPartyName(question) || sessionAttachments.length > 0
+    ? undefined : PLAN_CACHE.get(cacheKey);
   if (cached) {
     const conceptual = cached.conceptual || CONCEPT_RE.test(question);
     return {
@@ -2869,7 +2874,22 @@ EXAMPLES — these show the DECOMPOSITION SHAPE, not answers to copy. An example
   // but a regional / system-caching router (e.g. nova-pro) reads it for free, and it's
   // the same seam synthesis caching (§7) uses. `systemPrompt` stays one string so
   // nothing downstream changes to enable that.
-  const userTurn = `${convo ? `CONVERSATION SO FAR (oldest→newest):\n${convo}\nUse it to write "standaloneQuestion": resolve an ELLIPTICAL follow-up ("that / them / the same / what about … / and … / now by month") by carrying the previous turn's subject/party and applying the new period/party. If THIS message already names its own subject ("revenue in fy23-24", "top customers"), repeat it as standaloneQuestion and plan it FRESH.\n\n` : ""}Question: ${JSON.stringify(question)}${opts.retryHint ? `\n\n${opts.retryHint}` : ""}`;
+  /* Session attachments — the user has uploaded these files in THIS chat. When the
+     question is about one of them ("what's on the attached PDF", "how much tax on
+     invoice 12", "tell me about the bill I uploaded"), return tools:[] with
+     conceptual:false — synthesis will answer directly from the attachment snapshot.
+     Do NOT flip conceptual to true (that path treats the question as a rule/definition
+     and misses the actual document). */
+  const attachBlock = sessionAttachments.length === 0 ? "" :
+    `UPLOADED FILES IN THIS SESSION (the user has attached these; when the question is CLEARLY about one of them, return tools:[] AND conceptual:false — the answer will come from the attachment snapshot, not a Tally tool):\n${sessionAttachments.map((a) => {
+      const f = a.finance;
+      const bits: string[] = [`- ${a.fileName}`];
+      if (f.counterpartyName) bits.push(`vendor: ${f.counterpartyName}`);
+      if (f.documentNumber) bits.push(`invoice#: ${f.documentNumber}`);
+      if (f.totalAmount) bits.push(`total: ${f.totalAmount}`);
+      return bits.join(" · ");
+    }).join("\n")}\n\n`;
+  const userTurn = `${convo ? `CONVERSATION SO FAR (oldest→newest):\n${convo}\nUse it to write "standaloneQuestion": resolve an ELLIPTICAL follow-up ("that / them / the same / what about … / and … / now by month") by carrying the previous turn's subject/party and applying the new period/party. If THIS message already names its own subject ("revenue in fy23-24", "top customers"), repeat it as standaloneQuestion and plan it FRESH.\n\n` : ""}${attachBlock}Question: ${JSON.stringify(question)}${opts.retryHint ? `\n\n${opts.retryHint}` : ""}`;
 
   // Structured contract: extract + normalize; one corrective retry on a malformed
   // reply, then an EXPLICIT decline — never the old silent flip to a KB/decline.
@@ -3146,7 +3166,11 @@ export function stripInlineCitations(answer: string, hits: KbHit[] = []): string
     .trim();
 }
 
-/** "Save to my knowledge base" — customer scope only from the app. */
+/** @deprecated Writes to the LEGACY pgvector customer KB, which chat no longer
+ *  reads — the brain retrieves from KB v2 (`/api/kb/retrieve`). This is a
+ *  dead-end write kept only for the orphaned ChatOcrLiveCard + the debug page.
+ *  Durable customer-doc recall must be repointed to the KB v2 customer KB
+ *  (see the legacy-RAG teardown / persistence follow-up). Do NOT add new callers. */
 export async function saveToCustomerKb(title: string, text: string): Promise<boolean> {
   const company = await resolveLiveCompany();
   if (!company) return false;
@@ -4456,13 +4480,66 @@ async function executeSteps(
 
 /** Public entry: resolves recent conversation context, runs the brain,
  *  then records this turn so the NEXT question can refer back. */
+/** Compact snapshot of an OCR-extracted attachment persisted on a chat message.
+ *  Passed into askRikoBrain by the chat page so THIS session's uploads reach the
+ *  synthesis prompt without leaking cross-session (see plan §MVP-1). Shape matches
+ *  `SessionAttachmentSummary` from use-chat-history.ts; kept local to avoid a
+ *  runtime dependency from riko-brain into the chat store. */
+export interface BrainSessionAttachment {
+  documentId?: string;
+  fileName: string;
+  /** The document's OWN type, read free-form by the extractor from its printed
+   *  title (e.g. "Receipt Voucher", "Debit Note", "Tax Invoice") — no longer a
+   *  fixed invoice/receipt/bill enum. */
+  documentType?: string | null;
+  /** OCR pipeline confidence 0..1. */
+  confidence?: number | null;
+  /** Read-anything rebuild: a bounded slice of the document's full OCR text (lets
+   *  the AI answer arbitrary questions — IFSC, signatory, place of supply — beyond
+   *  the structured finance fields), the LLM's one-line purpose, and money
+   *  direction (in/out). Absent on pre-rebuild attachments. */
+  rawText?: string | null;
+  purpose?: string | null;
+  direction?: string | null;
+  finance: {
+    counterpartyName: string | null;
+    documentNumber: string | null;
+    documentDate: string | null;
+    dueDate: string | null;
+    currency: string | null;
+    subtotal: string | null;
+    taxAmount: string | null;
+    totalAmount: string | null;
+  };
+  lineItems: Array<{
+    description: string | null;
+    quantity: string | null;
+    unitPrice: string | null;
+    totalAmount: string | null;
+  }>;
+  extractedAt: number;
+}
+
 export async function askRikoBrain(
   question: string,
-  opts?: { conversationId?: string; onStep?: BrainStepHandler; dataOnly?: boolean },
+  opts?: {
+    conversationId?: string;
+    onStep?: BrainStepHandler;
+    dataOnly?: boolean;
+    /** Attachments extracted in THIS chat session (see plan §MVP-1). */
+    sessionAttachments?: BrainSessionAttachment[];
+  },
 ): Promise<BrainAnswer> {
   const convoId = opts?.conversationId ?? "_default";
   const recentTurns = getRecentTurns(convoId);
-  const result = await runBrain(question, recentTurns, opts?.onStep ?? (() => {}), convoId, opts?.dataOnly ?? false);
+  const result = await runBrain(
+    question,
+    recentTurns,
+    opts?.onStep ?? (() => {}),
+    convoId,
+    opts?.dataOnly ?? false,
+    opts?.sessionAttachments ?? [],
+  );
   // A clarify turn is a QUESTION, not a fact — don't record it (the resume turn
   // records the real answer). Everything else records its proven canonicals + the
   // window it covered, so the next question can refer back.
@@ -4527,15 +4604,82 @@ export function isPlannerPunt(
   return BUSINESS_DATA_RE.test(question);
 }
 
+/** Render the current session's uploaded-file extracts as a compact block that
+ *  slots into the synthesis prompt. Kept small — one heading + one line per doc
+ *  + up to 5 line items — so the token cost is bounded regardless of how much
+ *  the user uploads. Returns "" when there are no attachments.
+ *
+ *  Every figure here is treated as CANONICAL for questions ABOUT THAT DOCUMENT
+ *  (vendor / total / tax / line items). The model may quote it directly. The
+ *  no-fabrication guard in the synthesis prompt still covers company-wide
+ *  figures — those must still come from tools' CANONICAL VALUES. */
+function renderSessionAttachments(attachments: BrainSessionAttachment[]): string {
+  if (attachments.length === 0) return "";
+  // Sort chronologically (oldest → newest) so the LAST entry the model sees is
+  // the most recent attachment — the disambiguation target for bare references
+  // like "the attached file", "the uploaded receipt", "the PDF".
+  const sorted = [...attachments].sort((a, b) => a.extractedAt - b.extractedAt);
+  const mostRecentIndex = sorted.length - 1;
+  const lines: string[] = ["", "UPLOADED FILES IN THIS SESSION (authoritative for questions about the document itself — you MAY quote these figures directly when the user asks about the uploaded bill/invoice/PDF; company-wide figures still need a tool result). Listed OLDEST → NEWEST:"];
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i];
+    const f = a.finance;
+    const recencyMarker = i === mostRecentIndex && sorted.length > 1 ? " [MOST RECENT ATTACHMENT]" : "";
+    const parts: string[] = [`- ${a.fileName}${recencyMarker}`];
+    // The extractor reads the document's OWN type free-form — quote it verbatim.
+    if (a.documentType) parts.push(`document type: ${a.documentType}`);
+    if (a.direction) parts.push(`money ${a.direction}`);
+    if (a.confidence != null) parts.push(`confidence: ${(a.confidence * 100).toFixed(0)}%`);
+    lines.push(parts.join(" · "));
+    if (a.purpose) lines.push(`    purpose: ${a.purpose}`);
+    // Fields now come from an accounting-aware LLM read behind a verbatim-substring
+    // guard, so they're trustworthy — the old "invoice-template fit" caveat is gone.
+    // Only warn when the extractor itself was UNSURE (low confidence).
+    if (a.confidence != null && a.confidence < 0.6) {
+      lines.push("    ⚠ CAUTION — the extractor's confidence on this document is low. Treat the structured fields below as tentative; prefer the raw document text, and note the uncertainty if you rely on a figure.");
+    }
+    const fields: string[] = [];
+    if (f.counterpartyName) fields.push(`counterparty: ${f.counterpartyName}`);
+    if (f.documentNumber) fields.push(`ref/no: ${f.documentNumber}`);
+    if (f.documentDate) fields.push(`date: ${f.documentDate}`);
+    if (f.totalAmount) fields.push(`total: ${f.currency ?? "INR"} ${f.totalAmount}`);
+    if (f.taxAmount) fields.push(`tax: ${f.taxAmount}`);
+    if (f.subtotal) fields.push(`subtotal: ${f.subtotal}`);
+    if (fields.length) lines.push(`    fields: ${fields.join(" · ")}`);
+    for (const li of a.lineItems.slice(0, 5)) {
+      const bits: string[] = [];
+      if (li.description) bits.push(li.description);
+      if (li.quantity) bits.push(`x${li.quantity}`);
+      if (li.unitPrice) bits.push(`@${li.unitPrice}`);
+      if (li.totalAmount) bits.push(`= ${li.totalAmount}`);
+      if (bits.length) lines.push(`    · ${bits.join(" ")}`);
+    }
+    if (a.lineItems.length > 5) lines.push(`    · … +${a.lineItems.length - 5} more line items`);
+    // The document's full text — lets the model answer arbitrary questions the
+    // structured fields don't carry (IFSC, signatory, place of supply, remarks).
+    // Bounded so the prompt stays small regardless of document size.
+    if (a.rawText && a.rawText.trim()) {
+      lines.push(`    full document text (verbatim, may be truncated):\n${a.rawText.slice(0, 1500).split("\n").map((l) => `      ${l}`).join("\n")}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 async function runBrain(
   question: string,
   recentTurns: BrainTurn[],
   emit: BrainStepHandler = () => {},
   convoId?: string,
   dataOnly = false,
+  sessionAttachments: BrainSessionAttachment[] = [],
 ): Promise<BrainAnswer> {
   const t0 = Date.now();
   const convo = convoContext(recentTurns);
+  // Hoisted: consulted by (a) the "no-tools → external fallback assistant"
+  // hand-off — MUST skip when we have attachments, because that assistant
+  // knows nothing about them; (b) the two later "everything empty" refusals
+  // that need to fall through to synthesis when we have attachments.
+  const hasSessionAttachments = sessionAttachments.length > 0;
   const company = await resolveLiveCompany();
   if (!company) {
     return {
@@ -4597,7 +4741,20 @@ async function runBrain(
     emit({ id: "plan", kind: "plan", label: "Got it — continuing", status: "done" });
   } else {
     emit({ id: "plan", kind: "plan", label: "Planning the analysis", status: "active" });
-    plan = await llmPlan(question, convo, dataOnly);
+    plan = await llmPlan(question, convo, dataOnly, {}, sessionAttachments);
+    // Defensive override: the planner often flips `conceptual:true` on "what is
+    // the attached file" even when told not to, which routes to a KB path that
+    // misses the attachment. If we see attachments AND the question references
+    // one, force the route back to synthesis — that's where the attachment
+    // block lives (see plan §MVP-1).
+    if (
+      sessionAttachments.length > 0 &&
+      /\b(attach(ed|ment)?|upload(ed)?|the (pdf|file|bill|invoice|document|doc|receipt))\b/i.test(question)
+    ) {
+      plan.conceptual = false;
+      plan.tools = [];
+      plan.kbQuery = null;
+    }
     emit({
       id: "plan",
       kind: "plan",
@@ -4646,7 +4803,7 @@ async function runBrain(
         escalate: true,
         retryHint:
           "Your previous plan selected NO tools, but this IS a business-data question. Decompose it into its analytical aspects and pick the tool(s) that DIRECTLY answer each; list any aspect no tool covers in \"uncovered\". Only if genuinely NO tool fits, return tools:[].",
-      });
+      }, sessionAttachments);
       alt = expandForComparison(alt);
       alt = await enrichPlan(alt, question, convo);
       if (alt.tools.length > 0) {
@@ -4715,8 +4872,12 @@ async function runBrain(
      question — including conceptual ones, which the planner otherwise routes to the
      KB (e.g. "what's my current ratio?" gets tagged conceptual). Runs in every mode
      (dev and live). If the upstream fails we fall through to the normal KB / decline
-     path below. */
-  if (plan.tools.length === 0) {
+     path below.
+     EXCEPTION: when the user has attached a file in THIS session, DON'T hand off to
+     the generic external chatbot — it has no idea what file the user uploaded and
+     confidently replies "I have no access to attached files". Fall through to our
+     synthesis path, which has the UPLOADED FILES block (see plan §MVP-1). */
+  if (plan.tools.length === 0 && !hasSessionAttachments) {
     emit({ id: "fallback", kind: "retrieve", label: "Asking the fallback assistant", status: "active" });
     const fb = await fallbackChat(plan.standaloneQuestion || question, company.id);
     emit({ id: "fallback", kind: "retrieve", label: "Fallback assistant", status: fb ? "done" : "skipped" });
@@ -4832,7 +4993,7 @@ async function runBrain(
       emit({ id: "replan", kind: "plan", label: "Retrying with another tool", status: "active" });
       let alt = await llmPlan(question, convo, dataOnly, {
         retryHint: `Your previous plan used ${before.join(", ")}, but ${what}. Pick a DIFFERENT tool that answers the question. If genuinely NO other tool fits, return tools:[].`,
-      });
+      }, sessionAttachments);
       alt = expandForComparison(alt);
       alt = await enrichPlan(alt, question, convo);
       const altTools = alt.tools.map((t) => t.def.tool);
@@ -4917,6 +5078,37 @@ async function runBrain(
       if (c.kind === "percent") pools.pct.push(c.value);
       else if (c.kind === "count") pools.cnt.push(c.value);
       else pools.cur.push(c.value);
+    }
+  }
+  // Attachment figures — proven by construction (they come from the OCR extract
+  // in the current session's messages). Pool them so the figure guard doesn't
+  // strip sentences that quote the invoice's total / tax / subtotal / line items
+  // when the user asks about the attached file (see plan §MVP-1).
+  for (const a of sessionAttachments) {
+    const push = (raw: string | null) => {
+      if (!raw) return;
+      const n = Number(String(raw).replace(/,/g, ""));
+      if (Number.isFinite(n) && n !== 0) pools.cur.push(n);
+    };
+    push(a.finance.totalAmount);
+    push(a.finance.taxAmount);
+    push(a.finance.subtotal);
+    for (const li of a.lineItems) {
+      push(li.totalAmount);
+      push(li.unitPrice);
+    }
+    // Ground every figure printed on the uploaded document — BOTH ₹-prefixed
+    // (via harvestInto) AND bare numbers like the "450.00" CGST/SGST split lines,
+    // which carry no ₹ symbol and no dedicated finance field. The processor already
+    // verbatim-guarded the extraction, so a number literally printed on the user's
+    // own document is never a fabrication; without this the guard strips correct
+    // tax-split figures the model quotes straight from the bill.
+    if (a.rawText) {
+      harvestInto(pools, a.rawText);
+      for (const m of a.rawText.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+        const n = Number(m[0].replace(/,/g, ""));
+        if (Number.isFinite(n) && n !== 0) pools.cur.push(n);
+      }
     }
   }
   for (const r of runs) {
@@ -5173,6 +5365,8 @@ async function runBrain(
   const allRendered = okRuns.length > 0 && okRuns.every((r) => r.renderedTable || r.canonicals.length);
   const kbHitsAll = [...kb.static, ...kb.advisory, ...kb.customer];
   const noKbNeeded = !plan.conceptual && kbHitsAll.length === 0;
+  // `hasSessionAttachments` is defined at the top of runBrain (hoisted so the
+  // external fallback-assistant hand-off can skip when attachments exist).
   // E1 — on a DATA plan (not conceptual), blended KB notes are ADDITIVE: a fully
   // rendered data answer stays on the deterministic path even with KB hits, which
   // append as a cited "Relevant guidance" block below (never woven into the figures,
@@ -5248,8 +5442,11 @@ async function runBrain(
      decline. Reached only after we've already failed to fetch data, so refining
      the wording here can never suppress a real answer. A′: every capability gap
      (known gap, or a genuine business-data miss) is reported to the gap channel —
-     fire-and-forget, so the reply below returns immediately. */
-  if (okRuns.length === 0 && kb.static.length === 0 && kb.advisory.length === 0 && kb.customer.length === 0) {
+     fire-and-forget, so the reply below returns immediately.
+     EXCEPTION: if the user has uploaded files in THIS chat session, skip this
+     refusal — the synthesis prompt below has the attachment block and can answer
+     the question directly from it (see plan §MVP-1). */
+  if (okRuns.length === 0 && kb.static.length === 0 && kb.advisory.length === 0 && kb.customer.length === 0 && !hasSessionAttachments) {
     const gap = matchKnownGap(question);
     const isBusiness = BUSINESS_DATA_RE.test(question);
     const refusal = gap
@@ -5313,9 +5510,11 @@ async function runBrain(
   /* tools ran but returned NO real data (0 rows / all-zero — e.g. a misspelled party
      or a period with no transactions) → answer HONESTLY from the code insight; NEVER
      run the LLM synthesis over an empty result. The weak fallback model fabricates
-     here (it invented "Soap Base ₹2.12L" for a party with zero sales). */
+     here (it invented "Soap Base ₹2.12L" for a party with zero sales).
+     EXCEPTION: if the user has uploaded files in THIS chat session, let synthesis
+     run so the model can answer from the attachment (see plan §MVP-1). */
   const hasData = okRuns.some((r) => (r.rows?.length ?? 0) > 0 || r.canonicals.some((c) => c.value !== 0));
-  if (!hasData && noKbNeeded) {
+  if (!hasData && noKbNeeded && !hasSessionAttachments) {
     const honest = insights.map((i) => i.text).find((t) => /no sales|no data|no records|every ranked product is zero/i.test(t))
       ?? "I couldn't find any matching transactions for that — the name may be spelled differently in your books, or there were none in this period.";
     return {
@@ -5363,9 +5562,9 @@ async function runBrain(
   const synthesisPrompt = `You are Riko, an AI accountant for an Indian SMB (${company.name}). Answer the user's question using ONLY the material below. Today is ${iso(new Date())}. Your FIRST job is to answer EXACTLY what they asked — the specific thing, named and singled out — and only then add analysis; where a term is ambiguous, read it to its most common Indian-SMB meaning and lead with that single reading rather than hedging across every possibility.
 ${coverageNote ? `\n${coverageNote}\n` : ""}
 RULES (non-negotiable):
-1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES, KEY INSIGHTS, or the tables below. NEVER invent, estimate, add, subtract, or back-calculate a number.
+1. Every ₹ amount, count and percentage MUST be copied byte-for-byte from CANONICAL VALUES, KEY INSIGHTS, the tables below, OR — when the user is asking about a document they uploaded IN THIS SESSION — the UPLOADED FILES block. NEVER invent, estimate, add, subtract, or back-calculate a number.
 2. Copy any table you use VERBATIM — do not reformat, re-order, extend, or merge tables.
-3. If something the user asked is not in the material, say "not available from your data" — do not guess. BUT the figures below were ALREADY filtered by the tools to the user's requested period and party, so treat them as covering exactly that scope — never claim the period/party/scope is unverifiable, mismatched, or missing.
+3. If something the user asked is not in the material, say "not available from your data" — do not guess. BUT the figures below were ALREADY filtered by the tools to the user's requested period and party, so treat them as covering exactly that scope — never claim the period/party/scope is unverifiable, mismatched, or missing. When the user is asking about a file they uploaded in THIS session (e.g. "the PDF I just uploaded", "invoice number 12", "the bill from Google"), and it matches an entry in the UPLOADED FILES block, treat that as their material and answer directly from it — do NOT reply "no matching transactions" just because the tools didn't find it in Tally; the uploaded document may not be in Tally yet. When the user's question is the "give me a short summary of this attached document and ask what I'd like to know" default (indicating they sent a file with no text), reply with a 1-2 sentence summary of the UPLOADED FILE using its OWN document type verbatim (e.g. "This is a Receipt Voucher recording ₹X…", "This is a Debit Note for ₹Y…" — NEVER just call everything an "invoice"), naming the counterparty, the total, and its purpose/direction if given, then a follow-up prompt like "What would you like to know?" — no CFO diagnosis, no headline, no numbered analysis. DISAMBIGUATION — when the user uses a bare reference like "the attached file", "the attached receipt", "the file I uploaded", "this document", "the PDF" — WITHOUT naming a filename — they mean the entry tagged [MOST RECENT ATTACHMENT] in the UPLOADED FILES block. Do NOT pick an earlier attachment just because its title-word (e.g. "Receipt") matches the user's noun; recency wins.
 4. Do NOT use square brackets for ANYTHING — no citation tags, no source names, no section-header labels (KEY INSIGHTS, PERIOD-OVER-PERIOD CHANGES are internal scaffolding). Use the KNOWLEDGE below to INFORM your explanation and advice, but weave it into plain prose in your own words — never quote a source tag or bracket. Knowledge content explains rules and process; it NEVER supplies your client's financial figures.
 5. When restating a rule, preserve EXACTLY who it applies to as written in the source (supplier vs buyer, deductor vs deductee, micro/small vs medium). Never swap the parties a rule protects or binds.
 ${rule6}
@@ -5379,6 +5578,7 @@ ${failed.length ? `\nFAILED SOURCES (say these were unavailable if relevant): ${
 ${kbBlock("ACCOUNTING KNOWLEDGE (static KB — general Indian accounting/Tally/GST canon)", kb.static)}
 ${kbBlock("ADVISORY KNOWLEDGE (CA/advisory canon — best-practice guidance and interpretation)", kb.advisory)}
 ${kbBlock("CLIENT NOTES (this customer's own knowledge base)", kb.customer)}
+${renderSessionAttachments(sessionAttachments)}
 ${convo ? `\nEARLIER IN THIS CHAT (for continuity — you may refer back to these so the conversation flows, but EVERY figure you state must still appear in CANONICAL VALUES / KEY INSIGHTS / the tables above; do not pull numbers from here that aren't repeated above):\n${convo}` : ""}
 
 USER QUESTION: ${question}`;
@@ -5390,9 +5590,14 @@ USER QUESTION: ${question}`;
   let synthModel: string | undefined;
   let synthRawResponse = ""; // DEV trace: raw reply pre-scaffolding-strip / pre-guard
   emit({ id: "synthesize", kind: "synthesize", label: "Writing the answer", status: "active" });
+  // Attachment answers are multi-document reasoning — route them to the reasoning
+  // model chain (synthesisAttachment: deepseek-v3.2 lead) instead of the everyday
+  // Tally chat chain (synthesis: nova-pro), which intermittently drops an item when
+  // enumerating across N uploaded docs. Everyday chat is untouched.
+  const synthRole: ModelRole = hasSessionAttachments ? "synthesisAttachment" : "synthesis";
   try {
     const s0 = Date.now();
-    const r = await bedrockChat(synthesisPrompt, synthMaxTokens);
+    const r = await bedrockChat(synthesisPrompt, synthMaxTokens, synthRole);
     synthRawResponse = r.text;
     answer = stripScaffolding(r.text, plan.tools.map((t) => t.def.tool));
     synthModel = r.model;
@@ -5500,7 +5705,7 @@ USER QUESTION: ${question}`;
       llmCalls: {
         plan: plan.llmCall,
         synthesis: synthUsed
-          ? { request: { role: "synthesis", model: synthModel, maxTokens: synthMaxTokens, message: synthesisPrompt }, response: synthRawResponse, model: synthModel ?? "" }
+          ? { request: { role: synthRole, model: synthModel, maxTokens: synthMaxTokens, message: synthesisPrompt }, response: synthRawResponse, model: synthModel ?? "" }
           : undefined,
       },
       planMs: plan.planMs,
