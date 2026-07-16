@@ -37,7 +37,7 @@ interface LinkStatus {
 }
 
 const DEV_SIM = process.env.NEXT_PUBLIC_WA_DEV === "true";
-const DEV_SIM_PHONE = "919999900077"; // sandbox pilot number
+const DEV_SIM_PHONE = "919999900077"; // sandbox pilot number — fallback only, when the account has no phone on file
 
 function prettyPhone(p?: string): string {
   if (!p) return "";
@@ -60,6 +60,13 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
   // falls back to the account's first membership (lowest id), which surprised
   // multi-company users (2026-07-14).
   const linkStartBody = JSON.stringify(companyId ? { companyId } : {});
+  // Every user-facing number here is derived from the signed-in account's own
+  // Cognito phone (userPhone) — the number that gets linked and the connected
+  // confirmation — so it's always account-specific, never a shared/static value.
+  const userDigits = (userPhone ?? "").replace(/\D/g, "");
+  // The number the dev simulator "sends the code from": the user's own number, so
+  // the simulated link binds THIS account (sandbox pilot number as a last resort).
+  const simPhone = userDigits || DEV_SIM_PHONE;
   const [phase, setPhase] = React.useState<"loading" | "ready" | "connected" | "error">("loading");
   const [link, setLink] = React.useState<LinkStart | null>(null);
   const [status, setStatus] = React.useState<LinkStatus>({ connected: false });
@@ -136,7 +143,7 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
     try {
       const r = await jfetch<{ replies: { msg: { type: string; body?: string } }[] }>(
         "/api/riko/whatsapp/dev/inbound",
-        { method: "POST", body: JSON.stringify({ phone: DEV_SIM_PHONE, text: link.code }) },
+        { method: "POST", body: JSON.stringify({ phone: simPhone, text: link.code }) },
       );
       const first = r.replies[0]?.msg;
       setSimReply(first?.type === "buttons" || first?.type === "text" ? (first.body ?? "(interactive reply)") : "(reply sent)");
@@ -256,10 +263,10 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
             </div>
 
             <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
-              {userPhone ? (
+              {userDigits ? (
                 <>
-                  Send it from the WhatsApp on <b>{userPhone}</b> (your registered number) — that&apos;s the number that
-                  gets linked.{" "}
+                  Send it from the WhatsApp on <b>{prettyPhone(userDigits)}</b> (your registered number) — that&apos;s the
+                  number that gets linked.{" "}
                 </>
               ) : null}
               You message Riko first — nothing is ever sent to you without this opt-in. Reply <b>STOP</b> anytime to
@@ -278,7 +285,7 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
                   className="text-xs font-semibold px-3 py-1.5 rounded-md"
                   style={{ border: `1px solid ${WA_GREEN}`, color: WA_GREEN, background: "transparent", opacity: simBusy ? 0.6 : 1 }}
                 >
-                  {simBusy ? "Sending…" : `Simulate sending ${link.code} from ${prettyPhone(DEV_SIM_PHONE)}`}
+                  {simBusy ? "Sending…" : `Simulate sending ${link.code} from ${prettyPhone(simPhone)}`}
                 </button>
                 {simReply && (
                   <p className="text-[12px] mt-2 whitespace-pre-line" style={{ color: "var(--text-3)" }}>
@@ -310,10 +317,11 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
             <p className="text-xs mt-0.5" style={{ color: "var(--text-3)" }}>
               {status.companyName ? (
                 <>
-                  Linked to <b style={{ color: "var(--text-2)" }}>{status.companyName}</b> · {prettyPhone(status.phone)}
+                  Linked to <b style={{ color: "var(--text-2)" }}>{status.companyName}</b> ·{" "}
+                  {prettyPhone(userDigits || status.phone)}
                 </>
               ) : (
-                prettyPhone(status.phone)
+                prettyPhone(userDigits || status.phone)
               )}
               {status.optedOut ? " · unsubscribed (send START to resume)" : ""}
             </p>
