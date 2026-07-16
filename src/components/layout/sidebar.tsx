@@ -25,6 +25,7 @@ import {
   Gauge,
   ShieldCheck,
   MoreHorizontal,
+  FilePlus,
 } from "lucide-react";
 import { ThemeToggle } from "../theme-toggle";
 import { RikoMark } from "@/components/ui/riko-mark";
@@ -49,6 +50,7 @@ const navGroups: NavItem[][] = [
   // Operations
   [
     { id: "entries", label: "Entries", icon: FileSpreadsheet },
+    { id: "create-entry", label: "Create Entry", icon: FilePlus },
     { id: "outstanding", label: "AR/AP", icon: ArrowDownToLine },
     { id: "inventory", label: "Inventory", icon: Package },
     { id: "daybook", label: "Day Book", icon: BookOpen },

@@ -22,6 +22,7 @@ import { SettingsScreen as Settings } from "@/components/screens/settings";
 import { TemplatesScreen as Templates } from "@/components/screens/templates";
 import { UploadTemplatesScreen as UploadTemplates } from "@/components/screens/upload-templates";
 import { EntriesScreen as Entries } from "@/components/screens/entries";
+import { CreateEntryScreen as CreateEntry } from "@/components/screens/create-entry";
 import { WorkScreen as Work } from "@/components/screens/work";
 import { TodayScreen as Today } from "@/components/screens/today";
 import { ICICIDeskScreen as ICICIDesk } from "@/components/screens/icici-rm";
@@ -327,6 +328,7 @@ export default function Home() {
               {tab === "bankrecon" && <BankRecon />}
               {tab === "outstanding" && <Outstandings />}
               {tab === "entries" && <Entries />}
+              {tab === "create-entry" && <CreateEntry />}
               {tab === "daybook" && <DayBook />}
               {tab === "sales" && <Sales />}
               {tab === "inventory" && <Inventory />}
