@@ -20,6 +20,9 @@ import {
   type LedgerRow,
   type LedgerPeriodKey,
 } from "@/lib/ledger-report-live";
+import { ExportMenu } from "@/components/reports/ExportMenu";
+import { type ReportDoc } from "@/lib/report-export";
+import { useLiveCompanyName } from "@/lib/live-data";
 
 const inr = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -148,10 +151,60 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
     return { totalDebit: td, totalCredit: tc, closing: last };
   }, [txns, opening]);
 
+  // Export/share document — built from the SAME filtered rows the table shows,
+  // so the download/share always reflects the active period filter exactly
+  // (opening → vouchers → totals → closing).
+  const companyName = useLiveCompanyName();
+  const periodLabel =
+    periodKey === "custom"
+      ? `${customFrom || "…"} → ${customTo || "…"}`
+      : periodKey === "all"
+        ? "All time"
+        : (LEDGER_PERIODS.find((p) => p.key === periodKey)?.label ?? periodKey);
+  const exportDoc: ReportDoc = useMemo(
+    () => ({
+      id: `ledger-${ledger.ledger_tally_id}`,
+      title: `Ledger Statement — ${ledger.ledger_name}`,
+      company: companyName ?? "",
+      periodLabel,
+      generatedAt: new Date().toLocaleString("en-IN"),
+      summary: [
+        { label: "Opening", value: fmtDrCr(opening) },
+        { label: "Total Debit", value: `₹${inr(totalDebit)}` },
+        { label: "Total Credit", value: `₹${inr(totalCredit)}` },
+        { label: "Closing", value: fmtDrCr(closing) },
+      ],
+      sections: [
+        {
+          name: `Voucher trail (${ledger.primary_group ?? "ledger"})`,
+          columns: ["Date", "Voucher", "Vch #", "Debit", "Credit"],
+          rows: [
+            ["Opening Balance", "", "", "", fmtDrCr(opening)],
+            ...txnRows.map((t) => [
+              t.invoice_date?.slice(0, 10) ?? "",
+              t.voucher_type_name ?? "",
+              t.invoice_number ?? "",
+              t.debit ? inr(t.debit) : "—",
+              t.credit ? inr(t.credit) : "—",
+            ]),
+            ["Totals", "", "", inr(totalDebit), inr(totalCredit)],
+            ["Closing Balance", "", "", "", fmtDrCr(closing)],
+          ],
+          note: "All voucher types · opening → vouchers → closing, as filtered.",
+        },
+      ],
+    }),
+    [ledger, companyName, periodLabel, opening, txnRows, totalDebit, totalCredit, closing],
+  );
+
   return (
     <div className="rounded-md overflow-hidden" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
       <div className="px-4 pt-3 pb-2" style={{ borderBottom: "1px solid var(--border)" }}>
-        <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
+          {/* Share / download the statement exactly as currently filtered. */}
+          <ExportMenu doc={exportDoc} />
+        </div>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           <span>{ledger.primary_group}</span>
           {(from || to) && <span>Period: <span style={{ color: "var(--text-2)" }}>{from ?? "…"} → {to ?? "…"}</span></span>}
