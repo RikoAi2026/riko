@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractBrainPeriod, fmtAmount, fmtINR, identityFacts } from "../riko-brain";
+import { extractBrainPeriod, fmtAmount, fmtINR, identityFacts, isRecordLookup, wantsLifetimeWindow } from "../riko-brain";
 import type { ToolRun } from "../riko-brain";
 
 /* Row shapes below are COPIED FROM LIVE dev-RDS output (company 77, 2026-07-16),
@@ -161,5 +161,40 @@ describe("period parsing — an identifier is not a fiscal year", () => {
     expect(extractBrainPeriod("best month of sale in fy 20-21", now).label).toMatch(/FY 2020/);
     expect(extractBrainPeriod("sales in 24-25", now).label).toMatch(/FY 2024/);
     expect(extractBrainPeriod("revenue for FY 2023-24", now).label).toMatch(/FY 2023/);
+  });
+});
+
+describe("unstated period → latest-FY default (locked 2026-07-16)", () => {
+  it("treats a bare metric question as NOT lifetime → gets the FY default", () => {
+    expect(wantsLifetimeWindow("what were my total sales")).toBe(false);
+    expect(wantsLifetimeWindow("who is my biggest customer")).toBe(false);
+    expect(wantsLifetimeWindow("show me my expenses")).toBe(false);
+  });
+
+  it("recognises an explicit whole-book ask → stays all-time", () => {
+    expect(wantsLifetimeWindow("who is my biggest customer of all time")).toBe(true);
+    expect(wantsLifetimeWindow("total sales ever")).toBe(true);
+    expect(wantsLifetimeWindow("lifetime value of my customers")).toBe(true);
+    expect(wantsLifetimeWindow("sales so far")).toBe(true);
+    expect(wantsLifetimeWindow("revenue to date")).toBe(true);
+  });
+
+  it("does NOT treat 'overall' as all-time — it means holistically", () => {
+    expect(wantsLifetimeWindow("how is my business doing overall")).toBe(false);
+  });
+
+  it("never imposes a window on an identity / record lookup", () => {
+    expect(isRecordLookup({ ledger_name: "Smita Das", mode: "master" })).toBe(true);
+    expect(isRecordLookup({ ref: "BSPLP/001/25-26", mode: "detail" })).toBe(true);
+    expect(isRecordLookup({ invoice_number: "INV-42" })).toBe(true);
+    expect(isRecordLookup({ ledger_id: 4673 })).toBe(true);
+    expect(isRecordLookup({ mode: "billwise" })).toBe(true);
+  });
+
+  it("DOES allow the FY default on a period metric call", () => {
+    expect(isRecordLookup({})).toBe(false);
+    expect(isRecordLookup(undefined)).toBe(false);
+    expect(isRecordLookup({ start_date: "2025-04-01" })).toBe(false);
+    expect(isRecordLookup({ mode: "aggregate" })).toBe(false); // get_voucher flow mode
   });
 });

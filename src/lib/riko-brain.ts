@@ -282,9 +282,36 @@ interface Period {
    *  WITH data instead of silently showing all-time. NOT set for the bare default
    *  or for absolute periods the user named (FY22-23, March 2024). */
   relativeToNow?: boolean;
+  /** Set on the bare default window when the user named NO period AND did not ask
+   *  for the whole book ("ever/lifetime/all-time"). Signals the executor to
+   *  resolve it — for a tool that takes a date range — to the tenant's latest FY
+   *  WITH data (the current FY when books are fresh), rather than scanning the
+   *  entire book. Locked decision 2026-07-16: unstated period ≠ whole book.
+   *  Ignored by as-of/identity tools (they take no range), so they stay
+   *  period-agnostic. */
+  deferLatestFy?: boolean;
 }
 
 const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+
+/** Does the question ask for the WHOLE book (so an unstated period should stay
+ *  all-time, not default to the latest FY)? Deliberately excludes "overall",
+ *  which means "holistically" ("how's my business overall"), not "all-time". */
+export function wantsLifetimeWindow(question: string): boolean {
+  return /\b(ever|lifetime|all[-\s]?time|to[-\s]date|till[-\s]date|so far|historically|of all time)\b/i.test(question);
+}
+
+/** Is this tool call an identity / single-record LOOKUP rather than a period
+ *  metric? Such calls (a ledger master, an invoice by ref, a specific voucher)
+ *  must never have a date window imposed — a window can filter the very record
+ *  out. Detected by a non-period mode or the presence of a record key. */
+const RECORD_LOOKUP_MODES = new Set(["master", "detail", "billwise", "list", "cost_centre"]);
+const RECORD_LOOKUP_KEYS = ["ref", "invoice_number", "voucher_number", "ledger_id"];
+export function isRecordLookup(input: Record<string, unknown> | undefined): boolean {
+  if (!input) return false;
+  const mode = typeof input.mode === "string" ? input.mode.toLowerCase() : "";
+  return RECORD_LOOKUP_MODES.has(mode) || RECORD_LOOKUP_KEYS.some((k) => input[k] != null);
+}
 
 export function extractBrainPeriod(q: string, now = new Date()): Period {
   const lc = q.toLowerCase();
@@ -1332,7 +1359,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     fn: "get_billwise_receivables",
     enrich: { primaryFor: ["receivables"], lens: "aging" },
     title: () => "Open bills (bill-wise, by overdue days)",
-    description: "Open receivable bills with days overdue per invoice — use for aging/overdue questions.",
+    description: "Bill-wise outstanding receivables: every open receivable bill with its outstanding amount, party, and days overdue — one row per invoice, whole book, no party needed, server-bounded. THE tool for 'bill-wise details with outstanding', 'open/outstanding bills', 'outstanding invoices', and any aging/overdue question.",
     match: /\b(overdue|aging|ageing|oldest|days? (late|overdue)|90 days|bill ?wise)\b/i,
     args: (cid) => ({ p_company_id: cid, p_only_open: true, _limit: 40, _offset: 0 }),
     digest: (rows) => {
@@ -2584,6 +2611,11 @@ function cacheableToolSpecs(specs: PlanToolSpec[]): PlanToolSpec[] {
 
 function buildPlanEntries(question: string, specs: PlanToolSpec[]): { def: ToolDef; args: PlanArgs }[] {
   const named = EXPLICIT_PERIOD_RE.test(question);
+  // "Whole book" is only the default when the user ASKS for it. A bare question
+  // with no period means "recently", not "all five years" — so the bare default
+  // carries deferLatestFy (resolved to the tenant's latest data-bearing FY in the
+  // executor). These words keep the honest all-time behaviour when it IS wanted.
+  const bareWindow = (): Period => (wantsLifetimeWindow(question) ? wideWindow() : { ...wideWindow(), deferLatestFy: true });
   return specs
     .map((t): { def: ToolDef; args: PlanArgs } | null => {
       const def = BRAIN_TOOLS.find((d) => d.tool === t.name);
@@ -2595,7 +2627,7 @@ function buildPlanEntries(question: string, specs: PlanToolSpec[]): { def: ToolD
         ? extractBrainPeriod(question)
         : ds && de
           ? { from: ds, to: de, label: rangeLabel(ds, de), explicit: true }
-          : wideWindow();
+          : bareWindow();
       // Scrub a derived / leaked-label party_name so it can never become a literal
       // tool filter (e.g. "#1 customer" or "Top customer sales: ₹2.26Cr" → dropped,
       // and the nested decomposition resolves the real entity instead).
@@ -2871,6 +2903,7 @@ RULES:
 - Fill "input" using ONLY that tool's listed params. Use enum values exactly as written. Omit params you don't need. Dates: YYYY-MM-DD. Indian FY = 1 Apr → 31 Mar (FY 2024-25 = 2024-04-01 to 2025-03-31). If NO period is named, OMIT start_date/end_date — do NOT invent a recent date.
 - Ranking: "worst/bottom/lowest" → direction=asc; "top/best/highest" → direction=desc. "by quantity/units" → metric=quantity_sold. Put the requested count in limit ("worst 5" → limit:5).
 - Directionality: receivables/overdue_bills = CUSTOMERS who owe US; payables = VENDORS that WE owe. Never swap.
+- OUTSTANDING / OPEN / BILL-WISE across the whole book ("bill-wise details with outstanding", "open bills", "outstanding invoices", aging/overdue): use overdue_bills (money owed to you) — or payables (per vendor) for what you owe. get_ledger is a DRILL-DOWN for ONE named ledger only (its statement / open bills / master) and REQUIRES a ledger_name or ledger_id — NEVER select get_ledger without one. A whole-book get_ledger with mode billwise or transactions scans the entire book and fails; if no single ledger is named, the bill-wise question is overdue_bills, not get_ledger.
 - Churn / dormant / inactive / at-risk / "hasn't ordered" → customer_ltv (last-order recency), NOT top_customers.
 - TDS paid / payable / deduction / ledger / challan → tds_summary, never a sales or revenue tool.
 - A question about ONE named customer/party: set party_name. That aspect is DATA — do NOT set conceptual for it; set conceptual ONLY for an actual rule/process/compliance ask.
@@ -4416,7 +4449,25 @@ function periodMetaAnswer(period: TurnPeriod, prevHeadline: string): string {
  *  empty-window re-anchor), digest, and return the run. Extracted so both the main
  *  parallel batch AND multi-hop fan-out reuse the exact same execution path. */
 async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name: string }): Promise<ToolRun> {
-  const fnArgs = def.args(company.id, args);
+  let fnArgs = def.args(company.id, args);
+  // Unstated period on a tool that takes a date range → default to the tenant's
+  // latest FY WITH data, not the whole book (locked 2026-07-16). Structural, not
+  // lexical: gated on the tool actually declaring a start+end arg, so as-of tools
+  // (receivables, overdue_bills) — which take no range — are never touched, and
+  // the FY is the CURRENT FY on fresh books.
+  const takesRange = START_ARGS.some((k) => k in fnArgs) && END_ARGS.some((k) => k in fnArgs);
+  // BUT a polymorphic tool (get_ledger, get_voucher) declares a range even when
+  // the call is an identity/record LOOKUP — imposing a window there can filter the
+  // very record out (an invoice-ref search bounded to one FY). See isRecordLookup.
+  let defaultNote: string | null = null;
+  if (args.period?.deferLatestFy && takesRange && !isRecordLookup(args.input)) {
+    const dw = await latestDataWindows(company.id);
+    if (dw) {
+      args = { ...args, period: dw.fy, input: { ...(args.input ?? {}), start_date: dw.fy.from, end_date: dw.fy.to } };
+      fnArgs = def.args(company.id, args);
+      defaultNote = `No period specified — showing ${dw.fy.label}, your latest year with data.`;
+    }
+  }
   const started = Date.now();
   const base: Omit<ToolRun, "ok" | "rowCount"> = {
     tool: def.tool, fn: def.fn, args: fnArgs, ms: 0,
@@ -4499,6 +4550,9 @@ async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name
           ? { ...ins("clock", "neutral", widenedNote), priority: 95 }
           : ins("clock", "neutral", widenedNote),
       );
+    // Disclose the defaulted window so a scoped answer never reads as whole-book.
+    if (defaultNote && !widenedNote)
+      (digested.insights ??= []).unshift(ins("clock", "neutral", defaultNote));
     const rendered = digested.rows ? renderRows(digested.rows) : null;
     return {
       ...base,
