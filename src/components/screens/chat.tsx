@@ -46,7 +46,7 @@ import { BRAIN_RESULT_EVENT, BRAIN_OPEN_PANEL_EVENT, getLastBrainResult, publish
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
 import { useLiveMode, useLiveCompanyName } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
-import { useCredits, CREDIT_COSTS } from "@/lib/credits";
+import { useCredits, CREDIT_COSTS, trackEngagementAction } from "@/lib/credits";
 import {
   Send,
   ChevronRight,
@@ -5735,6 +5735,11 @@ export function ChatScreen({
         return;
       }
       credits.spendFeature("AI_CHAT");
+      // Engagement bonuses — a real AI question counts toward First AI Chat and
+      // Daily Chats; Power User counts distinct days, so it's once-per-day.
+      void trackEngagementAction("first_ai_chat");
+      void trackEngagementAction("daily_5_chats");
+      void trackEngagementAction("weekly_power_user", true);
     }
     // A new question closes any export preview that was open in the canvas
     // (the export gate below re-opens it for an export request).

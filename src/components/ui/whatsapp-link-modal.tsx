@@ -18,6 +18,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { MessageCircle, X, Check, ExternalLink, Loader2, Unlink } from "lucide-react";
+import { trackEngagementAction } from "@/lib/credits";
 
 const WA_GREEN = "#25D366";
 
@@ -103,6 +104,8 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
         if (st.connected) {
           setStatus(st);
           setPhase("connected");
+          // Engagement bonus — the user just completed the WhatsApp link.
+          void trackEngagementAction("enable_whatsapp");
         }
       } catch {
         /* transient poll failure — keep waiting */

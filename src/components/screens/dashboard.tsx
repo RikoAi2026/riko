@@ -25,6 +25,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { fLC, fCr } from "@/lib/data";
+import { trackEngagementAction } from "@/lib/credits";
 import { AgentProposalsSection } from "@/components/ui/agent-proposals-section";
 import { fnCite, clientSafe, IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { useDashboardWow } from "@/lib/dashboard-wow";
@@ -89,6 +90,18 @@ function DashboardPeriodPicker() {
 export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}) {
   void onAskRiko;
   const { data, loading, error, isLive } = useDashboardData();
+  // Engagement bonuses — a dashboard visit counts once per day toward Daily
+  // Dashboard, and toward Power User (5 distinct days in a week).
+  useEffect(() => {
+    void trackEngagementAction("daily_dashboard_visit", true);
+    void trackEngagementAction("weekly_power_user", true);
+  }, []);
+  // Connect Tally — in this build the books ARE the Tally connection: the
+  // moment live data answers, the connection exists, so complete the bonus
+  // (one_time; the server short-circuits once it's claimed).
+  useEffect(() => {
+    if (isLive === true) void trackEngagementAction("connect_tally");
+  }, [isLive]);
   // First-impression layer: hero vitals, rotating insight ticker, the
   // one-time reveal — all composed from the live figures below.
   const wow = useDashboardWow();
