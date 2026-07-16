@@ -13,6 +13,11 @@
    Dropdown sources (existing read RPCs):
    - voucher types  → get_distinct_voucher_types (SETOF text)
    - ledgers        → get_company_ledgers (id + name + group, searchable)
+   - stock items    → get_company_stock_items (id + name + unit + rate, searchable)
+
+   Stock (inventory) lines are written to voucher_inventory_entries by
+   create_voucher's p_stock_lines param; they are inventory DETAIL, so the
+   voucher still balances on its ledger lines.
    ═══════════════════════════════════════════════════════════════ */
 
 import { rpc } from "./founder-briefing-live";
@@ -27,6 +32,18 @@ export interface LedgerOption {
   total_count: number | string;
 }
 
+/** One row of get_company_stock_items — the stock-item dropdown option. */
+export interface StockItemOption {
+  stock_tally_id: number;
+  name: string;
+  unit_name: string | null;
+  hsn_code: string | null;
+  gst_rate: number | string | null;
+  rate: number | string | null; // suggested rate (closing_rate)
+  stock_group_name: string | null;
+  total_count: number | string;
+}
+
 /** One Dr/Cr line of the voucher being drafted. */
 export interface VoucherLineInput {
   ledger_tally_id: number;
@@ -34,11 +51,19 @@ export interface VoucherLineInput {
   credit: number;
 }
 
+/** One inventory line of the voucher being drafted. */
+export interface StockLineInput {
+  stock_item_tally_id: number;
+  quantity: number;
+  rate: number;
+}
+
 export interface CreateVoucherInput {
   companyId: number;
   voucherType: string;
   invoiceDate: string; // yyyy-mm-dd
   lines: VoucherLineInput[];
+  stockLines?: StockLineInput[];
   invoiceNumber?: string;
   partyLedgerTallyId?: number | null;
   reference?: string;
@@ -54,6 +79,7 @@ export interface CreateVoucherResult {
   party_name: string | null;
   total_amount: number;
   lines: number;
+  stock_lines: number;
   pushed_to_tally: boolean;
 }
 
@@ -62,6 +88,7 @@ export interface CreateVoucherResult {
  *  p_lines travels as a JSON STRING — the gateway casts it to jsonb; a raw
  *  JS array would be mangled into a Postgres array literal by node-pg. */
 export async function createVoucher(input: CreateVoucherInput): Promise<CreateVoucherResult> {
+  const stock = input.stockLines ?? [];
   const rows = await rpc<CreateVoucherResult>("create_voucher", {
     p_company_id: input.companyId,
     p_voucher_type: input.voucherType,
@@ -78,6 +105,14 @@ export async function createVoucher(input: CreateVoucherInput): Promise<CreateVo
     p_reference: input.reference?.trim() || null,
     p_narration: input.narration?.trim() || null,
     p_entered_by: input.enteredBy?.trim() || null,
+    // JSON STRING (like p_lines) so the gateway casts to jsonb cleanly.
+    p_stock_lines: JSON.stringify(
+      stock.map((s) => ({
+        stock_item_tally_id: s.stock_item_tally_id,
+        quantity: s.quantity,
+        rate: s.rate,
+      })),
+    ),
   });
   const result = rows[0];
   if (!result || typeof result.voucher_id !== "number") {

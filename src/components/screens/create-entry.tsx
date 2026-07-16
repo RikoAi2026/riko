@@ -37,6 +37,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   createVoucher,
   type LedgerOption,
+  type StockItemOption,
   type CreateVoucherResult,
 } from "@/lib/create-entry-live";
 
@@ -85,6 +86,17 @@ const newLine = (side: LineDraft["side"]): LineDraft => ({
   side,
   amount: "",
 });
+
+/* One inventory (stock) row of the draft. */
+interface StockDraft {
+  key: number;
+  stockId: string; // stock tally_id as string ("" = unset)
+  qty: string;
+  rate: string;
+}
+
+let stockKey = 1;
+const newStock = (): StockDraft => ({ key: stockKey++, stockId: "", qty: "", rate: "" });
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -178,46 +190,51 @@ function ComingSoon({ icon: Icon, noun, what }: { icon: LucideIcon; noun: string
   );
 }
 
-/* ── Ledger combobox ────────────────────────────────────────────
-   Searchable single-select over the company's ledgers. A company can have
+/* ── Search combobox ────────────────────────────────────────────
+   Searchable single-select over an id/label/sub list. A company can have
    tens of thousands of ledgers (co 77 ≈ 30k), so a native <select> that
    renders every option janks the browser — this renders only the matches
-   (capped) while keeping every ledger reachable by typing. */
-function LedgerCombobox({
-  ledgers,
+   (capped) while keeping every item reachable by typing. Reused for both
+   ledgers and stock items. */
+interface ComboItem {
+  id: string;
+  label: string;
+  sub?: string | null;
+}
+
+function SearchCombobox({
+  items,
   value,
   onChange,
   placeholder,
   loading,
   ariaLabel,
+  noun,
 }: {
-  ledgers: LedgerOption[];
-  value: string; // ledger tally_id as string ("" = unset)
+  items: ComboItem[];
+  value: string; // item id as string ("" = unset)
   onChange: (v: string) => void;
   placeholder: string;
   loading?: boolean;
   ariaLabel: string;
+  noun: string; // plural, e.g. "ledgers" / "stock items"
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  const selected = useMemo(
-    () => ledgers.find((l) => String(l.ledger_tally_id) === value) ?? null,
-    [ledgers, value],
-  );
+  const selected = useMemo(() => items.find((it) => it.id === value) ?? null, [items, value]);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = q
-      ? ledgers.filter(
-          (l) =>
-            l.ledger_name.toLowerCase().includes(q) ||
-            (l.primary_group ?? "").toLowerCase().includes(q),
+      ? items.filter(
+          (it) =>
+            it.label.toLowerCase().includes(q) || (it.sub ?? "").toLowerCase().includes(q),
         )
-      : ledgers;
+      : items;
     return list.slice(0, 100);
-  }, [ledgers, query]);
+  }, [items, query]);
 
   useEffect(() => {
     if (!open) return;
@@ -231,8 +248,8 @@ function LedgerCombobox({
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  const pick = (l: LedgerOption) => {
-    onChange(String(l.ledger_tally_id));
+  const pick = (it: ComboItem) => {
+    onChange(it.id);
     setOpen(false);
     setQuery("");
   };
@@ -247,7 +264,7 @@ function LedgerCombobox({
         aria-label={ariaLabel}
       >
         <span className="truncate" style={{ color: selected ? "var(--text-1)" : "var(--text-4)" }}>
-          {loading ? "Loading ledgers…" : selected ? selected.ledger_name : placeholder}
+          {loading ? `Loading ${noun}…` : selected ? selected.label : placeholder}
         </span>
         <span className="flex items-center gap-1 flex-shrink-0">
           {selected && (
@@ -286,7 +303,7 @@ function LedgerCombobox({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search ledgers…"
+                placeholder={`Search ${noun}…`}
                 className="w-full bg-transparent outline-none text-[13px]"
                 style={{ color: "var(--text-1)" }}
               />
@@ -295,16 +312,16 @@ function LedgerCombobox({
           <div className="max-h-64 overflow-y-auto">
             {matches.length === 0 ? (
               <div className="px-3 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>
-                {loading ? "Loading…" : "No ledgers match."}
+                {loading ? "Loading…" : `No ${noun} match.`}
               </div>
             ) : (
-              matches.map((l) => {
-                const isSel = String(l.ledger_tally_id) === value;
+              matches.map((it) => {
+                const isSel = it.id === value;
                 return (
                   <button
-                    key={l.ledger_tally_id}
+                    key={it.id}
                     type="button"
-                    onClick={() => pick(l)}
+                    onClick={() => pick(it)}
                     className="w-full text-left px-3 py-2 flex flex-col cursor-pointer"
                     style={{
                       background: isSel
@@ -321,11 +338,11 @@ function LedgerCombobox({
                     }}
                   >
                     <span className="text-[13px] truncate" style={{ color: "var(--text-1)" }}>
-                      {l.ledger_name}
+                      {it.label}
                     </span>
-                    {l.primary_group && (
+                    {it.sub && (
                       <span className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
-                        {l.primary_group}
+                        {it.sub}
                       </span>
                     )}
                   </button>
@@ -333,12 +350,12 @@ function LedgerCombobox({
               })
             )}
           </div>
-          {query.trim() === "" && ledgers.length > matches.length && (
+          {query.trim() === "" && items.length > matches.length && (
             <div
               className="px-3 py-1.5 text-[11px]"
               style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}
             >
-              Showing {matches.length} of {ledgers.length.toLocaleString("en-IN")} — type to search
+              Showing {matches.length} of {items.length.toLocaleString("en-IN")} — type to search
             </div>
           )}
         </div>
@@ -364,6 +381,11 @@ function VoucherForm() {
     "get_company_ledgers",
     cid ? { p_company_id: cid, p_search: null, p_limit: 40000, p_offset: 0 } : null,
   );
+  // Stock items for the inventory section (a few hundred to ~900 per company).
+  const stockQ = useRpc<StockItemOption>(
+    "get_company_stock_items",
+    cid ? { p_company_id: cid, p_search: null, p_limit: 20000, p_offset: 0 } : null,
+  );
 
   // All distinct voucher types from Tally: the built-in accounting types
   // (always available) unioned with the company's actual distinct types.
@@ -385,15 +407,37 @@ function VoucherForm() {
   }, [typesQ.data]);
 
   const ledgers = useMemo(() => ledgersQ.data ?? [], [ledgersQ.data]);
+  const stockItems = useMemo(() => stockQ.data ?? [], [stockQ.data]);
 
-  /* Form state */
+  // Combobox-ready item lists (memoized so a 30k list isn't re-mapped per render).
+  const ledgerItems = useMemo<ComboItem[]>(
+    () =>
+      ledgers.map((l) => ({
+        id: String(l.ledger_tally_id),
+        label: l.ledger_name,
+        sub: l.primary_group,
+      })),
+    [ledgers],
+  );
+  const stockComboItems = useMemo<ComboItem[]>(
+    () =>
+      stockItems.map((s) => ({
+        id: String(s.stock_tally_id),
+        label: s.name,
+        sub: [s.stock_group_name, s.unit_name].filter(Boolean).join(" · ") || null,
+      })),
+    [stockItems],
+  );
+
+  /* Form state — line 0 of `lines` is the Party (first ledger); the rest are
+     added on demand via "Add ledger". Stock lines start empty. */
   const [voucherType, setVoucherType] = useState("");
   const [date, setDate] = useState(today());
   const [voucherNo, setVoucherNo] = useState("");
   const [reference, setReference] = useState("");
-  const [partyId, setPartyId] = useState("");
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([newLine("debit"), newLine("credit")]);
+  const [lines, setLines] = useState<LineDraft[]>([newLine("debit")]);
+  const [stocks, setStocks] = useState<StockDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -401,6 +445,8 @@ function VoucherForm() {
 
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const updateStock = (key: number, patch: Partial<StockDraft>) =>
+    setStocks((ss) => ss.map((s) => (s.key === key ? { ...s, ...patch } : s)));
 
   const amountOf = (l: LineDraft) => {
     const n = parseFloat(l.amount);
@@ -410,9 +456,20 @@ function VoucherForm() {
   const totalCr = lines.reduce((s, l) => s + (l.side === "credit" ? amountOf(l) : 0), 0);
   const balanced = Math.abs(totalDr - totalCr) < 0.005 && totalDr > 0;
 
-  const linesComplete = lines.every((l) => l.ledgerId !== "" && amountOf(l) > 0);
+  // Stock line helpers. qty × rate = line value (informational; not in the
+  // ledger balance — the nominal ledger is entered as a ledger line).
+  const numOr0 = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const stockValueOf = (s: StockDraft) => Math.round(numOr0(s.qty) * numOr0(s.rate) * 100) / 100;
+  const stockTotal = stocks.reduce((sum, s) => sum + stockValueOf(s), 0);
+
+  const linesComplete = lines.length >= 2 && lines.every((l) => l.ledgerId !== "" && amountOf(l) > 0);
+  // Every started stock row must be fully filled (item + qty). Zero rows is fine.
+  const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
   const canSubmit =
-    cid > 0 && !saving && voucherType !== "" && date !== "" && linesComplete && balanced;
+    cid > 0 && !saving && voucherType !== "" && date !== "" && linesComplete && balanced && stocksValid;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -429,8 +486,14 @@ function VoucherForm() {
           debit: l.side === "debit" ? amountOf(l) : 0,
           credit: l.side === "credit" ? amountOf(l) : 0,
         })),
+        stockLines: stocks.map((s) => ({
+          stock_item_tally_id: Number(s.stockId),
+          quantity: numOr0(s.qty),
+          rate: numOr0(s.rate),
+        })),
         invoiceNumber: voucherNo,
-        partyLedgerTallyId: partyId ? Number(partyId) : null,
+        // The party IS the first ledger line.
+        partyLedgerTallyId: lines[0]?.ledgerId ? Number(lines[0].ledgerId) : null,
         reference,
         narration,
         enteredBy: user?.email,
@@ -444,9 +507,9 @@ function VoucherForm() {
       // Keep type/date (fast repeat entry); clear the rest of the draft.
       setVoucherNo("");
       setReference("");
-      setPartyId("");
       setNarration("");
-      setLines([newLine("debit"), newLine("credit")]);
+      setLines([newLine("debit")]);
+      setStocks([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save voucher");
     } finally {
@@ -482,7 +545,11 @@ function VoucherForm() {
               Voucher saved.
             </span>{" "}
             {saved.voucher_type} · {fmtINR(saved.total_amount)}
-            {saved.party_name ? ` · ${saved.party_name}` : ""} · {saved.lines} lines
+            {saved.party_name ? ` · ${saved.party_name}` : ""} · {saved.lines} ledger line
+            {saved.lines === 1 ? "" : "s"}
+            {saved.stock_lines > 0
+              ? ` · ${saved.stock_lines} stock item${saved.stock_lines === 1 ? "" : "s"}`
+              : ""}
             <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
               <CloudUpload size={12} />
               Queued for Tally — pushed on the connector&apos;s next sync.
@@ -563,19 +630,6 @@ function VoucherForm() {
           </div>
           <div>
             <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Party (optional)
-            </label>
-            <LedgerCombobox
-              ledgers={ledgers}
-              value={partyId}
-              onChange={setPartyId}
-              placeholder="No party / auto-detect"
-              loading={ledgersQ.loading}
-              ariaLabel="Party ledger"
-            />
-          </div>
-          <div>
-            <label className={labelCls} style={{ color: "var(--text-3)" }}>
               Reference
             </label>
             <input
@@ -603,14 +657,19 @@ function VoucherForm() {
         </div>
       </div>
 
-      {/* Ledger lines */}
+      {/* Ledger lines — line 0 is the Party; the rest via "Add ledger" */}
       <div
         className="rounded-xl p-4 md:p-5 space-y-3"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
         <div className="flex items-center justify-between">
-          <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
-            Ledger lines
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Ledger lines
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              First line is the party; add the balancing ledger(s) below.
+            </div>
           </div>
           <button
             onClick={() => setLines((ls) => [...ls, newLine(totalDr <= totalCr ? "debit" : "credit")])}
@@ -622,57 +681,76 @@ function VoucherForm() {
             }}
           >
             <Plus size={12} />
-            Add line
+            Add ledger
           </button>
         </div>
 
         <div className="space-y-2">
-          {lines.map((l) => (
-            <div key={l.key} className="flex items-center gap-2">
-              <div className="flex-1 min-w-0">
-                <LedgerCombobox
-                  ledgers={ledgers}
-                  value={l.ledgerId}
-                  onChange={(v) => updateLine(l.key, { ledgerId: v })}
-                  placeholder="Select ledger"
-                  loading={ledgersQ.loading}
-                  ariaLabel="Ledger"
+          {lines.map((l, idx) => {
+            const isParty = idx === 0;
+            const removable = !isParty && lines.length > 2;
+            return (
+              <div key={l.key} className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  {isParty && (
+                    <span
+                      className="block text-[11px] font-semibold mb-1"
+                      style={{ color: "var(--text-3)" }}
+                    >
+                      Party
+                    </span>
+                  )}
+                  <SearchCombobox
+                    items={ledgerItems}
+                    value={l.ledgerId}
+                    onChange={(v) => updateLine(l.key, { ledgerId: v })}
+                    placeholder={isParty ? "Select party ledger" : "Select ledger"}
+                    loading={ledgersQ.loading}
+                    ariaLabel={isParty ? "Party ledger" : "Ledger"}
+                    noun="ledgers"
+                  />
+                </div>
+                <select
+                  value={l.side}
+                  onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
+                  className={`${baseFieldCls} w-[70px] flex-shrink-0 ${isParty ? "self-end" : ""}`}
+                  style={fieldStyle}
+                  aria-label="Dr or Cr"
+                >
+                  <option value="debit">Dr</option>
+                  <option value="credit">Cr</option>
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={l.amount}
+                  onChange={(e) => updateLine(l.key, { amount: e.target.value })}
+                  placeholder="0.00"
+                  className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums ${isParty ? "self-end" : ""}`}
+                  style={fieldStyle}
+                  aria-label="Amount"
                 />
+                <button
+                  onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                  disabled={!removable}
+                  className={`p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 ${isParty ? "self-end" : ""}`}
+                  style={{ color: "var(--red)" }}
+                  aria-label="Remove line"
+                  title={
+                    isParty
+                      ? "The first line is the party"
+                      : lines.length <= 2
+                        ? "A voucher needs at least two lines"
+                        : "Remove line"
+                  }
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
-              <select
-                value={l.side}
-                onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
-                className={`${baseFieldCls} w-[70px] flex-shrink-0`}
-                style={fieldStyle}
-                aria-label="Dr or Cr"
-              >
-                <option value="debit">Dr</option>
-                <option value="credit">Cr</option>
-              </select>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={l.amount}
-                onChange={(e) => updateLine(l.key, { amount: e.target.value })}
-                placeholder="0.00"
-                className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
-                style={fieldStyle}
-                aria-label="Amount"
-              />
-              <button
-                onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                disabled={lines.length <= 2}
-                className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
-                style={{ color: "var(--red)" }}
-                aria-label="Remove line"
-                title={lines.length <= 2 ? "A voucher needs at least two lines" : "Remove line"}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Totals + balance state */}
@@ -709,6 +787,122 @@ function VoucherForm() {
                 : `Off by ${fmtINR(Math.abs(totalDr - totalCr))}`}
           </span>
         </div>
+      </div>
+
+      {/* Stock items (inventory) — optional */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-3"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Stock items{" "}
+              <span className="font-normal" style={{ color: "var(--text-4)" }}>
+                (optional)
+              </span>
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              Item · quantity · rate — saved as the voucher&apos;s inventory lines.
+            </div>
+          </div>
+          <button
+            onClick={() => setStocks((ss) => [...ss, newStock()])}
+            className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
+            style={{
+              background: "color-mix(in srgb, var(--green) 12%, transparent)",
+              color: "var(--green)",
+              border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
+            }}
+          >
+            <Plus size={12} />
+            Add stock item
+          </button>
+        </div>
+
+        {stocks.length === 0 ? (
+          <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+            No stock items. Add one if this voucher carries inventory (e.g. a Sales / Purchase invoice).
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {stocks.map((st) => (
+              <div key={st.key} className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <SearchCombobox
+                    items={stockComboItems}
+                    value={st.stockId}
+                    onChange={(v) => {
+                      const item = stockItems.find((s) => String(s.stock_tally_id) === v);
+                      updateStock(st.key, {
+                        stockId: v,
+                        // autofill rate from the item's suggested rate when empty
+                        rate:
+                          st.rate.trim() === "" && item?.rate != null && Number(item.rate) > 0
+                            ? String(item.rate)
+                            : st.rate,
+                      });
+                    }}
+                    placeholder="Select stock item"
+                    loading={stockQ.loading}
+                    ariaLabel="Stock item"
+                    noun="stock items"
+                  />
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  value={st.qty}
+                  onChange={(e) => updateStock(st.key, { qty: e.target.value })}
+                  placeholder="Qty"
+                  className={`${baseFieldCls} w-[76px] flex-shrink-0 text-right tabular-nums`}
+                  style={fieldStyle}
+                  aria-label="Quantity"
+                />
+                <span className="text-[12px] flex-shrink-0" style={{ color: "var(--text-4)" }}>
+                  ×
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={st.rate}
+                  onChange={(e) => updateStock(st.key, { rate: e.target.value })}
+                  placeholder="Rate"
+                  className={`${baseFieldCls} w-[90px] flex-shrink-0 text-right tabular-nums`}
+                  style={fieldStyle}
+                  aria-label="Rate"
+                />
+                <span
+                  className="w-[104px] flex-shrink-0 text-right text-[13px] tabular-nums"
+                  style={{ color: "var(--text-2)" }}
+                >
+                  {fmtINR(stockValueOf(st))}
+                </span>
+                <button
+                  onClick={() => setStocks((ss) => ss.filter((x) => x.key !== st.key))}
+                  className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 flex-shrink-0"
+                  style={{ color: "var(--red)" }}
+                  aria-label="Remove stock item"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+            <div
+              className="flex items-center justify-end gap-2 pt-2 text-[12px]"
+              style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+            >
+              Stock value{" "}
+              <span className="font-bold tabular-nums" style={{ color: "var(--text-2)" }}>
+                {fmtINR(stockTotal)}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Submit */}
