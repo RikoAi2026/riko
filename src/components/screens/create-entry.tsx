@@ -582,7 +582,21 @@ function VoucherForm() {
         className="rounded-xl p-4 md:p-5 space-y-4"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
       >
+        {/* Tally order: Date, then Voucher Type. Narration is at the very
+            bottom of the voucher (below the entries). */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Date <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
           <div>
             <label className={labelCls} style={{ color: "var(--text-3)" }}>
               Voucher Type <span style={{ color: "var(--red)" }}>*</span>
@@ -602,18 +616,6 @@ function VoucherForm() {
                 </option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Date <span style={{ color: "var(--red)" }}>*</span>
-            </label>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className={inputCls}
-              style={fieldStyle}
-            />
           </div>
           <div>
             <label className={labelCls} style={{ color: "var(--text-3)" }}>
@@ -637,19 +639,6 @@ function VoucherForm() {
               value={reference}
               onChange={(e) => setReference(e.target.value)}
               placeholder="Bill / order ref (optional)"
-              className={inputCls}
-              style={fieldStyle}
-            />
-          </div>
-          <div>
-            <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Narration
-            </label>
-            <input
-              type="text"
-              value={narration}
-              onChange={(e) => setNarration(e.target.value)}
-              placeholder="Being… (optional)"
               className={inputCls}
               style={fieldStyle}
             />
@@ -903,6 +892,24 @@ function VoucherForm() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Narration — last, matching Tally's voucher structure */}
+      <div
+        className="rounded-xl p-4 md:p-5"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <label className={labelCls} style={{ color: "var(--text-3)" }}>
+          Narration
+        </label>
+        <input
+          type="text"
+          value={narration}
+          onChange={(e) => setNarration(e.target.value)}
+          placeholder="Being… (optional)"
+          className={inputCls}
+          style={fieldStyle}
+        />
       </div>
 
       {/* Submit */}
