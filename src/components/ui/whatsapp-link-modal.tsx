@@ -45,6 +45,32 @@ function prettyPhone(p?: string): string {
   return `+${p}`;
 }
 
+/* Per-account WhatsApp link state, persisted locally. The backend's link-status
+   returns a SHARED static "connected" for every account (the WA layer isn't live
+   yet), so we can't trust it to mean THIS user is linked. Instead we treat
+   WhatsApp as connected only once the user genuinely completes the link flow on
+   this account — and clear it on disconnect. Keyed by the account's own number. */
+const waLinkedKey = (digits: string) => `riko_wa_linked_${digits || "anon"}`;
+/** Whether the signed-in account has linked WhatsApp (drives the Settings tile
+ *  and the modal's opening state). */
+export function isWhatsAppLinked(userPhone?: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(waLinkedKey((userPhone ?? "").replace(/\D/g, ""))) === "1";
+  } catch {
+    return false;
+  }
+}
+function setWaLinked(digits: string, on: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (on) localStorage.setItem(waLinkedKey(digits), "1");
+    else localStorage.removeItem(waLinkedKey(digits));
+  } catch {
+    /* ignore quota */
+  }
+}
+
 async function jfetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
   const body = (await res.json()) as { success?: boolean; data?: T; error?: { message?: string } | string };
@@ -73,16 +99,20 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
   const [error, setError] = React.useState<string>("");
   const [simBusy, setSimBusy] = React.useState(false);
   const [simReply, setSimReply] = React.useState<string>("");
+  // True once the user actively starts linking (taps "Open in WhatsApp" / the dev
+  // simulator). Until then we never flip to connected — otherwise the backend's
+  // shared static "connected" would show every account as linked on open.
+  const [initiated, setInitiated] = React.useState(false);
 
-  // 1. Get status; if not connected, mint a LINK code.
+  // 1. Show connected ONLY if this account already linked (persisted locally);
+  //    otherwise go straight to the link flow. We deliberately do NOT trust the
+  //    backend's link-status here — it reports a shared static "connected".
   React.useEffect(() => {
     let dead = false;
     (async () => {
       try {
-        const st = await jfetch<LinkStatus>("/api/riko/whatsapp/link-status");
-        if (dead) return;
-        if (st.connected) {
-          setStatus(st);
+        if (isWhatsAppLinked(userDigits)) {
+          setStatus({ connected: true, phone: userDigits });
           setPhase("connected");
           return;
         }
@@ -102,14 +132,16 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
     };
   }, []);
 
-  // 2. While waiting for the user to send the code, poll status.
+  // 2. After the user starts linking, poll status until it confirms — then
+  //    persist the link for THIS account so it survives reloads.
   React.useEffect(() => {
-    if (phase !== "ready") return;
+    if (phase !== "ready" || !initiated) return;
     const t = setInterval(async () => {
       try {
         const st = await jfetch<LinkStatus>("/api/riko/whatsapp/link-status");
         if (st.connected) {
-          setStatus(st);
+          setWaLinked(userDigits, true);
+          setStatus({ ...st, phone: userDigits || st.phone });
           setPhase("connected");
           // Engagement bonus — the user just completed the WhatsApp link.
           void trackEngagementAction("enable_whatsapp");
@@ -119,11 +151,13 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
       }
     }, 3000);
     return () => clearInterval(t);
-  }, [phase]);
+  }, [phase, initiated, userDigits]);
 
   const disconnect = async () => {
     try {
       await jfetch("/api/riko/whatsapp/unlink", { method: "POST", body: "{}" });
+      setWaLinked(userDigits, false); // forget this account's link → shows disconnected
+      setInitiated(false);
       setStatus({ connected: false });
       setLink(null);
       setPhase("loading");
@@ -138,6 +172,7 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
 
   const simulateSend = async () => {
     if (!link) return;
+    setInitiated(true); // a real link action → the poll may now confirm connection
     setSimBusy(true);
     setSimReply("");
     try {
@@ -254,6 +289,7 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
                 href={link.deepLink}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => setInitiated(true)}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-md"
                 style={{ color: "#fff", background: WA_GREEN }}
               >

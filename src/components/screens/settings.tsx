@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { WhatsAppLinkModal } from "@/components/ui/whatsapp-link-modal";
+import { WhatsAppLinkModal, isWhatsAppLinked } from "@/components/ui/whatsapp-link-modal";
 import {
   Users,
   UserPlus,
@@ -727,10 +727,16 @@ function IntegrationsTab() {
   const [waOpen, setWaOpen] = useState(false);
   const { user } = useAuth(); // registered phone → shown as the number that gets linked
   const cid = useLiveCompany(); // pin the link to the company being viewed, not the backend default
+  // WhatsApp reflects the REAL per-account link state — "Not connected" until the
+  // user actually links their number (re-read when the connect modal closes).
+  const [waConnected, setWaConnected] = useState(false);
+  useEffect(() => {
+    setWaConnected(isWhatsAppLinked(user?.phone));
+  }, [user?.phone, waOpen]);
   const integrations = [
     { id: "tally", name: "Tally Prime", desc: "Auto-sync vouchers every 2 hours", connected: true, color: "var(--blue)", logo: "T" },
     { id: "infini", name: "INFINI GST", desc: "GSTR-1, 3B, 2B filing APIs", connected: true, color: "var(--green)", logo: "G" },
-    { id: "wame", name: "WAMe (WhatsApp)", desc: "Ask Riko about your books on WhatsApp — connect your number", connected: true, color: "#25D366", logo: "W" },
+    { id: "wame", name: "WAMe (WhatsApp)", desc: "Ask Riko about your books on WhatsApp — connect your number", connected: waConnected, color: "#25D366", logo: "W" },
     { id: "msg91", name: "MSG91 (Email + SMS)", desc: "Resend email + TRAI DLT SMS", connected: true, color: "var(--blue)", logo: "M" },
     { id: "razorpay", name: "Razorpay", desc: "Payment gateway settlements", connected: false, color: "var(--purple)", logo: "R" },
     { id: "zoho", name: "Zoho Books", desc: "Alternative to Tally sync", connected: false, color: "var(--red)", logo: "Z" },
