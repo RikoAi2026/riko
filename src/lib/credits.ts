@@ -456,6 +456,141 @@ function applyChallengeState(
   });
 }
 
+/* ═══════════ Recurring challenges (daily / weekly) — CLIENT-SIDE ═══════════
+   Daily Chats, Daily Dashboard and Power User count progress inside a resetting
+   window (a day, or an ISO week) and can be re-earned each window. The server
+   would normally track this, but track_engagement_action returns 500 on the dev
+   backend, so we count locally: trackEngagementAction records progress, refresh
+   reads it into currentCount/eligible, and claim marks the CURRENT window done
+   (re-opening automatically next window). All keyed by the ledger id
+   (tokenUserId), the same id trackEngagementAction writes under. */
+
+/** action_key → its reset window, derived from the seed's actionType. */
+const RECURRING_WINDOW: Record<string, "daily" | "weekly"> = Object.fromEntries(
+  ENGAGEMENT_BONUSES.filter((b) => b.actionType === "daily" || b.actionType === "weekly").map(
+    (b) => [b.actionKey, b.actionType as "daily" | "weekly"],
+  ),
+);
+
+/** ISO-8601 week id (e.g. "2026-W29") for a YYYY-MM-DD date — the window for
+ *  weekly challenges. Weeks start Monday; week 1 holds the year's first Thursday. */
+function isoWeek(dateStr: string): string {
+  const d = new Date(dateStr + "T00:00:00Z");
+  const dow = (d.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
+  d.setUTCDate(d.getUTCDate() - dow + 3); // move to this week's Thursday
+  const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round((d.getTime() - firstThu.getTime()) / 604800000);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+const windowId = (actionKey: string, today: string): string =>
+  RECURRING_WINDOW[actionKey] === "weekly" ? isoWeek(today) : today;
+
+interface ProgressEntry {
+  window: string;
+  count: number;
+  days?: string[]; // weekly: the distinct days active this window (count = days.length)
+}
+const progressKey = (u: string) => `riko_progress_${u}`;
+function readProgressLedger(uid: string): Record<string, ProgressEntry> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(progressKey(uid)) ?? "{}") as Record<string, ProgressEntry>;
+  } catch {
+    return {};
+  }
+}
+/** Record one qualifying action toward a recurring challenge. No-op for
+ *  non-recurring keys. Daily keys count each call; weekly keys count DISTINCT
+ *  days (so "5 days in a week" needs 5 separate days, not 5 actions). */
+function recordProgress(uid: string, actionKey: string, today: string): void {
+  const kind = RECURRING_WINDOW[actionKey];
+  if (!kind || typeof window === "undefined") return;
+  const win = windowId(actionKey, today);
+  const ledger = readProgressLedger(uid);
+  let entry = ledger[actionKey];
+  if (!entry || entry.window !== win) entry = { window: win, count: 0, days: [] };
+  if (kind === "weekly") {
+    const days = entry.days ?? [];
+    if (!days.includes(today)) days.push(today);
+    entry.days = days;
+    entry.count = days.length;
+  } else {
+    entry.count += 1;
+  }
+  ledger[actionKey] = entry;
+  try {
+    localStorage.setItem(progressKey(uid), JSON.stringify(ledger));
+  } catch {
+    /* ignore quota */
+  }
+}
+/** Progress toward a recurring challenge in the CURRENT window (0 if the stored
+ *  window is stale — i.e. the day/week has rolled over). */
+function readProgressCount(uid: string, actionKey: string, today: string): number {
+  const entry = readProgressLedger(uid)[actionKey];
+  return entry && entry.window === windowId(actionKey, today) ? entry.count : 0;
+}
+
+/* Which window each recurring challenge was last CLAIMED in — the row shows
+   "Claimed" only while this equals the current window, then re-opens. */
+const claimedWindowKey = (u: string) => `riko_bonus_claimed_window_${u}`;
+function readClaimedWindows(uid: string): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(claimedWindowKey(uid)) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function writeClaimedWindow(uid: string, actionKey: string, win: string): void {
+  const cur = readClaimedWindows(uid);
+  cur[actionKey] = win;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(claimedWindowKey(uid), JSON.stringify(cur));
+    } catch {
+      /* ignore quota */
+    }
+  }
+}
+
+/* Running total of credits granted from recurring claims (they repeat every
+   window, so — unlike the one-time claim ledger — we accumulate a number). */
+const recurringGrantKey = (u: string) => `riko_bonus_recurring_grant_${u}`;
+function readRecurringGrant(uid: string): number {
+  if (typeof window === "undefined") return 0;
+  return Number(localStorage.getItem(recurringGrantKey(uid))) || 0;
+}
+function addRecurringGrant(uid: string, reward: number): number {
+  const next = readRecurringGrant(uid) + (Number(reward) || 0);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(recurringGrantKey(uid), String(next));
+    } catch {
+      /* ignore quota */
+    }
+  }
+  return next;
+}
+
+/** Apply recurring progress to the bonus list: set currentCount from the local
+ *  counter, light up Claim once the target is hit, and show Claimed until the
+ *  window rolls over. */
+function applyRecurringState(
+  bonuses: BonusState[],
+  uid: string,
+  today: string,
+  claimedWindows: Record<string, string>,
+): BonusState[] {
+  return bonuses.map((b) => {
+    if (!RECURRING_WINDOW[b.actionKey]) return b;
+    const currentCount = readProgressCount(uid, b.actionKey, today);
+    const isClaimed = claimedWindows[b.actionKey] === windowId(b.actionKey, today);
+    const eligible = !isClaimed && currentCount >= b.targetCount;
+    return { ...b, currentCount, claimed: isClaimed, eligible };
+  });
+}
+
 /* ---------- engagement tracking (standalone — callable from any screen) ---------- */
 
 /** Total credits the user has EVER purchased — summed from credit_transactions
@@ -501,13 +636,20 @@ export async function trackEngagementAction(actionKey: string, oncePerDay = fals
     const uid = await tokenUserId();
     if (!uid) return;
     // Persist the completed action locally first — the server tracker below
-    // returns 500 on the dev backend, so this is a second unlock path for the
-    // client-driven challenges (First AI Chat / Connect Tally / Enable WhatsApp).
+    // returns 500 on the dev backend, so these local writes are what actually
+    // drive the challenges: markEngaged unlocks the one-time client challenges,
+    // recordProgress counts the recurring daily/weekly ones.
     markEngaged(uid, actionKey);
-    const rows = await rikoRpc("track_engagement_action", { _user_id: uid, _action_key: actionKey });
-    if (rows && oncePerDay && typeof window !== "undefined") {
-      window.localStorage.setItem(throttleKey, today); // only after a successful call
+    recordProgress(uid, actionKey, today);
+    // Client-side once-per-day throttle. The server-success gate below never
+    // fires (RPC is down), so set it here — otherwise weekly/daily-visit actions
+    // would re-run every call. (Weekly counts distinct days and is idempotent, so
+    // this is really about not spamming the dead endpoint.)
+    if (oncePerDay && typeof window !== "undefined") {
+      window.localStorage.setItem(throttleKey, today);
     }
+    // Best-effort server tracking — a no-op while the RPC returns 500.
+    await rikoRpc("track_engagement_action", { _user_id: uid, _action_key: actionKey });
   } catch {
     /* never break the instrumented flow */
   }
@@ -527,6 +669,9 @@ export function useCredits(userId: string | null) {
   // Client-side claim ledger (action_key → reward granted) for challenges whose
   // server RPCs are down. Added to the shown balance; keeps rows Claimed.
   const [claimed, setClaimed] = useState<Record<string, number>>({});
+  // Running total granted from recurring (daily/weekly) claims — they repeat, so
+  // it accumulates rather than being a per-key flag. Also added to the balance.
+  const [recurringGrant, setRecurringGrant] = useState(0);
   const [loading, setLoading] = useState(true);
   // True once a real RDS balance has loaded. When the credit backend is
   // unreachable (e.g. the pure Vercel mock with no API base), this stays
@@ -567,8 +712,14 @@ export function useCredits(userId: string | null) {
     // Locally-recorded actions (report exported, …) — keyed by the same ledger id
     // trackEngagementAction writes under. Unlocks challenges with no server signal.
     const engaged = readEngaged(ledgerId);
+    // Apply client-side state in two passes: one-time challenges (signal/engaged),
+    // then recurring daily/weekly challenges (local progress + per-window claim).
+    const today = new Date().toISOString().slice(0, 10);
+    const oneTime = applyChallengeState(bon, signals, engaged, claimedNow);
+    const withRecurring = applyRecurringState(oneTime, ledgerId, today, readClaimedWindows(ledgerId));
     setClaimed(claimedNow);
-    setBonuses(applyChallengeState(bon, signals, engaged, claimedNow));
+    setRecurringGrant(readRecurringGrant(ledgerId));
+    setBonuses(withRecurring);
     setPurchasedTotal(pur);
     setUsage(readUsage(userId));
     setLoading(false);
@@ -600,10 +751,11 @@ export function useCredits(userId: string | null) {
     [userId, refresh, balance.total],
   );
 
-  // Locally-granted challenge rewards (see `claimed`) are added on top of the
-  // server wallet so the shown "credits left" reflects the claim immediately and
-  // across reloads, even though the server claim RPC is unavailable.
-  const localGrant = claimedTotal(claimed);
+  // Locally-granted challenge rewards are added on top of the server wallet so the
+  // shown "credits left" reflects claims immediately and across reloads, even
+  // though the server claim RPC is unavailable: one-time claims (`claimed`) plus
+  // the accumulated recurring (daily/weekly) grants.
+  const localGrant = claimedTotal(claimed) + recurringGrant;
   const shownBalance: CreditBalance = { ...balance, total: balance.total + localGrant };
 
   return {
@@ -643,6 +795,27 @@ export function useCredits(userId: string | null) {
       reward = 0,
     ): Promise<SpendResult> => {
       if (!userId) return { success: false, remaining: 0, error: "Not signed in." };
+      // Recurring (daily/weekly) client path: claim the CURRENT window once its
+      // progress target is met, accumulate the reward, and re-open next window.
+      if (actionKey && RECURRING_WINDOW[actionKey]) {
+        const uid = (await tokenUserId()) ?? userId;
+        const today = new Date().toISOString().slice(0, 10);
+        const win = windowId(actionKey, today);
+        const def = ENGAGEMENT_BONUSES.find((x) => x.actionKey === actionKey);
+        if (!def || readProgressCount(uid, actionKey, today) < def.targetCount) {
+          return { success: false, remaining: shownBalance.total, error: "Not eligible yet." };
+        }
+        if (readClaimedWindows(uid)[actionKey] === win) {
+          return { success: false, remaining: shownBalance.total, error: "Already claimed." };
+        }
+        writeClaimedWindow(uid, actionKey, win);
+        const newGrant = addRecurringGrant(uid, reward);
+        setRecurringGrant(newGrant);
+        setBonuses((prev) =>
+          prev.map((b) => (b.actionKey === actionKey ? { ...b, claimed: true, eligible: false } : b)),
+        );
+        return { success: true, remaining: balance.total + claimedTotal(claimed) + newGrant };
+      }
       // Client-side path for challenges without a live server bonus row.
       if (actionKey && actionKey in CLIENT_CHALLENGES) {
         if (claimed[actionKey] != null) {
