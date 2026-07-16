@@ -378,6 +378,7 @@ const CLIENT_CHALLENGES: Record<string, (s: ChallengeSignals) => boolean> = {
   first_ai_chat: (s) => s.usedLifetime > 0, // has chatted (spent credits)
   connect_tally: (s) => s.tallyConnected, // owns ≥1 connected company (Tally linked)
   enable_whatsapp: (s) => s.whatsappConnected, // WhatsApp number linked (link-status)
+  export_first_report: () => false, // no queryable signal — unlocked by the export event (engaged flag)
 };
 
 /* Client-side claim ledger for challenges whose SERVER engagement RPCs are

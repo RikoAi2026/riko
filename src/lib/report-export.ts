@@ -11,6 +11,8 @@
    else a WhatsApp deep link with a text summary.
    ═══════════════════════════════════════════════════════════════ */
 
+import { trackEngagementAction } from "./credits";
+
 export interface ReportKV {
   label: string;
   value: string;
@@ -97,10 +99,13 @@ function download(content: string, filename: string, mime: string): void {
 /** Real .xls (Excel opens the HTML table natively, no format warning). */
 export function exportReportXlsx(doc: ReportDoc): void {
   download(docHtml(doc), `${slug(doc.title)}-${slug(doc.periodLabel)}.xls`, "application/vnd.ms-excel");
+  // Engagement bonus — the user just exported a financial report.
+  void trackEngagementAction("export_first_report");
 }
 /** Real .doc (Word opens the HTML natively). */
 export function exportReportDocx(doc: ReportDoc): void {
   download(docHtml(doc), `${slug(doc.title)}-${slug(doc.periodLabel)}.doc`, "application/msword");
+  void trackEngagementAction("export_first_report");
 }
 
 export function reportSummaryText(doc: ReportDoc): string {
