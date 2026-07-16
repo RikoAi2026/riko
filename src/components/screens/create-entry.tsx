@@ -429,14 +429,16 @@ function VoucherForm() {
     [stockItems],
   );
 
-  /* Form state — line 0 of `lines` is the Party (first ledger); the rest are
-     added on demand via "Add ledger". Stock lines start empty. */
+  /* Form state. Party is a header field (Tally's "Party A/c name"); ledger
+     lines default to two Dr/Cr rows, add/remove for the rest. Stock lines
+     start empty. */
   const [voucherType, setVoucherType] = useState("");
   const [date, setDate] = useState(today());
   const [voucherNo, setVoucherNo] = useState("");
   const [reference, setReference] = useState("");
+  const [partyId, setPartyId] = useState("");
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([newLine("debit")]);
+  const [lines, setLines] = useState<LineDraft[]>([newLine("debit"), newLine("credit")]);
   const [stocks, setStocks] = useState<StockDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
@@ -492,8 +494,7 @@ function VoucherForm() {
           rate: numOr0(s.rate),
         })),
         invoiceNumber: voucherNo,
-        // The party IS the first ledger line.
-        partyLedgerTallyId: lines[0]?.ledgerId ? Number(lines[0].ledgerId) : null,
+        partyLedgerTallyId: partyId ? Number(partyId) : null,
         reference,
         narration,
         enteredBy: user?.email,
@@ -507,8 +508,9 @@ function VoucherForm() {
       // Keep type/date (fast repeat entry); clear the rest of the draft.
       setVoucherNo("");
       setReference("");
+      setPartyId("");
       setNarration("");
-      setLines([newLine("debit")]);
+      setLines([newLine("debit"), newLine("credit")]);
       setStocks([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save voucher");
@@ -643,142 +645,24 @@ function VoucherForm() {
               style={fieldStyle}
             />
           </div>
-        </div>
-      </div>
-
-      {/* Ledger lines — line 0 is the Party; the rest via "Add ledger" */}
-      <div
-        className="rounded-xl p-4 md:p-5 space-y-3"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-      >
-        <div className="flex items-center justify-between">
           <div>
-            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
-              Ledger lines
-            </div>
-            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-              First line is the party; add the balancing ledger(s) below.
-            </div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Party (optional)
+            </label>
+            <SearchCombobox
+              items={ledgerItems}
+              value={partyId}
+              onChange={setPartyId}
+              placeholder="Party A/c name"
+              loading={ledgersQ.loading}
+              ariaLabel="Party ledger"
+              noun="ledgers"
+            />
           </div>
-          <button
-            onClick={() => setLines((ls) => [...ls, newLine(totalDr <= totalCr ? "debit" : "credit")])}
-            className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
-            style={{
-              background: "color-mix(in srgb, var(--green) 12%, transparent)",
-              color: "var(--green)",
-              border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
-            }}
-          >
-            <Plus size={12} />
-            Add ledger
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          {lines.map((l, idx) => {
-            const isParty = idx === 0;
-            const removable = !isParty && lines.length > 2;
-            return (
-              <div key={l.key} className="flex items-center gap-2">
-                <div className="flex-1 min-w-0">
-                  {isParty && (
-                    <span
-                      className="block text-[11px] font-semibold mb-1"
-                      style={{ color: "var(--text-3)" }}
-                    >
-                      Party
-                    </span>
-                  )}
-                  <SearchCombobox
-                    items={ledgerItems}
-                    value={l.ledgerId}
-                    onChange={(v) => updateLine(l.key, { ledgerId: v })}
-                    placeholder={isParty ? "Select party ledger" : "Select ledger"}
-                    loading={ledgersQ.loading}
-                    ariaLabel={isParty ? "Party ledger" : "Ledger"}
-                    noun="ledgers"
-                  />
-                </div>
-                <select
-                  value={l.side}
-                  onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
-                  className={`${baseFieldCls} w-[70px] flex-shrink-0 ${isParty ? "self-end" : ""}`}
-                  style={fieldStyle}
-                  aria-label="Dr or Cr"
-                >
-                  <option value="debit">Dr</option>
-                  <option value="credit">Cr</option>
-                </select>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={l.amount}
-                  onChange={(e) => updateLine(l.key, { amount: e.target.value })}
-                  placeholder="0.00"
-                  className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums ${isParty ? "self-end" : ""}`}
-                  style={fieldStyle}
-                  aria-label="Amount"
-                />
-                <button
-                  onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                  disabled={!removable}
-                  className={`p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0 ${isParty ? "self-end" : ""}`}
-                  style={{ color: "var(--red)" }}
-                  aria-label="Remove line"
-                  title={
-                    isParty
-                      ? "The first line is the party"
-                      : lines.length <= 2
-                        ? "A voucher needs at least two lines"
-                        : "Remove line"
-                  }
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Totals + balance state */}
-        <div
-          className="flex items-center justify-between pt-3 text-[13px]"
-          style={{ borderTop: "1px solid var(--border)" }}
-        >
-          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-2)" }}>
-            <span>
-              Dr <span className="font-bold">{fmtINR(totalDr)}</span>
-            </span>
-            <span>
-              Cr <span className="font-bold">{fmtINR(totalCr)}</span>
-            </span>
-          </div>
-          <span
-            className="text-[12px] font-bold px-2.5 py-1 rounded-full"
-            style={
-              balanced
-                ? {
-                    background: "color-mix(in srgb, var(--green) 12%, transparent)",
-                    color: "var(--green)",
-                  }
-                : {
-                    background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
-                    color: "var(--yellow)",
-                  }
-            }
-          >
-            {balanced
-              ? "Balanced"
-              : totalDr + totalCr === 0
-                ? "Enter amounts"
-                : `Off by ${fmtINR(Math.abs(totalDr - totalCr))}`}
-          </span>
         </div>
       </div>
 
-      {/* Stock items (inventory) — optional */}
+      {/* Stock items (inventory) — before the ledger lines, optional */}
       <div
         className="rounded-xl p-4 md:p-5 space-y-3"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
@@ -825,7 +709,6 @@ function VoucherForm() {
                       const item = stockItems.find((s) => String(s.stock_tally_id) === v);
                       updateStock(st.key, {
                         stockId: v,
-                        // autofill rate from the item's suggested rate when empty
                         rate:
                           st.rate.trim() === "" && item?.rate != null && Number(item.rate) > 0
                             ? String(item.rate)
@@ -892,6 +775,120 @@ function VoucherForm() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Ledger lines — two Dr/Cr rows by default; add/remove the rest */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-3"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Ledger lines
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              Two lines by default — add or remove; debits must equal credits.
+            </div>
+          </div>
+          <button
+            onClick={() => setLines((ls) => [...ls, newLine(totalDr <= totalCr ? "debit" : "credit")])}
+            className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
+            style={{
+              background: "color-mix(in srgb, var(--green) 12%, transparent)",
+              color: "var(--green)",
+              border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
+            }}
+          >
+            <Plus size={12} />
+            Add ledger
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          {lines.map((l) => (
+            <div key={l.key} className="flex items-center gap-2">
+              <div className="flex-1 min-w-0">
+                <SearchCombobox
+                  items={ledgerItems}
+                  value={l.ledgerId}
+                  onChange={(v) => updateLine(l.key, { ledgerId: v })}
+                  placeholder="Select ledger"
+                  loading={ledgersQ.loading}
+                  ariaLabel="Ledger"
+                  noun="ledgers"
+                />
+              </div>
+              <select
+                value={l.side}
+                onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
+                className={`${baseFieldCls} w-[70px] flex-shrink-0`}
+                style={fieldStyle}
+                aria-label="Dr or Cr"
+              >
+                <option value="debit">Dr</option>
+                <option value="credit">Cr</option>
+              </select>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={l.amount}
+                onChange={(e) => updateLine(l.key, { amount: e.target.value })}
+                placeholder="0.00"
+                className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                style={fieldStyle}
+                aria-label="Amount"
+              />
+              <button
+                onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                disabled={lines.length <= 2}
+                className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
+                style={{ color: "var(--red)" }}
+                aria-label="Remove line"
+                title={lines.length <= 2 ? "A voucher needs at least two lines" : "Remove line"}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {/* Totals + balance state */}
+        <div
+          className="flex items-center justify-between pt-3 text-[13px]"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-2)" }}>
+            <span>
+              Dr <span className="font-bold">{fmtINR(totalDr)}</span>
+            </span>
+            <span>
+              Cr <span className="font-bold">{fmtINR(totalCr)}</span>
+            </span>
+          </div>
+          <span
+            className="text-[12px] font-bold px-2.5 py-1 rounded-full"
+            style={
+              balanced
+                ? {
+                    background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                    color: "var(--green)",
+                  }
+                : {
+                    background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
+                    color: "var(--yellow)",
+                  }
+            }
+          >
+            {balanced
+              ? "Balanced"
+              : totalDr + totalCr === 0
+                ? "Enter amounts"
+                : `Off by ${fmtINR(Math.abs(totalDr - totalCr))}`}
+          </span>
+        </div>
       </div>
 
       {/* Narration — last, matching Tally's voucher structure */}
