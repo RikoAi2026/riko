@@ -48,7 +48,21 @@ function labelFor(tu: ToolUse): string {
   return tu.name;
 }
 
-/** Try the model chain with light retry/backoff on throttle/5xx. A per-run
+/** A transient Bedrock/network error worth retrying (vs a hard error → try next model).
+ *  Covers the Bedrock throttle/capacity/timeout family + common socket resets. Pure. */
+export function isRetriable(errName: string, errMsg = ""): boolean {
+  const s = `${errName} ${errMsg}`;
+  return /Throttl|TooManyRequests|ServiceUnavailable|InternalServer|ModelTimeout|ModelNotReady|ModelError|Timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EPIPE|socket hang up|network/i.test(s);
+}
+
+const MAX_ATTEMPTS = 4;
+/** Exponential backoff with full jitter (ms): base 400 · 2^attempt, ±jitter, capped 8s. */
+function backoffMs(attempt: number): number {
+  const base = Math.min(400 * 2 ** attempt, 8000);
+  return base / 2 + Math.floor(Math.random() * (base / 2)); // full jitter
+}
+
+/** Try the model chain with retry/backoff on transient errors. A per-run
  *  `modelOverride` (eval/bake-off) pins a single residency-safe model instead of the
  *  registry's orchestrator chain. */
 async function callChain(
@@ -59,7 +73,7 @@ async function callChain(
   const chain = deps.modelOverride ? [deps.modelOverride] : chainFor("orchestrator", deps.cfg);
   let lastErr: unknown;
   for (const modelId of chain) {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       try {
         const turn = await streamConverse(
           deps.client,
@@ -69,10 +83,9 @@ async function callChain(
         return { turn, modelId };
       } catch (e) {
         lastErr = e;
-        const name = (e as { name?: string }).name ?? "";
-        const retriable = /Throttl|TooMany|ServiceUnavailable|Internal|Timeout/i.test(name);
-        if (!retriable) break; // non-retriable → try next model in chain
-        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
+        const err = e as { name?: string; message?: string };
+        if (!isRetriable(err.name ?? "", err.message ?? "")) break; // hard error → next model
+        if (attempt < MAX_ATTEMPTS - 1) await new Promise((r) => setTimeout(r, backoffMs(attempt)));
       }
     }
   }

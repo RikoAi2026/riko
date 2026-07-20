@@ -192,6 +192,11 @@ process.on("unhandledRejection", (r) => console.error("unhandledRejection:", r))
 process.on("uncaughtException", (e) => console.error("uncaughtException:", e));
 
 const port = cfg.port;
+// Boot reconciliation: clean-fail any run orphaned by a previous crash (chaos safety).
+journal.reconcileOrphans()
+  .then((n) => { if (n) console.log(`reconciled ${n} orphaned run(s) → failed`); })
+  .catch((e) => console.error("orphan reconciliation failed:", e));
+
 serve({ fetch: app.fetch, port });
 console.log(`riko-agent listening on :${port} (region ${cfg.region}, orchestrator ${cfg.registry.orchestrator})`);
 

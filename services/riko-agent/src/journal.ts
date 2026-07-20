@@ -112,6 +112,23 @@ export class Journal {
     );
   }
 
+  /** Boot reconciliation: a run left 'running'/'awaiting_user' by a CRASHED process is
+   *  orphaned (its in-memory loop is gone). Mark each failed + emit run_failed so a
+   *  reconnecting SSE client terminates cleanly instead of hanging forever. Safe for the
+   *  single-process model (on boot there are no live runs); a multi-process deployment
+   *  (P6+/Fargate) must scope this by an instance/heartbeat marker, not blanket-fail. */
+  async reconcileOrphans(): Promise<number> {
+    const res = await this.pool.query(
+      `select id from agent.runs where status in ('running','awaiting_user')`,
+    );
+    for (const row of res.rows) {
+      const runId = row.id as string;
+      await this.append(runId, "run_failed", { reason: "service restarted — run was interrupted; please re-ask" });
+      await this.finish(runId, "failed", null);
+    }
+    return res.rows.length;
+  }
+
   /** Subscribe to live events for a run. Returns an unsubscribe fn. */
   subscribe(runId: string, fn: (evt: AgentEvent) => void): () => void {
     const topic = liveTopic(runId);
