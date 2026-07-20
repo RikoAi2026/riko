@@ -75,15 +75,13 @@ function fmtINR(v: number): string {
 interface LineDraft {
   key: number;
   ledgerId: string; // ledger tally_id as string ("" = unset)
-  side: "debit" | "credit";
   amount: string;
 }
 
 let lineKey = 1;
-const newLine = (side: LineDraft["side"]): LineDraft => ({
+const newLine = (): LineDraft => ({
   key: lineKey++,
   ledgerId: "",
-  side,
   amount: "",
 });
 
@@ -113,6 +111,17 @@ const STANDARD_VOUCHER_TYPES = [
   "Credit Note",
   "Debit Note",
 ];
+
+/* Tally's sales-invoice conventions: the party on a Sales voucher is a
+   debtor/creditor ledger, and the nominal side is a "Sales Accounts" ledger. */
+const normGroup = (g: string | null | undefined) => (g ?? "").trim().toLowerCase();
+const SALES_PARTY_GROUPS = new Set(["sundry debtors", "sundry creditors"]);
+const SALES_LEDGER_GROUP = "sales accounts";
+
+/* With Dr/Cr removed from the UI, the party ledger auto-balances the voucher:
+   it takes the grand total on one side, everything else goes on the other.
+   Which side the party sits on follows Tally's convention per voucher type. */
+const PARTY_DEBIT_TYPES = new Set(["sales", "debit note", "payment"]);
 
 export function CreateEntryScreen() {
   const [activeTab, setActiveTab] = useState<CreateTab>("voucher");
@@ -437,13 +446,69 @@ function VoucherForm() {
   const [voucherNo, setVoucherNo] = useState("");
   const [reference, setReference] = useState("");
   const [partyId, setPartyId] = useState("");
+  const [salesLedgerId, setSalesLedgerId] = useState("");
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([newLine("debit"), newLine("credit")]);
+  const [lines, setLines] = useState<LineDraft[]>([newLine(), newLine()]);
   const [stocks, setStocks] = useState<StockDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateVoucherResult | null>(null);
+
+  const isSales = voucherType.trim().toLowerCase() === "sales";
+
+  /* Party options: a Sales voucher's party is a Sundry Debtor/Creditor;
+     every other type offers all ledgers. */
+  const partyItems = useMemo<ComboItem[]>(
+    () =>
+      isSales
+        ? ledgerItems.filter((it) => SALES_PARTY_GROUPS.has(normGroup(it.sub)))
+        : ledgerItems,
+    [ledgerItems, isSales],
+  );
+
+  /* Sales-ledger options: the company's "Sales Accounts" ledgers. */
+  const salesLedgerItems = useMemo<ComboItem[]>(
+    () => ledgerItems.filter((it) => normGroup(it.sub) === SALES_LEDGER_GROUP),
+    [ledgerItems],
+  );
+
+  /* Ledger-line options: party ledgers (Sundry Debtors/Creditors) are picked
+     in the Party field, so the lines offer everything EXCEPT them. */
+  const lineLedgerItems = useMemo<ComboItem[]>(
+    () => ledgerItems.filter((it) => !SALES_PARTY_GROUPS.has(normGroup(it.sub))),
+    [ledgerItems],
+  );
+
+  /* The dropdowns are company-keyed, so a company switch would leave stale
+     selections pointing at another company's ledgers — clear the whole draft. */
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    setVoucherType("");
+    setDate(today());
+    setVoucherNo("");
+    setReference("");
+    setPartyId("");
+    setSalesLedgerId("");
+    setNarration("");
+    setLines([newLine(), newLine()]);
+    setStocks([]);
+    setError(null);
+    setSaved(null);
+  }, [cid]);
+
+  /* Keep the Sales-only fields consistent with the voucher type: drop a
+     party outside Sundry Debtors/Creditors when switching TO Sales, and
+     drop the sales ledger when switching away. */
+  useEffect(() => {
+    if (!isSales) {
+      setSalesLedgerId("");
+      return;
+    }
+    if (partyId && !partyItems.some((it) => it.id === partyId)) setPartyId("");
+  }, [isSales, partyId, partyItems]);
 
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -454,12 +519,8 @@ function VoucherForm() {
     const n = parseFloat(l.amount);
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
   };
-  const totalDr = lines.reduce((s, l) => s + (l.side === "debit" ? amountOf(l) : 0), 0);
-  const totalCr = lines.reduce((s, l) => s + (l.side === "credit" ? amountOf(l) : 0), 0);
-  const balanced = Math.abs(totalDr - totalCr) < 0.005 && totalDr > 0;
 
-  // Stock line helpers. qty × rate = line value (informational; not in the
-  // ledger balance — the nominal ledger is entered as a ledger line).
+  // Stock line helpers. qty × rate = the stock line's amount.
   const numOr0 = (v: string) => {
     const n = parseFloat(v);
     return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -467,27 +528,57 @@ function VoucherForm() {
   const stockValueOf = (s: StockDraft) => Math.round(numOr0(s.qty) * numOr0(s.rate) * 100) / 100;
   const stockTotal = stocks.reduce((sum, s) => sum + stockValueOf(s), 0);
 
-  const linesComplete = lines.length >= 2 && lines.every((l) => l.ledgerId !== "" && amountOf(l) > 0);
+  /* No Dr/Cr on the lines any more — every ledger line's amount adds into
+     the voucher total. On a Sales voucher the stock total flows in through
+     the selected Sales ledger; the party ledger balances the whole voucher. */
+  const linesTotal = lines.reduce((s, l) => s + amountOf(l), 0);
+  const salesAmt = isSales && salesLedgerId !== "" ? Math.round(stockTotal * 100) / 100 : 0;
+  const grandTotal = Math.round((linesTotal + salesAmt) * 100) / 100;
+
+  // Untouched rows are ignored; a started row must be fully filled.
+  const lineStarted = (l: LineDraft) => l.ledgerId !== "" || l.amount.trim() !== "";
+  const linesValid = lines.every((l) => !lineStarted(l) || (l.ledgerId !== "" && amountOf(l) > 0));
   // Every started stock row must be fully filled (item + qty). Zero rows is fine.
   const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
   const canSubmit =
-    cid > 0 && !saving && voucherType !== "" && date !== "" && linesComplete && balanced && stocksValid;
+    cid > 0 &&
+    !saving &&
+    voucherType !== "" &&
+    date !== "" &&
+    partyId !== "" &&
+    linesValid &&
+    stocksValid &&
+    grandTotal > 0 &&
+    !(isSales && stockTotal > 0 && salesLedgerId === "");
 
   const submit = async () => {
     if (!canSubmit) return;
     setSaving(true);
     setError(null);
     setSaved(null);
+    // Build balanced Dr/Cr rows for create_voucher: party takes the grand
+    // total on its conventional side, the Sales ledger carries the stock
+    // total, and each ledger line goes opposite the party.
+    const partyDebits = PARTY_DEBIT_TYPES.has(voucherType.trim().toLowerCase());
+    const asSides = (amt: number, debit: boolean) => ({
+      debit: debit ? amt : 0,
+      credit: debit ? 0 : amt,
+    });
+    const voucherLines = [
+      { ledger_tally_id: Number(partyId), ...asSides(grandTotal, partyDebits) },
+      ...(salesAmt > 0
+        ? [{ ledger_tally_id: Number(salesLedgerId), ...asSides(salesAmt, !partyDebits) }]
+        : []),
+      ...lines
+        .filter((l) => l.ledgerId !== "" && amountOf(l) > 0)
+        .map((l) => ({ ledger_tally_id: Number(l.ledgerId), ...asSides(amountOf(l), !partyDebits) })),
+    ];
     try {
       const result = await createVoucher({
         companyId: cid,
         voucherType,
         invoiceDate: date,
-        lines: lines.map((l) => ({
-          ledger_tally_id: Number(l.ledgerId),
-          debit: l.side === "debit" ? amountOf(l) : 0,
-          credit: l.side === "credit" ? amountOf(l) : 0,
-        })),
+        lines: voucherLines,
         stockLines: stocks.map((s) => ({
           stock_item_tally_id: Number(s.stockId),
           quantity: numOr0(s.qty),
@@ -509,8 +600,9 @@ function VoucherForm() {
       setVoucherNo("");
       setReference("");
       setPartyId("");
+      setSalesLedgerId("");
       setNarration("");
-      setLines([newLine("debit"), newLine("credit")]);
+      setLines([newLine(), newLine()]);
       setStocks([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save voucher");
@@ -647,10 +739,10 @@ function VoucherForm() {
           </div>
           <div>
             <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Party (optional)
+              Party <span style={{ color: "var(--red)" }}>*</span>
             </label>
             <SearchCombobox
-              items={ledgerItems}
+              items={partyItems}
               value={partyId}
               onChange={setPartyId}
               placeholder="Party A/c name"
@@ -659,6 +751,22 @@ function VoucherForm() {
               noun="ledgers"
             />
           </div>
+          {isSales && (
+            <div>
+              <label className={labelCls} style={{ color: "var(--text-3)" }}>
+                Sales Ledger
+              </label>
+              <SearchCombobox
+                items={salesLedgerItems}
+                value={salesLedgerId}
+                onChange={setSalesLedgerId}
+                placeholder="Sales A/c ledger"
+                loading={ledgersQ.loading}
+                ariaLabel="Sales ledger"
+                noun="sales ledgers"
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -699,6 +807,21 @@ function VoucherForm() {
           </div>
         ) : (
           <div className="space-y-2">
+            {/* Column labels — widths mirror the row's fixed-width fields so
+                Qty / Rate / Value sit exactly above their inputs. */}
+            <div
+              className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: "var(--text-4)" }}
+            >
+              <div className="flex-1 min-w-0">Item</div>
+              <div className="w-[76px] flex-shrink-0 text-right">Qty</div>
+              <span className="text-[12px] flex-shrink-0 invisible" aria-hidden="true">
+                ×
+              </span>
+              <div className="w-[90px] flex-shrink-0 text-right">Rate</div>
+              <div className="w-[104px] flex-shrink-0 text-right">Amount</div>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
             {stocks.map((st) => (
               <div key={st.key} className="flex items-center gap-2">
                 <div className="flex-1 min-w-0">
@@ -764,14 +887,19 @@ function VoucherForm() {
                 </button>
               </div>
             ))}
+            {/* Total sits directly under the Amount column (widths mirror a row). */}
             <div
-              className="flex items-center justify-end gap-2 pt-2 text-[12px]"
+              className="flex items-center gap-2 pt-2 text-[12px]"
               style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
             >
-              Stock value{" "}
-              <span className="font-bold tabular-nums" style={{ color: "var(--text-2)" }}>
+              <div className="flex-1 min-w-0 text-right font-semibold">Total</div>
+              <span
+                className="w-[104px] flex-shrink-0 text-right text-[13px] font-bold tabular-nums"
+                style={{ color: "var(--text-1)" }}
+              >
                 {fmtINR(stockTotal)}
               </span>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
             </div>
           </div>
         )}
@@ -788,11 +916,11 @@ function VoucherForm() {
               Ledger lines
             </div>
             <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-              Two lines by default — add or remove; debits must equal credits.
+              Amounts add into the voucher total — the party ledger balances it automatically.
             </div>
           </div>
           <button
-            onClick={() => setLines((ls) => [...ls, newLine(totalDr <= totalCr ? "debit" : "credit")])}
+            onClick={() => setLines((ls) => [...ls, newLine()])}
             className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
             style={{
               background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -810,7 +938,7 @@ function VoucherForm() {
             <div key={l.key} className="flex items-center gap-2">
               <div className="flex-1 min-w-0">
                 <SearchCombobox
-                  items={ledgerItems}
+                  items={lineLedgerItems}
                   value={l.ledgerId}
                   onChange={(v) => updateLine(l.key, { ledgerId: v })}
                   placeholder="Select ledger"
@@ -819,16 +947,6 @@ function VoucherForm() {
                   noun="ledgers"
                 />
               </div>
-              <select
-                value={l.side}
-                onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
-                className={`${baseFieldCls} w-[70px] flex-shrink-0`}
-                style={fieldStyle}
-                aria-label="Dr or Cr"
-              >
-                <option value="debit">Dr</option>
-                <option value="credit">Cr</option>
-              </select>
               <input
                 type="number"
                 min="0"
@@ -843,11 +961,11 @@ function VoucherForm() {
               />
               <button
                 onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                disabled={lines.length <= 2}
+                disabled={lines.length <= 1}
                 className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
                 style={{ color: "var(--red)" }}
                 aria-label="Remove line"
-                title={lines.length <= 2 ? "A voucher needs at least two lines" : "Remove line"}
+                title={lines.length <= 1 ? "Keep at least one ledger line" : "Remove line"}
               >
                 <Trash2 size={14} />
               </button>
@@ -855,38 +973,28 @@ function VoucherForm() {
           ))}
         </div>
 
-        {/* Totals + balance state */}
+        {/* Voucher total: ledger lines + (on Sales) the stock total via the
+            Sales ledger. The party ledger takes this total on the other side. */}
         <div
           className="flex items-center justify-between pt-3 text-[13px]"
           style={{ borderTop: "1px solid var(--border)" }}
         >
-          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-2)" }}>
+          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-3)" }}>
             <span>
-              Dr <span className="font-bold">{fmtINR(totalDr)}</span>
+              Ledgers <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(linesTotal)}</span>
             </span>
-            <span>
-              Cr <span className="font-bold">{fmtINR(totalCr)}</span>
-            </span>
+            {salesAmt > 0 && (
+              <span>
+                Stock (Sales ledger){" "}
+                <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(salesAmt)}</span>
+              </span>
+            )}
           </div>
-          <span
-            className="text-[12px] font-bold px-2.5 py-1 rounded-full"
-            style={
-              balanced
-                ? {
-                    background: "color-mix(in srgb, var(--green) 12%, transparent)",
-                    color: "var(--green)",
-                  }
-                : {
-                    background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
-                    color: "var(--yellow)",
-                  }
-            }
-          >
-            {balanced
-              ? "Balanced"
-              : totalDr + totalCr === 0
-                ? "Enter amounts"
-                : `Off by ${fmtINR(Math.abs(totalDr - totalCr))}`}
+          <span className="tabular-nums" style={{ color: "var(--text-2)" }}>
+            Total{" "}
+            <span className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>
+              {fmtINR(grandTotal)}
+            </span>
           </span>
         </div>
       </div>
