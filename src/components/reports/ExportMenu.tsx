@@ -3,7 +3,7 @@
 /* ═══════════════════════════════════════════════════════════════
    ExportMenu — the ONE shared export toolbar for every Report.
 
-     • Download → popover with PDF (jsPDF, A4)
+     • Download → popover with Excel (.xls) + PDF (jsPDF, A4)
      • Share    → single action, shares the PDF straight to WhatsApp
 
    The Download popover is a small absolute-positioned menu; tap-outside
@@ -13,8 +13,8 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Share2, FileText } from "lucide-react";
-import { exportReportPdf, shareReportOnWhatsapp, type ReportDoc } from "@/lib/report-export";
+import { Download, Share2, FileText, FileSpreadsheet } from "lucide-react";
+import { exportReportPdf, exportReportXlsx, shareReportOnWhatsapp, type ReportDoc } from "@/lib/report-export";
 
 const btn = {
   background: "var(--bg-surface, #fff)",
@@ -60,6 +60,9 @@ export function ExportMenu({ doc }: { doc: ReportDoc }) {
             className="absolute left-0 top-full mt-1.5 z-50 rounded-lg p-1 w-40"
             style={{ background: "var(--bg-surface, #fff)", border: "1px solid var(--border, #e5e7eb)", boxShadow: "0 12px 32px rgba(0,0,0,0.18)" }}
           >
+            <button role="menuitem" className={itemCls} style={{ color: "#374151" }} onClick={() => { exportReportXlsx(doc); close(); }}>
+              <FileSpreadsheet size={14} style={{ color: "#16a34a" }} /> Excel
+            </button>
             <button role="menuitem" className={itemCls} style={{ color: "#374151" }} onClick={() => { void exportReportPdf(doc); close(); }}>
               <FileText size={14} style={{ color: "#dc2626" }} /> PDF
             </button>
