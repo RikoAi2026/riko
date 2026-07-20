@@ -83,6 +83,147 @@ export interface CreateVoucherResult {
   pushed_to_tally: boolean;
 }
 
+/* ── Master creation (Ledger / Stock Item tabs) ─────────────────────
+   Both creators write sync-shape master rows (synthetic negative tally_id,
+   pushed_to_tally = false) via migration 008's create_ledger /
+   create_stock_item, so the connector's push pass picks them up exactly
+   like app-created vouchers. */
+
+/** One row of get_company_ledger_groups — the "Under" dropdown option. */
+export interface LedgerGroupOption {
+  group_tally_id: number;
+  name: string;
+  parent_name: string | null;
+  primary_group: string | null;
+  nature_of_group: string | null;
+  total_count: number | string;
+}
+
+/** One row of get_company_stock_groups. */
+export interface StockGroupOption {
+  stock_group_id: number | null;
+  stock_group_name: string;
+}
+
+/** One row of get_company_units. */
+export interface UnitOption {
+  unit_id: number | null;
+  unit_name: string;
+}
+
+export interface CreateLedgerInput {
+  companyId: number;
+  ledgerName: string;
+  groupTallyId: number;
+  alias?: string;
+  openingBalance?: number | null;
+  openingBalanceType?: "Dr" | "Cr" | null;
+  mailingName?: string;
+  street?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  pinCode?: string;
+  mobile?: string;
+  email?: string;
+  pan?: string;
+  gstin?: string;
+  gstRegistrationType?: string;
+  creditLimit?: number | null;
+}
+
+export interface CreateLedgerResult {
+  ledger_id: number;
+  tally_id: number;
+  ledger_name: string;
+  ledger_group: string;
+  primary_group: string | null;
+  opening_balance: number;
+  opening_balance_type: string | null;
+  pushed_to_tally: boolean;
+}
+
+export async function createLedger(input: CreateLedgerInput): Promise<CreateLedgerResult> {
+  const rows = await rpc<CreateLedgerResult>("create_ledger", {
+    p_company_id: input.companyId,
+    p_ledger_name: input.ledgerName,
+    p_group_tally_id: input.groupTallyId,
+    p_alias: input.alias?.trim() || null,
+    p_opening_balance: input.openingBalance ?? null,
+    p_opening_balance_type: input.openingBalanceType ?? null,
+    p_mailing_name: input.mailingName?.trim() || null,
+    p_street: input.street?.trim() || null,
+    p_city: input.city?.trim() || null,
+    p_state: input.state?.trim() || null,
+    p_country: input.country?.trim() || null,
+    p_pin_code: input.pinCode?.trim() || null,
+    p_mobile: input.mobile?.trim() || null,
+    p_email: input.email?.trim() || null,
+    p_pan: input.pan?.trim() || null,
+    p_gstin: input.gstin?.trim() || null,
+    p_gst_registration_type: input.gstRegistrationType?.trim() || null,
+    p_credit_limit: input.creditLimit ?? null,
+  });
+  const result = rows[0];
+  if (!result || typeof result.ledger_id !== "number") {
+    throw new Error("create_ledger returned no result");
+  }
+  return result;
+}
+
+export interface CreateStockItemInput {
+  companyId: number;
+  name: string;
+  unitName?: string;
+  unitId?: number | null;
+  stockGroupName?: string;
+  stockGroupId?: number | null;
+  hsnCode?: string;
+  gstRate?: number | null;
+  openingQty?: number | null;
+  openingRate?: number | null;
+  description?: string;
+  partNo?: string;
+}
+
+export interface CreateStockItemResult {
+  stock_item_id: number;
+  tally_id: number;
+  name: string;
+  unit_name: string | null;
+  stock_group_name: string | null;
+  hsn_code: string | null;
+  gst_rate: number | null;
+  opening_qty: number;
+  opening_rate: number;
+  opening_value: number;
+  pushed_to_tally: boolean;
+}
+
+export async function createStockItem(
+  input: CreateStockItemInput,
+): Promise<CreateStockItemResult> {
+  const rows = await rpc<CreateStockItemResult>("create_stock_item", {
+    p_company_id: input.companyId,
+    p_name: input.name,
+    p_unit_name: input.unitName?.trim() || null,
+    p_unit_id: input.unitId ?? null,
+    p_stock_group_name: input.stockGroupName?.trim() || null,
+    p_stock_group_id: input.stockGroupId ?? null,
+    p_hsn_code: input.hsnCode?.trim() || null,
+    p_gst_rate: input.gstRate ?? null,
+    p_opening_qty: input.openingQty ?? null,
+    p_opening_rate: input.openingRate ?? null,
+    p_description: input.description?.trim() || null,
+    p_part_no: input.partNo?.trim() || null,
+  });
+  const result = rows[0];
+  if (!result || typeof result.stock_item_id !== "number") {
+    throw new Error("create_stock_item returned no result");
+  }
+  return result;
+}
+
 /** Insert the voucher. Throws with the gateway/SQL validation message on
  *  failure (unbalanced voucher, unknown ledger, no company access, …).
  *  p_lines travels as a JSON STRING — the gateway casts it to jsonb; a raw
