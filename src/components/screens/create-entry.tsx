@@ -1,0 +1,1818 @@
+"use client";
+
+/* ═══════════════════════════════════════════════════════════════
+   Create Entry — manual master/voucher creation, saved to Riko's books.
+
+   Four tabs: Voucher · Ledger · Groups · Stocks. The Voucher tab is live:
+   it drafts a balanced Dr/Cr voucher against REAL company ledgers and
+   saves it through the gateway's create_voucher RPC into the same tables
+   the Tally sync writes (voucher + voucher_ledger_entries), flagged
+   pushed_to_tally = false until the connector pushes it into Tally.
+   Ledger / Groups / Stocks creation are placeholders for now.
+
+   Dropdowns are live data, keyed to the selected company:
+   - Voucher Type ← get_distinct_voucher_types
+   - Ledger / Party ← get_company_ledgers
+   ═══════════════════════════════════════════════════════════════ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  FileText,
+  BookOpen,
+  FolderTree,
+  Package,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  CloudUpload,
+  ChevronDown,
+  Search,
+  X,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { useRpc, useLiveCompany } from "@/lib/live-data";
+import { useAuth } from "@/lib/auth-context";
+import {
+  createVoucher,
+  createLedger,
+  createStockItem,
+  type LedgerOption,
+  type StockItemOption,
+  type CreateVoucherResult,
+  type LedgerGroupOption,
+  type StockGroupOption,
+  type UnitOption,
+  type CreateLedgerResult,
+  type CreateStockItemResult,
+} from "@/lib/create-entry-live";
+
+/* ── Tabs ───────────────────────────────────────────────────── */
+
+type CreateTab = "voucher" | "ledger" | "groups" | "stocks";
+
+const TABS: { key: CreateTab; label: string; icon: LucideIcon }[] = [
+  { key: "voucher", label: "Voucher", icon: FileText },
+  { key: "ledger", label: "Ledger", icon: BookOpen },
+  { key: "groups", label: "Groups", icon: FolderTree },
+  { key: "stocks", label: "Stocks", icon: Package },
+];
+
+/* ── Shared field styles ────────────────────────────────────── */
+
+const fieldStyle: React.CSSProperties = {
+  background: "var(--bg-surface)",
+  border: "1px solid var(--border)",
+  color: "var(--text-1)",
+};
+
+const labelCls = "block text-[12px] font-semibold mb-1";
+// No width here — header fields add w-full, line-row fields set their own
+// widths (w-full + w-[70px] on one element fight in the generated CSS).
+const baseFieldCls = "text-[13px] px-3 py-2 rounded-lg outline-none";
+const inputCls = `w-full ${baseFieldCls}`;
+
+function fmtINR(v: number): string {
+  return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/* ── Voucher form state ─────────────────────────────────────── */
+
+interface LineDraft {
+  key: number;
+  ledgerId: string; // ledger tally_id as string ("" = unset)
+  amount: string;
+  /* true while the amount is the auto-calculated GST (Duties & Taxes ledger
+     + stock items with a GST rate); a manual edit clears it. */
+  autoGst: boolean;
+}
+
+let lineKey = 1;
+const newLine = (): LineDraft => ({
+  key: lineKey++,
+  ledgerId: "",
+  amount: "",
+  autoGst: false,
+});
+
+/* GST helpers for Duties & Taxes ledger lines: the taxable base comes from
+   the voucher's stock lines (qty × rate × the item's GST rate). CGST/SGST
+   ledgers carry half the rate each; IGST (or an unnamed tax ledger) the full
+   rate. */
+const DUTIES_GROUP = "duties & taxes";
+const gstFactorFor = (ledgerName: string): number =>
+  /\b[cs]gst\b/i.test(ledgerName) ? 0.5 : 1;
+
+/* One inventory (stock) row of the draft. */
+interface StockDraft {
+  key: number;
+  stockId: string; // stock tally_id as string ("" = unset)
+  qty: string;
+  rate: string;
+}
+
+let stockKey = 1;
+const newStock = (): StockDraft => ({ key: stockKey++, stockId: "", qty: "", rate: "" });
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/* Tally's built-in accounting voucher types — always present in any company,
+   even before one is used. Merged with the company's actual distinct types
+   (get_distinct_voucher_types) so the dropdown always offers the full set. */
+const STANDARD_VOUCHER_TYPES = [
+  "Contra",
+  "Payment",
+  "Receipt",
+  "Journal",
+  "Sales",
+  "Purchase",
+  "Credit Note",
+  "Debit Note",
+];
+
+/* Tally's sales-invoice conventions: the party on a Sales voucher is a
+   debtor/creditor ledger, and the nominal side is a "Sales Accounts" ledger. */
+const normGroup = (g: string | null | undefined) => (g ?? "").trim().toLowerCase();
+const SALES_PARTY_GROUPS = new Set(["sundry debtors", "sundry creditors"]);
+const SALES_LEDGER_GROUP = "sales accounts";
+
+/* With Dr/Cr removed from the UI, the party ledger auto-balances the voucher:
+   it takes the grand total on one side, everything else goes on the other.
+   Which side the party sits on follows Tally's convention per voucher type. */
+const PARTY_DEBIT_TYPES = new Set(["sales", "debit note", "payment"]);
+
+export function CreateEntryScreen() {
+  const [activeTab, setActiveTab] = useState<CreateTab>("voucher");
+
+  return (
+    <div className="max-w-4xl space-y-5">
+      {/* Header */}
+      <div>
+        <h1 className="text-xl md:text-2xl font-bold" style={{ color: "var(--text-1)" }}>
+          Create Entry
+        </h1>
+        <p className="text-[13px] mt-0.5" style={{ color: "var(--text-3)" }}>
+          Create vouchers, ledgers, groups and stock items — saved in Riko now, pushed to
+          Tally on the next sync.
+        </p>
+      </div>
+
+      {/* Tab bar (same idiom as Entries) */}
+      <div
+        className="flex items-center gap-1 overflow-x-auto -mx-4 px-4 pb-1"
+        style={{ borderBottom: "1px solid var(--border)" }}
+      >
+        {TABS.map((t) => {
+          const active = activeTab === t.key;
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.key}
+              onClick={() => setActiveTab(t.key)}
+              className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2.5 whitespace-nowrap cursor-pointer transition-colors"
+              style={{
+                color: active ? "var(--text-1)" : "var(--text-3)",
+                borderBottom: active ? "2px solid var(--green)" : "2px solid transparent",
+                marginBottom: "-1px",
+              }}
+            >
+              <Icon size={13} />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "voucher" && <VoucherForm />}
+      {activeTab === "ledger" && <LedgerForm />}
+      {activeTab === "groups" && (
+        <ComingSoon icon={FolderTree} noun="Group" what="ledger groups" />
+      )}
+      {activeTab === "stocks" && <StockItemForm />}
+    </div>
+  );
+}
+
+/* ── Placeholder tabs ───────────────────────────────────────── */
+
+function ComingSoon({ icon: Icon, noun, what }: { icon: LucideIcon; noun: string; what: string }) {
+  return (
+    <div
+      className="rounded-xl p-8 flex flex-col items-center text-center gap-2"
+      style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)" }}
+    >
+      <Icon size={28} style={{ color: "var(--text-4)" }} />
+      <div className="text-sm font-bold" style={{ color: "var(--text-2)" }}>
+        {noun} creation is coming soon
+      </div>
+      <p className="text-[12px] max-w-sm" style={{ color: "var(--text-4)" }}>
+        Creating {what} from Riko lands here next. The Voucher tab is live today — new
+        vouchers are saved to your books and queued for push to Tally.
+      </p>
+    </div>
+  );
+}
+
+/* ── Search combobox ────────────────────────────────────────────
+   Searchable single-select over an id/label/sub list. A company can have
+   tens of thousands of ledgers (co 77 ≈ 30k), so a native <select> that
+   renders every option janks the browser — this renders only the matches
+   (capped) while keeping every item reachable by typing. Reused for both
+   ledgers and stock items. */
+interface ComboItem {
+  id: string;
+  label: string;
+  sub?: string | null;
+}
+
+function SearchCombobox({
+  items,
+  value,
+  onChange,
+  placeholder,
+  loading,
+  ariaLabel,
+  noun,
+}: {
+  items: ComboItem[];
+  value: string; // item id as string ("" = unset)
+  onChange: (v: string) => void;
+  placeholder: string;
+  loading?: boolean;
+  ariaLabel: string;
+  noun: string; // plural, e.g. "ledgers" / "stock items"
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const selected = useMemo(() => items.find((it) => it.id === value) ?? null, [items, value]);
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? items.filter(
+          (it) =>
+            it.label.toLowerCase().includes(q) || (it.sub ?? "").toLowerCase().includes(q),
+        )
+      : items;
+    return list.slice(0, 100);
+  }, [items, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const pick = (it: ComboItem) => {
+    onChange(it.id);
+    setOpen(false);
+    setQuery("");
+  };
+
+  return (
+    <div ref={wrapRef} className="relative w-full">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`${baseFieldCls} w-full flex items-center justify-between gap-2 text-left`}
+        style={fieldStyle}
+        aria-label={ariaLabel}
+      >
+        <span className="truncate" style={{ color: selected ? "var(--text-1)" : "var(--text-4)" }}>
+          {loading ? `Loading ${noun}…` : selected ? selected.label : placeholder}
+        </span>
+        <span className="flex items-center gap-1 flex-shrink-0">
+          {selected && (
+            <span
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange("");
+              }}
+              className="p-0.5 rounded cursor-pointer hover:opacity-70"
+              style={{ color: "var(--text-4)" }}
+              aria-label="Clear selection"
+            >
+              <X size={13} />
+            </span>
+          )}
+          <ChevronDown size={14} style={{ color: "var(--text-4)" }} />
+        </span>
+      </button>
+
+      {open && (
+        <div
+          className="absolute z-30 mt-1 w-full rounded-lg overflow-hidden"
+          style={{
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.28)",
+          }}
+        >
+          <div className="p-2" style={{ borderBottom: "1px solid var(--border)" }}>
+            <div
+              className="flex items-center gap-2 px-2 py-1.5 rounded-md"
+              style={{ background: "var(--bg-secondary)" }}
+            >
+              <Search size={13} style={{ color: "var(--text-4)" }} />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Search ${noun}…`}
+                className="w-full bg-transparent outline-none text-[13px]"
+                style={{ color: "var(--text-1)" }}
+              />
+            </div>
+          </div>
+          <div className="max-h-64 overflow-y-auto">
+            {matches.length === 0 ? (
+              <div className="px-3 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>
+                {loading ? "Loading…" : `No ${noun} match.`}
+              </div>
+            ) : (
+              matches.map((it) => {
+                const isSel = it.id === value;
+                return (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={() => pick(it)}
+                    className="w-full text-left px-3 py-2 flex flex-col cursor-pointer"
+                    style={{
+                      background: isSel
+                        ? "color-mix(in srgb, var(--green) 12%, transparent)"
+                        : "transparent",
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = "var(--bg-hover)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = isSel
+                        ? "color-mix(in srgb, var(--green) 12%, transparent)"
+                        : "transparent";
+                    }}
+                  >
+                    <span className="text-[13px] truncate" style={{ color: "var(--text-1)" }}>
+                      {it.label}
+                    </span>
+                    {it.sub && (
+                      <span className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                        {it.sub}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          {query.trim() === "" && items.length > matches.length && (
+            <div
+              className="px-3 py-1.5 text-[11px]"
+              style={{ color: "var(--text-4)", borderTop: "1px solid var(--border)" }}
+            >
+              Showing {matches.length} of {items.length.toLocaleString("en-IN")} — type to search
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Voucher tab ────────────────────────────────────────────── */
+
+function VoucherForm() {
+  const cid = useLiveCompany();
+  const { user } = useAuth();
+
+  /* Live dropdown data, keyed to the selected company. */
+  const typesQ = useRpc<string>(
+    "get_distinct_voucher_types",
+    cid ? { p_company_id: cid } : null,
+  );
+  // p_limit above the largest company's ledger count (co 77 ≈ 30.5k) so every
+  // ledger loads; the searchable combobox keeps a 30k list usable.
+  const ledgersQ = useRpc<LedgerOption>(
+    "get_company_ledgers",
+    cid ? { p_company_id: cid, p_search: null, p_limit: 40000, p_offset: 0 } : null,
+  );
+  // Stock items for the inventory section (a few hundred to ~900 per company).
+  const stockQ = useRpc<StockItemOption>(
+    "get_company_stock_items",
+    cid ? { p_company_id: cid, p_search: null, p_limit: 20000, p_offset: 0 } : null,
+  );
+
+  // All distinct voucher types from Tally: the built-in accounting types
+  // (always available) unioned with the company's actual distinct types.
+  const voucherTypes = useMemo(() => {
+    const fromDb = (typesQ.data ?? []).filter(
+      (t): t is string => typeof t === "string" && t.trim().length > 0,
+    );
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of [...STANDARD_VOUCHER_TYPES, ...fromDb]) {
+      const name = t.trim();
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        out.push(name);
+      }
+    }
+    return out;
+  }, [typesQ.data]);
+
+  const ledgers = useMemo(() => ledgersQ.data ?? [], [ledgersQ.data]);
+  const stockItems = useMemo(() => stockQ.data ?? [], [stockQ.data]);
+
+  // Combobox-ready item lists (memoized so a 30k list isn't re-mapped per render).
+  const ledgerItems = useMemo<ComboItem[]>(
+    () =>
+      ledgers.map((l) => ({
+        id: String(l.ledger_tally_id),
+        label: l.ledger_name,
+        sub: l.primary_group,
+      })),
+    [ledgers],
+  );
+  const stockComboItems = useMemo<ComboItem[]>(
+    () =>
+      stockItems.map((s) => ({
+        id: String(s.stock_tally_id),
+        label: s.name,
+        sub: [s.stock_group_name, s.unit_name].filter(Boolean).join(" · ") || null,
+      })),
+    [stockItems],
+  );
+
+  /* Form state. Party is a header field (Tally's "Party A/c name"); ledger
+     lines default to two Dr/Cr rows, add/remove for the rest. Stock lines
+     start empty. */
+  const [voucherType, setVoucherType] = useState("");
+  const [date, setDate] = useState(today());
+  const [voucherNo, setVoucherNo] = useState("");
+  const [reference, setReference] = useState("");
+  const [partyId, setPartyId] = useState("");
+  const [salesLedgerId, setSalesLedgerId] = useState("");
+  const [narration, setNarration] = useState("");
+  const [lines, setLines] = useState<LineDraft[]>([newLine(), newLine()]);
+  const [stocks, setStocks] = useState<StockDraft[]>([]);
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<CreateVoucherResult | null>(null);
+
+  const isSales = voucherType.trim().toLowerCase() === "sales";
+
+  /* Party options: a Sales voucher's party is a Sundry Debtor/Creditor;
+     every other type offers all ledgers. */
+  const partyItems = useMemo<ComboItem[]>(
+    () =>
+      isSales
+        ? ledgerItems.filter((it) => SALES_PARTY_GROUPS.has(normGroup(it.sub)))
+        : ledgerItems,
+    [ledgerItems, isSales],
+  );
+
+  /* Sales-ledger options: the company's "Sales Accounts" ledgers. */
+  const salesLedgerItems = useMemo<ComboItem[]>(
+    () => ledgerItems.filter((it) => normGroup(it.sub) === SALES_LEDGER_GROUP),
+    [ledgerItems],
+  );
+
+  /* Ledger-line options: party ledgers (Sundry Debtors/Creditors) are picked
+     in the Party field, so the lines offer everything EXCEPT them. */
+  const lineLedgerItems = useMemo<ComboItem[]>(
+    () => ledgerItems.filter((it) => !SALES_PARTY_GROUPS.has(normGroup(it.sub))),
+    [ledgerItems],
+  );
+
+  /* The dropdowns are company-keyed, so a company switch would leave stale
+     selections pointing at another company's ledgers — clear the whole draft. */
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    setVoucherType("");
+    setDate(today());
+    setVoucherNo("");
+    setReference("");
+    setPartyId("");
+    setSalesLedgerId("");
+    setNarration("");
+    setLines([newLine(), newLine()]);
+    setStocks([]);
+    setError(null);
+    setSaved(null);
+  }, [cid]);
+
+  /* Keep the Sales-only fields consistent with the voucher type: drop a
+     party outside Sundry Debtors/Creditors when switching TO Sales, and
+     drop the sales ledger when switching away. */
+  useEffect(() => {
+    if (!isSales) {
+      setSalesLedgerId("");
+      return;
+    }
+    if (partyId && !partyItems.some((it) => it.id === partyId)) setPartyId("");
+  }, [isSales, partyId, partyItems]);
+
+  const updateLine = (key: number, patch: Partial<LineDraft>) =>
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const updateStock = (key: number, patch: Partial<StockDraft>) =>
+    setStocks((ss) => ss.map((s) => (s.key === key ? { ...s, ...patch } : s)));
+
+  const amountOf = (l: LineDraft) => {
+    const n = parseFloat(l.amount);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  };
+
+  // Stock line helpers. qty × rate = the stock line's amount.
+  const numOr0 = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const stockValueOf = (s: StockDraft) => Math.round(numOr0(s.qty) * numOr0(s.rate) * 100) / 100;
+  const stockTotal = stocks.reduce((sum, s) => sum + stockValueOf(s), 0);
+
+  /* GST base from the stock lines: Σ line value × the item's own GST rate.
+     Feeds the auto-filled amount of Duties & Taxes ledger lines. */
+  const stockGstTotal = stocks.reduce((sum, s) => {
+    const item = stockItems.find((x) => String(x.stock_tally_id) === s.stockId);
+    const rate = item?.gst_rate != null ? Number(item.gst_rate) : 0;
+    return sum + (stockValueOf(s) * (Number.isFinite(rate) ? rate : 0)) / 100;
+  }, 0);
+
+  const ledgerOf = (id: string) => ledgers.find((l) => String(l.ledger_tally_id) === id);
+  const isDutiesLedger = (led?: LedgerOption) => normGroup(led?.primary_group) === DUTIES_GROUP;
+  const autoGstAmount = (led: LedgerOption) =>
+    Math.round(stockGstTotal * gstFactorFor(led.ledger_name) * 100) / 100;
+
+  /* Keep auto-filled GST lines in step as stock lines change; manually
+     edited amounts (autoGst=false) are never touched. */
+  useEffect(() => {
+    setLines((ls) =>
+      ls.map((l) => {
+        if (!l.autoGst || l.ledgerId === "") return l;
+        const led = ledgers.find((x) => String(x.ledger_tally_id) === l.ledgerId);
+        if (!led || normGroup(led.primary_group) !== DUTIES_GROUP) return l;
+        const amt = Math.round(stockGstTotal * gstFactorFor(led.ledger_name) * 100) / 100;
+        const next = amt > 0 ? String(amt) : "";
+        return next === l.amount ? l : { ...l, amount: next };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stockGstTotal]);
+
+  /* No Dr/Cr on the lines any more — every ledger line's amount adds into
+     the voucher total. On a Sales voucher the stock total flows in through
+     the selected Sales ledger; the party ledger balances the whole voucher. */
+  const linesTotal = lines.reduce((s, l) => s + amountOf(l), 0);
+  const salesAmt = isSales && salesLedgerId !== "" ? Math.round(stockTotal * 100) / 100 : 0;
+  const grandTotal = Math.round((linesTotal + salesAmt) * 100) / 100;
+
+  // Untouched rows are ignored; a started row must be fully filled.
+  const lineStarted = (l: LineDraft) => l.ledgerId !== "" || l.amount.trim() !== "";
+  const linesValid = lines.every((l) => !lineStarted(l) || (l.ledgerId !== "" && amountOf(l) > 0));
+  // Every started stock row must be fully filled (item + qty). Zero rows is fine.
+  const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
+  const canSubmit =
+    cid > 0 &&
+    !saving &&
+    voucherType !== "" &&
+    date !== "" &&
+    partyId !== "" &&
+    linesValid &&
+    stocksValid &&
+    grandTotal > 0 &&
+    !(isSales && stockTotal > 0 && salesLedgerId === "");
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    setSaved(null);
+    // Build balanced Dr/Cr rows for create_voucher: party takes the grand
+    // total on its conventional side, the Sales ledger carries the stock
+    // total, and each ledger line goes opposite the party.
+    const partyDebits = PARTY_DEBIT_TYPES.has(voucherType.trim().toLowerCase());
+    const asSides = (amt: number, debit: boolean) => ({
+      debit: debit ? amt : 0,
+      credit: debit ? 0 : amt,
+    });
+    const voucherLines = [
+      { ledger_tally_id: Number(partyId), ...asSides(grandTotal, partyDebits) },
+      ...(salesAmt > 0
+        ? [{ ledger_tally_id: Number(salesLedgerId), ...asSides(salesAmt, !partyDebits) }]
+        : []),
+      ...lines
+        .filter((l) => l.ledgerId !== "" && amountOf(l) > 0)
+        .map((l) => ({ ledger_tally_id: Number(l.ledgerId), ...asSides(amountOf(l), !partyDebits) })),
+    ];
+    try {
+      const result = await createVoucher({
+        companyId: cid,
+        voucherType,
+        invoiceDate: date,
+        lines: voucherLines,
+        stockLines: stocks.map((s) => ({
+          stock_item_tally_id: Number(s.stockId),
+          quantity: numOr0(s.qty),
+          rate: numOr0(s.rate),
+        })),
+        invoiceNumber: voucherNo,
+        partyLedgerTallyId: partyId ? Number(partyId) : null,
+        reference,
+        narration,
+        enteredBy: user?.email,
+      });
+      setSaved(result);
+      window.dispatchEvent(
+        new CustomEvent("riko:toast", {
+          detail: `${result.voucher_type} voucher saved · ${fmtINR(result.total_amount)}`,
+        }),
+      );
+      // Keep type/date (fast repeat entry); clear the rest of the draft.
+      setVoucherNo("");
+      setReference("");
+      setPartyId("");
+      setSalesLedgerId("");
+      setNarration("");
+      setLines([newLine(), newLine()]);
+      setStocks([]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save voucher");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!cid) {
+    return (
+      <div
+        className="rounded-xl p-6 text-[13px]"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-3)" }}
+      >
+        Select a live company (top-left switcher) to create vouchers.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Success banner */}
+      {saved && (
+        <div
+          className="flex items-start gap-2.5 rounded-xl px-4 py-3"
+          style={{
+            background: "color-mix(in srgb, var(--green) 8%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--green) 30%, transparent)",
+          }}
+        >
+          <CheckCircle2 size={16} className="mt-0.5 flex-shrink-0" style={{ color: "var(--green)" }} />
+          <div className="text-[13px]" style={{ color: "var(--text-2)" }}>
+            <span className="font-bold" style={{ color: "var(--green)" }}>
+              Voucher saved.
+            </span>{" "}
+            {saved.voucher_type} · {fmtINR(saved.total_amount)}
+            {saved.party_name ? ` · ${saved.party_name}` : ""} · {saved.lines} ledger line
+            {saved.lines === 1 ? "" : "s"}
+            {saved.stock_lines > 0
+              ? ` · ${saved.stock_lines} stock item${saved.stock_lines === 1 ? "" : "s"}`
+              : ""}
+            <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
+              <CloudUpload size={12} />
+              Queued for Tally — pushed on the connector&apos;s next sync.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Error banner */}
+      {error && (
+        <div
+          className="flex items-start gap-2.5 rounded-xl px-4 py-3"
+          style={{
+            background: "color-mix(in srgb, var(--red) 8%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--red) 30%, transparent)",
+          }}
+        >
+          <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "var(--red)" }} />
+          <div className="text-[13px]" style={{ color: "var(--text-2)" }}>
+            <span className="font-bold" style={{ color: "var(--red)" }}>
+              Could not save:
+            </span>{" "}
+            {error}
+          </div>
+        </div>
+      )}
+
+      {/* Header fields */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        {/* Tally order: Date, then Voucher Type. Narration is at the very
+            bottom of the voucher (below the entries). */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Date <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Voucher Type <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <select
+              value={voucherType}
+              onChange={(e) => setVoucherType(e.target.value)}
+              className={inputCls}
+              style={fieldStyle}
+            >
+              <option value="">
+                {typesQ.loading ? "Loading types…" : "Select voucher type"}
+              </option>
+              {voucherTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Voucher No.
+            </label>
+            <input
+              type="text"
+              value={voucherNo}
+              onChange={(e) => setVoucherNo(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Reference
+            </label>
+            <input
+              type="text"
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="Bill / order ref (optional)"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Party <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <SearchCombobox
+              items={partyItems}
+              value={partyId}
+              onChange={setPartyId}
+              placeholder="Party A/c name"
+              loading={ledgersQ.loading}
+              ariaLabel="Party ledger"
+              noun="ledgers"
+            />
+          </div>
+          {isSales && (
+            <div>
+              <label className={labelCls} style={{ color: "var(--text-3)" }}>
+                Sales Ledger
+              </label>
+              <SearchCombobox
+                items={salesLedgerItems}
+                value={salesLedgerId}
+                onChange={setSalesLedgerId}
+                placeholder="Sales A/c ledger"
+                loading={ledgersQ.loading}
+                ariaLabel="Sales ledger"
+                noun="sales ledgers"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Stock items (inventory) — before the ledger lines, optional */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-3"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Stock items{" "}
+              <span className="font-normal" style={{ color: "var(--text-4)" }}>
+                (optional)
+              </span>
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              Item · quantity · rate — saved as the voucher&apos;s inventory lines.
+            </div>
+          </div>
+          <button
+            onClick={() => setStocks((ss) => [...ss, newStock()])}
+            className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
+            style={{
+              background: "color-mix(in srgb, var(--green) 12%, transparent)",
+              color: "var(--green)",
+              border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
+            }}
+          >
+            <Plus size={12} />
+            Add stock item
+          </button>
+        </div>
+
+        {stocks.length === 0 ? (
+          <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+            No stock items. Add one if this voucher carries inventory (e.g. a Sales / Purchase invoice).
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {/* Column labels — widths mirror the row's fixed-width fields so
+                Qty / Rate / Value sit exactly above their inputs. */}
+            <div
+              className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: "var(--text-4)" }}
+            >
+              <div className="flex-1 min-w-0">Item</div>
+              <div className="w-[76px] flex-shrink-0 text-right">Qty</div>
+              <span className="text-[12px] flex-shrink-0 invisible" aria-hidden="true">
+                ×
+              </span>
+              <div className="w-[90px] flex-shrink-0 text-right">Rate</div>
+              <div className="w-[104px] flex-shrink-0 text-right">Amount</div>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
+            {stocks.map((st) => (
+              <div key={st.key} className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <SearchCombobox
+                    items={stockComboItems}
+                    value={st.stockId}
+                    onChange={(v) => {
+                      const item = stockItems.find((s) => String(s.stock_tally_id) === v);
+                      updateStock(st.key, {
+                        stockId: v,
+                        rate:
+                          st.rate.trim() === "" && item?.rate != null && Number(item.rate) > 0
+                            ? String(item.rate)
+                            : st.rate,
+                      });
+                    }}
+                    placeholder="Select stock item"
+                    loading={stockQ.loading}
+                    ariaLabel="Stock item"
+                    noun="stock items"
+                  />
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  value={st.qty}
+                  onChange={(e) => updateStock(st.key, { qty: e.target.value })}
+                  placeholder="Qty"
+                  className={`${baseFieldCls} w-[76px] flex-shrink-0 text-right tabular-nums`}
+                  style={fieldStyle}
+                  aria-label="Quantity"
+                />
+                <span className="text-[12px] flex-shrink-0" style={{ color: "var(--text-4)" }}>
+                  ×
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={st.rate}
+                  onChange={(e) => updateStock(st.key, { rate: e.target.value })}
+                  placeholder="Rate"
+                  className={`${baseFieldCls} w-[90px] flex-shrink-0 text-right tabular-nums`}
+                  style={fieldStyle}
+                  aria-label="Rate"
+                />
+                <span
+                  className="w-[104px] flex-shrink-0 text-right text-[13px] tabular-nums"
+                  style={{ color: "var(--text-2)" }}
+                >
+                  {fmtINR(stockValueOf(st))}
+                </span>
+                <button
+                  onClick={() => setStocks((ss) => ss.filter((x) => x.key !== st.key))}
+                  className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 flex-shrink-0"
+                  style={{ color: "var(--red)" }}
+                  aria-label="Remove stock item"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+            {/* Total sits directly under the Amount column (widths mirror a row). */}
+            <div
+              className="flex items-center gap-2 pt-2 text-[12px]"
+              style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+            >
+              <div className="flex-1 min-w-0 text-right font-semibold">Total</div>
+              <span
+                className="w-[104px] flex-shrink-0 text-right text-[13px] font-bold tabular-nums"
+                style={{ color: "var(--text-1)" }}
+              >
+                {fmtINR(stockTotal)}
+              </span>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Ledger lines — two Dr/Cr rows by default; add/remove the rest */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-3"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Ledger lines
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              Amounts add into the voucher total — the party ledger balances it automatically.
+            </div>
+          </div>
+          <button
+            onClick={() => setLines((ls) => [...ls, newLine()])}
+            className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
+            style={{
+              background: "color-mix(in srgb, var(--green) 12%, transparent)",
+              color: "var(--green)",
+              border: "1px solid color-mix(in srgb, var(--green) 25%, transparent)",
+            }}
+          >
+            <Plus size={12} />
+            Add ledger
+          </button>
+        </div>
+
+        <div className="space-y-2">
+          {lines.map((l) => {
+            const led = ledgerOf(l.ledgerId);
+            const halfRate = led ? gstFactorFor(led.ledger_name) === 0.5 : false;
+            return (
+              <div key={l.key}>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <SearchCombobox
+                      items={lineLedgerItems}
+                      value={l.ledgerId}
+                      onChange={(v) => {
+                        // Duties & Taxes ledger + stock GST available → auto-fill
+                        // the GST amount (still editable).
+                        const picked = ledgerOf(v);
+                        if (picked && isDutiesLedger(picked)) {
+                          const amt = autoGstAmount(picked);
+                          if (amt > 0) {
+                            updateLine(l.key, { ledgerId: v, amount: String(amt), autoGst: true });
+                            return;
+                          }
+                        }
+                        updateLine(l.key, { ledgerId: v, autoGst: false });
+                      }}
+                      placeholder="Select ledger"
+                      loading={ledgersQ.loading}
+                      ariaLabel="Ledger"
+                      noun="ledgers"
+                    />
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={l.amount}
+                    onChange={(e) => updateLine(l.key, { amount: e.target.value, autoGst: false })}
+                    placeholder="0.00"
+                    className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                    style={fieldStyle}
+                    aria-label="Amount"
+                  />
+                  <button
+                    onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                    disabled={lines.length <= 1}
+                    className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
+                    style={{ color: "var(--red)" }}
+                    aria-label="Remove line"
+                    title={lines.length <= 1 ? "Keep at least one ledger line" : "Remove line"}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                {l.autoGst && amountOf(l) > 0 && (
+                  <div className="text-[11px] mt-1 px-1" style={{ color: "var(--text-4)" }}>
+                    GST auto-calculated from the stock items
+                    {halfRate ? " (half rate — CGST/SGST)" : ""} · edit the amount to override
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Voucher total: ledger lines + (on Sales) the stock total via the
+            Sales ledger. The party ledger takes this total on the other side. */}
+        <div
+          className="flex items-center justify-between pt-3 text-[13px]"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-3)" }}>
+            <span>
+              Ledgers <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(linesTotal)}</span>
+            </span>
+            {salesAmt > 0 && (
+              <span>
+                Stock (Sales ledger){" "}
+                <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(salesAmt)}</span>
+              </span>
+            )}
+          </div>
+          <span className="tabular-nums" style={{ color: "var(--text-2)" }}>
+            Total{" "}
+            <span className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>
+              {fmtINR(grandTotal)}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      {/* Narration — last, matching Tally's voucher structure */}
+      <div
+        className="rounded-xl p-4 md:p-5"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <label className={labelCls} style={{ color: "var(--text-3)" }}>
+          Narration
+        </label>
+        <input
+          type="text"
+          value={narration}
+          onChange={(e) => setNarration(e.target.value)}
+          placeholder="Being… (optional)"
+          className={inputCls}
+          style={fieldStyle}
+        />
+      </div>
+
+      {/* Submit */}
+      <div className="flex items-center justify-end gap-3">
+        <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
+          Saved to your Riko books · pushed to Tally on next sync
+        </span>
+        <button
+          onClick={submit}
+          disabled={!canSubmit}
+          className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+          style={{ background: "var(--green)", color: "white" }}
+        >
+          {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+          {saving ? "Saving…" : "Create voucher"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ── Shared banners + submit row for the master forms ───────────── */
+
+function MasterBanner({ kind, children }: { kind: "ok" | "err"; children: React.ReactNode }) {
+  const color = kind === "ok" ? "var(--green)" : "var(--red)";
+  const Icon = kind === "ok" ? CheckCircle2 : AlertCircle;
+  return (
+    <div
+      className="flex items-start gap-2.5 rounded-xl px-4 py-3"
+      style={{
+        background: `color-mix(in srgb, ${color} 8%, transparent)`,
+        border: `1px solid color-mix(in srgb, ${color} 30%, transparent)`,
+      }}
+    >
+      <Icon size={16} className="mt-0.5 flex-shrink-0" style={{ color }} />
+      <div className="text-[13px]" style={{ color: "var(--text-2)" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function MasterSubmitRow({
+  saving,
+  canSubmit,
+  onSubmit,
+  noun,
+}: {
+  saving: boolean;
+  canSubmit: boolean;
+  onSubmit: () => void;
+  noun: string;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-3">
+      <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
+        Saved to your Riko books · pushed to Tally on next sync
+      </span>
+      <button
+        onClick={onSubmit}
+        disabled={!canSubmit}
+        className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+        style={{ background: "var(--green)", color: "white" }}
+      >
+        {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+        {saving ? "Saving…" : `Create ${noun}`}
+      </button>
+    </div>
+  );
+}
+
+function SelectCompanyNote() {
+  return (
+    <div
+      className="rounded-xl p-6 text-[13px]"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-3)" }}
+    >
+      Select a live company (top-left switcher) to create entries.
+    </div>
+  );
+}
+
+/* ── Ledger tab — new ledger master, mapped to the ledger table ──── */
+
+const GST_REG_TYPES = ["Regular", "Composition", "Consumer", "Unregistered", "Overseas"];
+
+function LedgerForm() {
+  const cid = useLiveCompany();
+
+  /* "Under" dropdown ← the company's ledger_groups. */
+  const groupsQ = useRpc<LedgerGroupOption>(
+    "get_company_ledger_groups",
+    cid ? { p_company_id: cid, p_search: null, p_limit: 500, p_offset: 0 } : null,
+  );
+  const groupItems = useMemo<ComboItem[]>(
+    () =>
+      (groupsQ.data ?? []).map((g) => ({
+        id: String(g.group_tally_id),
+        label: g.name,
+        sub:
+          g.parent_name && normGroup(g.parent_name) !== "primary"
+            ? `under ${g.parent_name}`
+            : g.nature_of_group,
+      })),
+    [groupsQ.data],
+  );
+
+  const [name, setName] = useState("");
+  const [groupId, setGroupId] = useState("");
+  const [alias, setAlias] = useState("");
+  const [obAmount, setObAmount] = useState("");
+  const [obType, setObType] = useState<"Dr" | "Cr">("Dr");
+  const [mailingName, setMailingName] = useState("");
+  const [street, setStreet] = useState("");
+  const [city, setCity] = useState("");
+  const [stateName, setStateName] = useState("");
+  const [country, setCountry] = useState("");
+  const [pinCode, setPinCode] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
+  const [pan, setPan] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [gstRegType, setGstRegType] = useState("");
+  const [creditLimit, setCreditLimit] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<CreateLedgerResult | null>(null);
+
+  const clearForm = () => {
+    setName("");
+    setGroupId("");
+    setAlias("");
+    setObAmount("");
+    setObType("Dr");
+    setMailingName("");
+    setStreet("");
+    setCity("");
+    setStateName("");
+    setCountry("");
+    setPinCode("");
+    setMobile("");
+    setEmail("");
+    setPan("");
+    setGstin("");
+    setGstRegType("");
+    setCreditLimit("");
+  };
+
+  /* Company switch clears the draft — the group selection is company-keyed. */
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    clearForm();
+    setError(null);
+    setSaved(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cid]);
+
+  const numOrNull = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const ob = numOrNull(obAmount);
+  const canSubmit = cid > 0 && !saving && name.trim() !== "" && groupId !== "";
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const result = await createLedger({
+        companyId: cid,
+        ledgerName: name.trim(),
+        groupTallyId: Number(groupId),
+        alias,
+        openingBalance: ob,
+        openingBalanceType: ob != null && ob !== 0 ? obType : null,
+        mailingName,
+        street,
+        city,
+        state: stateName,
+        country,
+        pinCode,
+        mobile,
+        email,
+        pan,
+        gstin,
+        gstRegistrationType: gstRegType,
+        creditLimit: numOrNull(creditLimit),
+      });
+      setSaved(result);
+      window.dispatchEvent(
+        new CustomEvent("riko:toast", { detail: `Ledger "${result.ledger_name}" saved` }),
+      );
+      clearForm();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save ledger");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!cid) return <SelectCompanyNote />;
+
+  return (
+    <div className="space-y-4">
+      {saved && (
+        <MasterBanner kind="ok">
+          <span className="font-bold" style={{ color: "var(--green)" }}>
+            Ledger saved.
+          </span>{" "}
+          {saved.ledger_name} · under {saved.ledger_group}
+          {saved.opening_balance ? ` · opening ${fmtINR(saved.opening_balance)} ${saved.opening_balance_type ?? ""}` : ""}
+          <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
+            <CloudUpload size={12} />
+            Queued for Tally — pushed on the connector&apos;s next sync.
+          </div>
+        </MasterBanner>
+      )}
+      {error && (
+        <MasterBanner kind="err">
+          <span className="font-bold" style={{ color: "var(--red)" }}>
+            Could not save:
+          </span>{" "}
+          {error}
+        </MasterBanner>
+      )}
+
+      {/* Identity */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Name <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ledger name"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Under <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <SearchCombobox
+              items={groupItems}
+              value={groupId}
+              onChange={setGroupId}
+              placeholder="Select ledger group"
+              loading={groupsQ.loading}
+              ariaLabel="Ledger group"
+              noun="groups"
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Alias
+            </label>
+            <input
+              type="text"
+              value={alias}
+              onChange={(e) => setAlias(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Opening Balance
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={obAmount}
+                onChange={(e) => setObAmount(e.target.value)}
+                placeholder="0.00"
+                className={`${baseFieldCls} flex-1 min-w-0 text-right tabular-nums`}
+                style={fieldStyle}
+                aria-label="Opening balance"
+              />
+              <select
+                value={obType}
+                onChange={(e) => setObType(e.target.value as "Dr" | "Cr")}
+                className={`${baseFieldCls} w-[70px] flex-shrink-0`}
+                style={fieldStyle}
+                aria-label="Opening balance type"
+              >
+                <option value="Dr">Dr</option>
+                <option value="Cr">Cr</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Credit Limit
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={creditLimit}
+              onChange={(e) => setCreditLimit(e.target.value)}
+              placeholder="Optional"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Mailing & contact */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Mailing &amp; contact{" "}
+          <span className="font-normal" style={{ color: "var(--text-4)" }}>
+            (optional)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {(
+            [
+              ["Mailing name", mailingName, setMailingName, "Defaults to the ledger name"],
+              ["Street", street, setStreet, ""],
+              ["City", city, setCity, ""],
+              ["State", stateName, setStateName, ""],
+              ["Country", country, setCountry, ""],
+              ["PIN code", pinCode, setPinCode, ""],
+              ["Mobile", mobile, setMobile, ""],
+              ["Email", email, setEmail, ""],
+            ] as const
+          ).map(([label, value, set, ph]) => (
+            <div key={label}>
+              <label className={labelCls} style={{ color: "var(--text-3)" }}>
+                {label}
+              </label>
+              <input
+                type="text"
+                value={value}
+                onChange={(e) => set(e.target.value)}
+                placeholder={ph || "Optional"}
+                className={inputCls}
+                style={fieldStyle}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tax registration */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Tax registration{" "}
+          <span className="font-normal" style={{ color: "var(--text-4)" }}>
+            (optional)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              GSTIN
+            </label>
+            <input
+              type="text"
+              value={gstin}
+              onChange={(e) => setGstin(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              GST Registration Type
+            </label>
+            <select
+              value={gstRegType}
+              onChange={(e) => setGstRegType(e.target.value)}
+              className={inputCls}
+              style={fieldStyle}
+            >
+              <option value="">Not set</option>
+              {GST_REG_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              PAN
+            </label>
+            <input
+              type="text"
+              value={pan}
+              onChange={(e) => setPan(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+        </div>
+      </div>
+
+      <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="ledger" />
+    </div>
+  );
+}
+
+/* ── Stocks tab — new stock item master, mapped to stock_items ───── */
+
+function StockItemForm() {
+  const cid = useLiveCompany();
+
+  const groupsQ = useRpc<StockGroupOption>(
+    "get_company_stock_groups",
+    cid ? { p_company_id: cid } : null,
+  );
+  const unitsQ = useRpc<UnitOption>("get_company_units", cid ? { p_company_id: cid } : null);
+
+  const groupItems = useMemo<ComboItem[]>(
+    () =>
+      (groupsQ.data ?? []).map((g) => ({
+        id: g.stock_group_name,
+        label: g.stock_group_name,
+        sub: null,
+      })),
+    [groupsQ.data],
+  );
+  const unitItems = useMemo<ComboItem[]>(
+    () => (unitsQ.data ?? []).map((u) => ({ id: u.unit_name, label: u.unit_name, sub: null })),
+    [unitsQ.data],
+  );
+
+  const [name, setName] = useState("");
+  const [groupName, setGroupName] = useState("");
+  const [unitName, setUnitName] = useState("");
+  const [hsn, setHsn] = useState("");
+  const [gstRate, setGstRate] = useState("");
+  const [qty, setQty] = useState("");
+  const [rate, setRate] = useState("");
+  const [description, setDescription] = useState("");
+  const [partNo, setPartNo] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<CreateStockItemResult | null>(null);
+
+  const clearForm = () => {
+    setName("");
+    setGroupName("");
+    setUnitName("");
+    setHsn("");
+    setGstRate("");
+    setQty("");
+    setRate("");
+    setDescription("");
+    setPartNo("");
+  };
+
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    clearForm();
+    setError(null);
+    setSaved(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cid]);
+
+  const numOr0 = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const numOrNull = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const openingValue = Math.round(numOr0(qty) * numOr0(rate) * 100) / 100;
+
+  /* Unit is required: Tally can't import a stock item without a base unit. */
+  const canSubmit = cid > 0 && !saving && name.trim() !== "" && unitName !== "";
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const g = (groupsQ.data ?? []).find((x) => x.stock_group_name === groupName);
+      const u = (unitsQ.data ?? []).find((x) => x.unit_name === unitName);
+      const result = await createStockItem({
+        companyId: cid,
+        name: name.trim(),
+        unitName,
+        unitId: u?.unit_id ?? null,
+        stockGroupName: groupName || undefined,
+        stockGroupId: g?.stock_group_id ?? null,
+        hsnCode: hsn,
+        gstRate: numOrNull(gstRate),
+        openingQty: numOrNull(qty),
+        openingRate: numOrNull(rate),
+        description,
+        partNo,
+      });
+      setSaved(result);
+      window.dispatchEvent(
+        new CustomEvent("riko:toast", { detail: `Stock item "${result.name}" saved` }),
+      );
+      clearForm();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save stock item");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!cid) return <SelectCompanyNote />;
+
+  return (
+    <div className="space-y-4">
+      {saved && (
+        <MasterBanner kind="ok">
+          <span className="font-bold" style={{ color: "var(--green)" }}>
+            Stock item saved.
+          </span>{" "}
+          {saved.name}
+          {saved.unit_name ? ` · ${saved.unit_name}` : ""}
+          {saved.opening_qty ? ` · opening ${saved.opening_qty} @ ${fmtINR(saved.opening_rate)}` : ""}
+          <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
+            <CloudUpload size={12} />
+            Queued for Tally — pushed on the connector&apos;s next sync.
+          </div>
+        </MasterBanner>
+      )}
+      {error && (
+        <MasterBanner kind="err">
+          <span className="font-bold" style={{ color: "var(--red)" }}>
+            Could not save:
+          </span>{" "}
+          {error}
+        </MasterBanner>
+      )}
+
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Name <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Stock item name"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Under
+            </label>
+            <SearchCombobox
+              items={groupItems}
+              value={groupName}
+              onChange={setGroupName}
+              placeholder="Primary"
+              loading={groupsQ.loading}
+              ariaLabel="Stock group"
+              noun="stock groups"
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Unit <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <SearchCombobox
+              items={unitItems}
+              value={unitName}
+              onChange={setUnitName}
+              placeholder="Base unit (e.g. PCS)"
+              loading={unitsQ.loading}
+              ariaLabel="Unit"
+              noun="units"
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              HSN Code
+            </label>
+            <input
+              type="text"
+              value={hsn}
+              onChange={(e) => setHsn(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              GST Rate (%)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              inputMode="decimal"
+              value={gstRate}
+              onChange={(e) => setGstRate(e.target.value)}
+              placeholder="e.g. 18"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Part No.
+            </label>
+            <input
+              type="text"
+              value={partNo}
+              onChange={(e) => setPartNo(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls} style={{ color: "var(--text-3)" }}>
+            Description
+          </label>
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Optional"
+            className={inputCls}
+            style={fieldStyle}
+          />
+        </div>
+      </div>
+
+      {/* Opening stock */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-3"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Opening stock{" "}
+          <span className="font-normal" style={{ color: "var(--text-4)" }}>
+            (optional)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Quantity
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              inputMode="decimal"
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              placeholder="0"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Rate
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              placeholder="0.00"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Value
+            </label>
+            <div
+              className={`${baseFieldCls} w-full text-right tabular-nums`}
+              style={{ ...fieldStyle, color: "var(--text-2)" }}
+              aria-label="Opening value"
+            >
+              {fmtINR(openingValue)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="stock item" />
+    </div>
+  );
+}

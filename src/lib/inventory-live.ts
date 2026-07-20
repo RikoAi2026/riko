@@ -256,6 +256,12 @@ async function fetchLiveInventory(force = false): Promise<void> {
       .sort((a, b) => b.value - a.value);
 
     const sumItemValue = mapped.reduce((s, i) => s + i.value, 0);
+    // Denominator for the dead-stock % — use the GROSS positive item value, not
+    // the net sumItemValue. Some items carry a negative closing_value (Tally
+    // negative stock), which nets sumItemValue down; dividing a positive-only
+    // dead subset by that net total can exceed 100%. Positive basis keeps the
+    // ratio a true share of on-hand stock value (≤ 100%).
+    const grossItemValue = mapped.reduce((s, i) => s + Math.max(0, i.value), 0);
     const deadItems = mapped
       .filter(
         (i) =>
@@ -282,7 +288,7 @@ async function fetchLiveInventory(force = false): Promise<void> {
         items: deadItems,
         count: deadItems.length,
         totalValue: deadValue,
-        pctOfItemValue: sumItemValue > 0 ? Math.round((deadValue / sumItemValue) * 100) : 0,
+        pctOfItemValue: grossItemValue > 0 ? Math.round((deadValue / grossItemValue) * 100) : 0,
       },
     });
     notify();

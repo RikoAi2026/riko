@@ -606,16 +606,18 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
                 </div>
               )}
 
-              {/* Ledger statement — EVERY voucher type (Sales, Receipt, Credit/Debit
-                  Note, Journal, Contra…) in one Dr/Cr trail: opening → vouchers →
-                  closing. Live from get_ledger_transactions, resolved by this party's
+              {/* Ledger statement — the accounting voucher trail (Sales, Receipt,
+                  Credit/Debit Note, Journal, Contra…) in one Dr/Cr trail: opening →
+                  vouchers → closing. Non-accounting order vouchers (Sales Order /
+                  Purchase Order) are dropped on both sides — they're commitments, not
+                  postings. Live from get_ledger_transactions, resolved by this party's
                   ledger. Its own tab, sibling to Bills. */}
               {tab === "ledger" && isLive && (
                 <div className="p-5">
                   <p className="text-[12px] uppercase tracking-wider font-semibold mb-2" style={{ color: "var(--text-4)" }}>
-                    Ledger statement · all voucher types{fnCite(" · get_ledger_transactions")}
+                    Ledger statement · excl. sales &amp; purchase orders{fnCite(" · get_ledger_transactions")}
                   </p>
-                  <PartyLedgerStatement partyName={partyName} />
+                  <PartyLedgerStatement partyName={partyName} hideOrders />
                 </div>
               )}
 

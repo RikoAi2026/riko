@@ -104,6 +104,9 @@ export interface CreditBalance {
   purchased: number;
   referral: number;
   total: number;
+  /** Lifetime credits used — same source the admin panel's "Used (lifetime)"
+   *  reads; a proxy for whether the user has ever run a query/chat. */
+  used: number;
   planType: PlanType;
   dailyLimit: number;
   totalCap: number;
@@ -116,8 +119,18 @@ export interface SpendResult {
 }
 
 export interface BonusState extends EngagementBonus {
+  /** engagement_bonuses.id — required to claim; null until the read RPC answers. */
+  bonusId: string | null;
+  /** Progress toward targetCount, from user_bonus_progress. */
+  currentCount: number;
   claimed: boolean;
+  /** current_count >= target_count AND not yet claimed → the Claim button lights up. */
+  eligible: boolean;
 }
+
+const EMPTY_BONUSES: BonusState[] = ENGAGEMENT_BONUSES.map((b) => ({
+  ...b, bonusId: null, currentCount: 0, claimed: false, eligible: false,
+}));
 
 export interface ReferralState {
   code: string;
@@ -128,7 +141,7 @@ export interface ReferralState {
 }
 
 const EMPTY_BALANCE: CreditBalance = {
-  daily: 0, monthly: 0, purchased: 0, referral: 0, total: 0,
+  daily: 0, monthly: 0, purchased: 0, referral: 0, total: 0, used: 0,
   planType: "trial", dailyLimit: 5, totalCap: 15,
 };
 const EMPTY_REFERRAL: ReferralState = {
@@ -237,6 +250,7 @@ async function fetchBalance(userId: string): Promise<CreditBalance | null> {
     purchased: num(r.purchased),
     referral: num(r.referral),
     total: num(r.total),
+    used: num(r.used_credits),
     planType: (plan === "monthly" || plan === "yearly" ? plan : "trial") as PlanType,
     dailyLimit: num(r.daily_limit, 5),
     totalCap: num(r.total_cap, 15),
@@ -281,12 +295,384 @@ export function featureCost(feature: CreditFeature): number {
   return CREDIT_COSTS[feature] ?? 1;
 }
 
+/** Live per-user engagement-bonus state (get_user_engagement_bonuses), merged
+ *  onto the static ENGAGEMENT_BONUSES by action_key. Returns the display list
+ *  (progress + claimed + eligible + the bonus_id needed to claim). Falls back to
+ *  the empty/zero state when the RPC isn't reachable. */
+async function fetchBonuses(userId: string): Promise<BonusState[]> {
+  const rows = await rikoRpc("get_user_engagement_bonuses", { _user_id: userId });
+  if (!rows) return EMPTY_BONUSES;
+  const byKey = new Map(rows.map((r) => [String(r.action_key), r]));
+  return ENGAGEMENT_BONUSES.map((b): BonusState => {
+    const r = byKey.get(b.actionKey);
+    return {
+      ...b,
+      bonusId: r ? String(r.bonus_id) : null,
+      currentCount: num(r?.current_count),
+      claimed: r?.is_claimed === true,
+      eligible: r?.is_eligible === true,
+    };
+  });
+}
+
+/** The signals we use to retroactively unlock challenges. Two sources:
+ *   - usedLifetime  → admin_user_detail's "Used (lifetime)" (e.g. 861), keyed on
+ *     the ledger id (legacy_id) since get_user_credit_balance is self-scoped.
+ *   - tallyConnected → get_user_companies is NON-EMPTY. This is the SAME
+ *     JWT-scoped signal the app header uses for its "Tally · read-only" badge
+ *     (see useOnboardingGate) — NOT the admin profile's stricter tally_connected
+ *     flag, which reads "No" even for users who own connected company books. So
+ *     the challenge unlocks exactly when the user sees themselves as connected.
+ *  Always returns safe defaults (0 / false) when a source is unreachable. */
+export interface ChallengeSignals {
+  usedLifetime: number;
+  tallyConnected: boolean;
+  whatsappConnected: boolean;
+}
+async function fetchChallengeSignals(ledgerUserId: string): Promise<ChallengeSignals> {
+  const [detailData, companies, waConnected] = await Promise.all([
+    rikoRpc("admin_user_detail", { p_user_id: ledgerUserId }),
+    rikoRpc("get_user_companies", {}),
+    fetchWhatsAppConnected(),
+  ]);
+  const detail = (Array.isArray(detailData) ? detailData[0] : detailData) as
+    | { credits?: { used_credits?: unknown } | null }
+    | undefined;
+  return {
+    usedLifetime: num(detail?.credits?.used_credits),
+    tallyConnected: Array.isArray(companies) && companies.length > 0,
+    whatsappConnected: waConnected,
+  };
+}
+
+/** Whether the user has linked WhatsApp — GET whatsapp/link-status → { connected }.
+ *  Called EXACTLY like the WhatsApp link modal (no x-riko-token) so the proxy
+ *  resolves the same identity (its x-dev-user-id) the modal/UI uses — otherwise a
+ *  Bearer token could resolve a different account and disagree with what the user
+ *  sees as "connected". Returns false when the WA layer isn't configured
+ *  (RIKO_WA_BASE unset → proxy 503) or the user hasn't linked. */
+async function fetchWhatsAppConnected(): Promise<boolean> {
+  try {
+    const res = await fetch("/api/riko/whatsapp/link-status", {
+      method: "GET",
+      headers: { "content-type": "application/json" },
+    });
+    const body = (await res.json().catch(() => null)) as
+      | { success?: boolean; data?: { connected?: unknown }; connected?: unknown }
+      | null;
+    if (!res.ok || !body || body.success === false) return false;
+    const data = (body.data ?? body) as { connected?: unknown };
+    return data?.connected === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Challenges we drive CLIENT-SIDE because their server engagement RPCs are down
+ *  (get_user_engagement_bonuses / track_engagement_action / claim_bonus_reward
+ *  return 500 on the dev backend). A challenge becomes claimable when EITHER its
+ *  predicate below is true (a queryable signal) OR the user has performed the
+ *  action on this device (the local "engaged" flag written by
+ *  trackEngagementAction). Add a row here to wire up another challenge. */
+const CLIENT_CHALLENGES: Record<string, (s: ChallengeSignals) => boolean> = {
+  first_ai_chat: (s) => s.usedLifetime > 0, // has chatted (spent credits)
+  connect_tally: (s) => s.tallyConnected, // owns ≥1 connected company (Tally linked)
+  enable_whatsapp: (s) => s.whatsappConnected, // WhatsApp number linked (link-status)
+  export_first_report: () => false, // no queryable signal — unlocked by the export event (engaged flag)
+};
+
+/* Client-side claim ledger for challenges whose SERVER engagement RPCs are
+   unavailable (get_user_engagement_bonuses / track_engagement_action /
+   claim_bonus_reward return 500 on the dev backend). We persist the reward that
+   was granted per action_key, add it to the shown balance, and keep the row as
+   "Claimed" across reloads. Keyed per user. */
+const claimedKey = (u: string) => `riko_bonus_claimed_${u}`;
+function readClaimedBonuses(userId: string): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(claimedKey(userId)) ?? "{}") as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+function writeClaimedBonus(userId: string, actionKey: string, reward: number): Record<string, number> {
+  const cur = readClaimedBonuses(userId);
+  if (cur[actionKey] == null) cur[actionKey] = reward;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(claimedKey(userId), JSON.stringify(cur));
+    } catch {
+      /* ignore quota */
+    }
+  }
+  return cur;
+}
+const claimedTotal = (c: Record<string, number>): number =>
+  Object.values(c).reduce((s, v) => s + (Number(v) || 0), 0);
+
+/* Local record of engagement actions the user has actually performed on this
+   device (chat sent, WhatsApp linked, …). Persisted because the SERVER tracker
+   (track_engagement_action) returns 500, so a completed action would otherwise be
+   lost. Written by trackEngagementAction and read here as a second unlock path
+   alongside the queryable signals. Keyed by the ledger id (tokenUserId) — the
+   SAME id the writer uses. */
+const engagedKey = (u: string) => `riko_engaged_${u}`;
+function readEngaged(userId: string): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return JSON.parse(localStorage.getItem(engagedKey(userId)) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+function markEngaged(userId: string, actionKey: string): void {
+  if (typeof window === "undefined") return;
+  const cur = new Set(readEngaged(userId));
+  if (cur.has(actionKey)) return;
+  cur.add(actionKey);
+  try {
+    localStorage.setItem(engagedKey(userId), JSON.stringify([...cur]));
+  } catch {
+    /* ignore quota */
+  }
+}
+
+/** Apply CLIENT_CHALLENGES to the bonus list: flip a challenge to claimable once
+ *  its signal is met OR the user has performed the action on this device
+ *  (`engaged`), and to Claimed once it's been claimed here. Purely client-side —
+ *  does NOT depend on the (broken) server bonus row, so it works even when
+ *  get_user_engagement_bonuses returns nothing. */
+function applyChallengeState(
+  bonuses: BonusState[],
+  signals: ChallengeSignals,
+  engaged: string[],
+  claimed: Record<string, number>,
+): BonusState[] {
+  return bonuses.map((b) => {
+    const isMet = CLIENT_CHALLENGES[b.actionKey];
+    if (!isMet) return b;
+    const isClaimed = b.claimed || claimed[b.actionKey] != null;
+    const eligible = !isClaimed && (isMet(signals) || engaged.includes(b.actionKey));
+    return { ...b, claimed: isClaimed, eligible };
+  });
+}
+
+/* ═══════════ Recurring challenges (daily / weekly) — CLIENT-SIDE ═══════════
+   Daily Chats, Daily Dashboard and Power User count progress inside a resetting
+   window (a day, or an ISO week) and can be re-earned each window. The server
+   would normally track this, but track_engagement_action returns 500 on the dev
+   backend, so we count locally: trackEngagementAction records progress, refresh
+   reads it into currentCount/eligible, and claim marks the CURRENT window done
+   (re-opening automatically next window). All keyed by the ledger id
+   (tokenUserId), the same id trackEngagementAction writes under. */
+
+/** action_key → its reset window, derived from the seed's actionType. */
+const RECURRING_WINDOW: Record<string, "daily" | "weekly"> = Object.fromEntries(
+  ENGAGEMENT_BONUSES.filter((b) => b.actionType === "daily" || b.actionType === "weekly").map(
+    (b) => [b.actionKey, b.actionType as "daily" | "weekly"],
+  ),
+);
+
+/** ISO-8601 week id (e.g. "2026-W29") for a YYYY-MM-DD date — the window for
+ *  weekly challenges. Weeks start Monday; week 1 holds the year's first Thursday. */
+function isoWeek(dateStr: string): string {
+  const d = new Date(dateStr + "T00:00:00Z");
+  const dow = (d.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
+  d.setUTCDate(d.getUTCDate() - dow + 3); // move to this week's Thursday
+  const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round((d.getTime() - firstThu.getTime()) / 604800000);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+const windowId = (actionKey: string, today: string): string =>
+  RECURRING_WINDOW[actionKey] === "weekly" ? isoWeek(today) : today;
+
+interface ProgressEntry {
+  window: string;
+  count: number;
+  days?: string[]; // weekly: the distinct days active this window (count = days.length)
+}
+const progressKey = (u: string) => `riko_progress_${u}`;
+function readProgressLedger(uid: string): Record<string, ProgressEntry> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(progressKey(uid)) ?? "{}") as Record<string, ProgressEntry>;
+  } catch {
+    return {};
+  }
+}
+/** Record one qualifying action toward a recurring challenge. No-op for
+ *  non-recurring keys. Daily keys count each call; weekly keys count DISTINCT
+ *  days (so "5 days in a week" needs 5 separate days, not 5 actions). */
+function recordProgress(uid: string, actionKey: string, today: string): void {
+  const kind = RECURRING_WINDOW[actionKey];
+  if (!kind || typeof window === "undefined") return;
+  const win = windowId(actionKey, today);
+  const ledger = readProgressLedger(uid);
+  let entry = ledger[actionKey];
+  if (!entry || entry.window !== win) entry = { window: win, count: 0, days: [] };
+  if (kind === "weekly") {
+    const days = entry.days ?? [];
+    if (!days.includes(today)) days.push(today);
+    entry.days = days;
+    entry.count = days.length;
+  } else {
+    entry.count += 1;
+  }
+  ledger[actionKey] = entry;
+  try {
+    localStorage.setItem(progressKey(uid), JSON.stringify(ledger));
+  } catch {
+    /* ignore quota */
+  }
+}
+/** Progress toward a recurring challenge in the CURRENT window (0 if the stored
+ *  window is stale — i.e. the day/week has rolled over). */
+function readProgressCount(uid: string, actionKey: string, today: string): number {
+  const entry = readProgressLedger(uid)[actionKey];
+  return entry && entry.window === windowId(actionKey, today) ? entry.count : 0;
+}
+
+/* Which window each recurring challenge was last CLAIMED in — the row shows
+   "Claimed" only while this equals the current window, then re-opens. */
+const claimedWindowKey = (u: string) => `riko_bonus_claimed_window_${u}`;
+function readClaimedWindows(uid: string): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(claimedWindowKey(uid)) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function writeClaimedWindow(uid: string, actionKey: string, win: string): void {
+  const cur = readClaimedWindows(uid);
+  cur[actionKey] = win;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(claimedWindowKey(uid), JSON.stringify(cur));
+    } catch {
+      /* ignore quota */
+    }
+  }
+}
+
+/* Running total of credits granted from recurring claims (they repeat every
+   window, so — unlike the one-time claim ledger — we accumulate a number). */
+const recurringGrantKey = (u: string) => `riko_bonus_recurring_grant_${u}`;
+function readRecurringGrant(uid: string): number {
+  if (typeof window === "undefined") return 0;
+  return Number(localStorage.getItem(recurringGrantKey(uid))) || 0;
+}
+function addRecurringGrant(uid: string, reward: number): number {
+  const next = readRecurringGrant(uid) + (Number(reward) || 0);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(recurringGrantKey(uid), String(next));
+    } catch {
+      /* ignore quota */
+    }
+  }
+  return next;
+}
+
+/** Apply recurring progress to the bonus list: set currentCount from the local
+ *  counter, light up Claim once the target is hit, and show Claimed until the
+ *  window rolls over. */
+function applyRecurringState(
+  bonuses: BonusState[],
+  uid: string,
+  today: string,
+  claimedWindows: Record<string, string>,
+): BonusState[] {
+  return bonuses.map((b) => {
+    if (!RECURRING_WINDOW[b.actionKey]) return b;
+    const currentCount = readProgressCount(uid, b.actionKey, today);
+    const isClaimed = claimedWindows[b.actionKey] === windowId(b.actionKey, today);
+    const eligible = !isClaimed && currentCount >= b.targetCount;
+    return { ...b, currentCount, claimed: isClaimed, eligible };
+  });
+}
+
+/* ---------- engagement tracking (standalone — callable from any screen) ---------- */
+
+/** Total credits the user has EVER purchased — summed from credit_transactions
+ *  via admin_user_purchased_credits (the SAME figure the admin panel's
+ *  "Purchased pool" shows, e.g. 2,000). This RPC is NOT self-scoped: it sums for
+ *  the literal _user_id passed. Migrated users' ledger rows key on legacy_id, so
+ *  we MUST pass the token's legacy_id (via tokenUserId), NOT the Cognito sub — the
+ *  sub matches zero rows and the sum comes back 0. null when the RPC is
+ *  unreachable (caller then falls back to the live purchased pool). */
+async function fetchPurchasedTotal(ledgerUserId: string): Promise<number | null> {
+  const rows = await rikoRpc("admin_user_purchased_credits", { _user_id: ledgerUserId });
+  if (!rows || rows.length === 0) return null;
+  const n = num(rows[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** The signed-in user's id from the stored Cognito ID token (legacy_id for
+ *  migrated users — their RDS rows key on it — else the sub). */
+async function tokenUserId(): Promise<string | null> {
+  const token = await getValidIdToken().catch(() => null);
+  if (!token) return null;
+  try {
+    const c = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    const legacy = c["custom:legacy_id"];
+    if (typeof legacy === "string" && legacy) return legacy;
+    return typeof c.sub === "string" && c.sub ? c.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record a real user action against its engagement bonus —
+ *  track_engagement_action increments the bonus's progress (the server resets
+ *  daily/weekly windows and short-circuits claimed one-times). `oncePerDay`
+ *  throttles actions where several same-day calls would wrongly complete a
+ *  multi-DAY bonus (weekly_power_user = 5 distinct days, not 5 calls).
+ *  Fire-and-forget: tracking must never break the flow it instruments. */
+export async function trackEngagementAction(actionKey: string, oncePerDay = false): Promise<void> {
+  try {
+    const throttleKey = `riko_track_${actionKey}`;
+    const today = new Date().toISOString().slice(0, 10);
+    if (oncePerDay && typeof window !== "undefined" && window.localStorage.getItem(throttleKey) === today) return;
+    const uid = await tokenUserId();
+    if (!uid) return;
+    // Persist the completed action locally first — the server tracker below
+    // returns 500 on the dev backend, so these local writes are what actually
+    // drive the challenges: markEngaged unlocks the one-time client challenges,
+    // recordProgress counts the recurring daily/weekly ones.
+    markEngaged(uid, actionKey);
+    recordProgress(uid, actionKey, today);
+    // Client-side once-per-day throttle. The server-success gate below never
+    // fires (RPC is down), so set it here — otherwise weekly/daily-visit actions
+    // would re-run every call. (Weekly counts distinct days and is idempotent, so
+    // this is really about not spamming the dead endpoint.)
+    if (oncePerDay && typeof window !== "undefined") {
+      window.localStorage.setItem(throttleKey, today);
+    }
+    // Best-effort server tracking — a no-op while the RPC returns 500.
+    await rikoRpc("track_engagement_action", { _user_id: uid, _action_key: actionKey });
+  } catch {
+    /* never break the instrumented flow */
+  }
+}
+
 /* ---------- React hook ---------- */
 
 export function useCredits(userId: string | null) {
   const [balance, setBalance] = useState<CreditBalance>(EMPTY_BALANCE);
   const [usage, setUsage] = useState<UsageEntry[]>([]);
   const [referral, setReferral] = useState<ReferralState>(EMPTY_REFERRAL);
+  const [bonuses, setBonuses] = useState<BonusState[]>(EMPTY_BONUSES);
+  // Lifetime credits ever purchased (credit_transactions, via
+  // admin_user_purchased_credits) — the wallet's PURCHASED stat, matching the
+  // admin panel's "Purchased pool". null → fall back to the live purchased pool.
+  const [purchasedTotal, setPurchasedTotal] = useState<number | null>(null);
+  // Client-side claim ledger (action_key → reward granted) for challenges whose
+  // server RPCs are down. Added to the shown balance; keeps rows Claimed.
+  const [claimed, setClaimed] = useState<Record<string, number>>({});
+  // Running total granted from recurring (daily/weekly) claims — they repeat, so
+  // it accumulates rather than being a per-key flag. Also added to the balance.
+  const [recurringGrant, setRecurringGrant] = useState(0);
   const [loading, setLoading] = useState(true);
   // True once a real RDS balance has loaded. When the credit backend is
   // unreachable (e.g. the pure Vercel mock with no API base), this stays
@@ -301,12 +687,41 @@ export function useCredits(userId: string | null) {
       setLoading(false);
       return;
     }
-    const [bal, ref] = await Promise.all([fetchBalance(userId), fetchReferral(userId)]);
+    // The purchase ledger keys migrated users on legacy_id — resolve it from the
+    // token (falls back to the passed sub for non-migrated users).
+    const ledgerId = (await tokenUserId()) ?? userId;
+    const claimedNow = readClaimedBonuses(userId);
+    // Skip the extra admin lookup once every client challenge is already claimed.
+    const needSignals = Object.keys(CLIENT_CHALLENGES).some((k) => claimedNow[k] == null);
+    const [bal, ref, bon, pur, sig] = await Promise.all([
+      fetchBalance(userId), fetchReferral(userId), fetchBonuses(userId), fetchPurchasedTotal(ledgerId),
+      needSignals ? fetchChallengeSignals(ledgerId) : Promise.resolve<ChallengeSignals | null>(null),
+    ]);
     if (bal) {
       setBalance(bal);
       setLive(true);
     }
     if (ref) setReferral(ref);
+    // Signals gate the client challenges (used-lifetime → First AI Chat,
+    // companies-connected → Connect Tally). Back the used counter with the live
+    // wallet's own `used` in case the admin lookup is down.
+    const signals: ChallengeSignals = {
+      usedLifetime: Math.max(sig?.usedLifetime ?? 0, bal ? bal.used : 0),
+      tallyConnected: sig?.tallyConnected ?? false,
+      whatsappConnected: sig?.whatsappConnected ?? false,
+    };
+    // Locally-recorded actions (report exported, …) — keyed by the same ledger id
+    // trackEngagementAction writes under. Unlocks challenges with no server signal.
+    const engaged = readEngaged(ledgerId);
+    // Apply client-side state in two passes: one-time challenges (signal/engaged),
+    // then recurring daily/weekly challenges (local progress + per-window claim).
+    const today = new Date().toISOString().slice(0, 10);
+    const oneTime = applyChallengeState(bon, signals, engaged, claimedNow);
+    const withRecurring = applyRecurringState(oneTime, ledgerId, today, readClaimedWindows(ledgerId));
+    setClaimed(claimedNow);
+    setRecurringGrant(readRecurringGrant(ledgerId));
+    setBonuses(withRecurring);
+    setPurchasedTotal(pur);
     setUsage(readUsage(userId));
     setLoading(false);
   }, [userId]);
@@ -337,16 +752,26 @@ export function useCredits(userId: string | null) {
     [userId, refresh, balance.total],
   );
 
+  // Locally-granted challenge rewards are added on top of the server wallet so the
+  // shown "credits left" reflects claims immediately and across reloads, even
+  // though the server claim RPC is unavailable: one-time claims (`claimed`) plus
+  // the accumulated recurring (daily/weekly) grants.
+  const localGrant = claimedTotal(claimed) + recurringGrant;
+  const shownBalance: CreditBalance = { ...balance, total: balance.total + localGrant };
+
   return {
-    balance,
+    balance: shownBalance,
     usage,
     referral,
     loading,
-    // Display-only until the bonus-claim endpoint is exposed.
-    bonuses: ENGAGEMENT_BONUSES.map((b): BonusState => ({ ...b, claimed: false })),
+    // Live per-user bonus state (progress / claimed / eligible) from the RDS.
+    bonuses,
+    // Lifetime purchased total (credit_transactions) for the wallet's PURCHASED
+    // stat; null when unreachable (caller falls back to balance.purchased).
+    purchasedTotal,
     // Gate only when a real wallet has loaded. Permissive while loading and
     // when the backend is unreachable; server-side use_credits is the real gate.
-    hasEnough: (amount: number) => !live || balance.total >= amount,
+    hasEnough: (amount: number) => !live || shownBalance.total >= amount,
     cost: (feature: CreditFeature) => featureCost(feature),
     refresh,
     spend,
@@ -359,11 +784,68 @@ export function useCredits(userId: string | null) {
     setPlan: async (_plan: PlanType): Promise<void> => {
       /* Plan changes arrive with the subscription/payment endpoints. */
     },
-    claimBonus: async (_actionKey: string): Promise<SpendResult> => ({
-      success: false,
-      remaining: balance.total,
-      error: "Bonus claiming goes live with the next release.",
-    }),
+    /** Claim a challenge and add its reward to the user's available credits.
+     *  CLIENT_CHALLENGES (First AI Chat, Connect Tally) are granted CLIENT-SIDE
+     *  because their server engagement RPCs return 500: we persist the reward
+     *  locally, add it to the shown balance, and mark the row Claimed. Other
+     *  bonuses still go through the server RPC, which validates completion +
+     *  not-already-claimed before granting. */
+    claimBonus: async (
+      bonusId: string | null,
+      actionKey?: string,
+      reward = 0,
+    ): Promise<SpendResult> => {
+      if (!userId) return { success: false, remaining: 0, error: "Not signed in." };
+      // Recurring (daily/weekly) client path: claim the CURRENT window once its
+      // progress target is met, accumulate the reward, and re-open next window.
+      if (actionKey && RECURRING_WINDOW[actionKey]) {
+        const uid = (await tokenUserId()) ?? userId;
+        const today = new Date().toISOString().slice(0, 10);
+        const win = windowId(actionKey, today);
+        const def = ENGAGEMENT_BONUSES.find((x) => x.actionKey === actionKey);
+        if (!def || readProgressCount(uid, actionKey, today) < def.targetCount) {
+          return { success: false, remaining: shownBalance.total, error: "Not eligible yet." };
+        }
+        if (readClaimedWindows(uid)[actionKey] === win) {
+          return { success: false, remaining: shownBalance.total, error: "Already claimed." };
+        }
+        writeClaimedWindow(uid, actionKey, win);
+        const newGrant = addRecurringGrant(uid, reward);
+        setRecurringGrant(newGrant);
+        setBonuses((prev) =>
+          prev.map((b) => (b.actionKey === actionKey ? { ...b, claimed: true, eligible: false } : b)),
+        );
+        return { success: true, remaining: balance.total + claimedTotal(claimed) + newGrant };
+      }
+      // Client-side path for challenges without a live server bonus row.
+      if (actionKey && actionKey in CLIENT_CHALLENGES) {
+        if (claimed[actionKey] != null) {
+          return { success: false, remaining: shownBalance.total, error: "Already claimed." };
+        }
+        const next = writeClaimedBonus(userId, actionKey, reward);
+        setClaimed(next);
+        setBonuses((prev) =>
+          prev.map((b) => (b.actionKey === actionKey ? { ...b, claimed: true, eligible: false } : b)),
+        );
+        return { success: true, remaining: balance.total + claimedTotal(next) };
+      }
+      if (!bonusId) return { success: false, remaining: shownBalance.total, error: "Not eligible yet." };
+      const rows = await rikoRpc("claim_bonus_reward", { _user_id: userId, _bonus_id: bonusId });
+      const r = rows?.[0];
+      if (!r || r.success !== true) {
+        await refresh();
+        return { success: false, remaining: shownBalance.total, error: String(r?.error ?? "Couldn't claim this bonus.") };
+      }
+      await refresh();
+      return { success: true, remaining: balance.total + num(r.credits_granted) };
+    },
+    /** Record an engagement action (track_engagement_action) — increments the
+     *  matching bonus's progress and flips it to eligible once the target is hit.
+     *  Fire-and-forget; call it at the real moment the action happens. */
+    trackEngagement: async (actionKey: string): Promise<void> => {
+      if (!userId) return;
+      await rikoRpc("track_engagement_action", { _user_id: userId, _action_key: actionKey });
+    },
     redeemReferral: async (code: string): Promise<SpendResult> => {
       if (!userId) return { success: false, remaining: 0, error: "Not signed in." };
       const rows = await rikoRpc("redeem_referral_code", { _user_id: userId, _code: code.trim().toUpperCase() });

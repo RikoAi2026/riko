@@ -18,6 +18,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { MessageCircle, X, Check, ExternalLink, Loader2, Unlink } from "lucide-react";
+import { trackEngagementAction } from "@/lib/credits";
 
 const WA_GREEN = "#25D366";
 
@@ -36,12 +37,38 @@ interface LinkStatus {
 }
 
 const DEV_SIM = process.env.NEXT_PUBLIC_WA_DEV === "true";
-const DEV_SIM_PHONE = "919999900077"; // sandbox pilot number
+const DEV_SIM_PHONE = "919999900077"; // sandbox pilot number — fallback only, when the account has no phone on file
 
 function prettyPhone(p?: string): string {
   if (!p) return "";
   if (p.length === 12 && p.startsWith("91")) return `+91 ${p.slice(2, 7)} ${p.slice(7)}`;
   return `+${p}`;
+}
+
+/* Per-account WhatsApp link state, persisted locally. The backend's link-status
+   returns a SHARED static "connected" for every account (the WA layer isn't live
+   yet), so we can't trust it to mean THIS user is linked. Instead we treat
+   WhatsApp as connected only once the user genuinely completes the link flow on
+   this account — and clear it on disconnect. Keyed by the account's own number. */
+const waLinkedKey = (digits: string) => `riko_wa_linked_${digits || "anon"}`;
+/** Whether the signed-in account has linked WhatsApp (drives the Settings tile
+ *  and the modal's opening state). */
+export function isWhatsAppLinked(userPhone?: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(waLinkedKey((userPhone ?? "").replace(/\D/g, ""))) === "1";
+  } catch {
+    return false;
+  }
+}
+function setWaLinked(digits: string, on: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (on) localStorage.setItem(waLinkedKey(digits), "1");
+    else localStorage.removeItem(waLinkedKey(digits));
+  } catch {
+    /* ignore quota */
+  }
 }
 
 async function jfetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -59,22 +86,33 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
   // falls back to the account's first membership (lowest id), which surprised
   // multi-company users (2026-07-14).
   const linkStartBody = JSON.stringify(companyId ? { companyId } : {});
+  // Every user-facing number here is derived from the signed-in account's own
+  // Cognito phone (userPhone) — the number that gets linked and the connected
+  // confirmation — so it's always account-specific, never a shared/static value.
+  const userDigits = (userPhone ?? "").replace(/\D/g, "");
+  // The number the dev simulator "sends the code from": the user's own number, so
+  // the simulated link binds THIS account (sandbox pilot number as a last resort).
+  const simPhone = userDigits || DEV_SIM_PHONE;
   const [phase, setPhase] = React.useState<"loading" | "ready" | "connected" | "error">("loading");
   const [link, setLink] = React.useState<LinkStart | null>(null);
   const [status, setStatus] = React.useState<LinkStatus>({ connected: false });
   const [error, setError] = React.useState<string>("");
   const [simBusy, setSimBusy] = React.useState(false);
   const [simReply, setSimReply] = React.useState<string>("");
+  // True once the user actively starts linking (taps "Open in WhatsApp" / the dev
+  // simulator). Until then we never flip to connected — otherwise the backend's
+  // shared static "connected" would show every account as linked on open.
+  const [initiated, setInitiated] = React.useState(false);
 
-  // 1. Get status; if not connected, mint a LINK code.
+  // 1. Show connected ONLY if this account already linked (persisted locally);
+  //    otherwise go straight to the link flow. We deliberately do NOT trust the
+  //    backend's link-status here — it reports a shared static "connected".
   React.useEffect(() => {
     let dead = false;
     (async () => {
       try {
-        const st = await jfetch<LinkStatus>("/api/riko/whatsapp/link-status");
-        if (dead) return;
-        if (st.connected) {
-          setStatus(st);
+        if (isWhatsAppLinked(userDigits)) {
+          setStatus({ connected: true, phone: userDigits });
           setPhase("connected");
           return;
         }
@@ -94,26 +132,32 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
     };
   }, []);
 
-  // 2. While waiting for the user to send the code, poll status.
+  // 2. After the user starts linking, poll status until it confirms — then
+  //    persist the link for THIS account so it survives reloads.
   React.useEffect(() => {
-    if (phase !== "ready") return;
+    if (phase !== "ready" || !initiated) return;
     const t = setInterval(async () => {
       try {
         const st = await jfetch<LinkStatus>("/api/riko/whatsapp/link-status");
         if (st.connected) {
-          setStatus(st);
+          setWaLinked(userDigits, true);
+          setStatus({ ...st, phone: userDigits || st.phone });
           setPhase("connected");
+          // Engagement bonus — the user just completed the WhatsApp link.
+          void trackEngagementAction("enable_whatsapp");
         }
       } catch {
         /* transient poll failure — keep waiting */
       }
     }, 3000);
     return () => clearInterval(t);
-  }, [phase]);
+  }, [phase, initiated, userDigits]);
 
   const disconnect = async () => {
     try {
       await jfetch("/api/riko/whatsapp/unlink", { method: "POST", body: "{}" });
+      setWaLinked(userDigits, false); // forget this account's link → shows disconnected
+      setInitiated(false);
       setStatus({ connected: false });
       setLink(null);
       setPhase("loading");
@@ -128,12 +172,13 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
 
   const simulateSend = async () => {
     if (!link) return;
+    setInitiated(true); // a real link action → the poll may now confirm connection
     setSimBusy(true);
     setSimReply("");
     try {
       const r = await jfetch<{ replies: { msg: { type: string; body?: string } }[] }>(
         "/api/riko/whatsapp/dev/inbound",
-        { method: "POST", body: JSON.stringify({ phone: DEV_SIM_PHONE, text: link.code }) },
+        { method: "POST", body: JSON.stringify({ phone: simPhone, text: link.code }) },
       );
       const first = r.replies[0]?.msg;
       setSimReply(first?.type === "buttons" || first?.type === "text" ? (first.body ?? "(interactive reply)") : "(reply sent)");
@@ -244,6 +289,7 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
                 href={link.deepLink}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => setInitiated(true)}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-md"
                 style={{ color: "#fff", background: WA_GREEN }}
               >
@@ -253,10 +299,10 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
             </div>
 
             <p className="text-[12px] mt-3 leading-relaxed" style={{ color: "var(--text-4)" }}>
-              {userPhone ? (
+              {userDigits ? (
                 <>
-                  Send it from the WhatsApp on <b>{userPhone}</b> (your registered number) — that&apos;s the number that
-                  gets linked.{" "}
+                  Send it from the WhatsApp on <b>{prettyPhone(userDigits)}</b> (your registered number) — that&apos;s the
+                  number that gets linked.{" "}
                 </>
               ) : null}
               You message Riko first — nothing is ever sent to you without this opt-in. Reply <b>STOP</b> anytime to
@@ -275,7 +321,7 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
                   className="text-xs font-semibold px-3 py-1.5 rounded-md"
                   style={{ border: `1px solid ${WA_GREEN}`, color: WA_GREEN, background: "transparent", opacity: simBusy ? 0.6 : 1 }}
                 >
-                  {simBusy ? "Sending…" : `Simulate sending ${link.code} from ${prettyPhone(DEV_SIM_PHONE)}`}
+                  {simBusy ? "Sending…" : `Simulate sending ${link.code} from ${prettyPhone(simPhone)}`}
                 </button>
                 {simReply && (
                   <p className="text-[12px] mt-2 whitespace-pre-line" style={{ color: "var(--text-3)" }}>
@@ -307,10 +353,11 @@ function ModalBody({ onClose, userPhone, companyId }: { onClose: () => void; use
             <p className="text-xs mt-0.5" style={{ color: "var(--text-3)" }}>
               {status.companyName ? (
                 <>
-                  Linked to <b style={{ color: "var(--text-2)" }}>{status.companyName}</b> · {prettyPhone(status.phone)}
+                  Linked to <b style={{ color: "var(--text-2)" }}>{status.companyName}</b> ·{" "}
+                  {prettyPhone(userDigits || status.phone)}
                 </>
               ) : (
-                prettyPhone(status.phone)
+                prettyPhone(userDigits || status.phone)
               )}
               {status.optedOut ? " · unsubscribed (send START to resume)" : ""}
             </p>

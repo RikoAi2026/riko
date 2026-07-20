@@ -477,6 +477,7 @@ export const NAV_PERMISSIONS: Record<string, Permission> = {
   templates: "settings.view", // share permission with settings — admin-flavoured
   "upload-templates": "settings.view", // same — Addendum F
   entries: "entries.view",
+  "create-entry": "entries.draft", // creating vouchers = drafting entries
   icici: "icici.view",
   cfo: "cfo_insights.view",
   access: "settings.team", // RBAC admin — team/role management (admin/owner only)
@@ -540,6 +541,7 @@ export const TAB_MODULE: Record<string, string> = {
   inventory: "inventory",
   daybook: "daybook",
   entries: "entries",
+  "create-entry": "entries",
   reports: "reports",
   gst: "gst",
   tds: "tds",

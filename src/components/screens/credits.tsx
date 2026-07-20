@@ -46,7 +46,7 @@ const BONUS_ICONS: Record<string, typeof Zap> = {
 export function CreditsScreen() {
   const { user } = useAuth();
   const credits = useCredits(user?.id ?? null);
-  const { balance, usage, bonuses, referral } = credits;
+  const { balance, usage, bonuses, referral, purchasedTotal } = credits;
   const [redeemCode, setRedeemCode] = useState("");
 
   // The payment runtime depends on the native bridge / user-agent, which
@@ -106,8 +106,8 @@ export function CreditsScreen() {
     await credits.setPlan(p);
     toast(`Plan changes go live with card payments — ${name} coming soon.`);
   };
-  const claim = async (key: string, name: string, reward: number) => {
-    const r = await credits.claimBonus(key);
+  const claim = async (bonusId: string | null, name: string, reward: number, actionKey: string) => {
+    const r = await credits.claimBonus(bonusId, actionKey, reward);
     toast(r.success ? `Claimed ${name} — +${reward} credits.` : r.error ?? "Can't claim.");
   };
   const redeem = async () => {
@@ -165,7 +165,7 @@ export function CreditsScreen() {
           {[
             { k: "Daily", v: balance.daily },
             { k: "Monthly", v: balance.monthly },
-            { k: "Purchased", v: balance.purchased },
+            { k: "Purchased", v: purchasedTotal ?? balance.purchased },
             { k: "Referral", v: balance.referral },
           ].map((p) => (
             <div key={p.k} className="rounded-lg px-1.5 py-1.5 text-center overflow-hidden" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
@@ -279,15 +279,26 @@ export function CreditsScreen() {
                   <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{b.description}</p>
                 </div>
                 <span className="text-[12px] font-bold tabular-nums flex-shrink-0" style={{ color: "var(--green)" }}>+{b.creditsReward}</span>
-                {b.actionType === "one_time" && (
+                {b.claimed ? (
+                  <span className="text-[12px] font-semibold px-2 py-1 flex-shrink-0" style={{ color: "var(--text-4)" }}>Claimed</span>
+                ) : b.eligible ? (
                   <button
-                    onClick={() => !b.claimed && claim(b.actionKey, b.name, b.creditsReward)}
-                    disabled={b.claimed}
+                    onClick={() => claim(b.bonusId, b.name, b.creditsReward, b.actionKey)}
                     className="text-[12px] font-semibold px-2 py-1 rounded-md cursor-pointer flex-shrink-0"
-                    style={{ background: b.claimed ? "transparent" : "color-mix(in srgb, var(--green) 14%, transparent)", color: b.claimed ? "var(--text-4)" : "var(--green)", cursor: b.claimed ? "default" : "pointer" }}
+                    style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}
                   >
-                    {b.claimed ? "Claimed" : "Claim"}
+                    Claim
                   </button>
+                ) : b.targetCount > 1 ? (
+                  <span className="text-[12px] tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }} title="Progress">{b.currentCount}/{b.targetCount}</span>
+                ) : (
+                  <span
+                    className="text-[12px] font-semibold px-2 py-1 rounded-md flex-shrink-0"
+                    style={{ color: "var(--text-4)", border: "1px solid var(--border)", background: "var(--bg-secondary)" }}
+                    title="Complete the action to unlock this reward"
+                  >
+                    Pending
+                  </span>
                 )}
               </div>
             );

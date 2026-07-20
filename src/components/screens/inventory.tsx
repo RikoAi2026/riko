@@ -64,12 +64,6 @@ function fmtAmt(v: number) {
   return "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 }
 
-/** Signed books value — credit (negative) balances stay negative. */
-function fmtSigned(v: number) {
-  const a = "₹" + Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 0 });
-  return v < 0 ? `−${a}` : a;
-}
-
 export function InventoryScreen() {
   const { data, loading, error, isLive } = useInventoryData();
   const liveCid = useLiveCompany();
@@ -235,10 +229,8 @@ export function InventoryScreen() {
                 Total SKUs   → get_stock_items_paginated.total_count
                 Σ item value → Σ get_stock_items_paginated.amount (display
                                aggregation — no stock-value-total fn exists)
-                Need attention → status from get_inventory_forecasting_data
-                Books closing → get_stock_in_hand_balances.closing_stock
-                               (SIGNED — negative shown negative) */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+                Need attention → status from get_inventory_forecasting_data */}
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-5">
               <KpiCard
                 label="Σ Item values"
                 value={`₹${fLC(data.sumItemValue)}`}
@@ -251,19 +243,6 @@ export function InventoryScreen() {
                 value={String(data.lowStock + data.outOfStock)}
                 color="var(--red)"
                 sub={`${data.lowStock} low · ${data.outOfStock} out`}
-              />
-              <KpiCard
-                label="Closing stock (books)"
-                value={data.booksClosing !== null ? fmtSigned(data.booksClosing) : "NA"}
-                color="var(--purple)"
-                sub={
-                  data.booksOpening !== null
-                    ? `opening ${fmtSigned(data.booksOpening)} · window ${data.windowFrom.slice(0, 7)}→${data.windowTo.slice(0, 7)}`
-                    : clientSafe("get_stock_in_hand_balances", "")
-                }
-                warn={data.booksClosing !== null && data.booksClosing < 0
-                  ? "Negative books valuation — the extract's purchase-side stock entries are incomplete; shown signed, never abs()'d."
-                  : undefined}
               />
             </div>
 

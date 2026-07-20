@@ -56,7 +56,7 @@ export interface CanonicalValue {
   label: string;      // "Total Sales (May 2026)"
   source: string;     // "get_sales_total.total_sales"
   value: number;      // base units (rupees / count / percent)
-  formatted: string;  // "₹78.37L" — copy VERBATIM in synthesis
+  formatted: string;  // "₹78,36,540.00" — EXACT, copy VERBATIM in synthesis
   kind: "currency" | "count" | "percent";
   /** Semantic role used by the generic cross-tool insight deriver. */
   role?: "total" | "top1" | "top5";
@@ -282,9 +282,36 @@ interface Period {
    *  WITH data instead of silently showing all-time. NOT set for the bare default
    *  or for absolute periods the user named (FY22-23, March 2024). */
   relativeToNow?: boolean;
+  /** Set on the bare default window when the user named NO period AND did not ask
+   *  for the whole book ("ever/lifetime/all-time"). Signals the executor to
+   *  resolve it — for a tool that takes a date range — to the tenant's latest FY
+   *  WITH data (the current FY when books are fresh), rather than scanning the
+   *  entire book. Locked decision 2026-07-16: unstated period ≠ whole book.
+   *  Ignored by as-of/identity tools (they take no range), so they stay
+   *  period-agnostic. */
+  deferLatestFy?: boolean;
 }
 
 const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+
+/** Does the question ask for the WHOLE book (so an unstated period should stay
+ *  all-time, not default to the latest FY)? Deliberately excludes "overall",
+ *  which means "holistically" ("how's my business overall"), not "all-time". */
+export function wantsLifetimeWindow(question: string): boolean {
+  return /\b(ever|lifetime|all[-\s]?time|to[-\s]date|till[-\s]date|so far|historically|of all time)\b/i.test(question);
+}
+
+/** Is this tool call an identity / single-record LOOKUP rather than a period
+ *  metric? Such calls (a ledger master, an invoice by ref, a specific voucher)
+ *  must never have a date window imposed — a window can filter the very record
+ *  out. Detected by a non-period mode or the presence of a record key. */
+const RECORD_LOOKUP_MODES = new Set(["master", "detail", "billwise", "list", "cost_centre"]);
+const RECORD_LOOKUP_KEYS = ["ref", "invoice_number", "voucher_number", "ledger_id"];
+export function isRecordLookup(input: Record<string, unknown> | undefined): boolean {
+  if (!input) return false;
+  const mode = typeof input.mode === "string" ? input.mode.toLowerCase() : "";
+  return RECORD_LOOKUP_MODES.has(mode) || RECORD_LOOKUP_KEYS.some((k) => input[k] != null);
+}
 
 export function extractBrainPeriod(q: string, now = new Date()): Period {
   const lc = q.toLowerCase();
@@ -339,7 +366,11 @@ export function extractBrainPeriod(q: string, now = new Date()): Period {
   const fyPair =
     lc.match(/\b(?:fy|f\.?y\.?|financial\s+year)\s*'?(\d{4}|\d{2})\s*[-/]\s*'?(\d{4}|\d{2})/) ||
     lc.match(/\b(20\d{2})\s*[-/]\s*(\d{4}|\d{2})\b/) ||
-    lc.match(/\b(\d{2})\s*-\s*(\d{2})\b/);
+    // A bare "25-26" is an FY ONLY when it stands alone. Inside a larger
+    // identifier it is a fragment, not a period: "who is invoice BSPLP/001/25-26"
+    // must not silently pin the window to FY 2025-26 (it happens to be right
+    // there, and is badly wrong for "INV/2024/07-19" → FY 2007-08 → zero rows).
+    lc.match(/(?<![\w/-])(\d{2})\s*-\s*(\d{2})(?![\w/-])/);
   if (fyPair) {
     const norm = (v: number): number => (v < 100 ? 2000 + v : v);
     const a = norm(Number(fyPair[1]));
@@ -353,7 +384,25 @@ export function extractBrainPeriod(q: string, now = new Date()): Period {
   return monthSpan(y, m, false); // default: current month (NOT user-asked)
 }
 
-/* ---------- Indian money formatting (display) ---------- */
+/* ---------- Indian money formatting ---------- */
+
+/* Two formatters, and the choice between them is load-bearing:
+ *
+ *   fmtAmount — EXACT, every digit. The default for any figure that reaches the
+ *     model, an insight, a canonical value or an answer table.
+ *   fmtINR    — COMPACT (₹1.23Cr). Display-only, for space-constrained chart
+ *     labels/tooltips/donut centres.
+ *
+ * Compaction is LOSSY and irreversible: `(a/1e7).toFixed(2)` quantises to ₹1 lakh
+ * above a crore (and to ₹1,000 above a lakh). It used to be applied on the way
+ * INTO the synthesis prompt, so the exact figure did not exist anywhere the model
+ * could reach — "best month of sale" could only ever be answered to 2dp of a
+ * crore, and the model was faithfully copying an already-rounded string. Keep
+ * exact figures flowing to the model; compact only at a pixel-bound edge. */
+export function fmtAmount(n: number): string {
+  const sign = n < 0 ? "-" : "";
+  return `${sign}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 export function fmtINR(n: number): string {
   const sign = n < 0 ? "-" : "";
@@ -481,7 +530,7 @@ function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | n
       }
       if (CURRENCY_COL.test(c)) {
         provenance.push(n);
-        return fmtINR(n);
+        return fmtAmount(n);
       }
       provenance.push(n);
       return String(v);
@@ -500,7 +549,7 @@ function renderRows(rows: Record<string, unknown>[], maxRows = 20): Rendered | n
     if (typeof v === "number" || (typeof v === "string" && v !== "" && !isNaN(Number(v)))) {
       const n = Number(v);
       if (COUNT_COL.test(c) && !CURRENCY_COL.test(c)) return n.toLocaleString("en-IN");
-      if (CURRENCY_COL.test(c)) return fmtINR(n);
+      if (CURRENCY_COL.test(c)) return fmtAmount(n);
       return String(v);
     }
     if (/date/i.test(c) && typeof v === "string") return v.slice(0, 10);
@@ -636,7 +685,7 @@ const cur = (
   value: number,
   extra?: { role?: CanonicalValue["role"]; entity?: string; hidden?: boolean },
 ): CanonicalValue =>
-  ({ label, source, value, formatted: fmtINR(value), kind: "currency", ...extra });
+  ({ label, source, value, formatted: fmtAmount(value), kind: "currency", ...extra });
 const cnt = (label: string, source: string, value: number): CanonicalValue =>
   ({ label, source, value, formatted: value.toLocaleString("en-IN"), kind: "count" });
 const pct = (label: string, source: string, value: number): CanonicalValue =>
@@ -888,7 +937,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         ],
         insights: [
           ins("info", interstate > 60 ? "neutral" : "good",
-            `${fmtINR(total)} GST across ${count.toLocaleString("en-IN")} vouchers — ${fmtINR(igst)} IGST (interstate, ${interstate.toFixed(0)}%) vs ${fmtINR(cgst + sgst)} CGST+SGST (intrastate).`, total),
+            `${fmtAmount(total)} GST across ${count.toLocaleString("en-IN")} vouchers — ${fmtAmount(igst)} IGST (interstate, ${interstate.toFixed(0)}%) vs ${fmtAmount(cgst + sgst)} CGST+SGST (intrastate).`, total),
         ],
         visuals: series.length
           ? [{ kind: "donut", title: `GST bifurcation (${scope})`, currency: true, centerValue: fmtINR(total), centerLabel: "GST", series }]
@@ -921,11 +970,11 @@ export const BRAIN_TOOLS: ToolDef[] = [
         const mom = prev.value !== 0 ? ((last.value - prev.value) / Math.abs(prev.value)) * 100 : 0;
         insights.push(
           ins(mom >= 0 ? "trend-up" : "trend-down", mom >= 0 ? "good" : "warn",
-            `${last.label}: ${fmtINR(last.value)}, ${mom >= 0 ? "up" : "down"} ${Math.abs(mom).toFixed(0)}% vs ${prev.label}.`,
+            `${last.label}: ${fmtAmount(last.value)}, ${mom >= 0 ? "up" : "down"} ${Math.abs(mom).toFixed(0)}% vs ${prev.label}.`,
             last.value),
         );
         const best = pts.reduce((b, p) => (p.value > b.value ? p : b), pts[0]);
-        insights.push(ins("target", "neutral", `Best of the last ${pts.length} months: ${best.label} at ${fmtINR(best.value)}.`, best.value));
+        insights.push(ins("target", "neutral", `Best of the last ${pts.length} months: ${best.label} at ${fmtAmount(best.value)}.`, best.value));
         visuals.push({ kind: "line", title: "Sales trend (recent months)", currency: true, series: pts });
       }
       return {
@@ -980,7 +1029,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         // full period total (that "% of total" comes from the cross-tool derive).
         const share = (topVal / total) * 100;
         insights.push(ins("concentration", share > 40 ? "warn" : "neutral",
-          `Concentration — ${top.party_name} ${fmtINR(topVal)} (${share.toFixed(0)}% of the top ${rs.length} listed).`,
+          `Concentration — ${top.party_name} ${fmtAmount(topVal)} (${share.toFixed(0)}% of the top ${rs.length} listed).`,
           topVal));
       }
       const visuals: BrainVisual[] = rs.length
@@ -1035,7 +1084,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const top = rs[0];
       const insights: BrainInsight[] = rs.length > 0
         ? [ins("info", "neutral",
-            `${rs.length} item${rs.length === 1 ? "" : "s"} sold${a.party ? ` to ${a.party}` : ""}${top ? `. Top: ${String(top.stock_item_name ?? "—")} at ${fmtINR(num(top.sales_value))}` : ""}.`,
+            `${rs.length} item${rs.length === 1 ? "" : "s"} sold${a.party ? ` to ${a.party}` : ""}${top ? `. Top: ${String(top.stock_item_name ?? "—")} at ${fmtAmount(num(top.sales_value))}` : ""}.`,
             total)]
         : [];
       return {
@@ -1079,7 +1128,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         return {
           canonicals: [cur(`Buyers of ${itemName}`, "get_party_wise_sold_stock.buyers", tot, { hidden: true })],
           rows: top.map((g) => ({ customer: g.name, quantity: g.qty, sales_value: g.sales })),
-          insights: [ins("info", "neutral", `Top buyer of ${itemName}: ${top[0].name} (${fmtINR(top[0].sales)}).`, top[0].sales)],
+          insights: [ins("info", "neutral", `Top buyer of ${itemName}: ${top[0].name} (${fmtAmount(top[0].sales)}).`, top[0].sales)],
           visuals: top.length >= 2
             ? [{ kind: "bars", title: `Top customers for ${itemName}`, currency: true, series: top.slice(0, 8).map((g) => ({ label: g.name, value: g.sales })) }]
             : [],
@@ -1103,7 +1152,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         // Per-customer total → provenance pool (so the prose can cite it), hidden bullet.
         canonicals.push(cur(`Sales to ${pname}`, `get_party_wise_sold_stock.party.${pname}`, g.total, { hidden: true, entity: pname }));
         const top = items[0];
-        if (top) insights.push(ins("info", "neutral", `${pname}'s top product: ${top.name} (${fmtINR(top.value)}).`, top.value));
+        if (top) insights.push(ins("info", "neutral", `${pname}'s top product: ${top.name} (${fmtAmount(top.value)}).`, top.value));
       }
       if (insights.length > 3) insights.length = 3; // lead with the top customers, not every one
       return { canonicals, rows: displayRows, insights };
@@ -1164,7 +1213,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         return {
           canonicals: [cur(`Buyers of ${itemName}`, "get_stock_item_ranking.buyers", tot, { hidden: true })],
           rows: top.map((g) => ({ customer: g.name, quantity: g.qty, sales_value: g.sales })),
-          insights: [ins("info", "neutral", `Top buyer of ${itemName}: ${top[0].name} (${fmtINR(top[0].sales)}).`, top[0].sales)],
+          insights: [ins("info", "neutral", `Top buyer of ${itemName}: ${top[0].name} (${fmtAmount(top[0].sales)}).`, top[0].sales)],
           visuals: top.length >= 2
             ? [{ kind: "bars", title: `Top customers for ${itemName}`, currency: true, series: top.slice(0, 8).map((g) => ({ label: g.name, value: g.sales })) }]
             : [],
@@ -1193,7 +1242,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         .slice(0, limit);
       const dir = a.input?.direction === "asc" ? "Lowest" : "Top";
       const metricLabel = isQty ? "quantity" : "sales value";
-      const fmtVal = (n: number) => (isQty ? n.toLocaleString("en-IN") : fmtINR(n));
+      const fmtVal = (n: number) => (isQty ? n.toLocaleString("en-IN") : fmtAmount(n));
       const total = ranked.reduce((s, g) => s + valOf(g), 0);
       // Nothing sold in this scope (e.g. Amazon had no items in FY23-24): the RPC
       // still returns the catalog at zero. Say "no sales" — never a ranking of zeros.
@@ -1249,11 +1298,11 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const top3 = sorted.slice(0, 3).reduce((s, r) => s + num(r.outstanding_amount), 0);
       const conc = total > 0 ? (top3 / total) * 100 : 0;
       const insights: BrainInsight[] = [
-        ins("info", "neutral", `${fmtINR(total)} owed across ${rs.length} ${rs.length === 1 ? "party" : "parties"}.`, total),
+        ins("info", "neutral", `${fmtAmount(total)} owed across ${rs.length} ${rs.length === 1 ? "party" : "parties"}.`, total),
       ];
       if (rs.length >= 3 && total > 0) {
         insights.push(ins("concentration", conc > 60 ? "warn" : "neutral",
-          `Top 3 parties are ${conc.toFixed(0)}% of receivables (${fmtINR(top3)}) — ${conc > 60 ? "concentration risk if one slips" : "fairly spread"}.`,
+          `Top 3 parties are ${conc.toFixed(0)}% of receivables (${fmtAmount(top3)}) — ${conc > 60 ? "concentration risk if one slips" : "fairly spread"}.`,
           top3));
       }
       const visuals: BrainVisual[] = sorted.length
@@ -1282,13 +1331,13 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const total = rs.reduce((s, r) => s + num(r.outstanding_amount), 0);
       const sorted = rs.slice().sort((a, b) => num(b.outstanding_amount) - num(a.outstanding_amount));
       const insights: BrainInsight[] = [
-        ins("info", "neutral", `${fmtINR(total)} payable across ${rs.length} ${rs.length === 1 ? "vendor" : "vendors"}.`, total),
+        ins("info", "neutral", `${fmtAmount(total)} payable across ${rs.length} ${rs.length === 1 ? "vendor" : "vendors"}.`, total),
       ];
       if (sorted.length > 0 && total > 0) {
         const top = sorted[0];
         const share = (num(top.outstanding_amount) / total) * 100;
         insights.push(ins("concentration", share > 50 ? "warn" : "neutral",
-          `${top.party_name} alone is ${share.toFixed(0)}% of payables (${fmtINR(num(top.outstanding_amount))}).`,
+          `${top.party_name} alone is ${share.toFixed(0)}% of payables (${fmtAmount(num(top.outstanding_amount))}).`,
           num(top.outstanding_amount)));
       }
       const visuals: BrainVisual[] = sorted.length
@@ -1310,7 +1359,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     fn: "get_billwise_receivables",
     enrich: { primaryFor: ["receivables"], lens: "aging" },
     title: () => "Open bills (bill-wise, by overdue days)",
-    description: "Open receivable bills with days overdue per invoice — use for aging/overdue questions.",
+    description: "Bill-wise outstanding receivables: every open receivable bill with its outstanding amount, party, and days overdue — one row per invoice, whole book, no party needed, server-bounded. THE tool for 'bill-wise details with outstanding', 'open/outstanding bills', 'outstanding invoices', and any aging/overdue question.",
     match: /\b(overdue|aging|ageing|oldest|days? (late|overdue)|90 days|bill ?wise)\b/i,
     args: (cid) => ({ p_company_id: cid, p_only_open: true, _limit: 40, _offset: 0 }),
     digest: (rows) => {
@@ -1333,12 +1382,12 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const insights: BrainInsight[] = [];
       if (over90 > 0) {
         insights.push(ins("alert", "bad",
-          `${fmtINR(over90)} is over 90 days overdue across ${over90Count} bill${over90Count === 1 ? "" : "s"} — at real risk of going bad.`,
+          `${fmtAmount(over90)} is over 90 days overdue across ${over90Count} bill${over90Count === 1 ? "" : "s"} — at real risk of going bad.`,
           over90));
       }
       if (oldest) {
         insights.push(ins("clock", num(oldest.days_overdue) > 365 ? "bad" : "warn",
-          `Oldest open bill: ${fmtINR(num(oldest.outstanding_amount))} from ${oldest.party_name}, ${num(oldest.days_overdue)} days overdue.`,
+          `Oldest open bill: ${fmtAmount(num(oldest.outstanding_amount))} from ${oldest.party_name}, ${num(oldest.days_overdue)} days overdue.`,
           num(oldest.outstanding_amount)));
       }
       const open = buckets.reduce((s, b) => s + b.value, 0);
@@ -1404,8 +1453,8 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const insights: BrainInsight[] = [
         ins(net >= 0 ? "trend-up" : "trend-down", net >= 0 ? "good" : "bad",
           net >= 0
-            ? `Net positive: ${fmtINR(net)} more came in than went out this period.`
-            : `Net negative: ${fmtINR(Math.abs(net))} more went out than came in — burning cash.`,
+            ? `Net positive: ${fmtAmount(net)} more came in than went out this period.`
+            : `Net negative: ${fmtAmount(Math.abs(net))} more went out than came in — burning cash.`,
           net),
       ];
       const visuals: BrainVisual[] = [{
@@ -1444,13 +1493,13 @@ export const BRAIN_TOOLS: ToolDef[] = [
       const insights: BrainInsight[] = [
         ins(net >= 0 ? "check" : "alert", net >= 0 ? "good" : "bad",
           net >= 0
-            ? `Profitable: ${fmtINR(net)} net (${nm.toFixed(1)}% margin) for ${L}.`
-            : `Loss-making: ${fmtINR(net)} net (${nm.toFixed(1)}% margin) for ${L}.`,
+            ? `Profitable: ${fmtAmount(net)} net (${nm.toFixed(1)}% margin) for ${L}.`
+            : `Loss-making: ${fmtAmount(net)} net (${nm.toFixed(1)}% margin) for ${L}.`,
           net),
       ];
       if (indirect > 0 || cogs > 0) {
         const bigger = indirect >= cogs ? { n: "indirect expenses", v: indirect } : { n: "cost of goods", v: cogs };
-        insights.push(ins("info", "neutral", `Biggest drag on profit: ${bigger.n} at ${fmtINR(bigger.v)}.`, bigger.v));
+        insights.push(ins("info", "neutral", `Biggest drag on profit: ${bigger.n} at ${fmtAmount(bigger.v)}.`, bigger.v));
       }
       const visuals: BrainVisual[] = (revenue !== 0 || net !== 0)
         ? [{ kind: "waterfall", title: `P&L bridge (${L})`,
@@ -1648,10 +1697,10 @@ export const BRAIN_TOOLS: ToolDef[] = [
         const big = sorted[0];
         const share = (num(big.total_amount) / total) * 100;
         insights.push(ins("concentration", share > 25 ? "warn" : "neutral",
-          `Biggest cost ${scoped ? `in ${scope}` : "across your books"} is ${big.ledger_name} at ${fmtINR(num(big.total_amount))} — ${share.toFixed(0)}% of ${scope} spend.`,
+          `Biggest cost ${scoped ? `in ${scope}` : "across your books"} is ${big.ledger_name} at ${fmtAmount(num(big.total_amount))} — ${share.toFixed(0)}% of ${scope} spend.`,
           num(big.total_amount)));
         const top5 = sorted.slice(0, 5).reduce((s, b) => s + num(b.total_amount), 0);
-        insights.push(ins("info", "neutral", `Top 5 ledgers are ${((top5 / total) * 100).toFixed(0)}% of your ${fmtINR(total)} ${scope} spend across ${sorted.length} ledgers.`, top5));
+        insights.push(ins("info", "neutral", `Top 5 ledgers are ${((top5 / total) * 100).toFixed(0)}% of your ${fmtAmount(total)} ${scope} spend across ${sorted.length} ledgers.`, top5));
       }
       const visuals: BrainVisual[] = series.length
         ? [{ kind: "donut", title: `Where the money goes (${scope})`, currency: true, centerValue: fmtINR(total), centerLabel: "spend", series }]
@@ -1719,7 +1768,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         rows: top.map((r) => ({ supplier: r.name, total_purchases: r.total, transactions: r.txns, last_purchase: r.last })),
         insights: [
           ins("concentration", share > 40 ? "warn" : "neutral",
-            `Top supplier is ${big.name} at ${fmtINR(big.total)} — ${share.toFixed(0)}% of spend across the top ${rs.length} suppliers.`, big.total),
+            `Top supplier is ${big.name} at ${fmtAmount(big.total)} — ${share.toFixed(0)}% of spend across the top ${rs.length} suppliers.`, big.total),
         ],
         visuals: [{
           kind: "bars", title: `Top suppliers by purchases (${a.period?.explicit ? a.period.label : "all-time"})`, currency: true,
@@ -1762,7 +1811,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
         rows: top.map((r) => ({ expense_head: r.head, amount: r.amount })),
         insights: [
           ins("concentration", share > 30 ? "warn" : "neutral",
-            `Biggest expense head ${a.period?.explicit ? `in ${a.period.label}` : "across your books"} is ${big.head} at ${fmtINR(big.amount)} — ${share.toFixed(0)}% of the top ${rs.length} heads.`, big.amount),
+            `Biggest expense head ${a.period?.explicit ? `in ${a.period.label}` : "across your books"} is ${big.head} at ${fmtAmount(big.amount)} — ${share.toFixed(0)}% of the top ${rs.length} heads.`, big.amount),
         ],
         visuals: [{
           kind: "bars", title: `Top expense heads (${a.period?.explicit ? a.period.label : "all-time"})`, currency: true,
@@ -1806,7 +1855,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
             "I can rank these customers by value, but last-order dates aren't coming through, so I can't score churn risk from recency yet — NA on churn until those dates land."));
         } else if (stale.length) {
           insights.push(ins("clock", "warn",
-            `${stale.length} of your top customers have gone quiet — no order in 180+ days. Biggest at risk: ${stale[0].name} (${fmtINR(stale[0].ltv)} lifetime, last order ~${months(stale[0].days)} months ago).`,
+            `${stale.length} of your top customers have gone quiet — no order in 180+ days. Biggest at risk: ${stale[0].name} (${fmtAmount(stale[0].ltv)} lifetime, last order ~${months(stale[0].days)} months ago).`,
             stale[0].ltv));
           insights.push(ins("info", "neutral",
             "Churn here is a recency signal — no order in 180+ days vs your data's latest sale. Not a cadence-break or survival model."));
@@ -1820,10 +1869,10 @@ export const BRAIN_TOOLS: ToolDef[] = [
       } else if (withDays.length) {
         // Value / recency question — lead with highest LTV, stale as secondary.
         const top = withDays[0];
-        insights.push(ins("target", "neutral", `Highest lifetime value: ${top.name} at ${fmtINR(top.ltv)} over ${top.orders} orders.`, top.ltv));
+        insights.push(ins("target", "neutral", `Highest lifetime value: ${top.name} at ${fmtAmount(top.ltv)} over ${top.orders} orders.`, top.ltv));
         if (stale.length) {
           insights.push(ins("clock", "warn",
-            `${stale.length} of your top customers haven't ordered in 180+ days — the biggest is ${stale[0].name} (${fmtINR(stale[0].ltv)} lifetime, last order ${months(stale[0].days)} months ago). Reactivation target.`,
+            `${stale.length} of your top customers haven't ordered in 180+ days — the biggest is ${stale[0].name} (${fmtAmount(stale[0].ltv)} lifetime, last order ${months(stale[0].days)} months ago). Reactivation target.`,
             stale[0].ltv));
         }
       }
@@ -2489,7 +2538,7 @@ async function inferGapNeed(question: string): Promise<{ neededTool: string; nee
  *  the user actually NAMED a period; if not (and the model gave no dates), we
  *  default to ALL-TIME rather than the current month, so a no-period ask still
  *  returns real data on historical books. */
-const EXPLICIT_PERIOD_RE = /\b(today|aaj|yesterday|last\s+month|pichh?la\s+mah?ina|this\s+month|current\s+month|is\s+mah?ine|last\s+\d{1,3}\s+days?|this\s+(?:fy|financial\s+year|year)|current\s+fy|last\s+(?:fy|financial\s+year|year)|q[1-4]\b|(?:fy|f\.?y\.?|financial\s+year)\s*'?\d{2,4}(?:\s*[-/]\s*'?\d{2,4})?|\b\d{4}\s*[-/]\s*(?:\d{4}|\d{2})\b|\b\d{2}\s*-\s*\d{2}\b|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+const EXPLICIT_PERIOD_RE = /\b(today|aaj|yesterday|last\s+month|pichh?la\s+mah?ina|this\s+month|current\s+month|is\s+mah?ine|last\s+\d{1,3}\s+days?|this\s+(?:fy|financial\s+year|year)|current\s+fy|last\s+(?:fy|financial\s+year|year)|q[1-4]\b|(?:fy|f\.?y\.?|financial\s+year)\s*'?\d{2,4}(?:\s*[-/]\s*'?\d{2,4})?|\b\d{4}\s*[-/]\s*(?:\d{4}|\d{2})\b|(?<![\w/-])\d{2}\s*-\s*\d{2}(?![\w/-])|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
 
 interface PlanToolSpec {
   name?: string;
@@ -2562,6 +2611,11 @@ function cacheableToolSpecs(specs: PlanToolSpec[]): PlanToolSpec[] {
 
 function buildPlanEntries(question: string, specs: PlanToolSpec[]): { def: ToolDef; args: PlanArgs }[] {
   const named = EXPLICIT_PERIOD_RE.test(question);
+  // "Whole book" is only the default when the user ASKS for it. A bare question
+  // with no period means "recently", not "all five years" — so the bare default
+  // carries deferLatestFy (resolved to the tenant's latest data-bearing FY in the
+  // executor). These words keep the honest all-time behaviour when it IS wanted.
+  const bareWindow = (): Period => (wantsLifetimeWindow(question) ? wideWindow() : { ...wideWindow(), deferLatestFy: true });
   return specs
     .map((t): { def: ToolDef; args: PlanArgs } | null => {
       const def = BRAIN_TOOLS.find((d) => d.tool === t.name);
@@ -2573,7 +2627,7 @@ function buildPlanEntries(question: string, specs: PlanToolSpec[]): { def: ToolD
         ? extractBrainPeriod(question)
         : ds && de
           ? { from: ds, to: de, label: rangeLabel(ds, de), explicit: true }
-          : wideWindow();
+          : bareWindow();
       // Scrub a derived / leaked-label party_name so it can never become a literal
       // tool filter (e.g. "#1 customer" or "Top customer sales: ₹2.26Cr" → dropped,
       // and the nested decomposition resolves the real entity instead).
@@ -2843,15 +2897,17 @@ Return ONLY this JSON object — no prose, no code fences. DECOMPOSE the questio
 {"standaloneQuestion":"<the question rewritten to stand alone using the conversation context; if it already stands alone, repeat it>","aspects":[{"aspect":"<short label>","tools":["<tool name>"],"coverage":"full|partial|none"}],"tools":[{"name":"<tool>","input":{<param>:<value>}}],"uncovered":["<aspect no listed tool answers>"],"kbQuery":"<GENERIC search query (rule / benchmark / best-practice TOPIC only — never append the business size/type/sector/geography such as 'for SMBs' or 'Indian') that would STRENGTHEN the answer; set it whenever such guidance helps, INDEPENDENTLY of conceptual; null only when the question is a pure-data lookup needing no external rule>","compare":{"base":"<later period>","vs":"<earlier period>"},"conceptual":<true ONLY when the answer is PRIMARILY a rule/definition/process/compliance fact>}
 
 RULES:
-- DECOMPOSE then MAP: map an aspect to a tool ONLY if that tool DIRECTLY answers it. NEVER stretch an unrelated or "close enough" tool — a wrong tool yields a confidently wrong answer. An aspect NO listed tool answers gets coverage:"none", tools:[], and its label added to "uncovered". "tools" is the UNION of the covered aspects' tools (drop duplicates, at most 6). If NO aspect is covered (a ratio not listed like current/quick/working-capital, a voucher-level drill-down, payroll, inventory valuation, a pure knowledge question), return "tools":[] so the system declines honestly.
+- DECOMPOSE then MAP: map an aspect to a tool ONLY if that tool DIRECTLY answers it. NEVER stretch an unrelated or "close enough" tool — a wrong tool yields a confidently wrong answer. An aspect NO listed tool answers gets coverage:"none", tools:[], and its label added to "uncovered". "tools" is the UNION of the covered aspects' tools (drop duplicates, at most 6). If NO aspect is covered (a ratio not listed like current/quick/working-capital, payroll, inventory valuation, a pure knowledge question), return "tools":[] so the system declines honestly.
 - A SPECIFIC single-metric ask is ONE aspect → the 1 tool it names (do NOT add breakdown/trend/support companions — the system attaches those). A BROAD assessment — "how am I doing", "how's the business", "overall/financial health", "summarise performance" — decomposes into the core DISTINCT metrics that together answer it: profitability (profit_loss), cash (cash_position), sales total + trend (sales_total + monthly_sales), receivables, top-customer concentration (top_customers).
 - Report / MIS / board-deck / "create a …" asks: answer with the underlying DATA tools (pull the relevant metrics) — do NOT return an action or refuse.
 - Fill "input" using ONLY that tool's listed params. Use enum values exactly as written. Omit params you don't need. Dates: YYYY-MM-DD. Indian FY = 1 Apr → 31 Mar (FY 2024-25 = 2024-04-01 to 2025-03-31). If NO period is named, OMIT start_date/end_date — do NOT invent a recent date.
 - Ranking: "worst/bottom/lowest" → direction=asc; "top/best/highest" → direction=desc. "by quantity/units" → metric=quantity_sold. Put the requested count in limit ("worst 5" → limit:5).
 - Directionality: receivables/overdue_bills = CUSTOMERS who owe US; payables = VENDORS that WE owe. Never swap.
+- OUTSTANDING / OPEN / BILL-WISE across the whole book ("bill-wise details with outstanding", "open bills", "outstanding invoices", aging/overdue): use overdue_bills (money owed to you) — or payables (per vendor) for what you owe. get_ledger is a DRILL-DOWN for ONE named ledger only (its statement / open bills / master) and REQUIRES a ledger_name or ledger_id — NEVER select get_ledger without one. A whole-book get_ledger with mode billwise or transactions scans the entire book and fails; if no single ledger is named, the bill-wise question is overdue_bills, not get_ledger.
 - Churn / dormant / inactive / at-risk / "hasn't ordered" → customer_ltv (last-order recency), NOT top_customers.
 - TDS paid / payable / deduction / ledger / challan → tds_summary, never a sales or revenue tool.
 - A question about ONE named customer/party: set party_name. That aspect is DATA — do NOT set conceptual for it; set conceptual ONLY for an actual rule/process/compliance ask.
+- IDENTITY ("who is <name>", "what is <name>", "tell me about <party>", "who is invoice/bill <number>", "whose invoice is <number>") — the user wants to know WHO or WHAT a record IS, not a metric. This is a DATA lookup: never conceptual, never uncovered. For a named person/company → get_ledger with mode:"master" (the ledger master record — its group/classification, GSTIN, state), plus a second get_ledger with mode:"summary" when a balance would help. For an invoice / bill / voucher number → get_voucher with ref:"<the number exactly as written>" and mode:"detail" (the document header carries the party). Pass the identifier VERBATIM — never split it, reformat it, or read a fiscal year out of it. Examples: "who is Anita Sharma" → {"tools":[{"name":"get_ledger","input":{"ledger_name":"Anita Sharma","mode":"master"}}]}. "who is invoice ABC/007/24-25" → {"tools":[{"name":"get_voucher","input":{"ref":"ABC/007/24-25","mode":"detail"}}]}.
 - NESTED / per-entity ("top N products sold to my top M customers", "what did my biggest customer buy") — rank FIRST, then fetch per entity. You MUST emit BOTH the source ranking tool AND the per-entity tool carrying a "for_each". EXACT shape for "top 3 products sold to my top 5 customers": "tools":[{"name":"top_customers","input":{"limit":5}},{"name":"stock_ranking","input":{"metric":"sales_value","direction":"desc","limit":3},"for_each":{"from":"top_customers","take":5}}]. Use stock_ranking for products, party_sales for revenue — OR the cross-party party_sold_stock in ONE call (no for_each). party_name fills automatically — never guess a name.
 - COMPARISON / GROWTH is a MUST-SET-COMPARE case — but ONLY for a DELTA question. Set "compare" when the question EITHER (a) asks whether something GREW / DROPPED / ROSE / FELL / CHANGED / IMPROVED / DECLINED, OR (b) explicitly contrasts TWO periods ("vs / versus / compared to / YoY / year on year", "this year vs last year", "FY23-24 vs FY22-23"). Then set "compare":{"base":<more recent period>,"vs":<earlier period>} AND pick the SUBJECT tool(s) (revenue→sales_total, profit→profit_loss, expenses→an expense tool; for "why did X change / what drove it" ALSO the matching breakdown). NEVER compute the change yourself, set conceptual, or pick a dedicated growth tool. NOT a comparison — leave compare UNSET — when the question names just ONE period, even if relative or a follow-up ("what was revenue last year", "and the year before that", "last month's sales", "in FY22-23"): these re-ask the SAME metric for that ONE window, so set the period and do NOT set compare. Examples: "did my revenue grow versus last year" → tools:[{sales_total}], compare:{base:"this year",vs:"last year"}. "why did my profit drop this year" → tools:[{profit_loss}], compare:{base:"this year",vs:"last year"}. "FY23-24 vs FY22-23" → compare:{base:"FY23-24",vs:"FY22-23"}. "and the year before that?" (after a single-period revenue ask) → tools:[{sales_total}] for that earlier year, NO compare.
 - conceptual vs kbQuery — TWO INDEPENDENT flags, do NOT couple them:
@@ -3439,6 +3495,126 @@ function wantsDepth(question: string, okRuns: ToolRun[]): boolean {
  *  Every figure here is copied verbatim from the tool rows (never re-computed beyond
  *  a max/min/sum, which the guard's ratio check ignores) and — because the caller
  *  harvests this block into the provenance pool — a restatement of it stays proven. */
+/* ---------- identity facts — the qualitative half of an answer ---------- */
+
+/* Everything else in the digest is numeric by construction: canonicals come from
+ * `numericCell`, and `digestTableForSynthesis` serialises each row as "label +
+ * numeric columns". That is right for "how much" questions and useless for "who
+ * is" ones, because the fact that answers those is a STRING. "who is <party>"
+ * would fetch and display exactly the right ledger and still never say she is a
+ * customer — the classification was dropped before the model saw anything.
+ *
+ * The RPCs expose identity only inside jsonb: get_ledger nests the ledger master
+ * under `detail.master` (ledger_group / primary_group / GSTIN / state) and
+ * get_voucher nests the invoice header under `document.header` (party_name,
+ * buyer_gstin). Both the renderer and the table digest drop jsonb columns
+ * wholesale, so identity has to be harvested from the scalar columns AND one
+ * level into those nested objects.
+ *
+ * Facts stay BOUND TO THEIR SUBJECT. A fuzzy name match routinely returns more
+ * than one master row ("Smitha Das" also matches "Anushree Biswas-…"), and listing
+ * their attributes column-wise ("State: West Bengal, Maharashtra") invites the
+ * model to pin one party's state on another — observed doing exactly that. So a
+ * handful of records are emitted one line per subject, attributes kept together.
+ *
+ * Above that, the rows are a LIST, not a set of subjects: a 40-row receivables
+ * table has 40 party names, which is a data dimension the table already shows.
+ * There, only a column every row AGREES on says anything about the result as a
+ * whole ("Classification: Sundry Debtors"), so that is all that is emitted. */
+const IDENTITY_MAX_SUBJECTS = 3;
+
+/** Name to hang a subject's attributes on, most specific first. */
+const IDENTITY_SUBJECT_FIELDS = ["party_name", "buyer_name", "ledger_name", "invoice_number"] as const;
+
+const IDENTITY_FIELDS: ReadonlyArray<readonly [string, string]> = [
+  ["primary_group", "Classification"],
+  ["ledger_group", "Ledger group"],
+  ["parent", "Parent group"],
+  ["party_name", "Party"],
+  ["buyer_name", "Buyer"],
+  ["ledger_name", "Ledger"],
+  ["voucher_type", "Voucher type"],
+  ["voucher_type_name", "Voucher type"],
+  ["invoice_number", "Invoice number"],
+  ["balance_type", "Balance type"],
+  ["bill_type", "Bill type"],
+  ["gstin_number", "GSTIN"],
+  ["party_gstin", "GSTIN"],
+  ["buyer_gstin", "GSTIN"],
+  ["gst_registration_type", "GST registration"],
+  ["state_name", "State"],
+  ["buyer_state", "State"],
+  ["is_related_party", "Related party"],
+];
+
+/** A row's identity-bearing scalars: its own columns, plus one level into any
+ *  nested object a jsonb column carries (detail.master, document.header). Real
+ *  columns win over nested ones. */
+function identityScalars(row: Record<string, unknown>): Record<string, unknown> {
+  const flat: Record<string, unknown> = {};
+  for (const v of Object.values(row)) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+    for (const nested of Object.values(v as Record<string, unknown>)) {
+      if (nested && typeof nested === "object" && !Array.isArray(nested)) Object.assign(flat, nested);
+    }
+  }
+  Object.assign(flat, row);
+  return flat;
+}
+
+/** Printable identity value, or null when it says nothing. `false` booleans are
+ *  dropped — "Related party: no" is noise on every ordinary ledger. */
+function identityValue(v: unknown): string | null {
+  if (typeof v === "boolean") return v ? "yes" : null;
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s || s === "—" || /^(null|n\/?a|none|not applicable|unknown)$/i.test(s)) return null;
+  return s.slice(0, 80);
+}
+
+/** Identity/classification lines across every successful run, deduped. */
+export function identityFacts(runs: ToolRun[]): string[] {
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  const push = (line: string) => {
+    if (seen.has(line)) return;
+    seen.add(line);
+    lines.push(line);
+  };
+  for (const run of runs) {
+    const rows = run.rows ?? [];
+    if (!rows.length) continue;
+    const flats = rows.map(identityScalars);
+
+    if (flats.length <= IDENTITY_MAX_SUBJECTS) {
+      // A few records → one line per subject, its attributes kept together.
+      for (const flat of flats) {
+        const nameField = IDENTITY_SUBJECT_FIELDS.find((f) => identityValue(flat[f]) !== null);
+        const subject = nameField ? identityValue(flat[nameField]) : null;
+        const attrs = IDENTITY_FIELDS.filter(([field]) => field !== nameField)
+          .map(([field, label]) => {
+            const v = identityValue(flat[field]);
+            return v === null ? null : `${label}: ${v}`;
+          })
+          .filter((s): s is string => s !== null);
+        if (!attrs.length) continue;
+        push(subject ? `- ${subject} — ${attrs.join("; ")}` : `- ${attrs.join("; ")}`);
+      }
+      continue;
+    }
+
+    // A list → only a column EVERY row agrees on describes the whole result.
+    for (const [field, label] of IDENTITY_FIELDS) {
+      const values = new Set(flats.map((f) => identityValue(f[field])));
+      if (values.size !== 1) continue;
+      const [only] = [...values];
+      if (only === null) continue;
+      push(`- ${label}: ${only}`);
+    }
+  }
+  return lines;
+}
+
 function digestTableForSynthesis(run: ToolRun, rowBudget = 30): string {
   const rows = run.rows ?? [];
   if (rows.length < 2) return ""; // 0–1 rows: the canonicals already carry it
@@ -3459,7 +3635,7 @@ function digestTableForSynthesis(run: ToolRun, rowBudget = 30): string {
   );
   if (!numKeys.length) return "";
   const isCount = (k: string) => COUNT_COL.test(k) && !/(amount|value)/i.test(k);
-  const fmtNum = (k: string, n: number) => (isCount(k) ? n.toLocaleString("en-IN") : fmtINR(n));
+  const fmtNum = (k: string, n: number) => (isCount(k) ? n.toLocaleString("en-IN") : fmtAmount(n));
   const human = (k: string) => k.replace(/_/g, " ");
   const label = (r: Record<string, unknown>) => String(r[labelKey] ?? "—");
 
@@ -3509,14 +3685,20 @@ async function synthesizeInsight(
   depth = false,
   kbHits: KbHit[] = [],
   dataBlocks: string[] = [],
+  factLines: string[] = [],
 ): Promise<{ text: string; call?: { request: unknown; response: string; model: string; ms: number } }> {
-  if (!canonicalLines.length && !insights.length) return { text: "" };
+  // Both gates below exist to stop the model interpreting nothing — but they used
+  // to measure "nothing" in FIGURES only, which is why an identity answer came back
+  // blank. A ledger master row carries no numbers at all, so "who is <party>"
+  // rendered the right ledger as a bare table and said not a word about her. An
+  // identity fact IS something real to say, so it satisfies both gates.
+  if (!canonicalLines.length && !insights.length && !factLines.length) return { text: "" };
   // No positive figures (all-zero / empty result, e.g. "no sales to X in FY23-24")
   // → there is nothing real to interpret; don't fabricate. The deterministic code
   // insight ("No sales …") stands on its own.
   const anyPositive =
     pools.cur.some((v) => v > 0) || pools.cnt.some((v) => v > 0) || pools.pct.some((v) => v > 0 && v !== 100);
-  if (!anyPositive) return { text: "" };
+  if (!anyPositive && !factLines.length) return { text: "" };
   // Adaptive depth: an analytical/diagnostic ask gets a full CFO read in four
   // labelled sections; a simple lookup stays a crisp three-liner. Both draw from
   // the SAME verified figures and pass the SAME provenance guard — only the
@@ -3545,12 +3727,22 @@ The move: one concrete next action.`;
   const dataSection = dataBlocks.length
     ? `\n\nDATA (the actual rows behind the tables shown to the user — READ THESE to answer a "which/what/highest/lowest/biggest" ask; each column line states the highest/lowest/total over ALL rows, so trust those even where the row list is truncated):\n${dataBlocks.join("\n\n")}`
     : "";
+  const factsSection = factLines.length
+    ? `\n\nVERIFIED FACTS (identity/classification read straight from the records — WHO/WHAT the subject is; copy names and codes verbatim):\n${factLines.join("\n")}`
+    : "";
+  // An identity ask ("who is X") is answered by the FACTS, not the figures — and
+  // the format block above is figure-shaped, so say so explicitly. Note the
+  // no-new-label clause: without it the model opens a literal "IDENTITY:" section
+  // (observed), which breaks the fixed format the card renders.
+  const identityRule = factLines.length
+    ? `\n\nANSWERING "WHO/WHAT IS X": when the user is asking who or what something is (e.g. "who is <name>", "who is invoice <number>"), the FACTS are the answer, not the figures. The FIRST labelled line MUST open by naming the subject and saying plainly what they are to this business, reading the classification into business terms (Sundry Debtors / Trade Receivable → a customer who buys from you and owes you; Sundry Creditors / Trade Payable → a supplier you buy from and owe). Attribute each fact ONLY to the subject it is listed against — where several records matched, they are DIFFERENT parties, so never blend one's state/GSTIN/classification into another, and say which one you mean. Add balances or history only as support, and omit any section with nothing real to add. Do NOT add, rename or relabel any section — use the labels given above and no others.`
+    : "";
   const prompt = `You are Riko, a sharp AI accountant for an Indian SMB (${companyName}). The user asked: "${question}". Answer EXACTLY that first — the specific thing, named and singled out — before any analysis; where a term is ambiguous, read it to its most common Indian-SMB meaning and lead with that single reading rather than hedging across every possibility.
 ${coverageNote ? `${coverageNote}\n` : ""}${formatBlock}
-RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number (reading the highest/lowest/total already stated in DATA, or picking a named row from it, is NOT calculating — do that freely). ₹ in Indian L/Cr exactly as written. Don't parrot the question back, but DO answer it directly and specifically. If a section has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it. When a COMPUTED INSIGHT states a change/direction (grew/fell/up/down by X%), state the SAME direction — never the opposite.
+RULES: Use ONLY the figures below; NEVER invent, estimate, add, subtract or back-calculate a number (reading the highest/lowest/total already stated in DATA, or picking a named row from it, is NOT calculating — do that freely). Copy every ₹ amount EXACTLY as written, in full (e.g. ₹2,23,784.64) — never abbreviate it to lakhs/crores and never round or truncate it. Don't parrot the question back, but DO answer it directly and specifically. If a section has nothing real to say from the figures, omit it. A ₹0 / empty current or future month is just missing data, NEVER an anomaly to "audit" or investigate — never flag it. When a COMPUTED INSIGHT states a change/direction (grew/fell/up/down by X%), state the SAME direction — never the opposite.
 
 VERIFIED FIGURES:
-${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS (pre-ranked by size, NOT by fit to the question — supporting signals, not necessarily the answer):\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}${driversBlock}${dataSection}${guidanceRule}`;
+${canonicalLines.join("\n")}${insights.length ? `\n\nCOMPUTED INSIGHTS (pre-ranked by size, NOT by fit to the question — supporting signals, not necessarily the answer):\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}${driversBlock}${factsSection}${dataSection}${identityRule}${guidanceRule}`;
   try {
     // DeepSeek-R1 is a REASONING model — it spends tokens thinking before the
     // answer, so a low cap truncates the answer mid-sentence. Give it room
@@ -3739,9 +3931,9 @@ function deriveCrossToolInsights(okRuns: ToolRun[]): { insights: BrainInsight[];
   // (grounded by these figures via the provenance guard), NOT a code template.
   const share = (top1.value / total) * 100;
   const name = top1.entity || "Top entity";
-  const parts = [`${name} ${fmtINR(top1.value)} of ${fmtINR(total)} (${share.toFixed(1)}% of total)`];
+  const parts = [`${name} ${fmtAmount(top1.value)} of ${fmtAmount(total)} (${share.toFixed(1)}% of total)`];
   if (top5 && top5.value > 0 && top5.value <= total * 1.02) {
-    parts.push(`top 5 ${fmtINR(top5.value)} (${((top5.value / total) * 100).toFixed(0)}%)`);
+    parts.push(`top 5 ${fmtAmount(top5.value)} (${((top5.value / total) * 100).toFixed(0)}%)`);
   }
   // Tone is a data-driven signal (used for colour), not prose.
   const tone = share > 40 ? "warn" : "neutral";
@@ -3784,7 +3976,7 @@ function deriveLiquidityRunway(okRuns: ToolRun[]): BrainInsight[] {
   const i = ins(
     runway < 6 ? "alert" : "clock",
     runway < 3 ? "bad" : runway < 6 ? "warn" : "neutral",
-    `Runway ≈ ${runway.toFixed(1)} months — ${fmtINR(cashCanon.value)} cash at an average burn of ${fmtINR(monthlyBurn)}/month (net outflow over ${periodLabel}).`,
+    `Runway ≈ ${runway.toFixed(1)} months — ${fmtAmount(cashCanon.value)} cash at an average burn of ${fmtAmount(monthlyBurn)}/month (net outflow over ${periodLabel}).`,
     runway,
   );
   i.priority = 85;
@@ -3826,8 +4018,8 @@ function compDeltaInsight(m: CompDriver, baseLbl: string, vsLbl: string, isHeadl
   const text = dir === "flat"
     ? `${m.label} ${verb} — ${vs}.`
     : meaningfulPct
-      ? `${m.label} ${verb} ${Math.abs(pctChange).toFixed(1)}%${tail} — ${vs} (${m.delta >= 0 ? "+" : "−"}${fmtINR(Math.abs(m.delta))}).`
-      : `${m.label} ${verb} by ${fmtINR(Math.abs(m.delta))}${tail} — ${vs}.`;
+      ? `${m.label} ${verb} ${Math.abs(pctChange).toFixed(1)}%${tail} — ${vs} (${m.delta >= 0 ? "+" : "−"}${fmtAmount(Math.abs(m.delta))}).`
+      : `${m.label} ${verb} by ${fmtAmount(Math.abs(m.delta))}${tail} — ${vs}.`;
   return ins(dir === "down" ? "trend-down" : dir === "up" ? "trend-up" : "info",
     dir === "down" ? "warn" : dir === "up" ? "good" : "neutral", text, Math.abs(m.delta));
 }
@@ -4016,7 +4208,7 @@ function deriveAnomalies(okRuns: ToolRun[]): BrainInsight[] {
       const mult = peak.value / median;
       if (mult < 2.5) continue;
       const i = ins("alert", "warn",
-        `${peak.label} (${fmtINR(peak.value)}) is ${mult.toFixed(1)}× the typical month (${fmtINR(median)}) — likely a one-off (year-end booking / bulk order); verify before treating it as run-rate.`,
+        `${peak.label} (${fmtAmount(peak.value)}) is ${mult.toFixed(1)}× the typical month (${fmtAmount(median)}) — likely a one-off (year-end booking / bulk order); verify before treating it as run-rate.`,
         peak.value);
       i.priority = 96;
       out.push(i);
@@ -4257,7 +4449,25 @@ function periodMetaAnswer(period: TurnPeriod, prevHeadline: string): string {
  *  empty-window re-anchor), digest, and return the run. Extracted so both the main
  *  parallel batch AND multi-hop fan-out reuse the exact same execution path. */
 async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name: string }): Promise<ToolRun> {
-  const fnArgs = def.args(company.id, args);
+  let fnArgs = def.args(company.id, args);
+  // Unstated period on a tool that takes a date range → default to the tenant's
+  // latest FY WITH data, not the whole book (locked 2026-07-16). Structural, not
+  // lexical: gated on the tool actually declaring a start+end arg, so as-of tools
+  // (receivables, overdue_bills) — which take no range — are never touched, and
+  // the FY is the CURRENT FY on fresh books.
+  const takesRange = START_ARGS.some((k) => k in fnArgs) && END_ARGS.some((k) => k in fnArgs);
+  // BUT a polymorphic tool (get_ledger, get_voucher) declares a range even when
+  // the call is an identity/record LOOKUP — imposing a window there can filter the
+  // very record out (an invoice-ref search bounded to one FY). See isRecordLookup.
+  let defaultNote: string | null = null;
+  if (args.period?.deferLatestFy && takesRange && !isRecordLookup(args.input)) {
+    const dw = await latestDataWindows(company.id);
+    if (dw) {
+      args = { ...args, period: dw.fy, input: { ...(args.input ?? {}), start_date: dw.fy.from, end_date: dw.fy.to } };
+      fnArgs = def.args(company.id, args);
+      defaultNote = `No period specified — showing ${dw.fy.label}, your latest year with data.`;
+    }
+  }
   const started = Date.now();
   const base: Omit<ToolRun, "ok" | "rowCount"> = {
     tool: def.tool, fn: def.fn, args: fnArgs, ms: 0,
@@ -4340,6 +4550,9 @@ async function runTool(def: ToolDef, args: PlanArgs, company: { id: number; name
           ? { ...ins("clock", "neutral", widenedNote), priority: 95 }
           : ins("clock", "neutral", widenedNote),
       );
+    // Disclose the defaulted window so a scoped answer never reads as whole-book.
+    if (defaultNote && !widenedNote)
+      (digested.insights ??= []).unshift(ins("clock", "neutral", defaultNote));
     const rendered = digested.rows ? renderRows(digested.rows) : null;
     return {
       ...base,
@@ -4461,7 +4674,7 @@ async function executeSteps(
             ?? (run.rows ?? []).reduce((s, r) => s + num(r.sales_value ?? r.value ?? r.total_sales ?? 0), 0);
           if (known > 0 && itemised > 0 && itemised < 0.6 * known) {
             (run.insights ??= []).unshift({
-              ...ins("info", "warn", `Only ${fmtINR(itemised)} of ${name}'s ${fmtINR(known)} total is itemised to stock products — the rest isn't mapped to items in Tally.`),
+              ...ins("info", "warn", `Only ${fmtAmount(itemised)} of ${name}'s ${fmtAmount(known)} total is itemised to stock products — the rest isn't mapped to items in Tally.`),
               priority: 80,
             });
           }
@@ -5176,7 +5389,7 @@ async function runBrain(
   for (const v of comp.pooledPct) pools.pct.push(v); // ground every line-item %Δ
   const driversBlock = comp.drivers.length
     ? `\nPERIOD-OVER-PERIOD CHANGES (already computed — cite these, do NOT recompute):\n${comp.drivers
-        .map((d) => `- ${d.label}: ${d.vsFmt} → ${d.baseFmt} (${d.delta >= 0 ? "+" : "−"}${fmtINR(Math.abs(d.delta))}${d.pct !== undefined ? `, ${d.delta >= 0 ? "+" : "−"}${d.pct.toFixed(1)}%` : ""})`)
+        .map((d) => `- ${d.label}: ${d.vsFmt} → ${d.baseFmt} (${d.delta >= 0 ? "+" : "−"}${fmtAmount(Math.abs(d.delta))}${d.pct !== undefined ? `, ${d.delta >= 0 ? "+" : "−"}${d.pct.toFixed(1)}%` : ""})`)
         .join("\n")}`
     : "";
   const comparedTools = new Set(okRuns.filter((r) => r.isComparison).map((r) => r.tool));
@@ -5278,13 +5491,13 @@ async function runBrain(
     if (cash > 0 && avgNet < 0) {
       const months = cash / Math.abs(avgNet);
       const ri = ins("clock", months < 6 ? "bad" : "warn",
-        `At the recent burn of ${fmtINR(Math.abs(avgNet))}/month, your ${fmtINR(cash)} cash on hand lasts about ${months.toFixed(1)} months.`,
+        `At the recent burn of ${fmtAmount(Math.abs(avgNet))}/month, your ${fmtAmount(cash)} cash on hand lasts about ${months.toFixed(1)} months.`,
         cash);
       ri.priority = 90;
       insights.unshift(ri);
     } else if (cash > 0 && avgNet >= 0) {
       const ri = ins("check", "good",
-        `Cash-positive recently (avg ${fmtINR(avgNet)}/month coming in), so you're not burning — runway isn't the binding constraint. Cash on hand: ${fmtINR(cash)}.`,
+        `Cash-positive recently (avg ${fmtAmount(avgNet)}/month coming in), so you're not burning — runway isn't the binding constraint. Cash on hand: ${fmtAmount(cash)}.`,
         cash);
       ri.priority = 90;
       insights.unshift(ri);
@@ -5354,6 +5567,9 @@ async function runBrain(
   const canonicalLines = okRuns.flatMap((r) =>
     r.canonicals.map((c) => `- ${c.label} (from ${c.source}): ${c.formatted}`),
   );
+  // Identity/classification straight from the records — the only channel that
+  // carries a non-numeric fact, so "who is X" has something to answer WITH.
+  const factLines = identityFacts(okRuns);
   // Answer-safe table digests — so synthesis can read the ROWS (best/worst month,
   // biggest vendor, largest line) instead of only the pre-ranked scalar summary. Each
   // block states per-column extremes/totals over ALL rows, so a truncated tail never
@@ -5382,7 +5598,7 @@ async function runBrain(
     const depth = wantsDepth(question, okRuns);
     // On the "numbers + guidance" ask (blended KB hits), the answering call itself
     // reads the notes and distils cited guidance into the read — no raw-chunk block.
-    const synthResult = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : [], dataBlocks);
+    const synthResult = await synthesizeInsight(company.name, question, canonicalLines, insights, pools, driversBlock, coverageNote, depth, kbAdditive ? kbHitsAll : [], dataBlocks, factLines);
     let aiInsight = synthResult.text;
     const aiCall = synthResult.call; // DEV trace: raw synthesis request/response (undefined if no positive figures)
     emit({ id: "synthesize", kind: "synthesize", label: "Wrote the analysis", status: "done" });
@@ -5557,8 +5773,8 @@ async function runBrain(
     ? `6. Give a CFO-grade read, not a data dump. DIAGNOSE in four beats: (a) DIRECT ANSWER — answer EXACTLY what the user asked, in one sentence, naming the specific month/party/figure/winner they want and singling out that ONE answer even when the data shows several candidates. Read the question's intent and answer the literal ask: "best/worst/top month" → explicitly NAME that single month and its figure (not just a nearby spike); "current outstanding" → lead with the ONE figure they mean (receivables — money owed to you — unless they say payables), not a receivables-and-payables dump. KEY INSIGHTS are ranked by SIZE, not by fit to THIS question, so use them to SUPPORT your answer — never let a bigger but off-topic insight replace or bury the literal answer. For a "why / what changed" ask, the direct answer names the biggest DRIVER and its magnitude from PERIOD-OVER-PERIOD CHANGES. (b) WHAT HAPPENED — 2–4 sentences of real analysis RELEVANT TO WHAT THEY ASKED: the numbers behind the answer, what drove it, the composition/trend, how the parts relate (margin structure, mix, above- vs below-the-line); (c) WHY IT MATTERS — the implication a founder might miss (concentration, runway pressure, a collections/credit gap, a one-off spike flagged in plain prose, never celebrated); (d) WHAT I'D DO — 1–3 concrete, prioritised next actions. Call out any one-off spike in plain prose (e.g. "unusually, …"); do NOT use a literal "ANOMALY" label. Charts render separately — interpret, don't describe.`
     : `6. Be genuinely insightful, not a data dump. FIRST answer EXACTLY what was asked — name the specific month/party/figure/winner the user wants and single out that ONE answer even when the data shows several candidates: "best/worst/top month" → NAME that single month and its figure (not just a nearby spike); "current outstanding" → lead with the ONE figure they mean (receivables — money owed to you — unless they say payables), not both sides. KEY INSIGHTS are ranked by SIZE, not by fit to THIS question — use them to SUPPORT the answer, never to replace or bury it; for a "why / what changed" question the direct answer names the biggest DRIVER and what it means (use PERIOD-OVER-PERIOD CHANGES). Then (b) 1–3 short sentences of analysis relevant to what they asked — what the numbers MEAN (what drove it, trend, concentration, risk); (c) ONE concrete recommended next action. Call out any one-off spike in plain prose (e.g. "unusually, …") and never celebrate an unexplained one — do NOT use a literal "ANOMALY" label. Charts render separately — interpret, don't describe.`;
   const rule7 = depthFull
-    ? `7. Use ₹ Indian formatting (L/Cr) exactly as given. No preamble and don't parrot the question back — but DO answer it directly and specifically, opening straight on the direct answer.`
-    : `7. Use ₹ Indian formatting (L/Cr) exactly as given. Keep it crisp — no preamble, don't parrot the question back, but DO open on the direct, specific answer to it.`;
+    ? `7. Copy every ₹ amount EXACTLY as given, in full Indian formatting (e.g. ₹2,23,784.64) — never abbreviate to L/Cr, never round, never truncate the paise. No preamble and don't parrot the question back — but DO answer it directly and specifically, opening straight on the direct answer.`
+    : `7. Copy every ₹ amount EXACTLY as given, in full Indian formatting (e.g. ₹2,23,784.64) — never abbreviate to L/Cr, never round, never truncate the paise. Keep it crisp — no preamble, don't parrot the question back, but DO open on the direct, specific answer to it.`;
   const synthesisPrompt = `You are Riko, an AI accountant for an Indian SMB (${company.name}). Answer the user's question using ONLY the material below. Today is ${iso(new Date())}. Your FIRST job is to answer EXACTLY what they asked — the specific thing, named and singled out — and only then add analysis; where a term is ambiguous, read it to its most common Indian-SMB meaning and lead with that single reading rather than hedging across every possibility.
 ${coverageNote ? `\n${coverageNote}\n` : ""}
 RULES (non-negotiable):
@@ -5570,6 +5786,8 @@ RULES (non-negotiable):
 ${rule6}
 ${rule7}
 8. DIRECTION: when a KEY INSIGHT states a change (grew/fell/up/down by X%), state the SAME direction and magnitude — never the opposite. The change was already computed from the data; do not re-derive, reverse, or soften it.
+9. IDENTITY: when the user asks WHO or WHAT something is ("who is <name>", "who is invoice <number>", "tell me about <party>"), the answer is the identity, not a metric — lead with it, from VERIFIED FACTS. Name the party and say plainly what they are to this business, reading the classification into business terms (Sundry Debtors / Trade Receivable → a customer who buys from you and owes you; Sundry Creditors / Trade Payable → a supplier you buy from and owe). For an invoice/bill number, the party on that document IS the answer — name them first, then the invoice's amount and date. Only after the identity is stated do you add balances or history as support. NEVER answer an identity question with figures alone.
+${factLines.length ? `\nVERIFIED FACTS (identity/classification read straight from the records — this is WHO/WHAT the subject of the answer is; copy names and codes verbatim):\n${factLines.join("\n")}` : ""}
 ${canonicalLines.length ? `\nCANONICAL VALUES — copy these strings VERBATIM where referenced:\n${canonicalLines.join("\n")}` : ""}
 ${insights.length ? `\nKEY INSIGHTS (already computed from the data — weave these into the analysis; you may rephrase the words but keep every figure exact):\n${insights.map((i) => `- ${i.text}`).join("\n")}` : ""}
 ${driversBlock}
