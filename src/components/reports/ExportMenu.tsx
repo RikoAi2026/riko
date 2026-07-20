@@ -25,7 +25,7 @@ const btn = {
 const itemCls =
   "flex items-center gap-2 w-full text-left text-xs font-medium px-3 py-2.5 rounded-md cursor-pointer hover:bg-gray-50";
 
-export function ExportMenu({ doc }: { doc: ReportDoc }) {
+export function ExportMenu({ doc, showShare = true }: { doc: ReportDoc; showShare?: boolean }) {
   const [open, setOpen] = useState<"download" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -70,15 +70,18 @@ export function ExportMenu({ doc }: { doc: ReportDoc }) {
         )}
       </div>
 
-      {/* Share — WhatsApp only, attaches the real PDF */}
-      <button
-        type="button"
-        onClick={() => void shareReportOnWhatsapp(doc)}
-        className="flex items-center gap-1.5 text-xs font-semibold px-3 rounded-lg cursor-pointer"
-        style={{ background: "#fff", border: "1px solid #bbf7d0", color: "#16a34a", minHeight: 40 }}
-      >
-        <Share2 size={14} /> Share
-      </button>
+      {/* Share — WhatsApp only, attaches the real PDF. Hidden where the host
+          opts out (e.g. the ledger report + outstanding Party 360 ledger). */}
+      {showShare && (
+        <button
+          type="button"
+          onClick={() => void shareReportOnWhatsapp(doc)}
+          className="flex items-center gap-1.5 text-xs font-semibold px-3 rounded-lg cursor-pointer"
+          style={{ background: "#fff", border: "1px solid #bbf7d0", color: "#16a34a", minHeight: 40 }}
+        >
+          <Share2 size={14} /> Share
+        </button>
+      )}
     </div>
   );
 }

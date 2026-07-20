@@ -203,7 +203,7 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
           {/* Share / download the statement exactly as currently filtered. */}
-          <ExportMenu doc={exportDoc} />
+          <ExportMenu doc={exportDoc} showShare={false} />
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           <span>{ledger.primary_group}</span>
