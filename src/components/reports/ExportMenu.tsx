@@ -60,7 +60,7 @@ export function ExportMenu({ doc, showShare = true }: { doc: ReportDoc; showShar
             className="absolute left-0 top-full mt-1.5 z-50 rounded-lg p-1 w-40"
             style={{ background: "var(--bg-surface, #fff)", border: "1px solid var(--border, #e5e7eb)", boxShadow: "0 12px 32px rgba(0,0,0,0.18)" }}
           >
-            <button role="menuitem" className={itemCls} style={{ color: "#374151" }} onClick={() => { exportReportXlsx(doc); close(); }}>
+            <button role="menuitem" className={itemCls} style={{ color: "#374151" }} onClick={() => { void exportReportXlsx(doc); close(); }}>
               <FileSpreadsheet size={14} style={{ color: "#16a34a" }} /> Excel
             </button>
             <button role="menuitem" className={itemCls} style={{ color: "#374151" }} onClick={() => { void exportReportPdf(doc); close(); }}>
