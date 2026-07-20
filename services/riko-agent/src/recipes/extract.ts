@@ -1,0 +1,61 @@
+/* Pure row→value extractors — the per-term reducers that turn a primitive's
+   returned rows into the single number a recipe term contributes.
+
+   Every sign/pick rule here is verified live against co-77 (dev-RDS 2026-07-20,
+   docs/backend/rpc-semantics-2026-07-20.md). These are pure and unit-tested with
+   representative rows — no network. */
+
+import { num, type PrimitiveRow } from "../tools/types";
+
+const ci = (v: unknown) => String(v ?? "").trim().toLowerCase();
+
+/** Σ closing over all returned rows (the deterministic total — never a model hand-add).
+ *  Used for balance_sheet_size (Σ of bs_side rows) and group subtree totals. */
+export function sumClosing(rows: PrimitiveRow[]): number {
+  return rows.reduce((s, r) => s + num(r.closing), 0);
+}
+
+/** Signed Σ closing, negated — for Cr-natured totals (Income, Sundry Creditors) so
+ *  the metric reads positive. Income/liability closings are stored negative (Cr). */
+export function sumClosingNeg(rows: PrimitiveRow[]): number {
+  return -sumClosing(rows);
+}
+
+/** The `closing` of the single row matching a nature_of_group (case-insensitive).
+ *  For nature-grain P&L totals (Expenses is Dr → positive; sign handled by caller). */
+export function natureClosing(nature: string): (rows: PrimitiveRow[]) => number {
+  const want = ci(nature);
+  return (rows) => sumClosing(rows.filter((r) => ci(r.nature_of_group) === want));
+}
+
+/** natureClosing negated (Income/Sales → revenue-positive). */
+export function natureClosingNeg(nature: string): (rows: PrimitiveRow[]) => number {
+  const f = natureClosing(nature);
+  return (rows) => -f(rows);
+}
+
+/** A bs_side row's `closing`, picked by primary_group (case-insensitive), signed as the
+ *  RPC returns it (Assets side +Dr, Liabilities side −Cr). Caller applies abs/neg.
+ *
+ *  ⚠️ bs_side rows are obtained by calling get_nature(grain='bs_side', p_nature=SIDE)
+ *  where SIDE ∈ {'Assets','Liabilities'} — p_nature is the SIDE, NOT the group name
+ *  (RPC body line 164). This picker then selects the group row from that side. */
+export function bsSideGroup(primaryGroup: string): (rows: PrimitiveRow[]) => number {
+  const want = ci(primaryGroup);
+  return (rows) => {
+    const row = rows.find((r) => ci(r.primary_group) === want);
+    return row ? num(row.closing) : 0;
+  };
+}
+
+/** A bs_side group value as a positive magnitude (abs) — for Liabilities-side figures
+ *  (Current Liabilities) that come back negative (Cr). */
+export function bsSideGroupAbs(primaryGroup: string): (rows: PrimitiveRow[]) => number {
+  const f = bsSideGroup(primaryGroup);
+  return (rows) => Math.abs(f(rows));
+}
+
+/** get_stock closing_stock (value mode → always ≥ 0). Reads the first row. */
+export function stockClosing(rows: PrimitiveRow[]): number {
+  return rows.length ? num(rows[0].closing_stock) : 0;
+}

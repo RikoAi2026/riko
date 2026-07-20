@@ -1,0 +1,27 @@
+{
+  "name": "riko-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agentic CFO chat service — server-side tool-use loop over the 5 Tally primitives + deterministic metric recipes. See docs/AGENTIC-CHAT-ARCHITECTURE.md.",
+  "scripts": {
+    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.mjs",
+    "dev": "tsx watch src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1079.0",
+    "@aws-sdk/client-bedrock-agent-runtime": "^3.1073.0",
+    "hono": "^4.6.0",
+    "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
+    "esbuild": "^0.24.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.9"
+  }
+}
