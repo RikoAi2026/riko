@@ -171,6 +171,45 @@ export async function createLedger(input: CreateLedgerInput): Promise<CreateLedg
   return result;
 }
 
+export interface CreateLedgerGroupInput {
+  companyId: number;
+  name: string;
+  /** Parent group tally_id; null/0 = directly under Tally's Primary. */
+  parentTallyId?: number | null;
+  /** Assets | Liabilities | Income | Expenses — required when under Primary;
+   *  subgroups inherit the parent's nature server-side. */
+  nature?: string | null;
+  alias?: string;
+}
+
+export interface CreateLedgerGroupResult {
+  group_id: number;
+  tally_id: number;
+  name: string;
+  parent_name: string;
+  nature_of_group: string;
+  primary_group: string | null;
+  is_revenue: boolean;
+  pushed_to_tally: boolean;
+}
+
+export async function createLedgerGroup(
+  input: CreateLedgerGroupInput,
+): Promise<CreateLedgerGroupResult> {
+  const rows = await rpc<CreateLedgerGroupResult>("create_ledger_group", {
+    p_company_id: input.companyId,
+    p_name: input.name,
+    p_parent_tally_id: input.parentTallyId ?? null,
+    p_nature: input.nature?.trim() || null,
+    p_alias: input.alias?.trim() || null,
+  });
+  const result = rows[0];
+  if (!result || typeof result.group_id !== "number") {
+    throw new Error("create_ledger_group returned no result");
+  }
+  return result;
+}
+
 export interface CreateStockItemInput {
   companyId: number;
   name: string;

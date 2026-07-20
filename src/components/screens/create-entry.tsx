@@ -37,6 +37,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   createVoucher,
   createLedger,
+  createLedgerGroup,
   createStockItem,
   type LedgerOption,
   type StockItemOption,
@@ -45,6 +46,7 @@ import {
   type StockGroupOption,
   type UnitOption,
   type CreateLedgerResult,
+  type CreateLedgerGroupResult,
   type CreateStockItemResult,
 } from "@/lib/create-entry-live";
 
@@ -186,30 +188,8 @@ export function CreateEntryScreen() {
 
       {activeTab === "voucher" && <VoucherForm />}
       {activeTab === "ledger" && <LedgerForm />}
-      {activeTab === "groups" && (
-        <ComingSoon icon={FolderTree} noun="Group" what="ledger groups" />
-      )}
+      {activeTab === "groups" && <GroupForm />}
       {activeTab === "stocks" && <StockItemForm />}
-    </div>
-  );
-}
-
-/* ── Placeholder tabs ───────────────────────────────────────── */
-
-function ComingSoon({ icon: Icon, noun, what }: { icon: LucideIcon; noun: string; what: string }) {
-  return (
-    <div
-      className="rounded-xl p-8 flex flex-col items-center text-center gap-2"
-      style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)" }}
-    >
-      <Icon size={28} style={{ color: "var(--text-4)" }} />
-      <div className="text-sm font-bold" style={{ color: "var(--text-2)" }}>
-        {noun} creation is coming soon
-      </div>
-      <p className="text-[12px] max-w-sm" style={{ color: "var(--text-4)" }}>
-        Creating {what} from Riko lands here next. The Voucher tab is live today — new
-        vouchers are saved to your books and queued for push to Tally.
-      </p>
     </div>
   );
 }
@@ -1509,6 +1489,201 @@ function LedgerForm() {
       </div>
 
       <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="ledger" />
+    </div>
+  );
+}
+
+/* ── Groups tab — new ledger group master, mapped to ledger_groups ─
+   Tally semantics (verified on live TallyPrime): a subgroup inherits its
+   parent's nature; only a group created directly under Primary chooses its
+   own nature (Assets / Liabilities / Income / Expenses). */
+
+const GROUP_NATURES = ["Assets", "Liabilities", "Income", "Expenses"];
+const PRIMARY_ID = "0"; // synthetic combobox id for Tally's Primary root
+
+function GroupForm() {
+  const cid = useLiveCompany();
+
+  const groupsQ = useRpc<LedgerGroupOption>(
+    "get_company_ledger_groups",
+    cid ? { p_company_id: cid, p_search: null, p_limit: 500, p_offset: 0 } : null,
+  );
+  const parentItems = useMemo<ComboItem[]>(
+    () => [
+      { id: PRIMARY_ID, label: "Primary", sub: "Tally's root — pick the nature yourself" },
+      ...(groupsQ.data ?? []).map((g) => ({
+        id: String(g.group_tally_id),
+        label: g.name,
+        sub: g.nature_of_group,
+      })),
+    ],
+    [groupsQ.data],
+  );
+
+  const [name, setName] = useState("");
+  const [parentId, setParentId] = useState("");
+  const [nature, setNature] = useState("");
+  const [alias, setAlias] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<CreateLedgerGroupResult | null>(null);
+
+  const clearForm = () => {
+    setName("");
+    setParentId("");
+    setNature("");
+    setAlias("");
+  };
+
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    clearForm();
+    setError(null);
+    setSaved(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cid]);
+
+  const isPrimary = parentId === PRIMARY_ID;
+  const parentNature = useMemo(
+    () =>
+      (groupsQ.data ?? []).find((g) => String(g.group_tally_id) === parentId)?.nature_of_group ??
+      null,
+    [groupsQ.data, parentId],
+  );
+
+  const canSubmit =
+    cid > 0 && !saving && name.trim() !== "" && parentId !== "" && (!isPrimary || nature !== "");
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const result = await createLedgerGroup({
+        companyId: cid,
+        name: name.trim(),
+        parentTallyId: isPrimary ? null : Number(parentId),
+        nature: isPrimary ? nature : null,
+        alias,
+      });
+      setSaved(result);
+      window.dispatchEvent(
+        new CustomEvent("riko:toast", { detail: `Group "${result.name}" saved` }),
+      );
+      clearForm();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save group");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!cid) return <SelectCompanyNote />;
+
+  return (
+    <div className="space-y-4">
+      {saved && (
+        <MasterBanner kind="ok">
+          <span className="font-bold" style={{ color: "var(--green)" }}>
+            Group saved.
+          </span>{" "}
+          {saved.name} · under {saved.parent_name} · {saved.nature_of_group}
+          <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
+            <CloudUpload size={12} />
+            Queued for Tally — pushed on the connector&apos;s next sync.
+          </div>
+        </MasterBanner>
+      )}
+      {error && (
+        <MasterBanner kind="err">
+          <span className="font-bold" style={{ color: "var(--red)" }}>
+            Could not save:
+          </span>{" "}
+          {error}
+        </MasterBanner>
+      )}
+
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Name <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Group name"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Under <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <SearchCombobox
+              items={parentItems}
+              value={parentId}
+              onChange={(v) => {
+                setParentId(v);
+                if (v !== PRIMARY_ID) setNature("");
+              }}
+              placeholder="Select parent group"
+              loading={groupsQ.loading}
+              ariaLabel="Parent group"
+              noun="groups"
+            />
+            {!isPrimary && parentNature && (
+              <div className="text-[11px] mt-1 px-1" style={{ color: "var(--text-4)" }}>
+                Nature inherited from parent: {parentNature}
+              </div>
+            )}
+          </div>
+          {isPrimary && (
+            <div>
+              <label className={labelCls} style={{ color: "var(--text-3)" }}>
+                Nature of Group <span style={{ color: "var(--red)" }}>*</span>
+              </label>
+              <select
+                value={nature}
+                onChange={(e) => setNature(e.target.value)}
+                className={inputCls}
+                style={fieldStyle}
+              >
+                <option value="">Select nature</option>
+                {GROUP_NATURES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Alias
+            </label>
+            <input
+              type="text"
+              value={alias}
+              onChange={(e) => setAlias(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+        </div>
+      </div>
+
+      <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="group" />
     </div>
   );
 }
