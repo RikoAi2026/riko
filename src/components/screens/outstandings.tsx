@@ -20,6 +20,7 @@ import {
   ArrowLeftRight,
   ChevronDown,
   Database,
+  Search,
   Sparkles,
 } from "lucide-react";
 import { Pill } from "@/components/ui/pill";
@@ -71,6 +72,54 @@ import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
+
+/** Party name search bar — sits on top of the receivables/payables table.
+ *  Module-level (not defined inside the screen) so it keeps focus across
+ *  keystrokes instead of remounting. */
+function PartySearchBar({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <div className="relative w-full sm:max-w-xs">
+      <Search
+        size={14}
+        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+        style={{ color: "var(--text-4)" }}
+      />
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className="w-full text-[13px] rounded-lg pl-9 pr-8 outline-none"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border)",
+          color: "var(--text-1)",
+          minHeight: 40,
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label="Clear search"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+          style={{ color: "var(--text-4)" }}
+        >
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
 import { approvedTemplateCount } from "@/lib/templates";
 
 /* Stable "today" for the demo — keeps filters purity-safe (React 19's
@@ -959,9 +1008,15 @@ export default function OutstandingsScreen() {
   // Toast shown after clicking WA/Email/SMS in the bulk bar — pure demo.
   const [bulkToast, setBulkToast] = useState<string | null>(null);
 
-  // Filtered receivables based on the active reminder chip
+  // Party name search — filters the receivables/payables tables by party name.
+  const [partyQuery, setPartyQuery] = useState("");
+  const nameMatches = (name: string) =>
+    name.toLowerCase().includes(partyQuery.trim().toLowerCase());
+
+  // Filtered receivables based on the active reminder chip + party search
   const filteredReceivables = useMemo(() => {
     return RECEIVABLES.filter((r) => {
+      if (!nameMatches(r.name)) return false;
       if (reminderFilter === "all") return true;
       const contact = getPartyContact(r.name);
       const history = getPartyReminderHistory(r.name, 1);
@@ -979,7 +1034,15 @@ export default function OutstandingsScreen() {
     // RECEIVABLES is in the deps: rows swap from mock → live when the
     // RDS fetch lands, and the table must recompute or it stays frozen
     // on the mount-time (mock) snapshot.
-  }, [reminderFilter, RECEIVABLES]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reminderFilter, RECEIVABLES, partyQuery]);
+
+  // Payables filtered by the party search (payables have no reminder chips).
+  const filteredPayables = useMemo(
+    () => PAYABLES.filter((p) => nameMatches(p.name)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [PAYABLES, partyQuery],
+  );
 
   /** Count helpers for the filter chip counter pills. */
   const chipCount = (f: ReminderListFilter): number => {
@@ -1277,9 +1340,17 @@ export default function OutstandingsScreen() {
               }}
             />
 
-            {/* Reminder filter chips — slice the table below. */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {REMINDER_LIST_FILTERS.map((f) => {
+            {/* Party search — on its own row above the filters. */}
+            <PartySearchBar
+              value={partyQuery}
+              onChange={setPartyQuery}
+              placeholder="Search customer by name…"
+            />
+
+            {/* Filter chips (left) + View toggle (right) on one aligned row. */}
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {REMINDER_LIST_FILTERS.map((f) => {
                 const active = reminderFilter === f.id;
                 const count = chipCount(f.id);
                 return (
@@ -1308,16 +1379,12 @@ export default function OutstandingsScreen() {
                     </span>
                   </button>
                 );
-              })}
-            </div>
+                })}
+              </div>
 
-            {/* Density toggle */}
-            <div className="hidden sm:flex items-center justify-end gap-4 mb-2 flex-wrap">
-              {/* View toggle — Detailed vs Ageing pivot. Same data,
-                  different columns. Borrowed from Credflow's tab
-                  pattern but kept inline here so it sits next to
-                  the existing Density control. */}
-              <div className="flex items-center gap-1">
+              {/* View toggle — Detailed vs Ageing pivot, in line with the
+                  filter chips. Same data, different columns. */}
+              <div className="hidden sm:flex items-center gap-1">
                 <span className="text-[12px] mr-1.5" style={{ color: "var(--text-4)" }}>View:</span>
                 {([
                   { id: "detailed" as const, label: "Detailed Summary" },
@@ -1326,7 +1393,7 @@ export default function OutstandingsScreen() {
                   <button
                     key={v.id}
                     onClick={() => setViewMode(v.id)}
-                    className="text-[12px] px-2.5 py-0.5 rounded transition-colors"
+                    className="text-[12px] px-2.5 py-1 rounded transition-colors"
                     style={{
                       background: viewMode === v.id ? "var(--bg-hover)" : "transparent",
                       color: viewMode === v.id ? "var(--text-1)" : "var(--text-4)",
@@ -1337,7 +1404,6 @@ export default function OutstandingsScreen() {
                   </button>
                 ))}
               </div>
-
             </div>
 
             {/* Data Table (desktop) / Card List (mobile) */}
@@ -2460,6 +2526,15 @@ export default function OutstandingsScreen() {
               )}
             </motion.div>
 
+            {/* Search parties by name — sits on top of the payables table. */}
+            <div className="mb-2">
+              <PartySearchBar
+                value={partyQuery}
+                onChange={setPartyQuery}
+                placeholder="Search vendor by name…"
+              />
+            </div>
+
             {/* Payables table (desktop) / cards (mobile) */}
             <div
               className="rounded-md overflow-hidden relative"
@@ -2503,7 +2578,10 @@ export default function OutstandingsScreen() {
                     </tr>
                   </thead>
                   <tbody>
-                    {PAYABLES.map((p, i) => {
+                    {filteredPayables.map((p) => {
+                      // Original index into PAYABLES so selection/hover (which
+                      // key off original indices) survive the search filter.
+                      const i = PAYABLES.indexOf(p);
                       const isSelected = payableSelected.has(i);
                       const isHovered = payableHoveredRow === i;
                       const tdsRow = computePayableTds(p);
@@ -2884,7 +2962,8 @@ export default function OutstandingsScreen() {
 
               {/* Mobile card layout (payables) */}
               <div className="sm:hidden flex flex-col">
-                {PAYABLES.map((p, i) => {
+                {filteredPayables.map((p) => {
+                  const i = PAYABLES.indexOf(p);
                   const tdsRow = computePayableTds(p);
                   const msmeDaysLeft = computeMsmeDaysRemaining(p.msmeDueDate);
                   const msmeUrgent =

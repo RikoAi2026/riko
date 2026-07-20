@@ -12,6 +12,8 @@
    link with a text summary.
    ═══════════════════════════════════════════════════════════════ */
 
+import { deliverFile } from "./file-download";
+
 /** Fire the "first report export" engagement bonus if that subsystem exists
  *  on this branch. Loaded dynamically (not a static named import) so this
  *  module still builds where credits.ts doesn't export trackEngagementAction
@@ -96,57 +98,7 @@ function docHtml(doc: ReportDoc): string {
 const slug = (s: string): string =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "report";
 
-/** Trigger a file download from a Blob. The object URL is revoked only after
- *  a long delay: iOS Safari reads the blob lazily when the user saves/shares
- *  it, so an early revoke (jsPDF's default) leaves them with an EMPTY file. */
-function saveBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-/** iOS (incl. iPadOS reporting as MacIntel with touch). */
-function isIOS(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return (
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && (navigator.maxTouchPoints ?? 0) > 1)
-  );
-}
-
-/** Deliver a generated file to the user. Everywhere except iOS this is a
- *  normal download (the <a download> filename is honoured). On iOS Safari
- *  the download attribute is IGNORED for blob: URLs — the file saves as a
- *  generic, extension-less "download", so when the user re-shares it (e.g.
- *  to WhatsApp) the recipient gets a file no app can open. So on iOS we hand
- *  it to the share sheet as a properly named File, which preserves the name,
- *  extension and MIME type. Falls back to the plain download if the Web Share
- *  API isn't usable (e.g. the user gesture lapsed). */
-async function deliverFile(blob: Blob, filename: string, mime: string): Promise<void> {
-  const nav = navigator as Navigator & {
-    share?: (d: { title?: string; files?: File[] }) => Promise<void>;
-    canShare?: (d: { files?: File[] }) => boolean;
-  };
-  if (isIOS() && typeof nav.share === "function") {
-    try {
-      const file = new File([blob], filename, { type: mime });
-      if (typeof nav.canShare !== "function" || nav.canShare({ files: [file] })) {
-        await nav.share({ title: filename, files: [file] });
-        return;
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      /* gesture lapsed / share unsupported → fall back to a plain download */
-    }
-  }
-  saveBlob(blob, filename);
-}
+// iOS-safe file delivery lives in one shared place — see file-download.ts.
 
 /** One CSV cell — quote if it contains comma, quote or newline; double inner quotes. */
 const csvCell = (v: unknown): string => {

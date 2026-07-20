@@ -202,8 +202,10 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
       <div className="px-4 pt-3 pb-2" style={{ borderBottom: "1px solid var(--border)" }}>
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <h3 className="text-base font-bold" style={{ color: "var(--text-1)" }}>{ledger.ledger_name}</h3>
-          {/* Share / download the statement exactly as currently filtered. */}
-          <ExportMenu doc={exportDoc} showShare={false} />
+          {/* Download + Share the statement exactly as currently filtered.
+              Share attaches the real PDF via the OS share sheet (same as the
+              invoice share). */}
+          <ExportMenu doc={exportDoc} />
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
           <span>{ledger.primary_group}</span>
