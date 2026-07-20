@@ -131,7 +131,14 @@ function PageBtn({ children, disabled, onClick }: { children: React.ReactNode; d
   );
 }
 
-function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
+/** Sales Orders and Purchase Orders are non-accounting ORDER vouchers in Tally —
+ *  they record a commitment, not a posting, so they don't belong on a party's
+ *  accounting ledger. When the migrated books surface them in the trail, the
+ *  Outstanding Party 360 ledger drops them (see hideOrders) so the statement and
+ *  its outstanding reflect real accounting movement only. */
+const isOrderVoucher = (name?: string | null) => /\b(sales|purchase)\s+order\b/i.test(name ?? "");
+
+function LedgerDetail({ ledger, hideOrders = false }: { ledger: LedgerRow; hideOrders?: boolean }) {
   const [periodKey, setPeriodKey] = useState<LedgerPeriodKey>("all");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
@@ -140,16 +147,26 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
 
   // seq=0 is the period "Opening Balance" row; seq>0 are the vouchers.
   const openingRow = txns?.find((t) => t.seq === 0) ?? null;
-  const txnRows = (txns ?? []).filter((t) => t.seq > 0);
+  const allTxnRows = (txns ?? []).filter((t) => t.seq > 0);
+  const txnRows = hideOrders
+    ? allTxnRows.filter((t) => !isOrderVoucher(t.voucher_type_name))
+    : allTxnRows;
   const opening = openingRow ? openingRow.running_balance : signedOpening(ledger);
 
   const { totalDebit, totalCredit, closing } = useMemo(() => {
-    const rows = (txns ?? []).filter((t) => t.seq > 0);
+    const all = (txns ?? []).filter((t) => t.seq > 0);
+    const rows = hideOrders ? all.filter((t) => !isOrderVoucher(t.voucher_type_name)) : all;
     const td = rows.reduce((s, t) => s + t.debit, 0);
     const tc = rows.reduce((s, t) => s + t.credit, 0);
     const last = txns && txns.length ? txns[txns.length - 1].running_balance : opening;
-    return { totalDebit: td, totalCredit: tc, closing: last };
-  }, [txns, opening]);
+    // When PO rows are dropped, the server's last running_balance still counts
+    // them — re-derive closing from opening + net movement of the kept rows so
+    // the outstanding excludes purchase orders. With nothing dropped this equals
+    // the server's last running balance (accounting identity), so the unfiltered
+    // view is unchanged.
+    const closing = rows.length !== all.length ? opening + td - tc : last;
+    return { totalDebit: td, totalCredit: tc, closing };
+  }, [txns, opening, hideOrders]);
 
   // Export/share document — built from the SAME filtered rows the table shows,
   // so the download/share always reflects the active period filter exactly
@@ -190,11 +207,13 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
             ["Totals", "", "", inr(totalDebit), inr(totalCredit)],
             ["Closing Balance", "", "", "", fmtDrCr(closing)],
           ],
-          note: "All voucher types · opening → vouchers → closing, as filtered.",
+          note: hideOrders
+            ? "Excludes sales & purchase orders (non-accounting) · opening → vouchers → closing, as filtered."
+            : "All voucher types · opening → vouchers → closing, as filtered.",
         },
       ],
     }),
-    [ledger, companyName, periodLabel, opening, txnRows, totalDebit, totalCredit, closing],
+    [ledger, companyName, periodLabel, opening, txnRows, totalDebit, totalCredit, closing, hideOrders],
   );
 
   return (
@@ -304,7 +323,16 @@ function LedgerDetail({ ledger }: { ledger: LedgerRow }) {
    the shared LedgerDetail. Used by the AR/AP Party 360 drawer, alongside the
    open-bills view. Company comes from the live-company context (same as the
    Ledger Report screen), so no cid prop is needed. */
-export function PartyLedgerStatement({ partyName }: { partyName: string }) {
+export function PartyLedgerStatement({
+  partyName,
+  hideOrders = false,
+}: {
+  partyName: string;
+  /** Drop non-accounting Sales/Purchase Order vouchers from the trail +
+   *  outstanding (used by the Outstanding Party 360, where order commitments
+   *  don't belong on the accounting ledger). */
+  hideOrders?: boolean;
+}) {
   const { rows, loading, error } = useLedgerList(partyName, 0);
   const ledger =
     (rows ?? []).find((r) => r.ledger_name === partyName) ?? (rows ?? [])[0] ?? null;
@@ -330,5 +358,5 @@ export function PartyLedgerStatement({ partyName }: { partyName: string }) {
       </p>
     );
   }
-  return <LedgerDetail ledger={ledger} />;
+  return <LedgerDetail ledger={ledger} hideOrders={hideOrders} />;
 }
