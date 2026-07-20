@@ -11,6 +11,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { loadConfig } from "./config";
+import { assertResidencySafe } from "./registry";
 import { makePool, makeRunTool } from "./db";
 import { Journal } from "./journal";
 import { CellPool } from "./cells";
@@ -56,8 +57,15 @@ app.get("/health", (c) => c.json({ ok: true }));
 /* ── app→service: create a run (loopback only, shared-key) ─────────── */
 app.post("/internal/runs", async (c) => {
   if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
-  const body = await c.req.json<{ threadId: string; companyId: number; userId: string; question: string }>();
+  const body = await c.req.json<{ threadId: string; companyId: number; userId: string; question: string; model?: string }>();
   if (!body?.question || !body?.companyId) return c.json({ error: "bad request" }, 400);
+
+  // optional per-run orchestrator override (eval/bake-off) — residency-linted.
+  let modelOverride: string | undefined;
+  if (body.model) {
+    try { assertResidencySafe(body.model); modelOverride = body.model; }
+    catch (e) { return c.json({ error: (e as Error).message }, 400); }
+  }
 
   const runId = await journal.createRun({
     threadId: body.threadId ?? runId0(), companyId: body.companyId, userId: body.userId ?? "unknown", question: body.question,
@@ -65,14 +73,14 @@ app.post("/internal/runs", async (c) => {
   const exp = Math.floor(Date.now() / 1000) + 600; // 10 min
   const runToken = mintRunToken(runId, exp, cfg.tokenSecret);
 
-  void launch(runId, body.companyId, body.question);
+  void launch(runId, body.companyId, body.question, modelOverride);
   return c.json({ runId, runToken });
 });
 
 function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
 
 /* ── build ctx + kick off the loop ────────────────────────────────── */
-async function launch(runId: string, companyId: number, question: string): Promise<void> {
+async function launch(runId: string, companyId: number, question: string, modelOverride?: string): Promise<void> {
   const ctx: ToolContext = {
     companyId,
     runTool: makeRunTool(pool, companyId),
@@ -83,7 +91,7 @@ async function launch(runId: string, companyId: number, question: string): Promi
     searchKnowledge: (query: string) => kb.search(query),
   };
   const deps: LoopDeps = {
-    client: bedrock, journal, ctx, cfg: cfg.registry,
+    client: bedrock, journal, ctx, cfg: cfg.registry, modelOverride,
     system: buildSystemPrompt({ today: today(), booksThrough: cfg.booksThrough }),
     costPer1M: cfg.costPer1M,
   };

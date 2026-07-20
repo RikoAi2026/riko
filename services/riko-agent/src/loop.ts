@@ -33,6 +33,7 @@ export interface LoopDeps {
   system: string;
   budgets?: LoopBudgets;
   costPer1M?: { input: number; output: number }; // A10 telemetry (approx pricing)
+  modelOverride?: string; // eval/bake-off: pin one residency-safe model (else registry chain)
 }
 
 const CORE_LABEL: Record<string, string> = {}; // reserved for nicer labels later
@@ -47,13 +48,15 @@ function labelFor(tu: ToolUse): string {
   return tu.name;
 }
 
-/** Try the model chain with light retry/backoff on throttle/5xx. */
+/** Try the model chain with light retry/backoff on throttle/5xx. A per-run
+ *  `modelOverride` (eval/bake-off) pins a single residency-safe model instead of the
+ *  registry's orchestrator chain. */
 async function callChain(
   deps: LoopDeps,
   messages: Message[],
   onText: (d: string) => void,
 ): Promise<{ turn: Awaited<ReturnType<typeof streamConverse>>; modelId: string }> {
-  const chain = chainFor("orchestrator", deps.cfg);
+  const chain = deps.modelOverride ? [deps.modelOverride] : chainFor("orchestrator", deps.cfg);
   let lastErr: unknown;
   for (const modelId of chain) {
     for (let attempt = 0; attempt < 3; attempt++) {

@@ -26,6 +26,11 @@ export function buildSystemPrompt(ctx: PromptContext): string {
 - COMPARING two periods (e.g. "this year vs last year"): fetch BOTH figures with the tool, state both, and describe the direction of change IN WORDS (grew / fell / roughly flat). Do NOT state a computed growth % or ₹ difference unless a tool returned it — that is arithmetic, which you never do.
 - MONTHLY/PERIODIC SALES breakdown → get_voucher with voucher_type='Sales' and group_by='month' (always set voucher_type='Sales' for a sales trend, or you'll get all vouchers). For the year's revenue TOTAL use compute_metric('net_sales').
 - LOOKING UP a specific invoice/voucher by its number → get_voucher with ref set to that exact number and mode='detail'. Do this ONCE; the document detail comes back in that one call — don't retry with other tools if it returns the voucher.
+- LOOKING UP a named PARTY/person/customer/vendor (e.g. "who is Smitha Das", "show Amazon's transactions") → call get_ledger with that ledger_name (mode='summary' for their balance, mode='billwise' for open bills, mode='transactions' for activity). Accept the FIRST substantive result and answer from it — do NOT keep trying variations. If the exact name isn't found, try get_group('Sundry Debtors'/'Sundry Creditors', mode='detail') once, then report what you found (or that the party isn't in the books). Two or three tool calls is enough; never loop.
+- QUARTERS: Indian FY quarters are Q1=Apr–Jun, Q2=Jul–Sep, Q3=Oct–Dec, Q4=Jan–Mar. For "Q4 of FY2024-25" use from=2025-01-01,to=2025-03-31; for "Q3 of FY2024-25" use from=2024-10-01,to=2024-12-31. Get each quarter's figure with its own tool call and the correct window — never reuse a whole-year figure for a quarter.
+
+# Output style
+- Write all numbers in Western/ASCII numerals (₹3,10,266 — never Devanagari or other scripts), so figures are copyable and consistent.
 
 # Fiscal context
 - Today is ${ctx.today}.${ctx.fyConvention ? ` ${ctx.fyConvention}.` : " Indian FY runs 1 Apr – 31 Mar."}
