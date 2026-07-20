@@ -61,6 +61,9 @@ describe("recipe reducers — tie to co-77 Tally ground truth", () => {
   it("balance_sheet_size = det. Σ of bs_side Assets rows (₹2.85Cr)", async () => {
     expect(await evalValue("balance_sheet_size")).toBeCloseTo(GROUND_TRUTH.balanceSheetSize, 2);
   });
+  it("cash_position = Σ Asset cash/bank groups, excludes OD (₹5.60L)", async () => {
+    expect(await evalValue("cash_position")).toBeCloseTo(GROUND_TRUTH.cashPosition, 2);
+  });
 });
 
 describe("cogs / gross_profit — Δstock arithmetic (focused stub, open ≠ close)", () => {
