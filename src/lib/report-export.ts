@@ -243,16 +243,31 @@ export function reportSummaryText(doc: ReportDoc): string {
   return lines.join("\n");
 }
 
+/** Real mobile device? The native share sheet only carries a file
+ *  reliably into WhatsApp on phones/tablets. On desktop the same sheet
+ *  (Windows "Share") hands the file to a WhatsApp target that silently
+ *  drops the attachment, so we deliberately avoid it there. Coarse but
+ *  sufficient: touch-capable + a mobile/tablet UA. */
+function isMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const touch = (navigator.maxTouchPoints ?? 0) > 0;
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|BlackBerry|Opera Mini|IEMobile/i.test(ua);
+  // iPadOS reports a desktop UA but is touch + has no mouse hover.
+  const iPadOS = navigator.platform === "MacIntel" && touch;
+  return (touch && mobileUa) || iPadOS;
+}
+
 /** Share the report AS ITS PDF over WhatsApp — the exact same PDF the
  *  Download button produces. Two paths, both end with the real file in the
  *  user's hands:
  *   - Mobile (Web Share API Level 2, files supported): hands the PDF
  *     straight to the OS share sheet via navigator.share({ files }) so
  *     WhatsApp gets the real attachment, no text-only fallback.
- *   - Desktop (no browser can attach files to a wa.me/web.whatsapp.com
- *     link — there's no API for it): saves the PDF to disk exactly like
- *     Download, then opens WhatsApp with a text note so the user attaches
- *     the just-downloaded file in one motion. */
+ *   - Desktop: the OS "Share" sheet's WhatsApp target drops the file, so
+ *     we skip it entirely — save the PDF to disk exactly like Download,
+ *     then open WhatsApp Web with a note so the user drags in the file
+ *     that just saved. */
 export async function shareReportOnWhatsapp(doc: ReportDoc): Promise<void> {
   const filename = `${slug(doc.title)}-${slug(doc.periodLabel)}.pdf`;
   const pdf = await buildReportPdf(doc);
@@ -263,7 +278,9 @@ export async function shareReportOnWhatsapp(doc: ReportDoc): Promise<void> {
     canShare?: (d: { files?: File[] }) => boolean;
   };
 
-  if (typeof nav.share === "function") {
+  // Native share sheet ONLY on real mobile devices — desktop share targets
+  // for WhatsApp drop the attachment, so desktop always uses the download path.
+  if (isMobileDevice() && typeof nav.share === "function") {
     try {
       const file = new File([blob], filename, { type: "application/pdf" });
       if (typeof nav.canShare !== "function" || nav.canShare({ files: [file] })) {
@@ -276,10 +293,17 @@ export async function shareReportOnWhatsapp(doc: ReportDoc): Promise<void> {
     }
   }
 
-  // Desktop fallback: download the PDF (same as the Download button), then
-  // hand off to WhatsApp with a note to attach the file that just saved.
+  // Desktop path: download the PDF (same as the Download button), then
+  // open WhatsApp Web so the user drags in the file that just saved.
   pdf.save(filename);
   void trackEngagementAction("export_first_report");
+  // Stash the caption on the clipboard first (needs this tab focused), then
+  // open WhatsApp Web — paste the caption, drag in the downloaded PDF.
   const text = `${reportSummaryText(doc)}\n\n📎 PDF saved as "${filename}" — attach it from your Downloads.`;
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+  try {
+    await navigator.clipboard?.writeText(text);
+  } catch {
+    /* clipboard blocked → the downloaded PDF is still the important part */
+  }
+  window.open("https://web.whatsapp.com/", "_blank", "noopener");
 }
