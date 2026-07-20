@@ -83,6 +83,9 @@ interface LineDraft {
   key: number;
   ledgerId: string; // ledger tally_id as string ("" = unset)
   amount: string;
+  /* true while the amount is the auto-calculated GST (Duties & Taxes ledger
+     + stock items with a GST rate); a manual edit clears it. */
+  autoGst: boolean;
 }
 
 let lineKey = 1;
@@ -90,7 +93,16 @@ const newLine = (): LineDraft => ({
   key: lineKey++,
   ledgerId: "",
   amount: "",
+  autoGst: false,
 });
+
+/* GST helpers for Duties & Taxes ledger lines: the taxable base comes from
+   the voucher's stock lines (qty × rate × the item's GST rate). CGST/SGST
+   ledgers carry half the rate each; IGST (or an unnamed tax ledger) the full
+   rate. */
+const DUTIES_GROUP = "duties & taxes";
+const gstFactorFor = (ledgerName: string): number =>
+  /\b[cs]gst\b/i.test(ledgerName) ? 0.5 : 1;
 
 /* One inventory (stock) row of the draft. */
 interface StockDraft {
@@ -531,6 +543,35 @@ function VoucherForm() {
   const stockValueOf = (s: StockDraft) => Math.round(numOr0(s.qty) * numOr0(s.rate) * 100) / 100;
   const stockTotal = stocks.reduce((sum, s) => sum + stockValueOf(s), 0);
 
+  /* GST base from the stock lines: Σ line value × the item's own GST rate.
+     Feeds the auto-filled amount of Duties & Taxes ledger lines. */
+  const stockGstTotal = stocks.reduce((sum, s) => {
+    const item = stockItems.find((x) => String(x.stock_tally_id) === s.stockId);
+    const rate = item?.gst_rate != null ? Number(item.gst_rate) : 0;
+    return sum + (stockValueOf(s) * (Number.isFinite(rate) ? rate : 0)) / 100;
+  }, 0);
+
+  const ledgerOf = (id: string) => ledgers.find((l) => String(l.ledger_tally_id) === id);
+  const isDutiesLedger = (led?: LedgerOption) => normGroup(led?.primary_group) === DUTIES_GROUP;
+  const autoGstAmount = (led: LedgerOption) =>
+    Math.round(stockGstTotal * gstFactorFor(led.ledger_name) * 100) / 100;
+
+  /* Keep auto-filled GST lines in step as stock lines change; manually
+     edited amounts (autoGst=false) are never touched. */
+  useEffect(() => {
+    setLines((ls) =>
+      ls.map((l) => {
+        if (!l.autoGst || l.ledgerId === "") return l;
+        const led = ledgers.find((x) => String(x.ledger_tally_id) === l.ledgerId);
+        if (!led || normGroup(led.primary_group) !== DUTIES_GROUP) return l;
+        const amt = Math.round(stockGstTotal * gstFactorFor(led.ledger_name) * 100) / 100;
+        const next = amt > 0 ? String(amt) : "";
+        return next === l.amount ? l : { ...l, amount: next };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stockGstTotal]);
+
   /* No Dr/Cr on the lines any more — every ledger line's amount adds into
      the voucher total. On a Sales voucher the stock total flows in through
      the selected Sales ledger; the party ledger balances the whole voucher. */
@@ -937,43 +978,67 @@ function VoucherForm() {
         </div>
 
         <div className="space-y-2">
-          {lines.map((l) => (
-            <div key={l.key} className="flex items-center gap-2">
-              <div className="flex-1 min-w-0">
-                <SearchCombobox
-                  items={lineLedgerItems}
-                  value={l.ledgerId}
-                  onChange={(v) => updateLine(l.key, { ledgerId: v })}
-                  placeholder="Select ledger"
-                  loading={ledgersQ.loading}
-                  ariaLabel="Ledger"
-                  noun="ledgers"
-                />
+          {lines.map((l) => {
+            const led = ledgerOf(l.ledgerId);
+            const halfRate = led ? gstFactorFor(led.ledger_name) === 0.5 : false;
+            return (
+              <div key={l.key}>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <SearchCombobox
+                      items={lineLedgerItems}
+                      value={l.ledgerId}
+                      onChange={(v) => {
+                        // Duties & Taxes ledger + stock GST available → auto-fill
+                        // the GST amount (still editable).
+                        const picked = ledgerOf(v);
+                        if (picked && isDutiesLedger(picked)) {
+                          const amt = autoGstAmount(picked);
+                          if (amt > 0) {
+                            updateLine(l.key, { ledgerId: v, amount: String(amt), autoGst: true });
+                            return;
+                          }
+                        }
+                        updateLine(l.key, { ledgerId: v, autoGst: false });
+                      }}
+                      placeholder="Select ledger"
+                      loading={ledgersQ.loading}
+                      ariaLabel="Ledger"
+                      noun="ledgers"
+                    />
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={l.amount}
+                    onChange={(e) => updateLine(l.key, { amount: e.target.value, autoGst: false })}
+                    placeholder="0.00"
+                    className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                    style={fieldStyle}
+                    aria-label="Amount"
+                  />
+                  <button
+                    onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                    disabled={lines.length <= 1}
+                    className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
+                    style={{ color: "var(--red)" }}
+                    aria-label="Remove line"
+                    title={lines.length <= 1 ? "Keep at least one ledger line" : "Remove line"}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                {l.autoGst && amountOf(l) > 0 && (
+                  <div className="text-[11px] mt-1 px-1" style={{ color: "var(--text-4)" }}>
+                    GST auto-calculated from the stock items
+                    {halfRate ? " (half rate — CGST/SGST)" : ""} · edit the amount to override
+                  </div>
+                )}
               </div>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={l.amount}
-                onChange={(e) => updateLine(l.key, { amount: e.target.value })}
-                placeholder="0.00"
-                className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
-                style={fieldStyle}
-                aria-label="Amount"
-              />
-              <button
-                onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                disabled={lines.length <= 1}
-                className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
-                style={{ color: "var(--red)" }}
-                aria-label="Remove line"
-                title={lines.length <= 1 ? "Keep at least one ledger line" : "Remove line"}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Voucher total: ledger lines + (on Sales) the stock total via the
