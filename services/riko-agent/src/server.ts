@@ -13,7 +13,10 @@ import { loadConfig } from "./config";
 import { makePool, makeRunTool } from "./db";
 import { Journal } from "./journal";
 import { CellPool } from "./cells";
+import { TableRegistry } from "./tables";
+import { emptyPools } from "./provenance";
 import { makeBedrock } from "./bedrock";
+import { makeKbClient } from "./kb";
 import { runLoop, type LoopDeps } from "./loop";
 import { buildSystemPrompt } from "./prompt";
 import { mintRunToken, verifyRunToken } from "./token";
@@ -24,6 +27,7 @@ const cfg = loadConfig();
 const pool = makePool(cfg.databaseUrl);
 const journal = new Journal(pool);
 const bedrock = makeBedrock(cfg.region);
+const kb = makeKbClient({ knowledgeBaseId: cfg.kbId, region: cfg.region });
 const today = () => new Date().toISOString().slice(0, 10);
 
 // paused runs (ask_user) keep their transcript in-process for resume (P1; journal-based
@@ -54,13 +58,14 @@ function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
 
 /* ── build ctx + kick off the loop ────────────────────────────────── */
 async function launch(runId: string, companyId: number, question: string): Promise<void> {
-  const cells = new CellPool();
   const ctx: ToolContext = {
     companyId,
     runTool: makeRunTool(pool, companyId),
-    cells,
+    cells: new CellPool(),
+    tables: new TableRegistry(),
+    pool: emptyPools(),
     today: today(),
-    // searchKnowledge wired in P2 (KB v2 Retrieve)
+    searchKnowledge: (query: string) => kb.search(query),
   };
   const deps: LoopDeps = {
     client: bedrock, journal, ctx, cfg: cfg.registry,
@@ -69,8 +74,17 @@ async function launch(runId: string, companyId: number, question: string): Promi
   };
   await journal.append(runId, "run_started", { question, company_id: companyId });
   const messages: Message[] = [{ role: "user", content: [{ text: question }] }];
-  const outcome = await runLoop(runId, messages, deps);
-  if (outcome.status === "awaiting_user") paused.set(runId, { messages, deps });
+  try {
+    const outcome = await runLoop(runId, messages, deps);
+    if (outcome.status === "awaiting_user") paused.set(runId, { messages, deps });
+  } catch (e) {
+    // a single run must never take down the process (all other runs share it).
+    console.error(`run ${runId} crashed:`, e);
+    try {
+      await journal.append(runId, "run_failed", { reason: (e as Error).message });
+      await journal.finish(runId, "failed", null);
+    } catch { /* journal write failed too — swallow, process stays up */ }
+  }
 }
 
 /* ── auth helper for browser endpoints ────────────────────────────── */
@@ -149,6 +163,10 @@ app.get("/agent/runs/:id", async (c) => {
   if (!run) return c.json({ error: "not found" }, 404);
   return c.json(run);
 });
+
+// Backstop: never let an stray rejection/exception from one run exit the process.
+process.on("unhandledRejection", (r) => console.error("unhandledRejection:", r));
+process.on("uncaughtException", (e) => console.error("uncaughtException:", e));
 
 const port = cfg.port;
 serve({ fetch: app.fetch, port });

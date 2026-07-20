@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   bsSideGroup,
   bsSideGroupAbs,
+  cashBankClosing,
   natureClosing,
   natureClosingNeg,
   stockClosing,
@@ -43,5 +44,12 @@ describe("extract — pure row→value pickers (co-77 ground truth)", () => {
   it("stockClosing reads closing_stock (≥ 0) from the first row", () => {
     expect(stockClosing(CO77.stock)).toBeCloseTo(GROUND_TRUTH.closingStock, 2);
     expect(stockClosing([])).toBe(0);
+  });
+
+  it("cashBankClosing sums cash/bank Asset rows only (excludes non-cash)", () => {
+    expect(cashBankClosing(CO77.assetsPrimaryGroups)).toBeCloseTo(GROUND_TRUTH.cashPosition, 2);
+    // a Bank-OD liability would never appear in an Assets-nature query, but confirm the
+    // name filter also ignores non-cash Asset groups
+    expect(cashBankClosing([{ primary_group: "Fixed Assets", closing: 99999 }])).toBe(0);
   });
 });

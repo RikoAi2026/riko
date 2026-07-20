@@ -58,18 +58,30 @@ export function digestRows(tool: CoreToolName, rows: PrimitiveRow[]): Digest {
   };
 }
 
+/** Round a canonical value to a clean, quotable precision by unit — so the model quotes
+ *  "0.61" / "75.2%" / "₹19,39,478", never a raw 17-dp float. The guard's tolerance
+ *  accepts the rounded form against the raw pool value. */
+function roundByUnit(value: number, unit: string): number {
+  if (unit === "ratio") return Math.round(value * 100) / 100;
+  if (unit === "percent") return Math.round(value * 10) / 10;
+  if (unit === "currency") return Math.round(value);
+  return value;
+}
+
 /** Digest a compute_metric canonical (its value + term provenance). */
 export function digestMetric(c: Canonical): Digest {
+  const value = roundByUnit(c.value, c.unit);
   const fmt =
-    c.unit === "ratio" ? c.value.toFixed(2)
-    : c.unit === "percent" ? c.value.toFixed(1) + "%"
-    : c.unit === "currency" ? inr(c.value)
-    : String(c.value);
+    c.unit === "ratio" ? value.toFixed(2)
+    : c.unit === "percent" ? value.toFixed(1) + "%"
+    : c.unit === "currency" ? inr(value)
+    : String(value);
   const terms = Object.fromEntries(
-    Object.entries(c.terms).map(([k, cell]) => [k, cell.value]),
+    Object.entries(c.terms).map(([k, cell]) => [k, roundByUnit(cell.value, "currency")]),
   );
   return {
-    model: { metric: c.metric, value: c.value, unit: c.unit, terms },
+    // `value` is the clean number to quote; `display` is the formatted string.
+    model: { metric: c.metric, value, display: fmt, unit: c.unit, terms },
     ui: `${c.metric} = ${fmt}`,
   };
 }

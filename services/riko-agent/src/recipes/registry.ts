@@ -11,6 +11,7 @@
 import {
   bsSideGroup,
   bsSideGroupAbs,
+  cashBankClosing,
   natureClosing,
   stockClosing,
   sumClosing,
@@ -195,6 +196,18 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description: "Valued closing stock as of a date (the value Tally's BS/P&L use, not the stale Stock-in-Hand ledger).",
     terms: { stock: T.stockAsOf },
     reduce: (t) => t.stock,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    name: "cash_position", label: "Cash & Bank Position", family: "liquidity",
+    description: "Total liquid cash across all cash and bank ledgers as of a date (excludes bank overdraft liabilities).",
+    terms: {
+      cash: {
+        tool: "get_nature", fixedArgs: { nature: "Assets", grain: "primary_group" },
+        window: "point_in_time", extract: cashBankClosing,
+      },
+    },
+    reduce: (t) => t.cash,
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {

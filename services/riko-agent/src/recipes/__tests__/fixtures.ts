@@ -25,6 +25,13 @@ export const CO77 = {
   purchaseAccounts: [{ nature_of_group: "Expenses", closing: 22164062.64 }] as PrimitiveRow[],
   sundryDebtors: [{ primary_group: "Sundry Debtors", closing: 867461.15 }] as PrimitiveRow[],
   sundryCreditors: [{ primary_group: "Sundry Creditors", closing: -3427107.48 }] as PrimitiveRow[],
+  // get_nature(nature='Assets', grain='primary_group') — cash_position sums the cash/bank rows
+  assetsPrimaryGroups: [
+    { primary_group: "Cash and Bank", closing: 559740.07 },
+    { primary_group: "Sundry Debtors", closing: 867461.15 },
+    { primary_group: "Stock-in-Hand", closing: 310266.0 },
+    { primary_group: "Fixed Assets", closing: 19836.37 },
+  ] as PrimitiveRow[],
   stock: [
     { closing_stock: 310266.0, signed_amount: -310266.0, source: "ledger_closing_balance" },
   ] as PrimitiveRow[],
@@ -45,6 +52,7 @@ export const GROUND_TRUTH = {
   receivables: 867461.15,
   payables: 3427107.48,
   closingStock: 310266.0,
+  cashPosition: 559740.07,
 };
 
 /** A stub runTool that serves the co-77 fixtures by (tool, grain, nature). */
@@ -55,6 +63,7 @@ export function co77RunTool(): RunTool {
     if (tool === "get_stock") return CO77.stock;
     if (tool === "get_nature") {
       if (grain === "bs_side") return nature === "assets" ? CO77.bsAssets : CO77.bsLiabilities;
+      if (grain === "primary_group" && nature === "assets") return CO77.assetsPrimaryGroups;
       if (nature === "sales accounts") return CO77.salesAccounts;
       if (nature === "income") return CO77.income;
       if (nature === "expenses") return CO77.expenses;

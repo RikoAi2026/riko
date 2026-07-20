@@ -13,6 +13,7 @@ export interface Config {
   registry: RegistryConfig;
   booksThrough?: string;
   costPer1M: { input: number; output: number };
+  kbId?: string;
 }
 
 function req(env: NodeJS.ProcessEnv, key: string): string {
@@ -35,5 +36,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       input: Number(env.MODEL_COST_IN_1M ?? 0.6),
       output: Number(env.MODEL_COST_OUT_1M ?? 3.0),
     },
+    kbId: env.KB_ID,
   };
 }

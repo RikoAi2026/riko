@@ -59,3 +59,15 @@ export function bsSideGroupAbs(primaryGroup: string): (rows: PrimitiveRow[]) => 
 export function stockClosing(rows: PrimitiveRow[]): number {
   return rows.length ? num(rows[0].closing_stock) : 0;
 }
+
+/** Σ closing of Asset-nature rows whose primary_group names cash/bank — from a
+ *  get_nature(nature='Assets', grain='primary_group') call. The Assets-nature filter
+ *  excludes any Bank-OD LIABILITY, so this never nets an overdraft against real cash.
+ *  Tenant-agnostic to the common Tally schemes ("Cash and Bank", "Cash-in-Hand" +
+ *  "Bank Accounts"). */
+const CASH_BANK = /cash|bank/i;
+export function cashBankClosing(rows: PrimitiveRow[]): number {
+  return rows
+    .filter((r) => CASH_BANK.test(String(r.primary_group ?? "")))
+    .reduce((s, r) => s + num(r.closing), 0);
+}

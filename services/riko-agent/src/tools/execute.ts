@@ -7,6 +7,9 @@
 
 import type { CoreToolName } from "./types";
 import type { CellPool } from "../cells";
+import type { TableRegistry } from "../tables";
+import type { ProvenancePools } from "../provenance";
+import { harvestRaw } from "../provenance";
 import type { RunTool, PeriodContext } from "../recipes/evaluate";
 import { evaluateRecipe } from "../recipes/evaluate";
 import { recipeByName } from "../recipes/registry";
@@ -26,7 +29,9 @@ export interface ToolContext {
   companyId: number;
   runTool: RunTool;
   cells: CellPool;
-  today: string; // 'YYYY-MM-DD', the run's "as of default"
+  tables: TableRegistry;   // registered tool-result rows (for chart binding)
+  pool: ProvenancePools;   // harvested numbers the model has seen (for the figure guard)
+  today: string;           // 'YYYY-MM-DD', the run's "as of default"
   searchKnowledge?: (query: string) => Promise<{ hits: Array<{ title: string; snippet: string }> }>;
 }
 
@@ -56,8 +61,11 @@ export async function executeTool(
   try {
     if (CORE_TOOL_NAME_SET.has(name)) {
       const rows = await ctx.runTool(name as CoreToolName, input);
+      const table = ctx.tables.add(name, rows);
+      harvestRaw(ctx.pool, rows); // every number the model now sees is provable
       const d = digestRows(name as CoreToolName, rows);
-      return { model: d.model, ui: d.ui, detail: rows };
+      const model = { ...(d.model as object), table: table.id, columns: table.columns };
+      return { model, ui: d.ui, detail: rows };
     }
 
     if (name === "compute_metric") {
@@ -72,10 +80,13 @@ export async function executeTool(
       }
       const period = resolvePeriod(input, ctx.today);
       const canonical = await evaluateRecipe(recipe, period, ctx.runTool);
-      // register the metric value + its terms in the cell pool (provenance).
+      // register the metric value + its terms in the cell pool (provenance) and harvest
+      // every value into the guard pool so the narrative may quote them.
       const cell = ctx.cells.add(canonical.value, canonical.unit, recipe.label, {
         metric: canonical.metric, period, terms: canonical.terms,
       });
+      harvestRaw(ctx.pool, canonical.value);
+      for (const t of Object.values(canonical.terms)) harvestRaw(ctx.pool, t.value);
       const d = digestMetric(canonical);
       const model = { ...(d.model as object), cell: cell.id };
       return { model, ui: d.ui, detail: canonical };

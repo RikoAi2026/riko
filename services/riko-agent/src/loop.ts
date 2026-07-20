@@ -10,6 +10,8 @@ import type { Journal } from "./journal";
 import { buildToolConfig } from "./tools/catalog";
 import { executeTool, type ToolContext, type FinalAnswer } from "./tools/execute";
 import { chainFor, type RegistryConfig } from "./registry";
+import { validateFigures, salvageProse } from "./provenance";
+import { bindCharts, type ChartSpec } from "./charts";
 
 export interface LoopBudgets {
   maxIters: number;
@@ -94,6 +96,7 @@ export async function runLoop(
   const { journal, ctx } = deps;
   const start = Date.now();
   let modelRecorded = false;
+  let verifyRetried = false;
 
   for (let iter = 0; iter < budgets.maxIters; iter++) {
     if (Date.now() - start > budgets.wallClockMs) {
@@ -138,6 +141,14 @@ export async function runLoop(
       });
       // rows_ref = this event's seq (the full table lives in the event payload)
       (results[i] as { rowsRef?: number }).rowsRef = seq;
+      // dedicated KB event (§6) so the "Why this answer" trace shows what was retrieved
+      if (turn.toolUses[i].name === "search_knowledge") {
+        const detail = results[i].detail as { query?: string; hits?: Array<{ title?: string }> } | undefined;
+        await journal.append(runId, "kb_retrieval", {
+          query: detail?.query ?? turn.toolUses[i].input.query ?? "",
+          doc_titles: (detail?.hits ?? []).map((h) => h.title ?? "source"),
+        });
+      }
     }
 
     // ask_user → pause
@@ -153,21 +164,37 @@ export async function runLoop(
     const finalIdx = results.findIndex((r) => r.final);
     if (finalIdx >= 0) {
       const final = results[finalIdx].final!;
-      const checks = verifyFinal(final, ctx);
-      await journal.append(runId, "verification", { checks: checks.checks, pass: checks.pass });
-      if (checks.pass) {
-        await journal.append(runId, "answer_delta", { markdown: final.narrative });
-        await journal.append(runId, "run_completed", {
-          figures: ctx.cells.all(), charts: final.charts ?? [], uncovered: final.uncovered ?? [],
-        });
-        await journal.finish(runId, "completed", final);
-        return { status: "completed", final };
+      const v = verifyFinal(final, ctx);
+      await journal.append(runId, "verification", { checks: v.checks, pass: v.pass, unproven: v.unproven });
+
+      if (!v.pass && !verifyRetried) {
+        // ONE continuation with the specific ungrounded figures as feedback (post-data).
+        verifyRetried = true;
+        messages.push(assistantTurn(turn));
+        messages.push(toolResultsTurn(turn.toolUses, results));
+        messages.push({ role: "user", content: [{ text:
+          `These figures in your narrative are not grounded in any tool result: ${v.unproven.join(", ")}. ` +
+          `Every ₹/%/ratio must come from a tool result — re-check via a tool or remove it, then call final_answer again.` }] });
+        continue;
       }
-      // one continuation with the failure as feedback (E2 instinct, post-data)
-      messages.push(assistantTurn(turn));
-      messages.push(toolResultsTurn(turn.toolUses, results));
-      messages.push({ role: "user", content: [{ text: `Verification failed: ${checks.checks.filter((c) => !c.ok).map((c) => c.name).join(", ")}. Fix and call final_answer again.` }] });
-      continue;
+
+      // accept: salvage any residual ungrounded figures (never emit a fabricated number),
+      // bind charts deterministically from the registered tables.
+      const rawNarr = typeof final.narrative === "string" ? final.narrative : "";
+      const narrative = v.pass
+        ? rawNarr
+        : (salvageProse(rawNarr, ctx.pool) || rawNarr ||
+           "I could not produce a fully grounded answer for this question from the available data.");
+      const chartSpecs = Array.isArray(final.charts) ? (final.charts as unknown as ChartSpec[]) : [];
+      const charts = bindCharts(chartSpecs, ctx.tables);
+      const uncovered = Array.isArray(final.uncovered) ? final.uncovered : [];
+      await journal.append(runId, "answer_delta", { markdown: narrative });
+      await journal.append(runId, "run_completed", {
+        figures: ctx.cells.all(), charts, uncovered,
+        guarded: !v.pass ? v.unproven : [],
+      });
+      await journal.finish(runId, "completed", { ...final, narrative, charts });
+      return { status: "completed", final };
     }
 
     // normal turn: append assistant + toolResults, iterate
@@ -202,22 +229,21 @@ function toolResultsTurn(
 }
 
 interface Check { name: string; ok: boolean }
-function verifyFinal(final: FinalAnswer, ctx: ToolContext): { pass: boolean; checks: Check[] } {
-  // P1-minimal deterministic checks (full figure guard + binder = P2). A cited cell is
-  // only VALIDATED when it is c-shaped (c1, c2…) — a real registered cell id; those must
-  // exist (anti-fabrication). Non-c-shaped refs are tolerated for now because primitive
-  // rows aren't celled until P2, so grounded list answers don't thrash.
-  const cShaped = /^c\d+$/;
+function verifyFinal(final: FinalAnswer, ctx: ToolContext): { pass: boolean; checks: Check[]; unproven: string[] } {
+  // Deterministic figure guard (D1): every ₹/%/ratio/count in the narrative must trace
+  // to a number the model saw in a tool result (ctx.pool). Ungrounded figures fail the
+  // answer → one continuation, then salvage. Full guard is ON on every path.
+  const narrative = typeof final.narrative === "string" ? final.narrative : "";
+  const unproven = narrative.trim() ? validateFigures(narrative, ctx.pool, true) : [];
+  // model output shapes are untrusted — coerce arrays defensively (a non-array `aspects`
+  // must never crash the run).
+  const aspects = Array.isArray(final.aspects) ? final.aspects : [];
   const checks: Check[] = [
-    { name: "narrative_present", ok: typeof final.narrative === "string" && final.narrative.trim().length > 0 },
-    {
-      name: "no_fabricated_cell",
-      ok: (final.aspects ?? []).every((a) =>
-        (a.figures ?? []).every((f) => !f.cell || !cShaped.test(f.cell) || ctx.cells.get(f.cell) != null),
-      ),
-    },
+    { name: "narrative_present", ok: narrative.trim().length > 0 },
+    { name: "aspects_consistent", ok: aspects.every((a) => a?.answered || !Array.isArray(a?.figures) || a.figures.length === 0) },
+    { name: "figures_grounded", ok: unproven.length === 0 },
   ];
-  return { pass: checks.every((c) => c.ok), checks };
+  return { pass: checks.every((c) => c.ok), checks, unproven };
 }
 
 async function forceFinish(runId: string, deps: LoopDeps, reason: string): Promise<LoopOutcome> {
