@@ -1515,11 +1515,20 @@ export function VoucherInvoice({
     };
   };
   const onDownload = async () => {
-    const { buildInvoicePdf } = await import("@/lib/invoice-pdf");
-    buildInvoicePdf(buildPdfData()).save(`${fileBase}.pdf`);
+    const [{ buildInvoicePdf }, { deliverFile }] = await Promise.all([
+      import("@/lib/invoice-pdf"),
+      import("@/lib/file-download"),
+    ]);
+    const blob = buildInvoicePdf(buildPdfData()).output("blob") as Blob;
+    // iOS-safe: keeps the .pdf name/extension so the file is re-shareable
+    // (jsPDF pdf.save() saves an extension-less "download" on iOS Safari).
+    await deliverFile(blob, `${fileBase}.pdf`, "application/pdf");
   };
   const onShare = async () => {
-    const { buildInvoicePdf } = await import("@/lib/invoice-pdf");
+    const [{ buildInvoicePdf }, { saveBlob }] = await Promise.all([
+      import("@/lib/invoice-pdf"),
+      import("@/lib/file-download"),
+    ]);
     const blob = buildInvoicePdf(buildPdfData()).output("blob") as Blob;
     const file = new File([blob], `${fileBase}.pdf`, { type: "application/pdf" });
     const shareText = `${title} · ${buyer.name} · ${inr(v.amount)}`;
@@ -1529,7 +1538,7 @@ export function VoucherInvoice({
       return;
     }
     // No file-share (usually desktop): download the PDF + open WhatsApp with a note.
-    buildInvoicePdf(buildPdfData()).save(`${fileBase}.pdf`);
+    saveBlob(blob, `${fileBase}.pdf`);
     window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText} — invoice PDF downloaded; please attach it here.`)}`, "_blank", "noopener");
   };
 
