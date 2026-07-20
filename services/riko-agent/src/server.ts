@@ -8,6 +8,7 @@
 
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { loadConfig } from "./config";
 import { makePool, makeRunTool } from "./db";
@@ -35,6 +36,20 @@ const today = () => new Date().toISOString().slice(0, 10);
 const paused = new Map<string, { messages: Message[]; deps: LoopDeps }>();
 
 const app = new Hono();
+
+// CORS for the browser's direct SSE/reply/state calls (A9 — SSE bypasses the app
+// server). In prod the app + /agent/ share an origin via nginx, so this is a no-op;
+// in dev the Next app (:3000) and the service (:8787) differ. AGENT_CORS_ORIGINS is a
+// comma-separated allowlist ("*" in dev). Internal loopback endpoints are same-process.
+const corsOrigins = (process.env.AGENT_CORS_ORIGINS ?? "*").split(",").map((s) => s.trim());
+app.use(
+  "/agent/*",
+  cors({
+    origin: corsOrigins.includes("*") ? "*" : corsOrigins,
+    allowHeaders: ["Content-Type", "Authorization", "Last-Event-ID", "X-Dev-Key"],
+    allowMethods: ["GET", "POST", "OPTIONS"],
+  }),
+);
 
 app.get("/health", (c) => c.json({ ok: true }));
 
