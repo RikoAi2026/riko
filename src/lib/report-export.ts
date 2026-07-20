@@ -111,6 +111,43 @@ function saveBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** iOS (incl. iPadOS reporting as MacIntel with touch). */
+function isIOS(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && (navigator.maxTouchPoints ?? 0) > 1)
+  );
+}
+
+/** Deliver a generated file to the user. Everywhere except iOS this is a
+ *  normal download (the <a download> filename is honoured). On iOS Safari
+ *  the download attribute is IGNORED for blob: URLs — the file saves as a
+ *  generic, extension-less "download", so when the user re-shares it (e.g.
+ *  to WhatsApp) the recipient gets a file no app can open. So on iOS we hand
+ *  it to the share sheet as a properly named File, which preserves the name,
+ *  extension and MIME type. Falls back to the plain download if the Web Share
+ *  API isn't usable (e.g. the user gesture lapsed). */
+async function deliverFile(blob: Blob, filename: string, mime: string): Promise<void> {
+  const nav = navigator as Navigator & {
+    share?: (d: { title?: string; files?: File[] }) => Promise<void>;
+    canShare?: (d: { files?: File[] }) => boolean;
+  };
+  if (isIOS() && typeof nav.share === "function") {
+    try {
+      const file = new File([blob], filename, { type: mime });
+      if (typeof nav.canShare !== "function" || nav.canShare({ files: [file] })) {
+        await nav.share({ title: filename, files: [file] });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      /* gesture lapsed / share unsupported → fall back to a plain download */
+    }
+  }
+  saveBlob(blob, filename);
+}
+
 /** One CSV cell — quote if it contains comma, quote or newline; double inner quotes. */
 const csvCell = (v: unknown): string => {
   const s = String(v ?? "");
@@ -142,16 +179,16 @@ function docCsv(doc: ReportDoc): string {
 /** Spreadsheet export as CSV — opens natively in Excel, Google Sheets and
  *  Numbers on every platform (desktop + Android + iOS). A UTF-8 BOM makes
  *  Excel read unicode (₹, ·) correctly. */
-export function exportReportXlsx(doc: ReportDoc): void {
+export async function exportReportXlsx(doc: ReportDoc): Promise<void> {
   const blob = new Blob(["﻿" + docCsv(doc)], { type: "text/csv;charset=utf-8" });
-  saveBlob(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.csv`);
+  await deliverFile(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.csv`, "text/csv");
   // Engagement bonus — the user just exported a financial report.
   void trackExport();
 }
 /** Real .doc (Word opens the HTML natively). */
-export function exportReportDocx(doc: ReportDoc): void {
+export async function exportReportDocx(doc: ReportDoc): Promise<void> {
   const blob = new Blob([docHtml(doc)], { type: "application/msword" });
-  saveBlob(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.doc`);
+  await deliverFile(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.doc`, "application/msword");
   void trackExport();
 }
 
@@ -282,7 +319,7 @@ async function buildReportPdf(doc: ReportDoc) {
 export async function exportReportPdf(doc: ReportDoc): Promise<void> {
   const pdf = await buildReportPdf(doc);
   const blob = pdf.output("blob") as Blob;
-  saveBlob(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.pdf`);
+  await deliverFile(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.pdf`, "application/pdf");
   void trackExport();
 }
 
