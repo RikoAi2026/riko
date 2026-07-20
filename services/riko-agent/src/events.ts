@@ -6,6 +6,7 @@ export type EventType =
   | "step_intent"     // model-narrated one-liner before a tool batch
   | "tool_call"       // {tool, label, args}
   | "tool_result"     // {summary, rows_ref}
+  | "figure"          // {label, value, unit, display} — a figure materialized (live numbers)
   | "kb_retrieval"    // {query, doc_titles}
   | "clarification"   // {question, options?} — run paused
   | "verification"    // {checks, pass}

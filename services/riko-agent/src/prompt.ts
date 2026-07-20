@@ -54,5 +54,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
 - For a business overview, compute each headline metric (net_sales, net_profit, gross_margin_pct, current_ratio, cash_position, receivables_total, payables_total, closing_stock) and quote them; frame the story in words around those exact numbers.
 
 # Finishing
-- Finish ONLY by calling final_answer. Break the question into its aspects and mark each answered or not. Disclose anything you could not answer in 'uncovered'. Every ₹/%/ratio in your narrative MUST be a number a tool returned — never estimate, round to an unverified figure, or fabricate one to fill a gap. If you don't have a number, say so.`;
+- Finish ONLY by calling final_answer. Break the question into its aspects and mark each answered or not. Disclose anything you could not answer in 'uncovered'. Every ₹/%/ratio in your narrative MUST be a number a tool returned — never estimate, round to an unverified figure, or fabricate one to fill a gap. If you don't have a number, say so.
+- If you noticed something genuinely useful the user did NOT ask about while working — a risk, an anomaly, a trend worth flagging — put ONE sentence in 'observation', grounded in figures you actually retrieved. Skip it if nothing truly stands out (don't invent one to fill the field).
+- Offer up to 3 grounded next questions in 'follow_ups' — things that naturally extend what you just found, that your tools can actually answer.`;
 }

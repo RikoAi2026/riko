@@ -35,6 +35,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 // paused runs (ask_user) keep their transcript in-process for resume (P1; journal-based
 // resume across restart is a P5 item).
 const paused = new Map<string, { messages: Message[]; deps: LoopDeps }>();
+// runs the user asked to stop — the loop checks membership each iteration (shouldStop).
+const aborts = new Set<string>();
 
 const app = new Hono();
 
@@ -93,7 +95,7 @@ async function launch(runId: string, companyId: number, question: string, modelO
   const deps: LoopDeps = {
     client: bedrock, journal, ctx, cfg: cfg.registry, modelOverride,
     system: buildSystemPrompt({ today: today(), booksThrough: cfg.booksThrough }),
-    costPer1M: cfg.costPer1M,
+    shouldStop: () => aborts.has(runId),
   };
   await journal.append(runId, "run_started", { question, company_id: companyId });
   const messages: Message[] = [{ role: "user", content: [{ text: question }] }];
@@ -107,6 +109,8 @@ async function launch(runId: string, companyId: number, question: string, modelO
       await journal.append(runId, "run_failed", { reason: (e as Error).message });
       await journal.finish(runId, "failed", null);
     } catch { /* journal write failed too — swallow, process stays up */ }
+  } finally {
+    aborts.delete(runId);
   }
 }
 
@@ -175,6 +179,14 @@ app.post("/agent/runs/:id/reply", async (c) => {
     const outcome = await runLoop(runId, p.messages, p.deps);
     if (outcome.status === "awaiting_user") paused.set(runId, p);
   })();
+  return c.json({ ok: true });
+});
+
+/* ── stop a running run (user-initiated) ──────────────────────────── */
+app.post("/agent/runs/:id/stop", async (c) => {
+  const runId = authRun(c);
+  if (!runId) return c.json({ error: "unauthorized" }, 401);
+  aborts.add(runId); // the loop's shouldStop() sees this and force-finishes with the partial
   return c.json({ ok: true });
 });
 

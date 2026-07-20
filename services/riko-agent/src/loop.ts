@@ -12,6 +12,7 @@ import { executeTool, type ToolContext, type FinalAnswer } from "./tools/execute
 import { chainFor, type RegistryConfig } from "./registry";
 import { validateFigures, salvageProse } from "./provenance";
 import { bindCharts, type ChartSpec } from "./charts";
+import { costFor } from "./pricing";
 
 export interface LoopBudgets {
   maxIters: number;
@@ -32,8 +33,35 @@ export interface LoopDeps {
   cfg: RegistryConfig;
   system: string;
   budgets?: LoopBudgets;
-  costPer1M?: { input: number; output: number }; // A10 telemetry (approx pricing)
   modelOverride?: string; // eval/bake-off: pin one residency-safe model (else registry chain)
+  shouldStop?: () => boolean; // user-initiated stop (server sets a per-run abort flag)
+}
+
+/** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
+interface UsageAcc {
+  byModel: Map<string, { inTok: number; outTok: number; cost: number }>;
+  add(model: string, inTok: number, outTok: number): void;
+  total(): { inputTokens: number; outputTokens: number; costUsd: number };
+  summary(): { model: string; inputTokens: number; outputTokens: number; costUsd: number }[];
+}
+function newUsage(): UsageAcc {
+  const byModel = new Map<string, { inTok: number; outTok: number; cost: number }>();
+  return {
+    byModel,
+    add(model, inTok, outTok) {
+      const e = byModel.get(model) ?? { inTok: 0, outTok: 0, cost: 0 };
+      e.inTok += inTok; e.outTok += outTok; e.cost += costFor(model, inTok, outTok);
+      byModel.set(model, e);
+    },
+    total() {
+      let inputTokens = 0, outputTokens = 0, costUsd = 0;
+      for (const e of byModel.values()) { inputTokens += e.inTok; outputTokens += e.outTok; costUsd += e.cost; }
+      return { inputTokens, outputTokens, costUsd };
+    },
+    summary() {
+      return [...byModel.entries()].map(([model, e]) => ({ model, inputTokens: e.inTok, outputTokens: e.outTok, costUsd: e.cost }));
+    },
+  };
 }
 
 const CORE_LABEL: Record<string, string> = {}; // reserved for nicer labels later
@@ -92,10 +120,6 @@ async function callChain(
   throw lastErr instanceof Error ? lastErr : new Error("all models failed");
 }
 
-function usageCost(deps: LoopDeps, inTok: number, outTok: number): number {
-  const rate = deps.costPer1M ?? { input: 0.6, output: 3.0 };
-  return (inTok / 1e6) * rate.input + (outTok / 1e6) * rate.output;
-}
 
 export interface LoopOutcome {
   status: "completed" | "awaiting_user" | "failed";
@@ -113,10 +137,12 @@ export async function runLoop(
   const start = Date.now();
   let modelRecorded = false;
   let verifyRetried = false;
+  const usage = newUsage();
 
   for (let iter = 0; iter < budgets.maxIters; iter++) {
+    if (deps.shouldStop?.()) return forceFinish(runId, deps, "stopped by user", usage);
     if (Date.now() - start > budgets.wallClockMs) {
-      return forceFinish(runId, deps, "time budget reached");
+      return forceFinish(runId, deps, "time budget reached", usage);
     }
 
     let intent = "";
@@ -130,8 +156,9 @@ export async function runLoop(
     }
 
     if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }
-    await journal.addUsage(runId, turn.usage.inputTokens, turn.usage.outputTokens,
-      usageCost(deps, turn.usage.inputTokens, turn.usage.outputTokens));
+    usage.add(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
+    const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
+    await journal.addUsage(runId, turn.usage.inputTokens, turn.usage.outputTokens, turnCost);
 
     if (intent.trim()) await journal.append(runId, "step_intent", { text: intent.trim() });
 
@@ -142,7 +169,7 @@ export async function runLoop(
         messages.push({ role: "user", content: [{ text: "Please finish by calling final_answer, citing cell ids for every figure." }] });
         continue;
       }
-      return forceFinish(runId, deps, "did not call final_answer");
+      return forceFinish(runId, deps, "did not call final_answer", usage);
     }
 
     // execute all tool calls in this turn concurrently
@@ -157,6 +184,10 @@ export async function runLoop(
       });
       // rows_ref = this event's seq (the full table lives in the event payload)
       (results[i] as { rowsRef?: number }).rowsRef = seq;
+      // live numbers: emit a figure event per materialized figure (compute_metric etc.)
+      for (const f of results[i].figures ?? []) {
+        await journal.append(runId, "figure", f as unknown as Record<string, unknown>);
+      }
       // dedicated KB event (§6) so the "Why this answer" trace shows what was retrieved
       if (turn.toolUses[i].name === "search_knowledge") {
         const detail = results[i].detail as { query?: string; hits?: Array<{ title?: string }> } | undefined;
@@ -204,12 +235,19 @@ export async function runLoop(
       const chartSpecs = Array.isArray(final.charts) ? (final.charts as unknown as ChartSpec[]) : [];
       const charts = bindCharts(chartSpecs, ctx.tables);
       const uncovered = Array.isArray(final.uncovered) ? final.uncovered : [];
+      const followUps = Array.isArray(final.follow_ups) ? final.follow_ups.filter((s) => typeof s === "string" && s.trim()).slice(0, 3) : [];
+      // the proactive observation may quote figures → run it through the guard; drop if
+      // it can't be grounded (never surface a fabricated "one more thing").
+      const observation = typeof final.observation === "string" && final.observation.trim()
+        ? (salvageProse(final.observation, ctx.pool) || "")
+        : "";
       await journal.append(runId, "answer_delta", { markdown: narrative });
       await journal.append(runId, "run_completed", {
-        figures: ctx.cells.all(), charts, uncovered,
+        figures: ctx.cells.all(), charts, uncovered, observation, follow_ups: followUps,
         guarded: !v.pass ? v.unproven : [],
+        usage: { ...usage.total(), byModel: usage.summary() },
       });
-      await journal.finish(runId, "completed", { ...final, narrative, charts });
+      await journal.finish(runId, "completed", { ...final, narrative, charts, observation, follow_ups: followUps });
       return { status: "completed", final };
     }
 
@@ -218,7 +256,7 @@ export async function runLoop(
     messages.push(toolResultsTurn(turn.toolUses, results));
   }
 
-  return forceFinish(runId, deps, "iteration budget reached");
+  return forceFinish(runId, deps, "iteration budget reached", usage);
 }
 
 /* ── helpers ─────────────────────────────────────────────────────── */
@@ -262,15 +300,18 @@ function verifyFinal(final: FinalAnswer, ctx: ToolContext): { pass: boolean; che
   return { pass: checks.every((c) => c.ok), checks, unproven };
 }
 
-async function forceFinish(runId: string, deps: LoopDeps, reason: string): Promise<LoopOutcome> {
+async function forceFinish(runId: string, deps: LoopDeps, reason: string, usage?: UsageAcc): Promise<LoopOutcome> {
   const cells = deps.ctx.cells.all();
+  const stopped = reason === "stopped by user";
+  const lead = stopped ? "Stopped early — here's what I'd gathered so far" : `I gathered partial results but couldn't fully complete the analysis (${reason})`;
   const narrative = cells.length
-    ? `I gathered partial results but couldn't fully complete the analysis (${reason}). Here is what I found: ` +
-      cells.map((c) => `${c.label}: ${c.value}`).join("; ") + "."
-    : `I wasn't able to complete this request (${reason}).`;
+    ? `${lead}: ` + cells.map((c) => `${c.label}: ${c.value}`).join("; ") + "."
+    : stopped ? "Stopped before I could gather anything — ask again when ready." : `I wasn't able to complete this request (${reason}).`;
   await deps.journal.append(runId, "answer_delta", { markdown: narrative });
   await deps.journal.append(runId, "run_completed", {
     figures: cells, charts: [], uncovered: [`Incomplete: ${reason}`],
+    observation: "", follow_ups: [],
+    usage: usage ? { ...usage.total(), byModel: usage.summary() } : undefined,
   });
   await deps.journal.finish(runId, "completed", { narrative, uncovered: [`Incomplete: ${reason}`] });
   return { status: "completed" };

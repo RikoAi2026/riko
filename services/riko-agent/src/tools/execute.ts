@@ -23,6 +23,8 @@ export interface FinalAnswer {
   narrative: string;
   charts?: Array<Record<string, unknown>>;
   uncovered?: string[];
+  observation?: string;   // proactive "one thing I noticed" — grounded, guard-checked
+  follow_ups?: string[];  // grounded next-question suggestions
 }
 
 export interface ToolContext {
@@ -42,6 +44,8 @@ export interface ToolExecResult {
   final?: FinalAnswer;
   ask?: { question: string; options?: string[] };
   isError?: boolean;
+  /** figures this call materialized (for the live numbers strip / figure events). */
+  figures?: { label: string; value: number; unit: string; display: string }[];
 }
 
 const str = (v: unknown): string | undefined =>
@@ -89,7 +93,11 @@ export async function executeTool(
       for (const t of Object.values(canonical.terms)) harvestRaw(ctx.pool, t.value);
       const d = digestMetric(canonical);
       const model = { ...(d.model as object), cell: cell.id };
-      return { model, ui: d.ui, detail: canonical };
+      const display = (d.model as { display?: string }).display ?? String(canonical.value);
+      return {
+        model, ui: d.ui, detail: canonical,
+        figures: [{ label: recipe.label, value: canonical.value, unit: canonical.unit, display }],
+      };
     }
 
     if (name === "search_knowledge") {

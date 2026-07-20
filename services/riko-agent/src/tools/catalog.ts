@@ -81,6 +81,8 @@ export const FINAL_ANSWER_SPEC: ToolSpec = {
           },
         },
         narrative: { type: "string", description: "The user-facing answer, markdown." },
+        observation: { type: "string", description: "OPTIONAL: one genuinely useful thing you noticed in the data that the user did NOT ask about (e.g. a slowing payer, a concentration risk) — one sentence, grounded in figures you retrieved. Omit if nothing stands out; never pad." },
+        follow_ups: { type: "array", items: { type: "string" }, description: "OPTIONAL: up to 3 natural next questions grounded in what you found this turn (e.g. 'Age these receivables?'). Omit if none are obviously useful." },
         charts: {
           type: "array",
           items: {

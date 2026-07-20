@@ -12,7 +12,6 @@ export interface Config {
   region: string;
   registry: RegistryConfig;
   booksThrough?: string;
-  costPer1M: { input: number; output: number };
   kbId?: string;
 }
 
@@ -32,10 +31,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     region: env.AWS_REGION ?? "ap-south-1",
     registry: loadRegistry(env),
     booksThrough: env.AGENT_BOOKS_THROUGH,
-    costPer1M: {
-      input: Number(env.MODEL_COST_IN_1M ?? 0.6),
-      output: Number(env.MODEL_COST_OUT_1M ?? 3.0),
-    },
     kbId: env.KB_ID,
   };
 }
