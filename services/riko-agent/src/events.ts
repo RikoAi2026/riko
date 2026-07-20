@@ -1,0 +1,23 @@
+/* The typed run-journal event vocabulary (AGENTIC-CHAT-ARCHITECTURE §6).
+   Every step of a run is one append-only event; the SSE stream is a cursor over them. */
+
+export type EventType =
+  | "run_started"
+  | "step_intent"     // model-narrated one-liner before a tool batch
+  | "tool_call"       // {tool, label, args}
+  | "tool_result"     // {summary, rows_ref}
+  | "kb_retrieval"    // {query, doc_titles}
+  | "clarification"   // {question, options?} — run paused
+  | "verification"    // {checks, pass}
+  | "answer_delta"    // {markdown}
+  | "run_completed"   // {figures, charts, uncovered, cost}
+  | "run_failed";     // {reason}
+
+export interface AgentEvent {
+  seq: number;
+  ts: string;
+  type: EventType;
+  payload: Record<string, unknown>;
+}
+
+export type RunStatus = "running" | "awaiting_user" | "completed" | "failed";

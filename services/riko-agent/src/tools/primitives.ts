@@ -43,22 +43,24 @@ export const CORE_TOOL_SPECS: ToolSpec[] = [
   {
     name: "get_group",
     description:
-      "One group's subtree: each party/ledger with its balance AND ageing (open_bills, max_days_overdue, total_open, on_account). USE FOR: receivables/payables LISTS ('who owes me money' → group_name='Sundry Debtors'), supplier balances, any per-ledger breakdown under a group.\n" +
-      "⚠️ Returns LEAF rows and NO total row (the leaf-sum trap). For a whole-group total use get_nature (a single value) or compute_metric — never hand-add these rows.",
+      "One group's subtree, with balances + ageing (open_bills, max_days_overdue, total_open, on_account).\n" +
+      "• mode='detail' → the PER-PARTY leaf rows, one per ledger, ordered by balance (respects `limit`). USE THIS for receivables/payables LISTS ('who owes me money', 'top N debtors' → group_name='Sundry Debtors', mode='detail'), supplier balances, any per-ledger breakdown.\n" +
+      "• mode='summary' (default) → a SINGLE synthesized TOTAL row for the whole group (Dr-only for Sundry Debtors / Cr-only for Sundry Creditors; opposite-sign parties are excluded and noted in party_name). Use for a quick group total; for a clean single total value prefer compute_metric.\n" +
+      "Never hand-add the detail rows — use mode='summary', compute_metric, or get_nature for a total.",
     inputSchema: {
       json: {
         type: "object",
         properties: {
           group_name: { type: "string", description: "Group to expand, e.g. 'Sundry Debtors', 'Current Liabilities'." },
-          party_name: { type: "string", description: "Optional: restrict to one party." },
+          party_name: { type: "string", description: "Optional: restrict to one party (substring match)." },
           min_amount: { type: "number", description: "Optional: only parties with |closing| ≥ this." },
           as_of: DATE,
-          limit: { type: "integer", description: "Top-N by balance." },
-          mode: { type: "string", enum: ["summary"], description: "'summary' (default)." },
+          limit: { type: "integer", description: "Top-N by balance (detail mode only)." },
+          mode: { type: "string", enum: ["detail", "summary"], description: "'detail' = per-party rows (for lists); 'summary' = one total row." },
           from_date: DATE,
           to_date: DATE,
         },
-        required: ["group_name"],
+        required: ["group_name", "mode"],
       },
     },
   },

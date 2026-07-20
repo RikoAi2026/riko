@@ -1,0 +1,157 @@
+/* riko-agent HTTP surface (AGENTIC-CHAT-ARCHITECTURE §13.3).
+     POST /internal/runs           app→service loopback (X-Agent-Key), creates a run
+     GET  /agent/runs/:id/events   SSE: replay from Last-Event-ID then live
+     POST /agent/runs/:id/reply    answer an ask_user clarification, resume
+     GET  /agent/runs/:id          final state for thread restore
+   Browser endpoints authenticate with the short-lived HMAC run token (or the dev key).
+   company_id is resolved by the app and stored on the run — never model-supplied. */
+
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { loadConfig } from "./config";
+import { makePool, makeRunTool } from "./db";
+import { Journal } from "./journal";
+import { CellPool } from "./cells";
+import { makeBedrock } from "./bedrock";
+import { runLoop, type LoopDeps } from "./loop";
+import { buildSystemPrompt } from "./prompt";
+import { mintRunToken, verifyRunToken } from "./token";
+import type { Message } from "@aws-sdk/client-bedrock-runtime";
+import type { ToolContext } from "./tools/execute";
+
+const cfg = loadConfig();
+const pool = makePool(cfg.databaseUrl);
+const journal = new Journal(pool);
+const bedrock = makeBedrock(cfg.region);
+const today = () => new Date().toISOString().slice(0, 10);
+
+// paused runs (ask_user) keep their transcript in-process for resume (P1; journal-based
+// resume across restart is a P5 item).
+const paused = new Map<string, { messages: Message[]; deps: LoopDeps }>();
+
+const app = new Hono();
+
+app.get("/health", (c) => c.json({ ok: true }));
+
+/* ── app→service: create a run (loopback only, shared-key) ─────────── */
+app.post("/internal/runs", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json<{ threadId: string; companyId: number; userId: string; question: string }>();
+  if (!body?.question || !body?.companyId) return c.json({ error: "bad request" }, 400);
+
+  const runId = await journal.createRun({
+    threadId: body.threadId ?? runId0(), companyId: body.companyId, userId: body.userId ?? "unknown", question: body.question,
+  });
+  const exp = Math.floor(Date.now() / 1000) + 600; // 10 min
+  const runToken = mintRunToken(runId, exp, cfg.tokenSecret);
+
+  void launch(runId, body.companyId, body.question);
+  return c.json({ runId, runToken });
+});
+
+function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
+
+/* ── build ctx + kick off the loop ────────────────────────────────── */
+async function launch(runId: string, companyId: number, question: string): Promise<void> {
+  const cells = new CellPool();
+  const ctx: ToolContext = {
+    companyId,
+    runTool: makeRunTool(pool, companyId),
+    cells,
+    today: today(),
+    // searchKnowledge wired in P2 (KB v2 Retrieve)
+  };
+  const deps: LoopDeps = {
+    client: bedrock, journal, ctx, cfg: cfg.registry,
+    system: buildSystemPrompt({ today: today(), booksThrough: cfg.booksThrough }),
+    costPer1M: cfg.costPer1M,
+  };
+  await journal.append(runId, "run_started", { question, company_id: companyId });
+  const messages: Message[] = [{ role: "user", content: [{ text: question }] }];
+  const outcome = await runLoop(runId, messages, deps);
+  if (outcome.status === "awaiting_user") paused.set(runId, { messages, deps });
+}
+
+/* ── auth helper for browser endpoints ────────────────────────────── */
+function authRun(c: { req: { param: (k: string) => string; query: (k: string) => string | undefined; header: (k: string) => string | undefined } }): string | null {
+  const runId = c.req.param("id");
+  const dev = c.req.query("devKey") ?? c.req.header("X-Dev-Key");
+  if (cfg.devKey && dev === cfg.devKey) return runId;
+  const token = c.req.query("token") ?? c.req.header("Authorization")?.replace(/^Bearer /, "");
+  if (!token) return null;
+  const tokRun = verifyRunToken(token, cfg.tokenSecret);
+  return tokRun === runId ? runId : null;
+}
+
+/* ── SSE: replay then live ─────────────────────────────────────────── */
+app.get("/agent/runs/:id/events", async (c) => {
+  const runId = authRun(c);
+  if (!runId) return c.json({ error: "unauthorized" }, 401);
+
+  const lastId = Number(c.req.header("Last-Event-ID") ?? c.req.query("lastEventId") ?? "-1");
+
+  return streamSSE(c, async (stream) => {
+    // subscribe FIRST into a buffer so nothing emitted during replay is lost.
+    const buffer: { seq: number; type: string; payload: unknown }[] = [];
+    let live = (e: { seq: number; type: string; payload: unknown }) => { buffer.push(e); };
+    const unsub = journal.subscribe(runId, (e) => live(e));
+
+    let maxSent = lastId;
+    const send = async (e: { seq: number; type: string; payload: unknown }) => {
+      if (e.seq <= maxSent) return;
+      maxSent = e.seq;
+      await stream.writeSSE({ id: String(e.seq), event: e.type, data: JSON.stringify(e.payload) });
+    };
+
+    // replay persisted history
+    for (const e of await journal.eventsSince(runId, lastId)) await send(e);
+    // flush anything buffered during replay
+    for (const e of buffer) await send(e);
+
+    const run = await journal.getRun(runId);
+    if (run && (run.status === "completed" || run.status === "failed")) { unsub(); return; }
+
+    // stream live to completion
+    await new Promise<void>((resolve) => {
+      live = (e) => {
+        void send(e).then(() => {
+          if (e.type === "run_completed" || e.type === "run_failed") { unsub(); resolve(); }
+        });
+      };
+      stream.onAbort(() => { unsub(); resolve(); });
+    });
+  });
+});
+
+/* ── reply to an ask_user pause ───────────────────────────────────── */
+app.post("/agent/runs/:id/reply", async (c) => {
+  const runId = authRun(c);
+  if (!runId) return c.json({ error: "unauthorized" }, 401);
+  const { answer } = await c.req.json<{ answer: string }>();
+  const p = paused.get(runId);
+  if (!p) return c.json({ error: "not awaiting reply" }, 409);
+  paused.delete(runId);
+  await journal.setStatus(runId, "running");
+  p.messages.push({ role: "user", content: [{ text: answer }] });
+  void (async () => {
+    const outcome = await runLoop(runId, p.messages, p.deps);
+    if (outcome.status === "awaiting_user") paused.set(runId, p);
+  })();
+  return c.json({ ok: true });
+});
+
+/* ── final state ──────────────────────────────────────────────────── */
+app.get("/agent/runs/:id", async (c) => {
+  const runId = authRun(c);
+  if (!runId) return c.json({ error: "unauthorized" }, 401);
+  const run = await journal.getRun(runId);
+  if (!run) return c.json({ error: "not found" }, 404);
+  return c.json(run);
+});
+
+const port = cfg.port;
+serve({ fetch: app.fetch, port });
+console.log(`riko-agent listening on :${port} (region ${cfg.region}, orchestrator ${cfg.registry.orchestrator})`);
+
+export { app };

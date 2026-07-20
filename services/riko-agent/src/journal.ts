@@ -1,0 +1,121 @@
+/* The run journal: append-only events + run rows in Postgres (schema `agent`), plus an
+   in-process pub/sub so live events reach connected SSE clients. The journal is the
+   ONLY run state — a resume or SSE reconnect replays from it (§6, §13.2).
+
+   Single-process model for P1: the loop and SSE share one Node process, so an
+   EventEmitter bridges appends to subscribers. Multi-process (P5) would swap this for
+   LISTEN/NOTIFY; the persisted events are the source of truth either way. */
+
+import { EventEmitter } from "node:events";
+import type pg from "pg";
+import type { AgentEvent, EventType, RunStatus } from "./events";
+
+export interface RunRow {
+  id: string;
+  thread_id: string;
+  company_id: number;
+  user_id: string;
+  question: string;
+  status: RunStatus;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  final: unknown;
+}
+
+export interface CreateRunInput {
+  threadId: string;
+  companyId: number;
+  userId: string;
+  question: string;
+}
+
+const bus = new EventEmitter();
+bus.setMaxListeners(0);
+const liveTopic = (runId: string) => `run:${runId}`;
+
+export class Journal {
+  constructor(private pool: pg.Pool) {}
+
+  async createRun(input: CreateRunInput): Promise<string> {
+    const res = await this.pool.query(
+      `insert into agent.runs (thread_id, company_id, user_id, question)
+       values ($1,$2,$3,$4) returning id`,
+      [input.threadId, input.companyId, input.userId, input.question],
+    );
+    return res.rows[0].id as string;
+  }
+
+  async getRun(runId: string): Promise<RunRow | null> {
+    const res = await this.pool.query(`select * from agent.runs where id = $1`, [runId]);
+    return (res.rows[0] as RunRow) ?? null;
+  }
+
+  /** Next seq for a run (authoritative from the DB — safe across a restart/resume). */
+  private async nextSeq(runId: string): Promise<number> {
+    const res = await this.pool.query(
+      `select coalesce(max(seq), -1) + 1 as n from agent.events where run_id = $1`,
+      [runId],
+    );
+    return res.rows[0].n as number;
+  }
+
+  /** Append one event; persists then publishes to live subscribers. Returns its seq. */
+  async append(runId: string, type: EventType, payload: Record<string, unknown>): Promise<number> {
+    const seq = await this.nextSeq(runId);
+    const res = await this.pool.query(
+      `insert into agent.events (run_id, seq, type, payload)
+       values ($1,$2,$3,$4) returning ts`,
+      [runId, seq, type, JSON.stringify(payload)],
+    );
+    const evt: AgentEvent = { seq, ts: String(res.rows[0].ts), type, payload };
+    bus.emit(liveTopic(runId), evt);
+    return seq;
+  }
+
+  /** Persisted events with seq > afterSeq (replay). */
+  async eventsSince(runId: string, afterSeq: number): Promise<AgentEvent[]> {
+    const res = await this.pool.query(
+      `select seq, ts, type, payload from agent.events
+       where run_id = $1 and seq > $2 order by seq asc`,
+      [runId, afterSeq],
+    );
+    return res.rows.map((r) => ({
+      seq: r.seq as number,
+      ts: String(r.ts),
+      type: r.type as EventType,
+      payload: r.payload as Record<string, unknown>,
+    }));
+  }
+
+  async setStatus(runId: string, status: RunStatus): Promise<void> {
+    await this.pool.query(`update agent.runs set status = $2 where id = $1`, [runId, status]);
+  }
+
+  async setModel(runId: string, model: string): Promise<void> {
+    await this.pool.query(`update agent.runs set model = $2 where id = $1`, [runId, model]);
+  }
+
+  async addUsage(runId: string, inTok: number, outTok: number, costUsd: number): Promise<void> {
+    await this.pool.query(
+      `update agent.runs set input_tokens = input_tokens + $2,
+         output_tokens = output_tokens + $3, cost_usd = cost_usd + $4 where id = $1`,
+      [runId, inTok, outTok, costUsd],
+    );
+  }
+
+  async finish(runId: string, status: RunStatus, final: unknown): Promise<void> {
+    await this.pool.query(
+      `update agent.runs set status = $2, final = $3, finished_at = now() where id = $1`,
+      [runId, status, final == null ? null : JSON.stringify(final)],
+    );
+  }
+
+  /** Subscribe to live events for a run. Returns an unsubscribe fn. */
+  subscribe(runId: string, fn: (evt: AgentEvent) => void): () => void {
+    const topic = liveTopic(runId);
+    bus.on(topic, fn);
+    return () => bus.off(topic, fn);
+  }
+}

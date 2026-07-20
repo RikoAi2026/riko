@@ -1,0 +1,124 @@
+/* The full tool catalog the orchestrator sees = 5 primitives + compute_metric +
+   search_knowledge + ask_user + final_answer, assembled into a Bedrock Converse
+   toolConfig. company_id is in NO schema (injected server-side). */
+
+import { CORE_TOOL_SPECS, type ToolSpec } from "./primitives";
+import { recipeNames } from "../recipes/registry";
+
+const DATE = { type: "string", description: "date, YYYY-MM-DD" };
+
+export const COMPUTE_METRIC_SPEC: ToolSpec = {
+  name: "compute_metric",
+  description:
+    "Compute a named CFO metric DETERMINISTICALLY (ratios, margins, totals derived by composing the 5 primitives). The arithmetic runs in code — you SELECT the metric, you never compute the number yourself. Use `as_of` for point-in-time metrics (ratios, balances, stock); `from_date`+`to_date` for period metrics (sales, profit, margins).",
+  inputSchema: {
+    json: {
+      type: "object",
+      properties: {
+        name: { type: "string", enum: recipeNames(), description: "The metric to compute." },
+        as_of: DATE,
+        from_date: DATE,
+        to_date: DATE,
+      },
+      required: ["name"],
+    },
+  },
+};
+
+export const SEARCH_KNOWLEDGE_SPEC: ToolSpec = {
+  name: "search_knowledge",
+  description:
+    "Retrieve finance domain knowledge (definitions, ratio benchmarks, best practice) when the answer would be strengthened by it. Returns source passages; cite nothing you did not retrieve.",
+  inputSchema: {
+    json: {
+      type: "object",
+      properties: { query: { type: "string" } },
+      required: ["query"],
+    },
+  },
+};
+
+export const ASK_USER_SPEC: ToolSpec = {
+  name: "ask_user",
+  description:
+    "Ask the user ONE clarifying question, ONLY when a party/entity/period is genuinely ambiguous and you cannot resolve it from context. Pauses the run until they reply. Prefer answering from the data when you reasonably can.",
+  inputSchema: {
+    json: {
+      type: "object",
+      properties: {
+        question: { type: "string" },
+        options: { type: "array", items: { type: "string" } },
+      },
+      required: ["question"],
+    },
+  },
+};
+
+export const FINAL_ANSWER_SPEC: ToolSpec = {
+  name: "final_answer",
+  description:
+    "Submit the final answer. This is the ONLY way to finish. Break the question into its aspects; mark each answered or not; every ₹/%/ratio in `narrative` MUST reference a `cell` id you saw in a tool result (never invent a number). Disclose anything you could not answer in `uncovered`.",
+  inputSchema: {
+    json: {
+      type: "object",
+      properties: {
+        aspects: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              part: { type: "string" },
+              answered: { type: "boolean" },
+              figures: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: { cell: { type: "string" }, statement: { type: "string" } },
+                },
+              },
+            },
+            required: ["part", "answered"],
+          },
+        },
+        narrative: { type: "string", description: "The user-facing answer, markdown." },
+        charts: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              kind: { type: "string", enum: ["bars", "line", "donut"] },
+              dimension: { type: "string" },
+              measure: { type: "string" },
+              table: { type: "string" },
+            },
+          },
+        },
+        uncovered: { type: "array", items: { type: "string" } },
+      },
+      required: ["narrative"],
+    },
+  },
+};
+
+export const ALL_TOOL_SPECS: ToolSpec[] = [
+  ...CORE_TOOL_SPECS,
+  COMPUTE_METRIC_SPEC,
+  SEARCH_KNOWLEDGE_SPEC,
+  ASK_USER_SPEC,
+  FINAL_ANSWER_SPEC,
+];
+
+/** Bedrock Converse toolConfig shape. */
+export function buildToolConfig() {
+  return {
+    tools: ALL_TOOL_SPECS.map((t) => ({
+      toolSpec: {
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+      },
+    })),
+  };
+}
+
+export const CORE_TOOL_NAME_SET = new Set(CORE_TOOL_SPECS.map((t) => t.name));

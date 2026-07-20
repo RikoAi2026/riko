@@ -1,0 +1,235 @@
+/* The agent loop (AGENTIC-CHAT-ARCHITECTURE §13.4): iterate — narrate intent → call
+   tool(s) → observe digests → repeat — until final_answer, a budget breach, or an
+   ask_user pause. Tool errors are observations, not exceptions. Every step is journaled
+   and streamed. Deterministic control flow; the model decides only the next tool. */
+
+import type { Message } from "@aws-sdk/client-bedrock-runtime";
+import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
+import { streamConverse, type ToolUse } from "./bedrock";
+import type { Journal } from "./journal";
+import { buildToolConfig } from "./tools/catalog";
+import { executeTool, type ToolContext, type FinalAnswer } from "./tools/execute";
+import { chainFor, type RegistryConfig } from "./registry";
+
+export interface LoopBudgets {
+  maxIters: number;
+  wallClockMs: number;
+  maxTokensPerCall: number;
+}
+
+export const DEFAULT_BUDGETS: LoopBudgets = {
+  maxIters: 12,
+  wallClockMs: 90_000,
+  maxTokensPerCall: 2048,
+};
+
+export interface LoopDeps {
+  client: BedrockRuntimeClient;
+  journal: Journal;
+  ctx: ToolContext;
+  cfg: RegistryConfig;
+  system: string;
+  budgets?: LoopBudgets;
+  costPer1M?: { input: number; output: number }; // A10 telemetry (approx pricing)
+}
+
+const CORE_LABEL: Record<string, string> = {}; // reserved for nicer labels later
+
+function labelFor(tu: ToolUse): string {
+  const a = tu.input ?? {};
+  if (tu.name === "compute_metric") return `metric: ${a.name ?? "?"}`;
+  if (tu.name === "get_nature") return `get_nature ${a.nature ?? ""} (${a.grain ?? ""})`.trim();
+  if (tu.name === "get_group") return `get_group ${a.group_name ?? ""}`.trim();
+  if (tu.name === "ask_user") return "clarification";
+  if (tu.name === "final_answer") return "final answer";
+  return tu.name;
+}
+
+/** Try the model chain with light retry/backoff on throttle/5xx. */
+async function callChain(
+  deps: LoopDeps,
+  messages: Message[],
+  onText: (d: string) => void,
+): Promise<{ turn: Awaited<ReturnType<typeof streamConverse>>; modelId: string }> {
+  const chain = chainFor("orchestrator", deps.cfg);
+  let lastErr: unknown;
+  for (const modelId of chain) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const turn = await streamConverse(
+          deps.client,
+          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
+          onText,
+        );
+        return { turn, modelId };
+      } catch (e) {
+        lastErr = e;
+        const name = (e as { name?: string }).name ?? "";
+        const retriable = /Throttl|TooMany|ServiceUnavailable|Internal|Timeout/i.test(name);
+        if (!retriable) break; // non-retriable → try next model in chain
+        await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("all models failed");
+}
+
+function usageCost(deps: LoopDeps, inTok: number, outTok: number): number {
+  const rate = deps.costPer1M ?? { input: 0.6, output: 3.0 };
+  return (inTok / 1e6) * rate.input + (outTok / 1e6) * rate.output;
+}
+
+export interface LoopOutcome {
+  status: "completed" | "awaiting_user" | "failed";
+  final?: FinalAnswer;
+}
+
+/** Run the loop for one run. Resumable: pass the reconstructed transcript to continue. */
+export async function runLoop(
+  runId: string,
+  messages: Message[],
+  deps: LoopDeps,
+): Promise<LoopOutcome> {
+  const budgets = deps.budgets ?? DEFAULT_BUDGETS;
+  const { journal, ctx } = deps;
+  const start = Date.now();
+  let modelRecorded = false;
+
+  for (let iter = 0; iter < budgets.maxIters; iter++) {
+    if (Date.now() - start > budgets.wallClockMs) {
+      return forceFinish(runId, deps, "time budget reached");
+    }
+
+    let intent = "";
+    let turn, modelId: string;
+    try {
+      ({ turn, modelId } = await callChain(deps, messages, (d) => { intent += d; }));
+    } catch (e) {
+      await journal.append(runId, "run_failed", { reason: (e as Error).message });
+      await journal.finish(runId, "failed", null);
+      return { status: "failed" };
+    }
+
+    if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }
+    await journal.addUsage(runId, turn.usage.inputTokens, turn.usage.outputTokens,
+      usageCost(deps, turn.usage.inputTokens, turn.usage.outputTokens));
+
+    if (intent.trim()) await journal.append(runId, "step_intent", { text: intent.trim() });
+
+    if (turn.stopReason !== "tool_use" || turn.toolUses.length === 0) {
+      // model answered in prose without finishing properly — nudge once, else wrap up.
+      if (iter < budgets.maxIters - 1) {
+        messages.push({ role: "assistant", content: [{ text: turn.text || "(no output)" }] });
+        messages.push({ role: "user", content: [{ text: "Please finish by calling final_answer, citing cell ids for every figure." }] });
+        continue;
+      }
+      return forceFinish(runId, deps, "did not call final_answer");
+    }
+
+    // execute all tool calls in this turn concurrently
+    for (const tu of turn.toolUses) {
+      await journal.append(runId, "tool_call", { tool: tu.name, label: labelFor(tu), args: tu.input });
+    }
+    const results = await Promise.all(turn.toolUses.map((tu) => executeTool(tu.name, tu.input, ctx)));
+
+    for (let i = 0; i < results.length; i++) {
+      const seq = await journal.append(runId, "tool_result", {
+        tool: turn.toolUses[i].name, summary: results[i].ui, detail: results[i].detail ?? null,
+      });
+      // rows_ref = this event's seq (the full table lives in the event payload)
+      (results[i] as { rowsRef?: number }).rowsRef = seq;
+    }
+
+    // ask_user → pause
+    const askIdx = results.findIndex((r) => r.ask);
+    if (askIdx >= 0) {
+      const ask = results[askIdx].ask!;
+      await journal.append(runId, "clarification", { question: ask.question, options: ask.options ?? null });
+      await journal.setStatus(runId, "awaiting_user");
+      return { status: "awaiting_user" };
+    }
+
+    // final_answer → verify + accept
+    const finalIdx = results.findIndex((r) => r.final);
+    if (finalIdx >= 0) {
+      const final = results[finalIdx].final!;
+      const checks = verifyFinal(final, ctx);
+      await journal.append(runId, "verification", { checks: checks.checks, pass: checks.pass });
+      if (checks.pass) {
+        await journal.append(runId, "answer_delta", { markdown: final.narrative });
+        await journal.append(runId, "run_completed", {
+          figures: ctx.cells.all(), charts: final.charts ?? [], uncovered: final.uncovered ?? [],
+        });
+        await journal.finish(runId, "completed", final);
+        return { status: "completed", final };
+      }
+      // one continuation with the failure as feedback (E2 instinct, post-data)
+      messages.push(assistantTurn(turn));
+      messages.push(toolResultsTurn(turn.toolUses, results));
+      messages.push({ role: "user", content: [{ text: `Verification failed: ${checks.checks.filter((c) => !c.ok).map((c) => c.name).join(", ")}. Fix and call final_answer again.` }] });
+      continue;
+    }
+
+    // normal turn: append assistant + toolResults, iterate
+    messages.push(assistantTurn(turn));
+    messages.push(toolResultsTurn(turn.toolUses, results));
+  }
+
+  return forceFinish(runId, deps, "iteration budget reached");
+}
+
+/* ── helpers ─────────────────────────────────────────────────────── */
+
+function assistantTurn(turn: Awaited<ReturnType<typeof streamConverse>>): Message {
+  const content: unknown[] = [];
+  if (turn.text.trim()) content.push({ text: turn.text });
+  for (const tu of turn.toolUses) content.push({ toolUse: { toolUseId: tu.toolUseId, name: tu.name, input: tu.input } });
+  return { role: "assistant", content: content as Message["content"] };
+}
+
+function toolResultsTurn(
+  toolUses: ToolUse[],
+  results: Awaited<ReturnType<typeof executeTool>>[],
+): Message {
+  const content = toolUses.map((tu, i) => ({
+    toolResult: {
+      toolUseId: tu.toolUseId,
+      content: [{ json: results[i].model }],
+      status: results[i].isError ? "error" : "success",
+    },
+  }));
+  return { role: "user", content: content as Message["content"] };
+}
+
+interface Check { name: string; ok: boolean }
+function verifyFinal(final: FinalAnswer, ctx: ToolContext): { pass: boolean; checks: Check[] } {
+  // P1-minimal deterministic checks (full figure guard + binder = P2). A cited cell is
+  // only VALIDATED when it is c-shaped (c1, c2…) — a real registered cell id; those must
+  // exist (anti-fabrication). Non-c-shaped refs are tolerated for now because primitive
+  // rows aren't celled until P2, so grounded list answers don't thrash.
+  const cShaped = /^c\d+$/;
+  const checks: Check[] = [
+    { name: "narrative_present", ok: typeof final.narrative === "string" && final.narrative.trim().length > 0 },
+    {
+      name: "no_fabricated_cell",
+      ok: (final.aspects ?? []).every((a) =>
+        (a.figures ?? []).every((f) => !f.cell || !cShaped.test(f.cell) || ctx.cells.get(f.cell) != null),
+      ),
+    },
+  ];
+  return { pass: checks.every((c) => c.ok), checks };
+}
+
+async function forceFinish(runId: string, deps: LoopDeps, reason: string): Promise<LoopOutcome> {
+  const cells = deps.ctx.cells.all();
+  const narrative = cells.length
+    ? `I gathered partial results but couldn't fully complete the analysis (${reason}). Here is what I found: ` +
+      cells.map((c) => `${c.label}: ${c.value}`).join("; ") + "."
+    : `I wasn't able to complete this request (${reason}).`;
+  await deps.journal.append(runId, "answer_delta", { markdown: narrative });
+  await deps.journal.append(runId, "run_completed", {
+    figures: cells, charts: [], uncovered: [`Incomplete: ${reason}`],
+  });
+  await deps.journal.finish(runId, "completed", { narrative, uncovered: [`Incomplete: ${reason}`] });
+  return { status: "completed" };
+}
