@@ -36,6 +36,8 @@ import {
 } from "@/components/ui/chat-entry-launch";
 import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
 import RikoBrainCard from "@/components/ui/riko-brain-card";
+import { AgentChatCard, type AgentCardResult } from "@/components/agent/agent-chat-card";
+import { AGENT_CHAT_ENABLED } from "@/lib/feature-flags";
 import { presignAndUpload, pollOcrStatus, type OcrStatus } from "@/lib/ocr-live";
 import { resolveLiveCompany } from "@/lib/founder-briefing-live";
 import { ocrToPurchaseEntry } from "@/lib/ocr-to-entry";
@@ -368,6 +370,8 @@ export type ChatMessage =
        *  generated from the prior live answer; render a confirmation. */
       exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string; previewHtml: string };
       brainResult?: BrainAnswer;
+      /** cached agentic-chat answer (when AGENT_CHAT_ENABLED) — parity with brainResult. */
+      agentResult?: AgentCardResult;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -6758,6 +6762,24 @@ export function ChatScreen({
               // re-renders it instead of re-running the brain.
               if (m.intent === "riko-brain" && m.brainQuestion) {
                 const q = m.brainQuestion;
+                // NEW agentic chat path (flag on) — themed AgentChatCard over the
+                // riko-agent service; reuses this same canvas. Legacy path unchanged
+                // when the flag is off (default), so merges stay behavior-neutral.
+                if (AGENT_CHAT_ENABLED) {
+                  return (
+                    <RikoMsg key={m.id}>
+                      <AgentChatCard
+                        question={q}
+                        initialResult={m.agentResult ?? null}
+                        onResult={(result) => {
+                          setMessages((prev) =>
+                            prev.map((msg) => (msg.id === m.id ? { ...msg, agentResult: result } : msg)),
+                          );
+                        }}
+                      />
+                    </RikoMsg>
+                  );
+                }
                 // Compute session attachments from THIS render's messages array
                 // (bypasses the module cache race — see extractSessionAttachmentsFromMessages).
                 const sessionAttachments = extractSessionAttachmentsFromMessages(messages);

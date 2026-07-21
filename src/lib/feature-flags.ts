@@ -31,6 +31,15 @@ export const RIKO_MODE: RikoMode =
 export const IS_CLIENT_MODE = RIKO_MODE === "client";
 
 /* ─────────────────────────────────────────────────────────────────
+   Agentic chat card (riko-agent). Default OFF: chat renders the legacy
+   RikoBrainCard. Turn ON per environment (NEXT_PUBLIC_AGENT_CHAT=1) to swap in
+   the new AgentChatCard for QA/dev testing — so merges to dev/master stay
+   behavior-neutral until the env flips it (AGENT-CHAT-INTEGRATION I1). Requires
+   the riko-agent service reachable via /api/agent/runs.
+   ───────────────────────────────────────────────────────────────── */
+export const AGENT_CHAT_ENABLED = process.env.NEXT_PUBLIC_AGENT_CHAT === "1";
+
+/* ─────────────────────────────────────────────────────────────────
    The hide-list — tab ids hidden from clients (RIKO_MODE="client").
    Tab ids match sidebar.tsx navGroups. PROPOSED DEFAULT — adjust freely;
    this is the single knob for what clients can and can't see.

@@ -88,10 +88,24 @@ function aggregate(rows: PrimitiveRow[], dimKey: string, measureKey: string): Ma
   return by;
 }
 
-function buildTitle(spec: ChartSpec): string {
+/** A dimension is temporal when most of its labels parse as a month/quarter/year/date. */
+function isTemporalDim(labels: string[]): boolean {
+  const vals = labels.filter((l) => l && l !== "—");
+  if (vals.length < 2) return false;
+  const dated = vals.filter((l) => monthKey(l) > 0 || /^(q[1-4]|fy)\b/i.test(l) || /^\d{4}(-\d{1,2})?$/.test(l)).length;
+  return dated >= Math.ceil(vals.length * 0.6);
+}
+
+/** Generic/opaque dimension column names that shouldn't appear in a title. */
+const GENERIC_DIM = /^(grp|group|dim|category|name|label|key|x)$/i;
+
+function buildTitle(spec: ChartSpec, temporal = false): string {
   const stripped = stripFigures(spec.title ?? "");
-  if (stripped.length >= 3) return stripped;
-  return `${labelize(spec.measure)} by ${labelize(spec.dimension)}`;
+  if (stripped.length >= 3) return stripped; // the model's own title wins
+  const measure = labelize(spec.measure);
+  if (temporal) return `${measure} by month`;
+  if (GENERIC_DIM.test(spec.dimension)) return measure; // "Total Value by Grp" → "Total Value"
+  return `${measure} by ${labelize(spec.dimension)}`;
 }
 
 /** Bind ONE spec against the registered tables. [visual] | [] (none) | null (invalid). */
@@ -113,7 +127,9 @@ export function bindChartSpec(spec: ChartSpec, tables: TableRegistry): Visual[] 
   if (distinctDims.size < 2) return null;
 
   const currency = isCurrencyMeasure(spec.measure);
-  const title = buildTitle(spec);
+  const dimLabels = [...distinctDims];
+  const temporal = isTemporalDim(dimLabels);
+  const title = buildTitle(spec, temporal);
 
   if (kind === "line") {
     const series = [...aggregate(rows, spec.dimension, spec.measure).entries()]
@@ -124,10 +140,13 @@ export function bindChartSpec(spec: ChartSpec, tables: TableRegistry): Visual[] 
     return [{ kind: "line", title, currency, series }];
   }
   if (kind === "bars") {
-    const series = [...aggregate(rows, spec.dimension, spec.measure).entries()]
-      .map(([label, value]) => ({ label, value }))
-      .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-      .slice(0, TOP_N);
+    // a period dimension (months/quarters/years) reads as a TREND — order it
+    // chronologically, not by magnitude; categorical bars stay ranked by value.
+    const entries = [...aggregate(rows, spec.dimension, spec.measure).entries()];
+    const series = (temporal
+      ? entries.sort((a, b) => monthKey(a[0]) - monthKey(b[0])).slice(-MAX_POINTS)
+      : entries.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, TOP_N)
+    ).map(([label, value]) => ({ label, value }));
     if (series.length < 2 || !series.some((p) => p.value !== 0)) return null;
     return [{ kind: "bars", title, currency, series }];
   }

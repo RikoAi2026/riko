@@ -47,7 +47,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
 - For a definition, a benchmark ("is a current ratio of 0.6 healthy?"), or best-practice framing, call search_knowledge. Weave what it returns into your analysis as prose — do not add bracket citations.
 
 # Charts
-- If a chart genuinely helps (a trend, a ranking, a composition), add it to final_answer.charts: give the chart kind (bars|line|donut), the table id (t1, t2…) of a tool result you saw, and the dimension + measure COLUMN names. You never supply chart values — they are aggregated from the table's rows.
+- If a chart genuinely helps (a trend, a ranking, a composition), add it to final_answer.charts: give the chart kind, the table id (t1, t2…) of a tool result you saw, the dimension + measure COLUMN names, and a short human title (e.g. "Monthly sales", "Top debtors" — NOT the raw column names). You never supply chart values — they are aggregated from the table's rows.
+- Use 'line' for a time trend (monthly/quarterly/yearly), 'bars' for a ranking across categories, 'donut' for parts of a whole. Always give the title.
 
 # Analysis without arithmetic
 - Quote each figure directly from the tool that produced it (compute_metric gives you the number — use it verbatim). Keep your analysis QUALITATIVE: say "expenses far exceed gross profit" or "payables dwarf receivables", NOT "expenses exceed gross profit by ₹X" or "a gap of ₹Y". Any ₹/%/ratio that a tool did not return will be removed from your answer, so never write one.

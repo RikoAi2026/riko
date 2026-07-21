@@ -56,6 +56,24 @@ describe("chart binder — values only from cells (never model-supplied)", () =>
     expect(out![0].currency).toBe(false);
   });
 
+  it("orders temporal bars chronologically (not by magnitude) — the monthly-trend fix", () => {
+    const { reg, id } = tablesWith("get_voucher", [
+      { grp: "2024-06", total_value: 1107495 },
+      { grp: "2024-04", total_value: 1677133 },
+      { grp: "2025-01", total_value: 1175899 },
+      { grp: "2024-05", total_value: 1299457 },
+    ]);
+    const out = bindChartSpec({ table: id, kind: "bars", dimension: "grp", measure: "total_value" }, reg);
+    expect(out![0].series.map((s) => s.label)).toEqual(["2024-04", "2024-05", "2024-06", "2025-01"]); // chronological
+    expect(out![0].title).toBe("Total Value by month"); // not "by Grp"
+  });
+
+  it("drops a generic dimension name from the fallback title (Grp)", () => {
+    const { reg, id } = tablesWith("get_x", [{ grp: "A", total_value: 10 }, { grp: "B", total_value: 20 }]);
+    const out = bindChartSpec({ table: id, kind: "bars", dimension: "grp", measure: "total_value" }, reg);
+    expect(out![0].title).toBe("Total Value"); // "by Grp" dropped
+  });
+
   it("bindCharts drops invalid specs and keeps valid ones", () => {
     const { reg, id } = tablesWith("get_voucher", [
       { grp: "2024-04", total_value: 100 }, { grp: "2024-05", total_value: 200 },
