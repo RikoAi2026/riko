@@ -21,7 +21,9 @@ type Mode = "signin" | "signup" | "confirm";
 
 export function AuthScreen() {
   const { signIn, signUp, confirmSignUp, resendCode, signInDemo } = useAuth();
-  const [mode, setMode] = useState<Mode>("signin");
+  // Default landing is signup — app.rikoai.in should invite new users to
+  // create an account first. ?mode=signin explicitly overrides.
+  const [mode, setMode] = useState<Mode>("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -32,11 +34,14 @@ export function AuthScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Marketing "Create account" handoff: ?signup opens signup mode, ?email prefills.
+  // Root ("/") already defaults to signup above. Marketing handoff:
+  // ?signup / ?mode=signup is explicit about it; ?mode=signin opts back
+  // into sign-in. ?email prefills.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const p = new URLSearchParams(window.location.search);
     if (p.has("signup") || p.get("mode") === "signup") setMode("signup");
+    else if (p.get("mode") === "signin") setMode("signin");
     const em = p.get("email");
     if (em) setEmail(em);
   }, []);
