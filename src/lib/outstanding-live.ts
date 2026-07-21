@@ -35,6 +35,7 @@ import {
   resolveLiveCompany,
 } from "./founder-briefing-live";
 import { useLiveMode, useLiveCompany, getLiveCompany } from "./live-data";
+import { fetchVouchersByType } from "./drilldown-live";
 import { clientSafe } from "./feature-flags";
 import type { LiveInsight, InsightAction, Advisory, RiskMatrix } from "./insights-types";
 import {
@@ -752,6 +753,33 @@ async function fetchBillSummary(summaryFn: string, cid: number): Promise<Map<str
   return agg;
 }
 
+/* ---------- Purchase Orders per party (AP exclusion) ---------- */
+
+/** Σ Purchase Order voucher value per creditor, keyed by exact party name.
+ *  Purchase Orders are non-accounting ORDER vouchers — when the migrated books
+ *  post them into a creditor ledger they inflate get_payables_from_ledger's
+ *  balance with committed-but-not-billed spend. The AP screen subtracts these
+ *  so the payable reflects real accounting movement only (matching the Party
+ *  360 Ledger tab, which drops PO rows the same way). One drill call, paged. */
+async function fetchPurchaseOrdersByParty(cid: number): Promise<Map<string, number>> {
+  const byParty = new Map<string, number>();
+  const PAGE_SIZE = 200;
+  let offset = 0;
+  for (let guard = 0; guard < 100; guard++) {
+    const { rows, total } = await fetchVouchersByType(cid, "Purchase Order", null, null, null, PAGE_SIZE, offset).catch(
+      () => ({ rows: [] as Awaited<ReturnType<typeof fetchVouchersByType>>["rows"], total: 0 }),
+    );
+    for (const r of rows) {
+      const name = (r.party_name ?? "").trim();
+      if (!name) continue;
+      byParty.set(name, (byParty.get(name) ?? 0) + Math.abs(num(r.total_amount)));
+    }
+    offset += PAGE_SIZE;
+    if (rows.length === 0 || offset >= total) break;
+  }
+  return byParty;
+}
+
 /* ---------- per-party monthly sales (Party 360 relationship tab) ---------- */
 
 export interface PartyMonthlyRow {
@@ -798,7 +826,7 @@ async function fetchLiveOutstanding(): Promise<void> {
         return [];
       }
     };
-    const [recvRows, payRows, avgRows, monthly, recvBills, payBills, smartFu] = await Promise.all([
+    const [recvRows, payRows, avgRows, monthly, recvBills, payBills, smartFu, poByParty] = await Promise.all([
       safe(rpc<LedgerPartyRow>("get_receivables_from_ledger", { p_company_id: cid })),
       safe(rpc<LedgerPartyRow>("get_payables_from_ledger", { p_company_id: cid })),
       safe(rpc<AvgRow>("get_party_average_payment_days", { p_company_id: cid })),
@@ -806,6 +834,7 @@ async function fetchLiveOutstanding(): Promise<void> {
       fetchBillSummary("get_billwise_receivables_summary", cid).catch(() => new Map<string, BillAgg>()),
       fetchBillSummary("get_billwise_payables_summary", cid).catch(() => new Map<string, BillAgg>()),
       safe(rpc<SmartFollowupRow>("get_smart_followups", { p_company_id: cid, p_limit: 500 })),
+      fetchPurchaseOrdersByParty(cid).catch(() => new Map<string, number>()),
     ]);
     if (!recvRows.length && !payRows.length) return;
 
@@ -832,10 +861,14 @@ async function fetchLiveOutstanding(): Promise<void> {
       .map((p) => {
         const bills = payBills.get(p.party_name);
         const days = bills?.maxDays ?? 0;
+        // Strip committed-order (Purchase Order) value the migrated books posted
+        // into this creditor ledger — it's not a real accounting payable.
+        const po = poByParty.get((p.party_name ?? "").trim()) ?? 0;
+        const amount = num(p.outstanding_amount) - po;
         return {
           name: p.party_name,
           gstin: p.gstin || "NA",
-          amount: num(p.outstanding_amount),
+          amount,
           days,
           bills: bills?.count ?? 0,
           priority: derivePriority(days),
@@ -845,6 +878,8 @@ async function fetchLiveOutstanding(): Promise<void> {
           onAccount: bills?.onAccount ?? 0,
         };
       })
+      // A creditor whose balance was purely purchase orders nets to ~0 → drop it.
+      .filter((p) => Math.round(p.amount) > 0)
       .sort((a, b) => b.amount - a.amount);
 
     /* Real contacts from the ledger → power the reminder gates. */
