@@ -51,6 +51,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useCredits, CREDIT_COSTS, trackEngagementAction } from "@/lib/credits";
 import {
   Send,
+  Square,
   ChevronRight,
   ChevronDown,
   Wallet,
@@ -4844,10 +4845,16 @@ function InputBar({
   onStageFile,
   onUnstageFile,
   placeholder = "Ask Riko anything...",
+  busy = false,
+  onStop,
 }: {
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
+  /** True while an agentic run is in flight — the Send button becomes a Stop button. */
+  busy?: boolean;
+  /** Stop the in-flight run (wired to the active AgentChatCard). */
+  onStop?: () => void;
   /** Send a file (PDF / CSV / Excel / image) with the currently-typed message.
    *  Parent kicks off the real upload flow (OCR for PDF/image; CSV path is the
    *  legacy mock for now). Called with the staged attachment + typed text. */
@@ -4926,6 +4933,7 @@ function InputBar({
   };
 
   const handleSendLocal = () => {
+    if (busy) return; // a run is in flight — the button is Stop, not Send
     if (attachments.length > 0 && onSendFile) {
       onSendFile(attachments, value);
       setAttachments([]);
@@ -5151,22 +5159,34 @@ function InputBar({
           className="flex-1 bg-transparent text-sm min-w-0 py-2"
           style={{ color: "var(--text-1)" }}
         />
-        <button
-          onClick={handleSendLocal}
-          disabled={!canSend}
-          className="rounded-lg cursor-pointer transition-opacity disabled:opacity-40 flex items-center justify-center"
-          style={{
-            background: canSend ? "var(--green)" : "var(--bg-hover)",
-            width: 40,
-            height: 40,
-          }}
-          aria-label="Send message"
-        >
-          <Send
-            size={16}
-            color={canSend ? "white" : "var(--text-4)"}
-          />
-        </button>
+        {busy ? (
+          <button
+            onClick={() => onStop?.()}
+            className="rounded-lg cursor-pointer transition-opacity flex items-center justify-center"
+            style={{ background: "var(--red)", width: 40, height: 40 }}
+            aria-label="Stop"
+            title="Stop"
+          >
+            <Square size={14} color="white" fill="white" />
+          </button>
+        ) : (
+          <button
+            onClick={handleSendLocal}
+            disabled={!canSend}
+            className="rounded-lg cursor-pointer transition-opacity disabled:opacity-40 flex items-center justify-center"
+            style={{
+              background: canSend ? "var(--green)" : "var(--bg-hover)",
+              width: 40,
+              height: 40,
+            }}
+            aria-label="Send message"
+          >
+            <Send
+              size={16}
+              color={canSend ? "white" : "var(--text-4)"}
+            />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -5574,6 +5594,11 @@ export function ChatScreen({
 }: ChatScreenProps = {}) {
   const { current: COMPANY } = useCompany();
   const { role: rbacRole } = useRbac();
+  // Agentic-run busy state (AGENT_CHAT): while a run is in flight the chat input's Send
+  // button becomes a Stop button. The active AgentChatCard registers its stop handler
+  // here via onBusyChange; the InputBar reads agentBusy + calls agentStopRef.
+  const [agentBusy, setAgentBusy] = useState(false);
+  const agentStopRef = useRef<(() => void) | null>(null);
   // Chat opens on the empty state (greeting + example-query prompts).
   // The proactive working-capital nudge is rendered INSIDE that empty
   // state (see below) rather than seeded as a message — so the banking
@@ -6586,6 +6611,8 @@ export function ChatScreen({
           onSendFile={handleSendFile}
           onStageFile={stageFileForOcr}
           onUnstageFile={unstageFile}
+          busy={agentBusy}
+          onStop={() => agentStopRef.current?.()}
         />
       </motion.div>
       </div>
@@ -6776,6 +6803,10 @@ export function ChatScreen({
                             prev.map((msg) => (msg.id === m.id ? { ...msg, agentResult: result } : msg)),
                           );
                         }}
+                        onBusyChange={(busy, stop) => {
+                          agentStopRef.current = stop;
+                          setAgentBusy(busy);
+                        }}
                       />
                     </RikoMsg>
                   );
@@ -6889,6 +6920,8 @@ export function ChatScreen({
             onSendFile={handleSendFile}
             onStageFile={stageFileForOcr}
             onUnstageFile={unstageFile}
+            busy={agentBusy}
+            onStop={() => agentStopRef.current?.()}
             />
         </div>
       </div>

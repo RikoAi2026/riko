@@ -15,7 +15,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2, ShieldCheck, HelpCircle, PanelRight, AlertTriangle, Lightbulb, ArrowRight, StopCircle, X } from "lucide-react";
+import { Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2, ShieldCheck, HelpCircle, PanelRight, AlertTriangle, Lightbulb, ArrowRight, X, Coins, ScanSearch } from "lucide-react";
 import { publishBrainResult, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { getActiveId } from "@/lib/use-chat-history";
@@ -30,9 +30,13 @@ export interface AgentCardResult {
   steps: TimelineItem[];
   observation?: string;
   followUps?: string[];
+  usage?: Usage;
+  elapsedMs?: number;
 }
 
 interface Figure { id: string; value: number; unit: string; label: string; source?: Record<string, unknown> }
+interface ModelUsage { model: string; inputTokens: number; outputTokens: number; costUsd: number }
+interface Usage { inputTokens: number; outputTokens: number; costUsd: number; byModel?: ModelUsage[] }
 interface NumFig { label: string; display: string }
 interface ToolStep { kind: "tool"; label: string; summary?: string }
 interface IntentStep { kind: "intent"; text: string }
@@ -55,7 +59,7 @@ function tokenValue(tok: string): number | null {
 }
 const figMatches = (a: number, b: number) => { const x = Math.abs(a), y = Math.abs(b); return y < 10 ? Math.abs(x - y) <= 0.02 : Math.abs(x - y) <= y * 0.012 + 1; };
 
-export function AgentChatCard({ question, initialResult, onResult }: { question: string; initialResult?: AgentCardResult | null; onResult?: (r: AgentCardResult) => void }) {
+export function AgentChatCard({ question, initialResult, onResult, onBusyChange }: { question: string; initialResult?: AgentCardResult | null; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void }) {
   const [status, setStatus] = useState<Status>(initialResult ? "done" : "starting");
   const [items, setItems] = useState<TimelineItem[]>(initialResult?.steps ?? []);
   const [numbers, setNumbers] = useState<NumFig[]>([]);
@@ -64,6 +68,8 @@ export function AgentChatCard({ question, initialResult, onResult }: { question:
   const [guarded, setGuarded] = useState<string[]>(initialResult?.guarded ?? []);
   const [observation, setObservation] = useState(initialResult?.observation ?? "");
   const [followUps, setFollowUps] = useState<string[]>(initialResult?.followUps ?? []);
+  const [usage, setUsage] = useState<Usage | null>(initialResult?.usage ?? null);
+  const [elapsedMs, setElapsedMs] = useState<number>(initialResult?.elapsedMs ?? 0);
   const [clarify, setClarify] = useState<{ question: string; options?: string[] } | null>(null);
   const [trailOpen, setTrailOpen] = useState(false);
   const [provOpen, setProvOpen] = useState(false);
@@ -72,6 +78,9 @@ export function AgentChatCard({ question, initialResult, onResult }: { question:
   const detailRef = useRef<BrainResultDetail | null>(initialResult?.detail ?? null);
   const replyRef = useRef(""); const stopRef = useRef("");
   const startedRef = useRef(false);
+  const startAtRef = useRef(0);
+  const answerRef = useRef(initialResult?.answer ?? "");
+  const itemsRef = useRef<TimelineItem[]>(initialResult?.steps ?? []);
   const tablesRef = useRef<{ title: string; columns: string[]; rows: string[][] }[]>([]);
   const chartsRef = useRef<unknown[]>([]);
 
@@ -92,21 +101,25 @@ export function AgentChatCard({ question, initialResult, onResult }: { question:
         const { runToken, eventsUrl, replyUrl, stopUrl } = await r.json();
         replyRef.current = `${replyUrl}?token=${encodeURIComponent(runToken)}`;
         stopRef.current = `${stopUrl}?token=${encodeURIComponent(runToken)}`;
+        startAtRef.current = (typeof performance !== "undefined" ? performance.now() : 0);
         setStatus("running");
         es = new EventSource(`${eventsUrl}?token=${encodeURIComponent(runToken)}`);
         const on = (t: string, fn: (d: any) => void) => es!.addEventListener(t, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch { /* ignore */ } });
         on("step_intent", (d) => push({ kind: "intent", text: d.text }));
-        on("tool_call", (d) => push({ kind: "tool", label: d.label }));
-        on("tool_result", (d) => { attachResult(d.summary); if (Array.isArray(d.detail) && d.detail.length) tablesRef.current.push(toTable(d)); });
+        // tool_call / tool_result are INTERNAL — never surfaced as trail lines (they leak
+        // raw fn names + figures, #3). We only harvest the result rows for the side canvas;
+        // the spinner lives on the summarized intent line instead (see Trail).
+        on("tool_result", (d) => { if (Array.isArray(d.detail) && d.detail.length) tablesRef.current.push(toTable(d)); });
         on("figure", (d) => setNumbers((p) => (p.some((n) => n.label === d.label) ? p : [...p, { label: d.label, display: d.display }])));
         on("kb_retrieval", (d) => push({ kind: "kb", titles: d.doc_titles ?? [] }));
         on("clarification", (d) => { setClarify({ question: d.question, options: d.options ?? undefined }); setStatus("awaiting_user"); });
-        on("answer_delta", (d) => setAnswer(d.markdown ?? ""));
+        on("answer_delta", (d) => { answerRef.current = d.markdown ?? ""; setAnswer(answerRef.current); });
         on("run_completed", (d) => {
           const figs: Figure[] = (d.figures ?? []).map((f: any) => ({ id: f.id, value: f.value, unit: f.unit, label: f.label, source: f.source }));
           chartsRef.current = d.charts ?? [];
-          setFigures(figs); setGuarded(d.guarded ?? []); setObservation(d.observation ?? ""); setFollowUps(d.follow_ups ?? []); setStatus("done"); es?.close();
-          finalize(figs, d);
+          const ms = startAtRef.current && typeof performance !== "undefined" ? Math.round(performance.now() - startAtRef.current) : 0;
+          setFigures(figs); setGuarded(d.guarded ?? []); setObservation(d.observation ?? ""); setFollowUps(d.follow_ups ?? []); setUsage(d.usage ?? null); setElapsedMs(ms); setStatus("done"); es?.close();
+          finalize(figs, d, ms);
         });
         on("run_failed", (d) => { setError(friendlyFail(d.reason)); setStatus("failed"); es?.close(); });
       } catch (e) { setError((e as Error).message); setStatus("failed"); }
@@ -115,26 +128,41 @@ export function AgentChatCard({ question, initialResult, onResult }: { question:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function push(it: TimelineItem) { setItems((p) => [...p, it]); }
-  function attachResult(summary: string) { setItems((p) => { const n = [...p]; for (let i = n.length - 1; i >= 0; i--) { const it = n[i]; if (it.kind === "tool" && it.summary === undefined) { n[i] = { ...it, summary }; break; } } return n; }); }
-  function finalize(figs: Figure[], d: any) {
-    const detail: BrainResultDetail = { question, answer: d.narrative ?? answer, insights: [], visuals: (chartsRef.current as BrainResultDetail["visuals"]) ?? [], tables: tablesRef.current, deterministic: true };
+  // Lift the run's busy state + Stop handler to the parent so the chat input box can
+  // show a Stop button in place of Send while a run is in flight (#3). Clear on
+  // done/failed/clarify and on unmount so the input reverts to Send.
+  const busy = status === "starting" || status === "running";
+  useEffect(() => {
+    onBusyChange?.(busy, busy ? stopRun : null);
+    return () => onBusyChange?.(false, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+
+  function push(it: TimelineItem) { itemsRef.current = [...itemsRef.current, it]; setItems(itemsRef.current); }
+  function finalize(figs: Figure[], d: any, ms: number) {
+    // read the final narrative from the ref — `run_completed` doesn't carry it, and the
+    // `answer` state var is a stale mount-time closure here (was persisting "" → restored
+    // sessions rendered no answer, #1).
+    const finalAnswer = d.narrative ?? answerRef.current;
+    const detail: BrainResultDetail = { question, answer: finalAnswer, insights: [], visuals: (chartsRef.current as BrainResultDetail["visuals"]) ?? [], tables: tablesRef.current, deterministic: true };
     detailRef.current = detail; publishBrainResult(detail);
-    setItems((steps) => { onResult?.({ answer: d.narrative ?? answer, detail, figures: figs, guarded: d.guarded ?? [], steps, observation: d.observation, followUps: d.follow_ups }); return steps; });
+    // NOTE: call onResult directly (NOT inside a setState updater) — updaters run during
+    // render, and onResult does setState on the parent (setState-in-render warning).
+    onResult?.({ answer: finalAnswer, detail, figures: figs, guarded: d.guarded ?? [], steps: itemsRef.current, observation: d.observation, followUps: d.follow_ups, usage: d.usage ?? undefined, elapsedMs: ms });
   }
   async function sendReply(text: string) { setClarify(null); setStatus("running"); try { await fetch(replyRef.current, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: text }) }); } catch { /* SSE surfaces resume */ } }
   async function stopRun() { if (stopRef.current) { try { await fetch(stopRef.current, { method: "POST" }); } catch { /* SSE surfaces the partial */ } } }
   const askNext = (q: string) => window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: { ask: q, mode: "brain" } }));
 
   const hasCanvas = (detailRef.current?.visuals.length ?? 0) > 0 || (detailRef.current?.tables.length ?? 0) > 0;
-  const working = status === "starting" || status === "running";
+  const working = busy;
 
   return (
     <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>
       {/* reasoning trail */}
       {working ? <Trail items={items} live /> : items.length > 0 ? (
         <button onClick={() => setTrailOpen((o) => !o)} className="flex items-center gap-1 text-[12px] mb-2" style={{ color: "var(--text-3)" }}>
-          {trailOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} How I worked this out ({items.filter((i) => i.kind !== "intent").length} steps)
+          {trailOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} How I worked this out ({items.filter((i) => i.kind === "intent" || i.kind === "kb").length} steps)
         </button>
       ) : null}
       {trailOpen && !working && <div className="mb-3"><Trail items={items} /></div>}
@@ -148,12 +176,6 @@ export function AgentChatCard({ question, initialResult, onResult }: { question:
             </span>
           ))}
         </div>
-      )}
-
-      {working && (
-        <button onClick={stopRun} className="mt-1 inline-flex items-center gap-1 text-[11.5px]" style={{ color: "var(--text-3)" }}>
-          <StopCircle size={13} /> Stop
-        </button>
       )}
 
       {clarify && <Clarify clarify={clarify} onSend={sendReply} />}
@@ -204,15 +226,16 @@ export function AgentChatCard({ question, initialResult, onResult }: { question:
             </div>
           )}
 
-          {/* provenance */}
-          {figures.length > 0 && (
+          {/* Why this answer — DEV ONLY (rich trace, old-card parity): what Riko did,
+              how each figure was derived, knowledge consulted, the figure guard, and
+              the token/cost line (I11). Hidden in client mode — the top verified badge
+              is the client-facing trust signal. */}
+          {!IS_CLIENT_MODE && (figures.length > 0 || items.length > 0 || usage) && (
             <div className="mt-3">
-              <button onClick={() => setProvOpen((o) => !o)} className="flex items-center gap-1 text-[12px]" style={{ color: "var(--text-3)" }}>{provOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Why this answer — {figures.length} grounded figure{figures.length > 1 ? "s" : ""}</button>
-              {provOpen && (
-                <table className="mt-2 w-full text-[12px]" style={{ borderCollapse: "collapse" }}><tbody>
-                  {figures.map((f) => (<tr key={f.id}><td className="py-[3px] pr-2" style={{ borderTop: "1px solid var(--border)" }}>{f.label}</td><td className="py-[3px] pr-2 text-right tabular-nums" style={{ borderTop: "1px solid var(--border)" }}>{fmtFig(f)}</td>{!IS_CLIENT_MODE && <td className="py-[3px]" style={{ borderTop: "1px solid var(--border)", color: "var(--text-4)" }}>{f.id}</td>}</tr>))}
-                </tbody></table>
-              )}
+              <button onClick={() => setProvOpen((o) => !o)} className="flex items-center gap-1 text-[12px] font-semibold" style={{ color: "var(--text-3)" }}>
+                {provOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Why this answer{elapsedMs ? ` · ${elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(1)}s`}` : ""}
+              </button>
+              {provOpen && <WhyThisAnswer items={items} figures={figures} guarded={guarded} usage={usage} />}
             </div>
           )}
         </>
@@ -234,16 +257,89 @@ function derivation(f: Figure): string {
   return "Read directly from your books.";
 }
 
+function TraceHead({ children }: { children: React.ReactNode }) {
+  return <p className="text-[11px] font-bold uppercase tracking-wide mb-1" style={{ color: "var(--text-3)" }}>{children}</p>;
+}
+
+const fmtUsd = (n: number) => "$" + (n < 0.01 ? n.toFixed(4) : n.toFixed(3));
+const fmtTok = (n: number) => n.toLocaleString("en-US");
+
+/* DEV-only "Why this answer": what Riko did (the full trail), how each figure was
+   derived, the figure guard, and the token/cost line. Old-card parity, adapted to the
+   agent (the trail replaces the planner-plan trace). */
+function WhyThisAnswer({ items, figures, guarded, usage }: { items: TimelineItem[]; figures: Figure[]; guarded: string[]; usage: Usage | null }) {
+  return (
+    <div className="mt-2 space-y-3 rounded-lg p-3" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
+      {items.length > 0 && (
+        <section>
+          <TraceHead>What Riko did</TraceHead>
+          <Trail items={items} />
+        </section>
+      )}
+      {figures.length > 0 && (
+        <section>
+          <TraceHead>How each figure was derived</TraceHead>
+          <div className="flex flex-col gap-1">
+            {figures.map((f) => (
+              <p key={f.id} className="text-[12px] leading-relaxed flex items-start gap-1.5" style={{ color: "var(--text-2)" }}>
+                <ScanSearch size={11} style={{ color: "var(--text-4)", flexShrink: 0, marginTop: 3 }} />
+                <span><span style={{ color: "var(--text-3)" }}>{f.label}:</span> <strong className="tabular-nums">{fmtFig(f)}</strong> — {derivation(f)}</span>
+              </p>
+            ))}
+          </div>
+        </section>
+      )}
+      <section>
+        <TraceHead>Figure guard</TraceHead>
+        <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
+          Verified {figures.length} figure{figures.length === 1 ? "" : "s"} against your data.
+          {guarded.length > 0 ? ` Removed ${guarded.length} unverified figure${guarded.length === 1 ? "" : "s"} that couldn't be traced to source.` : " Every figure traced to source."}
+        </p>
+      </section>
+      {usage && (
+        <section>
+          <TraceHead>Cost · dev only</TraceHead>
+          <p className="text-[12px] flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
+            <Coins size={12} style={{ color: "var(--text-4)", flexShrink: 0 }} />
+            <span><strong>{fmtUsd(usage.costUsd)}</strong> · {fmtTok(usage.inputTokens)} in / {fmtTok(usage.outputTokens)} out tokens</span>
+          </p>
+          {usage.byModel && usage.byModel.length > 0 && (
+            <div className="ml-[20px] mt-0.5 flex flex-col gap-0.5">
+              {usage.byModel.map((m) => (
+                <p key={m.model} className="text-[11px] font-mono" style={{ color: "var(--text-4)" }}>{m.model} · {fmtUsd(m.costUsd)} · {fmtTok(m.inputTokens)}/{fmtTok(m.outputTokens)} tok</p>
+              ))}
+            </div>
+          )}
+          <p className="ml-[20px] mt-0.5 text-[11px]" style={{ color: "var(--text-4)" }}>ap-south-1 (Mumbai) on-demand rates</p>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/* The reasoning trail shows only SUMMARIZED labels (the agent's natural-language intents)
+   + knowledge lines — never raw tool/fn names or the figures they returned (#3). The
+   status spinner rides the currently-active intent: earlier intents are done (✓), the
+   last one spins while its (hidden) tool subprocesses run, then flips to ✓ on completion. */
 function Trail({ items, live }: { items: TimelineItem[]; live?: boolean }) {
+  let lastIntent = -1;
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "intent") { lastIntent = i; break; }
   return (
     <div className="flex flex-col gap-1">
       {items.map((it, i) => {
-        if (it.kind === "intent") return <div key={i} className="text-[12.5px] italic py-[2px]" style={{ color: "var(--text-2)" }}>{it.text}</div>;
+        if (it.kind === "intent") {
+          const active = !!live && i === lastIntent;
+          return (
+            <div key={i} className="flex items-start gap-1.5 text-[12.5px] py-[2px]" style={{ color: "var(--text-2)" }}>
+              {active ? <Loader2 size={13} className="animate-spin" style={{ flexShrink: 0, marginTop: 2 }} /> : <Check size={13} style={{ color: "var(--green)", flexShrink: 0, marginTop: 2 }} />}
+              <span>{it.text}</span>
+            </div>
+          );
+        }
         if (it.kind === "kb") return <div key={i} className="flex items-center gap-1.5 text-[12px] py-[2px]" style={{ color: "var(--text-3)" }}><BookOpen size={13} /> {it.titles.length ? `Consulted knowledge: ${it.titles.slice(0, 2).join(", ")}` : "Consulted knowledge"}</div>;
-        const done = it.summary !== undefined;
-        return <div key={i} className="flex items-center gap-1.5 text-[12px] py-[2px]" style={{ color: "var(--text-3)" }}>{done ? <Check size={13} style={{ color: "var(--green)" }} /> : <Loader2 size={13} className="animate-spin" />}<Database size={12} /> <span style={{ color: "var(--text-2)" }}>{it.label}</span>{done && it.summary && <span className="truncate" style={{ color: "var(--text-4)" }}>· {it.summary}</span>}</div>;
+        return null; // tool steps are internal — not surfaced
       })}
-      {live && <div className="flex items-center gap-1.5 text-[12px] py-[2px]" style={{ color: "var(--text-4)" }}><Loader2 size={13} className="animate-spin" /> thinking…</div>}
+      {live && lastIntent === -1 && <div className="flex items-center gap-1.5 text-[12px] py-[2px]" style={{ color: "var(--text-4)" }}><Loader2 size={13} className="animate-spin" /> Working through your books…</div>}
     </div>
   );
 }
@@ -298,9 +394,40 @@ function Markdown({ text, figures, onFig }: { text: string; figures: Figure[]; o
     if (/^#{1,4}\s/.test(l)) { const lvl = l.match(/^#+/)![0].length; out.push(<div key={i} className="font-semibold mt-2.5 mb-1" style={{ fontSize: lvl <= 2 ? 14 : 13 }}>{inline(l.replace(/^#+\s/, ""), `h${i}`)}</div>); i++; continue; }
     if (/^\s*---+\s*$/.test(l)) { out.push(<hr key={i} className="my-2" style={{ border: 0, borderTop: "1px solid var(--border)" }} />); i++; continue; }
     if (/^\s*\|.*\|\s*$/.test(l)) {
+      // Parse the table; capture the separator row's alignment markers, then drop it.
+      const startKey = i;
       const rows: string[][] = [];
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { const c = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((x) => x.trim()); if (!c.every((x) => /^:?-+:?$/.test(x))) rows.push(c); i++; }
-      out.push(<table key={i} className="my-1.5 w-full text-[12.5px]" style={{ borderCollapse: "collapse" }}><tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => ri === 0 ? <th key={ci} className="text-left py-1 px-2 font-semibold" style={{ borderBottom: "1px solid var(--border)" }}>{inline(c, `t${i}-${ri}-${ci}`)}</th> : <td key={ci} className="py-1 px-2" style={{ borderBottom: "1px solid color-mix(in srgb, var(--border) 60%, transparent)" }}>{inline(c, `t${i}-${ri}-${ci}`)}</td>)}</tr>)}</tbody></table>);
+      const isSep = (x: string) => /^:?-+:?$/.test(x);
+      let markers: string[] = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        const c = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((x) => x.trim());
+        if (c.every(isSep)) markers = c.map((x) => (x.startsWith(":") && x.endsWith(":") ? "center" : x.endsWith(":") ? "right" : x.startsWith(":") ? "left" : "auto"));
+        else rows.push(c);
+        i++;
+      }
+      const header = rows[0] ?? [];
+      const data = rows.slice(1);
+      // A cell reads as numeric if, stripped of ₹ % , ( ) + - . and spaces, it's all digits
+      // (so "4,20,000", "18%", "(1,200)" count; labels like "Apr" don't).
+      const isNum = (s: string) => { const t = s.replace(/[₹%,()+\-\s.]/g, ""); return t.length > 0 && /^\d+$/.test(t); };
+      // Explicit markdown alignment wins; else infer right-align for all-numeric columns.
+      const colAlign = header.map((_, ci) => {
+        const m = markers[ci];
+        if (m && m !== "auto") return m;
+        const vals = data.map((r) => r[ci]).filter((x) => x != null && x.trim() !== "");
+        return vals.length > 0 && vals.every(isNum) ? "right" : "left";
+      });
+      const alignCls = (ci: number) => (colAlign[ci] === "right" ? "text-right tabular-nums" : colAlign[ci] === "center" ? "text-center" : "text-left");
+      // Wide comparison tables scroll horizontally rather than squishing (#2, Option 1).
+      out.push(
+        <div key={startKey} className="my-1.5 overflow-x-auto" style={{ maxWidth: "100%" }}>
+          <table className="text-[12.5px]" style={{ borderCollapse: "collapse", minWidth: "100%" }}>
+            <tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => ri === 0
+              ? <th key={ci} className={`py-1 px-2.5 font-semibold whitespace-nowrap ${alignCls(ci)}`} style={{ borderBottom: "1px solid var(--border)" }}>{inline(c, `t${startKey}-${ri}-${ci}`)}</th>
+              : <td key={ci} className={`py-1 px-2.5 whitespace-nowrap ${alignCls(ci)}`} style={{ borderBottom: "1px solid color-mix(in srgb, var(--border) 60%, transparent)" }}>{inline(c, `t${startKey}-${ri}-${ci}`)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      );
       continue;
     }
     if (/^\s*[-*]\s/.test(l)) { const lis: string[] = []; while (i < lines.length && /^\s*[-*]\s/.test(lines[i])) { lis.push(lines[i].replace(/^\s*[-*]\s/, "")); i++; } out.push(<ul key={i} className="my-1 pl-4 list-disc">{lis.map((li, k) => <li key={k}>{inline(li, `li${i}-${k}`)}</li>)}</ul>); continue; }
