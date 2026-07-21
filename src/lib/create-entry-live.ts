@@ -130,6 +130,7 @@ export interface CreateLedgerInput {
   gstin?: string;
   gstRegistrationType?: string;
   creditLimit?: number | null;
+  createdBy?: string;
 }
 
 export interface CreateLedgerResult {
@@ -163,49 +164,11 @@ export async function createLedger(input: CreateLedgerInput): Promise<CreateLedg
     p_gstin: input.gstin?.trim() || null,
     p_gst_registration_type: input.gstRegistrationType?.trim() || null,
     p_credit_limit: input.creditLimit ?? null,
+    p_created_by: input.createdBy?.trim() || null,
   });
   const result = rows[0];
   if (!result || typeof result.ledger_id !== "number") {
     throw new Error("create_ledger returned no result");
-  }
-  return result;
-}
-
-export interface CreateLedgerGroupInput {
-  companyId: number;
-  name: string;
-  /** Parent group tally_id; null/0 = directly under Tally's Primary. */
-  parentTallyId?: number | null;
-  /** Assets | Liabilities | Income | Expenses — required when under Primary;
-   *  subgroups inherit the parent's nature server-side. */
-  nature?: string | null;
-  alias?: string;
-}
-
-export interface CreateLedgerGroupResult {
-  group_id: number;
-  tally_id: number;
-  name: string;
-  parent_name: string;
-  nature_of_group: string;
-  primary_group: string | null;
-  is_revenue: boolean;
-  pushed_to_tally: boolean;
-}
-
-export async function createLedgerGroup(
-  input: CreateLedgerGroupInput,
-): Promise<CreateLedgerGroupResult> {
-  const rows = await rpc<CreateLedgerGroupResult>("create_ledger_group", {
-    p_company_id: input.companyId,
-    p_name: input.name,
-    p_parent_tally_id: input.parentTallyId ?? null,
-    p_nature: input.nature?.trim() || null,
-    p_alias: input.alias?.trim() || null,
-  });
-  const result = rows[0];
-  if (!result || typeof result.group_id !== "number") {
-    throw new Error("create_ledger_group returned no result");
   }
   return result;
 }
@@ -223,6 +186,7 @@ export interface CreateStockItemInput {
   openingRate?: number | null;
   description?: string;
   partNo?: string;
+  createdBy?: string;
 }
 
 export interface CreateStockItemResult {
@@ -255,12 +219,47 @@ export async function createStockItem(
     p_opening_rate: input.openingRate ?? null,
     p_description: input.description?.trim() || null,
     p_part_no: input.partNo?.trim() || null,
+    p_created_by: input.createdBy?.trim() || null,
   });
   const result = rows[0];
   if (!result || typeof result.stock_item_id !== "number") {
     throw new Error("create_stock_item returned no result");
   }
   return result;
+}
+
+/* ── App-created records list (shown under each creation form) ──────
+   get_app_created_records returns ONLY rows the app created
+   (created_via_app = true) with their Tally push status — synced-from-Tally
+   records never appear here. Paginated via p_limit/p_offset; every row
+   carries the same total_count for the pager. */
+
+export type AppRecordType = "voucher" | "ledger" | "stock_item";
+
+export interface AppCreatedRecord {
+  record_id: number;
+  tally_id: number;
+  title: string;
+  subtitle: string | null;
+  amount: number | string | null;
+  created_at: string | null;
+  created_by: string | null;
+  pushed_to_tally: boolean;
+  total_count: number | string;
+}
+
+export async function listAppCreatedRecords(
+  companyId: number,
+  type: AppRecordType,
+  limit: number,
+  offset: number,
+): Promise<AppCreatedRecord[]> {
+  return rpc<AppCreatedRecord>("get_app_created_records", {
+    p_company_id: companyId,
+    p_record_type: type,
+    p_limit: limit,
+    p_offset: offset,
+  });
 }
 
 /** Insert the voucher. Throws with the gateway/SQL validation message on

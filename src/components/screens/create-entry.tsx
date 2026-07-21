@@ -3,12 +3,11 @@
 /* ═══════════════════════════════════════════════════════════════
    Create Entry — manual master/voucher creation, saved to Riko's books.
 
-   Four tabs: Voucher · Ledger · Groups · Stocks. The Voucher tab is live:
-   it drafts a balanced Dr/Cr voucher against REAL company ledgers and
-   saves it through the gateway's create_voucher RPC into the same tables
-   the Tally sync writes (voucher + voucher_ledger_entries), flagged
-   pushed_to_tally = false until the connector pushes it into Tally.
-   Ledger / Groups / Stocks creation are placeholders for now.
+   Three tabs: Voucher · Ledger · Stocks (group creation is deliberately
+   NOT exposed to users). Every creator writes sync-shape rows (negative
+   tally_id, created_via_app = true, pushed_to_tally = false) so the
+   connector can push them into Tally on its next sync; each form shows a
+   paginated list of the records created here with their push status.
 
    Dropdowns are live data, keyed to the selected company:
    - Voucher Type ← get_distinct_voucher_types
@@ -19,7 +18,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
   BookOpen,
-  FolderTree,
   Package,
   Plus,
   Trash2,
@@ -37,8 +35,8 @@ import { useAuth } from "@/lib/auth-context";
 import {
   createVoucher,
   createLedger,
-  createLedgerGroup,
   createStockItem,
+  listAppCreatedRecords,
   type LedgerOption,
   type StockItemOption,
   type CreateVoucherResult,
@@ -46,18 +44,18 @@ import {
   type StockGroupOption,
   type UnitOption,
   type CreateLedgerResult,
-  type CreateLedgerGroupResult,
   type CreateStockItemResult,
+  type AppRecordType,
+  type AppCreatedRecord,
 } from "@/lib/create-entry-live";
 
 /* ── Tabs ───────────────────────────────────────────────────── */
 
-type CreateTab = "voucher" | "ledger" | "groups" | "stocks";
+type CreateTab = "voucher" | "ledger" | "stocks";
 
 const TABS: { key: CreateTab; label: string; icon: LucideIcon }[] = [
   { key: "voucher", label: "Voucher", icon: FileText },
   { key: "ledger", label: "Ledger", icon: BookOpen },
-  { key: "groups", label: "Groups", icon: FolderTree },
   { key: "stocks", label: "Stocks", icon: Package },
 ];
 
@@ -155,7 +153,7 @@ export function CreateEntryScreen() {
           Create Entry
         </h1>
         <p className="text-[13px] mt-0.5" style={{ color: "var(--text-3)" }}>
-          Create vouchers, ledgers, groups and stock items — saved in Riko now, pushed to
+          Create vouchers, ledgers and stock items — saved in Riko now, pushed to
           Tally on the next sync.
         </p>
       </div>
@@ -188,7 +186,6 @@ export function CreateEntryScreen() {
 
       {activeTab === "voucher" && <VoucherForm />}
       {activeTab === "ledger" && <LedgerForm />}
-      {activeTab === "groups" && <GroupForm />}
       {activeTab === "stocks" && <StockItemForm />}
     </div>
   );
@@ -449,6 +446,7 @@ function VoucherForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateVoucherResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
 
   const isSales = voucherType.trim().toLowerCase() === "sales";
 
@@ -615,6 +613,7 @@ function VoucherForm() {
         enteredBy: user?.email,
       });
       setSaved(result);
+      setSavedTick((t) => t + 1);
       window.dispatchEvent(
         new CustomEvent("riko:toast", {
           detail: `${result.voucher_type} voucher saved · ${fmtINR(result.total_amount)}`,
@@ -1080,6 +1079,8 @@ function VoucherForm() {
           {saving ? "Saving…" : "Create voucher"}
         </button>
       </div>
+
+      <AppCreatedList type="voucher" noun="vouchers" refreshKey={savedTick} />
     </div>
   );
 }
@@ -1145,12 +1146,181 @@ function SelectCompanyNote() {
   );
 }
 
+/* ── App-created records list ───────────────────────────────────
+   Paginated list under each creation form: ONLY records created through
+   the app (created_via_app), never synced-from-Tally rows, each with its
+   push status. refreshKey bumps after every successful save. */
+
+const LIST_PAGE_SIZE = 10;
+
+function AppCreatedList({
+  type,
+  noun,
+  refreshKey,
+}: {
+  type: AppRecordType;
+  noun: string; // plural, e.g. "vouchers"
+  refreshKey: number;
+}) {
+  const cid = useLiveCompany();
+  const [page, setPage] = useState(0);
+  const [rows, setRows] = useState<AppCreatedRecord[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /* Back to page 1 when the company changes or a new record is saved. */
+  useEffect(() => {
+    setPage(0);
+  }, [cid, refreshKey]);
+
+  useEffect(() => {
+    if (!cid) return;
+    let mounted = true;
+    setLoading(true);
+    setError(null);
+    listAppCreatedRecords(cid, type, LIST_PAGE_SIZE, page * LIST_PAGE_SIZE)
+      .then((r) => {
+        if (!mounted) return;
+        setRows(r);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setError(e instanceof Error ? e.message : "Failed to load records");
+        setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [cid, type, page, refreshKey]);
+
+  const total = rows && rows.length > 0 ? Number(rows[0].total_count) : 0;
+  const from = page * LIST_PAGE_SIZE + 1;
+  const to = page * LIST_PAGE_SIZE + (rows?.length ?? 0);
+  const lastPage = total > 0 ? Math.ceil(total / LIST_PAGE_SIZE) - 1 : 0;
+
+  const fmtWhen = (iso: string | null) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime())
+      ? ""
+      : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
+  return (
+    <div
+      className="rounded-xl p-4 md:p-5 space-y-3"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      <div>
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Created in Riko — {noun}
+        </div>
+        <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          Only {noun} created here (not synced from Tally), with their push status.
+        </div>
+      </div>
+
+      {error ? (
+        <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--red)" }}>
+          {error}
+        </div>
+      ) : loading && !rows ? (
+        <div className="flex items-center gap-2 text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+          <Loader2 size={13} className="animate-spin" /> Loading…
+        </div>
+      ) : !rows || rows.length === 0 ? (
+        <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+          Nothing created here yet — {noun} you create above will appear in this list.
+        </div>
+      ) : (
+        <div className="space-y-1.5" style={{ opacity: loading ? 0.6 : 1 }}>
+          {rows.map((r) => {
+            const amt = r.amount != null ? Number(r.amount) : null;
+            return (
+              <div
+                key={r.record_id}
+                className="flex items-center gap-3 px-3 py-2 rounded-lg"
+                style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                    {r.title}
+                  </div>
+                  <div className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                    {[r.subtitle, r.created_by, fmtWhen(r.created_at)].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+                {amt != null && amt !== 0 && (
+                  <span
+                    className="text-[13px] tabular-nums flex-shrink-0"
+                    style={{ color: "var(--text-2)" }}
+                  >
+                    {fmtINR(amt)}
+                  </span>
+                )}
+                <span
+                  className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-full flex-shrink-0"
+                  style={
+                    r.pushed_to_tally
+                      ? {
+                          background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                          color: "var(--green)",
+                        }
+                      : {
+                          background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
+                          color: "var(--yellow)",
+                        }
+                  }
+                >
+                  {r.pushed_to_tally ? <CheckCircle2 size={11} /> : <CloudUpload size={11} />}
+                  {r.pushed_to_tally ? "Pushed to Tally" : "Pending push"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {total > LIST_PAGE_SIZE && (
+        <div
+          className="flex items-center justify-between pt-2 text-[12px]"
+          style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+        >
+          <span>
+            Showing {from}–{to} of {total}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || loading}
+              className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={fieldStyle}
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+              disabled={page >= lastPage || loading}
+              className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={fieldStyle}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── Ledger tab — new ledger master, mapped to the ledger table ──── */
 
 const GST_REG_TYPES = ["Regular", "Composition", "Consumer", "Unregistered", "Overseas"];
 
 function LedgerForm() {
   const cid = useLiveCompany();
+  const { user } = useAuth();
 
   /* "Under" dropdown ← the company's ledger_groups. */
   const groupsQ = useRpc<LedgerGroupOption>(
@@ -1191,6 +1361,7 @@ function LedgerForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateLedgerResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
 
   const clearForm = () => {
     setName("");
@@ -1255,8 +1426,10 @@ function LedgerForm() {
         gstin,
         gstRegistrationType: gstRegType,
         creditLimit: numOrNull(creditLimit),
+        createdBy: user?.email,
       });
       setSaved(result);
+      setSavedTick((t) => t + 1);
       window.dispatchEvent(
         new CustomEvent("riko:toast", { detail: `Ledger "${result.ledger_name}" saved` }),
       );
@@ -1489,201 +1662,8 @@ function LedgerForm() {
       </div>
 
       <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="ledger" />
-    </div>
-  );
-}
 
-/* ── Groups tab — new ledger group master, mapped to ledger_groups ─
-   Tally semantics (verified on live TallyPrime): a subgroup inherits its
-   parent's nature; only a group created directly under Primary chooses its
-   own nature (Assets / Liabilities / Income / Expenses). */
-
-const GROUP_NATURES = ["Assets", "Liabilities", "Income", "Expenses"];
-const PRIMARY_ID = "0"; // synthetic combobox id for Tally's Primary root
-
-function GroupForm() {
-  const cid = useLiveCompany();
-
-  const groupsQ = useRpc<LedgerGroupOption>(
-    "get_company_ledger_groups",
-    cid ? { p_company_id: cid, p_search: null, p_limit: 500, p_offset: 0 } : null,
-  );
-  const parentItems = useMemo<ComboItem[]>(
-    () => [
-      { id: PRIMARY_ID, label: "Primary", sub: "Tally's root — pick the nature yourself" },
-      ...(groupsQ.data ?? []).map((g) => ({
-        id: String(g.group_tally_id),
-        label: g.name,
-        sub: g.nature_of_group,
-      })),
-    ],
-    [groupsQ.data],
-  );
-
-  const [name, setName] = useState("");
-  const [parentId, setParentId] = useState("");
-  const [nature, setNature] = useState("");
-  const [alias, setAlias] = useState("");
-
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<CreateLedgerGroupResult | null>(null);
-
-  const clearForm = () => {
-    setName("");
-    setParentId("");
-    setNature("");
-    setAlias("");
-  };
-
-  const prevCid = useRef(cid);
-  useEffect(() => {
-    if (prevCid.current === cid) return;
-    prevCid.current = cid;
-    clearForm();
-    setError(null);
-    setSaved(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cid]);
-
-  const isPrimary = parentId === PRIMARY_ID;
-  const parentNature = useMemo(
-    () =>
-      (groupsQ.data ?? []).find((g) => String(g.group_tally_id) === parentId)?.nature_of_group ??
-      null,
-    [groupsQ.data, parentId],
-  );
-
-  const canSubmit =
-    cid > 0 && !saving && name.trim() !== "" && parentId !== "" && (!isPrimary || nature !== "");
-
-  const submit = async () => {
-    if (!canSubmit) return;
-    setSaving(true);
-    setError(null);
-    setSaved(null);
-    try {
-      const result = await createLedgerGroup({
-        companyId: cid,
-        name: name.trim(),
-        parentTallyId: isPrimary ? null : Number(parentId),
-        nature: isPrimary ? nature : null,
-        alias,
-      });
-      setSaved(result);
-      window.dispatchEvent(
-        new CustomEvent("riko:toast", { detail: `Group "${result.name}" saved` }),
-      );
-      clearForm();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save group");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (!cid) return <SelectCompanyNote />;
-
-  return (
-    <div className="space-y-4">
-      {saved && (
-        <MasterBanner kind="ok">
-          <span className="font-bold" style={{ color: "var(--green)" }}>
-            Group saved.
-          </span>{" "}
-          {saved.name} · under {saved.parent_name} · {saved.nature_of_group}
-          <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
-            <CloudUpload size={12} />
-            Queued for Tally — pushed on the connector&apos;s next sync.
-          </div>
-        </MasterBanner>
-      )}
-      {error && (
-        <MasterBanner kind="err">
-          <span className="font-bold" style={{ color: "var(--red)" }}>
-            Could not save:
-          </span>{" "}
-          {error}
-        </MasterBanner>
-      )}
-
-      <div
-        className="rounded-xl p-4 md:p-5 space-y-4"
-        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
-      >
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Name <span style={{ color: "var(--red)" }}>*</span>
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Group name"
-              className={inputCls}
-              style={fieldStyle}
-            />
-          </div>
-          <div>
-            <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Under <span style={{ color: "var(--red)" }}>*</span>
-            </label>
-            <SearchCombobox
-              items={parentItems}
-              value={parentId}
-              onChange={(v) => {
-                setParentId(v);
-                if (v !== PRIMARY_ID) setNature("");
-              }}
-              placeholder="Select parent group"
-              loading={groupsQ.loading}
-              ariaLabel="Parent group"
-              noun="groups"
-            />
-            {!isPrimary && parentNature && (
-              <div className="text-[11px] mt-1 px-1" style={{ color: "var(--text-4)" }}>
-                Nature inherited from parent: {parentNature}
-              </div>
-            )}
-          </div>
-          {isPrimary && (
-            <div>
-              <label className={labelCls} style={{ color: "var(--text-3)" }}>
-                Nature of Group <span style={{ color: "var(--red)" }}>*</span>
-              </label>
-              <select
-                value={nature}
-                onChange={(e) => setNature(e.target.value)}
-                className={inputCls}
-                style={fieldStyle}
-              >
-                <option value="">Select nature</option>
-                {GROUP_NATURES.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div>
-            <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Alias
-            </label>
-            <input
-              type="text"
-              value={alias}
-              onChange={(e) => setAlias(e.target.value)}
-              placeholder="Optional"
-              className={inputCls}
-              style={fieldStyle}
-            />
-          </div>
-        </div>
-      </div>
-
-      <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="group" />
+      <AppCreatedList type="ledger" noun="ledgers" refreshKey={savedTick} />
     </div>
   );
 }
@@ -1692,6 +1672,7 @@ function GroupForm() {
 
 function StockItemForm() {
   const cid = useLiveCompany();
+  const { user } = useAuth();
 
   const groupsQ = useRpc<StockGroupOption>(
     "get_company_stock_groups",
@@ -1726,6 +1707,7 @@ function StockItemForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateStockItemResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
 
   const clearForm = () => {
     setName("");
@@ -1783,8 +1765,10 @@ function StockItemForm() {
         openingRate: numOrNull(rate),
         description,
         partNo,
+        createdBy: user?.email,
       });
       setSaved(result);
+      setSavedTick((t) => t + 1);
       window.dispatchEvent(
         new CustomEvent("riko:toast", { detail: `Stock item "${result.name}" saved` }),
       );
@@ -1988,6 +1972,8 @@ function StockItemForm() {
       </div>
 
       <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="stock item" />
+
+      <AppCreatedList type="stock_item" noun="stock items" refreshKey={savedTick} />
     </div>
   );
 }
