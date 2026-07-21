@@ -61,6 +61,8 @@ interface AuthContextValue {
   signOut: () => void;
   /** Update the signed-in user's name / phone in Cognito (email is immutable). */
   updateProfile: (fullName: string, phone: string) => Promise<AuthResult>;
+  /** Change the signed-in user's password. Requires the current password. */
+  changePassword: (oldPassword: string, newPassword: string) => Promise<AuthResult>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -390,8 +392,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Change password — Cognito's ChangePassword action, gated on the current
+  // password (not just the access token) so a hijacked session can't silently
+  // lock the real owner out.
+  const changePassword = useCallback(async (oldPassword: string, newPassword: string): Promise<AuthResult> => {
+    const t = readTokens();
+    if (!t?.accessToken) return { ok: false, error: "You're signed out — please sign in again." };
+    if (!oldPassword) return { ok: false, error: "Enter your current password." };
+    if (newPassword.length < 8) return { ok: false, error: "New password must be at least 8 characters." };
+    if (newPassword === oldPassword) return { ok: false, error: "New password must be different from the current one." };
+    try {
+      await cognito("ChangePassword", {
+        AccessToken: t.accessToken,
+        PreviousPassword: oldPassword,
+        ProposedPassword: newPassword,
+      });
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof CognitoError && err.type === "NotAuthorizedException") {
+        return { ok: false, error: "Your current password is incorrect." };
+      }
+      return { ok: false, error: friendly(err) };
+    }
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signInDemo, signOut, updateProfile }}>
+    <AuthContext.Provider
+      value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signInDemo, signOut, updateProfile, changePassword }}
+    >
       {children}
     </AuthContext.Provider>
   );

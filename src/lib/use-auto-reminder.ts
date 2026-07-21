@@ -198,3 +198,49 @@ export function usePartyReminderEnrollment(
   return [enrolled, hasOverride, setEnrolled] as const;
 }
 
+
+/* ═══════════════════════════════════════════════════════════════
+   usePartyEnrollmentMap + isPartyAutoReminderOn — read-only helpers
+   for surfaces that render MANY parties at once (e.g. the Outstanding
+   receivables table) and therefore can't call usePartyReminderEnrollment
+   per row (rules-of-hooks). Read the override map ONCE with the hook,
+   then compute each party's effective state with the pure function.
+   The enrollment policy here mirrors usePartyReminderEnrollment exactly.
+   ═══════════════════════════════════════════════════════════════ */
+
+export type PartyReminderVerdict = "enabled" | "needs-review" | "locked";
+
+/** Live per-party enrollment override map, hydrated + kept in sync
+ *  (same-tab custom event + cross-tab storage event). Call once. */
+export function usePartyEnrollmentMap(): PartyEnrollmentMap {
+  const [map, setMap] = useState<PartyEnrollmentMap>({});
+  useEffect(() => {
+    setMap(readPartyEnrollment());
+    const onChange = () => setMap(readPartyEnrollment());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PARTY_STORAGE_KEY) setMap(readPartyEnrollment());
+    };
+    window.addEventListener(PARTY_EVENT_NAME, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(PARTY_EVENT_NAME, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+  return map;
+}
+
+/** Effective "auto-reminder is ON for this party" — same policy as
+ *  usePartyReminderEnrollment: locks always off, then master toggle,
+ *  then a user override, else the eligibility-verdict default. */
+export function isPartyAutoReminderOn(
+  partyName: string,
+  verdict: PartyReminderVerdict,
+  masterEnabled: boolean,
+  overrides: PartyEnrollmentMap,
+): boolean {
+  if (verdict === "locked") return false;
+  if (!masterEnabled) return false;
+  if (Object.prototype.hasOwnProperty.call(overrides, partyName)) return overrides[partyName];
+  return verdict === "enabled";
+}

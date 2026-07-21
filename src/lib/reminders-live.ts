@@ -78,6 +78,11 @@ export interface LiveReminder {
 const DEFAULT_OFFSET_DAYS = 0; // first nudge the day it goes overdue
 const DEFAULT_FREQUENCY_DAYS = 7; // then weekly until paid
 
+/** Fired after a successful enable/disable write so any surface showing the
+ *  aggregate enrollment set (e.g. the Outstanding table's green pills) can
+ *  refetch and reflect the change immediately. */
+const LIVE_REMINDER_EVENT = "riko:live-reminder-changed";
+
 /**
  * Live per-party reminder enrollment. companyId 0 or empty partyName → inert
  * (caller decides whether to fall back to the mock). Loads on `open`.
@@ -168,6 +173,14 @@ export function useLiveReminder(
           p_reminder_frequency_days: DEFAULT_FREQUENCY_DAYS,
         });
         setSt((s) => ({ ...s, saving: false }));
+        // Tell the aggregate enrollment set (Outstanding green pills) to refetch.
+        try {
+          window.dispatchEvent(
+            new CustomEvent(LIVE_REMINDER_EVENT, { detail: { partyName, enabled: next } }),
+          );
+        } catch {
+          /* no window (SSR) — nothing to notify */
+        }
       } catch (e) {
         setSt((s) => ({
           ...s,
@@ -184,3 +197,41 @@ export function useLiveReminder(
 }
 
 export const REMINDER_CADENCE_LABEL = `every ${DEFAULT_FREQUENCY_DAYS}d after due`;
+
+/** Company-wide set of party names with auto-reminders ENABLED in the books
+ *  (party_reminder_settings). Read once for surfaces that render many parties
+ *  (the Outstanding receivables table) so each row can show a green "on" pill
+ *  without a per-row fetch. Refetches when any modal flips a party via the
+ *  LIVE_REMINDER_EVENT, so the table reflects the change the moment it's saved.
+ *  companyId 0 → empty set (mock mode; caller uses the local enrollment map). */
+export function useLiveReminderEnabledSet(companyId: number): Set<string> {
+  const [names, setNames] = useState<Set<string>>(new Set());
+
+  const load = useCallback(async () => {
+    if (!(companyId > 0)) {
+      setNames(new Set());
+      return;
+    }
+    try {
+      const rows = await callRpc<SettingsRow>("get_party_reminder_settings", {
+        p_company_id: companyId,
+      });
+      setNames(new Set(rows.filter((r) => r.enabled).map((r) => r.party_name)));
+    } catch {
+      /* leave the last-known set in place on a transient error */
+    }
+  }, [companyId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Live-update when a party is toggled anywhere (SetAutoReminderModal).
+  useEffect(() => {
+    const handler = () => void load();
+    window.addEventListener(LIVE_REMINDER_EVENT, handler);
+    return () => window.removeEventListener(LIVE_REMINDER_EVENT, handler);
+  }, [load]);
+
+  return names;
+}

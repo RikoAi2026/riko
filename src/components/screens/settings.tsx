@@ -3141,9 +3141,6 @@ function RemindersTab() {
         onManageContacts={() => setContactManagerOpen(true)}
       />
 
-      {/* ─── 3. Monitor ─────────────────────────────────────── */}
-      <MonitorSection rules={rules} />
-
       {/* ─── Advanced settings (collapsed by default) ─────────── */}
       <AdvancedSection rules={rules} update={update} />
 
