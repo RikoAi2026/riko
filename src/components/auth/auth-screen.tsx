@@ -203,7 +203,7 @@ export function AuthScreen() {
               <div className="relative">
                 <input
                   className={field}
-                  style={{ ...fieldStyle, paddingRight: 38 }}
+                  style={{ ...fieldStyle, paddingRight: 40 }}
                   type={show ? "text" : "password"}
                   placeholder={isSignup ? "Password (8+ characters)" : "Password"}
                   value={password}
@@ -214,7 +214,7 @@ export function AuthScreen() {
                 <button
                   type="button"
                   onClick={() => setShow((s) => !s)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                  className="absolute inset-y-0 right-0 flex items-center px-3 cursor-pointer"
                   style={{ color: "var(--text-4)" }}
                   aria-label={show ? "Hide password" : "Show password"}
                 >
