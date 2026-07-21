@@ -367,7 +367,17 @@ export function InventoryScreen() {
                     return (
                       <div
                         key={item.tallyId}
-                        className="rounded-md p-3"
+                        onClick={() => setSelectedItem(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedItem(item);
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        title="Open item detail — transactions, top parties, monthly movement"
+                        className="rounded-md p-3 cursor-pointer"
                         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
                       >
                         <div className="flex items-start justify-between mb-2">
