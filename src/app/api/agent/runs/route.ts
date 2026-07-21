@@ -19,6 +19,36 @@ export const dynamic = "force-dynamic";
 const INTERNAL_URL = process.env.AGENT_INTERNAL_URL; // app → service (loopback in prod)
 const INTERNAL_KEY = process.env.AGENT_INTERNAL_KEY;
 const PUBLIC_BASE = process.env.AGENT_PUBLIC_BASE ?? ""; // browser → service (nginx /agent in prod)
+const API_BASE = process.env.RIKO_API_BASE;              // backend gateway (membership source of truth)
+const DEV_USER = process.env.RIKO_DEV_USER_ID;
+
+/** Decode the signed-in user from the Cognito id token (custom header x-riko-token, the
+ *  app's transport past nginx basic-auth) — mirrors resolvePlatformAdmin. */
+function decodeUser(req: NextRequest): { sub?: string; email?: string } {
+  const token = req.headers.get("x-riko-token");
+  if (!token) return {};
+  try {
+    const p = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { sub?: string; email?: string };
+    return { sub: p.sub, email: p.email };
+  } catch { return {}; }
+}
+
+/** The signed-in user's companies, from the backend (JWT-scoped membership). Returns
+ *  null if the backend isn't reachable/configured (pure-dev) so the caller can fall back. */
+async function userCompanies(req: NextRequest): Promise<{ id: number; name: string }[] | null> {
+  if (!API_BASE) return null;
+  const token = req.headers.get("x-riko-token");
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (DEV_USER) headers["x-dev-user-id"] = DEV_USER;      // dev-user fallback the gateway rides
+  if (token) headers["authorization"] = `Bearer ${token}`; // real user → scopes to their companies
+  try {
+    const res = await fetch(`${API_BASE.replace(/\/$/, "")}/rpc/get_user_companies`, { method: "POST", headers, body: "{}", cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const rows = Array.isArray(data) ? data : (data.rows ?? data.data ?? []);
+    return (rows as Array<{ id: unknown; name?: unknown }>).map((r) => ({ id: Number(r.id), name: String(r.name ?? "") })).filter((c) => Number.isFinite(c.id));
+  } catch { return null; }
+}
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!INTERNAL_URL || !INTERNAL_KEY) {
@@ -37,11 +67,21 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const question = (body.question ?? "").trim();
   if (!question) return NextResponse.json({ error: "question required" }, { status: 400 });
 
-  // company_id resolution: PROD resolves from the authenticated session (Cognito →
-  // membership). The dev harness passes it explicitly (this route sits behind the same
-  // dev-only gate as /debug/*). Never trust a client-supplied company_id in prod.
-  const companyId = resolveCompanyId(req, body.companyId);
-  const userId = req.headers.get("x-dev-user-id") ?? process.env.RIKO_DEV_USER_ID ?? "dev";
+  // company_id resolution (I11/step 4): the client sends the active company as a HINT
+  // (body.companyId, from useLiveCompany) + the Cognito id token (x-riko-token). We
+  // resolve the user's real companies from the backend and use the hint ONLY if the user
+  // is a member — else their first company. The client value is never trusted directly.
+  // If the backend is unreachable (pure-dev), degrade to the hint / dev default.
+  const companies = await userCompanies(req);
+  const hint = Number(body.companyId);
+  let companyId: number;
+  if (companies && companies.length) {
+    companyId = companies.some((c) => c.id === hint) ? hint : companies[0].id;
+  } else {
+    companyId = Number.isFinite(hint) && hint > 0 ? hint : Number(process.env.AGENT_DEFAULT_COMPANY_ID ?? 77);
+  }
+  const u = decodeUser(req);
+  const userId = u.sub ?? u.email ?? req.headers.get("x-dev-user-id") ?? DEV_USER ?? "dev";
 
   const res = await fetch(`${INTERNAL_URL}/internal/runs`, {
     method: "POST",
@@ -61,11 +101,4 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     stopUrl: `${PUBLIC_BASE}/agent/runs/${runId}/stop`,
     stateUrl: `${PUBLIC_BASE}/agent/runs/${runId}`,
   });
-}
-
-/** Dev: honor an explicit companyId (harness) or fall back to the dev default.
- *  Prod (P6): replace with session→membership resolution; ignore any client value. */
-function resolveCompanyId(_req: NextRequest, fromBody?: number): number {
-  if (typeof fromBody === "number" && Number.isFinite(fromBody)) return fromBody;
-  return Number(process.env.AGENT_DEFAULT_COMPANY_ID ?? 77);
 }

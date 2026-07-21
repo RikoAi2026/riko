@@ -19,6 +19,8 @@ import { Sparkles, Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2
 import { publishBrainResult, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { getActiveId } from "@/lib/use-chat-history";
+import { getValidIdToken } from "@/lib/auth-context";
+import { getLiveCompany } from "@/lib/live-data";
 
 export interface AgentCardResult {
   answer: string;
@@ -80,7 +82,12 @@ export function AgentChatCard({ question, initialResult, onResult }: { question:
     let es: EventSource | null = null;
     (async () => {
       try {
-        const r = await fetch("/api/agent/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, threadId: getActiveId() }) });
+        // send the Cognito id token (x-riko-token, the app's transport past nginx) + the
+        // active company as a hint; the route validates it against the user's membership.
+        const idToken = await getValidIdToken().catch(() => null);
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (idToken) headers["x-riko-token"] = idToken;
+        const r = await fetch("/api/agent/runs", { method: "POST", headers, body: JSON.stringify({ question, threadId: getActiveId(), companyId: getLiveCompany() || undefined }) });
         if (!r.ok) { setError("Couldn't reach your live data just now. Please try again."); setStatus("failed"); return; }
         const { runToken, eventsUrl, replyUrl, stopUrl } = await r.json();
         replyRef.current = `${replyUrl}?token=${encodeURIComponent(runToken)}`;
