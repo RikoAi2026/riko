@@ -58,6 +58,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     runToken,
     eventsUrl: `${PUBLIC_BASE}/agent/runs/${runId}/events`,
     replyUrl: `${PUBLIC_BASE}/agent/runs/${runId}/reply`,
+    stopUrl: `${PUBLIC_BASE}/agent/runs/${runId}/stop`,
     stateUrl: `${PUBLIC_BASE}/agent/runs/${runId}`,
   });
 }
