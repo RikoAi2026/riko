@@ -31,6 +31,12 @@ export interface ToolCatalogSnapshot {
   generatedAt: string; // stamp from the RPC (max updated_at), or "baseline"
   count: number;
   source: "rpc" | "baseline";
+  /** Tools the admin has explicitly muted (is_active=false). The planner needs
+   *  this to hide a CURATED tool: those are hardcoded in riko-brain, so absence
+   *  from `tools` can't distinguish "muted" from "never registered" — and 13 of
+   *  them are never registered. Empty on the baseline: a committed file predates
+   *  any toggle, so it can only claim tools exist, never that one is off. */
+  disabledFns: string[];
 }
 
 // The committed catalog — the guaranteed-safe fallback. Frozen so a reader
@@ -41,6 +47,7 @@ const BASELINE: ToolCatalogSnapshot = Object.freeze({
   generatedAt: "baseline",
   count: MANUAL_CHAT_TOOLS.length,
   source: "baseline",
+  disabledFns: [],
 }) as ToolCatalogSnapshot;
 
 function envVar(name: string): string | undefined {
@@ -72,12 +79,18 @@ function toSnapshot(raw: unknown): ToolCatalogSnapshot {
     !t || typeof (t as ManualChatTool).fn !== "string" || !Array.isArray((t as ManualChatTool).inArgs);
   if (!Array.isArray(tools) || tools.some(bad)) throw new Error("catalog.tools is malformed");
   const list = tools as ManualChatTool[];
+  // Tolerate a gateway that predates 007 — an absent disabledFns is simply "none
+  // muted", which is exactly today's behaviour.
+  const disabled = Array.isArray(o.disabledFns)
+    ? (o.disabledFns as unknown[]).filter((f): f is string => typeof f === "string")
+    : [];
   return {
     tools: list,
     rpcAllowlist: [...new Set(list.map((t) => t.fn))],
     generatedAt: typeof o.generatedAt === "string" ? o.generatedAt : "unknown",
     count: typeof o.count === "number" ? o.count : list.length,
     source: "rpc",
+    disabledFns: disabled,
   };
 }
 

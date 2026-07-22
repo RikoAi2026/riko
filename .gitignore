@@ -59,3 +59,8 @@ start-prod.cjs
 /dev-server.log
 /.codex-dev-server.err.log
 /.codex-dev-server.out.log
+
+# Local DB-debugging scratch — these hold plaintext RDS/adminer credentials.
+# Never commit.
+/query.sql
+/scratch/
