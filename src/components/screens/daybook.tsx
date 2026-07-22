@@ -1189,9 +1189,16 @@ function reconcileVoucherLedger(
 export function VoucherInvoice({
   v,
   onClose,
+  companyId,
 }: {
   v: { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number };
   onClose: () => void;
+  /* Explicit company scope for the fetches. The Day Book / Sales drawers ride the
+     signed-in user's selected company (useLiveCompany, below). The PUBLIC shared
+     statement (/shared/[token]) has no selected company, so it passes the id
+     get_shared_party_bills returned for the party — letting the same invoice
+     document render on the login-less email link. */
+  companyId?: number;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
 
@@ -1290,7 +1297,8 @@ export function VoucherInvoice({
   // Real posted ledger legs (Dr/Cr particulars) for THIS voucher, fetched by
   // tally_id — the exact lines as in Tally, the same source the dashboard's
   // verifiable voucher sheet uses. No more fabricated goods / GST split.
-  const cid = useLiveCompany();
+  const liveCid = useLiveCompany();
+  const cid = companyId && companyId > 0 ? companyId : liveCid;
   const [ledger, setLedger] = useState<VoucherDetail | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState(false);
