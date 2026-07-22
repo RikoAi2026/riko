@@ -97,6 +97,13 @@ async function proxy(
   // customers show as active inside the iOS app without re-paying).
   const isBillingGet =
     method === "GET" && (joined === "billing/products" || joined === "billing/entitlements/me");
+  // Manual reminder sends. send-payment = the planner+worker shim (enqueue +
+  // process-queue) which counts toward the auto cap; send-batch = a direct
+  // one-off send that does NOT touch party_reminder_settings, so a manual
+  // "Send now" never flips the auto-reminder off. Both carry only company +
+  // party + figures the signed-in user already has access to.
+  const isSendReminderNow =
+    method === "POST" && (joined === "reminders/send-payment" || joined === "reminders/send-batch");
 
   /* STANDALONE OCR pipeline (riko-ocr-dev stack) — entirely separate
      infra from the fleet. Forwards to its own Function URL with its own
@@ -243,7 +250,7 @@ async function proxy(
     }
   }
 
-  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment && !isBillingGet) {
+  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment && !isBillingGet && !isSendReminderNow) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
   }
 
