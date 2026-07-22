@@ -2305,84 +2305,6 @@ const CONCEPT_RE = /\b(what is|what's the rule|how (do|does|should|to)|explain|r
 const ELLIPTICAL_RE = /^\s*(why|how|and|so|then|but|also|what about|how about|what if|ok(ay)?)\b|\b(it|that|this|they|them|those|these|the same)\b/i;
 const BUSINESS_DATA_RE = /\b(show|list|give|get|what('s| is| are)|how (much|many)|total|compare|top|summar|kitn[ae])\b.*\b(sales|revenue|profit|loss|margin|expense|cash|bank|receivab|payab|outstanding|due|overdue|invoice|bill|voucher|stock|inventory|customer|party|vendor|credit note|payment|receipt)\b/i;
 
-/* Understood-but-uncovered intents — questions we parse fine but have NO reliable
-   fn for yet (blocked liquidity ratios; the broken-8 ledger/valuation/payroll
-   drills per docs/CHAT-FN-RELIABILITY). Consulted ONLY inside the decline branch
-   (we have already failed to fetch any data), so a broad match can only sharpen
-   the wording — it can never block a real answer. Each carries the precise decline
-   message PLUS the capability we'd need, which is logged to the gap channel so the
-   backlog is explicit. Keep in sync with CFO-BRAIN-PLAN §0 + §9. */
-interface KnownGap {
-  key: string;
-  match: RegExp;
-  message: string;
-  neededTool: string;
-  neededData: string;
-}
-const KNOWN_GAPS: KnownGap[] = [
-  {
-    key: "liquidity_ratios",
-    match: /\b(current ratio|quick ratio|acid[\s-]?test|working capital|liquidity ratio)\b/i,
-    message:
-      "I can't compute liquidity ratios (current/quick ratio, working capital) yet — they need a balance-sheet split of current assets vs current liabilities that isn't wired in. I can give you cash position, burn rate and runway today.",
-    neededTool: "current/quick ratio + working capital SQL",
-    neededData: "balance-sheet current-asset/liability classification (get_financial_snapshot_lines)",
-  },
-  {
-    key: "ledger_drilldown",
-    match: /\b(ledger (details|statement|report|history|entries|transactions)|drill (in|into)[^.]*ledger|bank statement)\b/i,
-    message:
-      "I can't drill into an individual ledger's transactions yet — that report is being repaired on the backend. Ask me for totals (sales, expenses, receivables, cash) and I can answer those now.",
-    neededTool: "get_ledger_details / get_bank_statement_ledger (broken — SQL return-type mismatch)",
-    neededData: "realigned RETURNS TABLE signatures",
-  },
-  {
-    key: "collections_history",
-    match: /\b(collections? (from|received|history)|payment history (for|of)|payout history)\b/i,
-    message:
-      "I can't show payment/collection history for a specific party yet — that report is being repaired on the backend. I can show who owes you and your overdue bills today.",
-    neededTool: "get_party_collections / get_ledger_payout_history (broken)",
-    neededData: "realigned RETURNS TABLE signatures",
-  },
-  {
-    key: "payroll",
-    match: /\b(payroll|salary (ledger|history|payments?)|employee payments?)\b/i,
-    message:
-      "I can't show payroll or salary-ledger views yet — those reports are being repaired on the backend.",
-    neededTool: "get_employee_payments / get_salary_ledger_history (broken)",
-    neededData: "realigned RETURNS TABLE signatures",
-  },
-  {
-    key: "inventory_valuation",
-    match: /\b(stock valuation|inventory valuation|valuation summary|inventory (value|worth)|stock value|value of (my )?(stock|inventory)|worth of (my )?(stock|inventory))\b/i,
-    message:
-      "I can't give a single total inventory valuation yet — get_stock_valuation_summary is being repaired and get_closing_stock_value reads empty for this company (no stock-in-hand ledger postings). I can list your stock on hand item by item, and show slow-moving stock and item movement today.",
-    neededTool: "get_stock_valuation_summary (broken) / get_closing_stock_value (empty for this tenant)",
-    neededData: "realigned RETURNS TABLE signature, or a movement-based valuation that doesn't rely on stock-in-hand postings",
-  },
-];
-/* TEMPORARILY DISABLED (flip to true to restore). The known-gap short-circuit was
-   pre-empting the planner: isPlannerPunt treated a matched gap as "not a punt", so
-   the nova-pro re-plan escalation never ran, and a canned decline fired before the
-   question got a real attempt — including before the new fallback assistant. With
-   this off, known-gap questions flow through the planner + fallback like any other. */
-const KNOWN_GAPS_ENABLED: boolean = false;
-function matchKnownGap(q: string): KnownGap | undefined {
-  if (!KNOWN_GAPS_ENABLED) return undefined;
-  return KNOWN_GAPS.find((g) => g.match.test(q));
-}
-
-/** True when the user wants THEIR OWN computed figure (not the definition) of a
- *  metric — "what's my current ratio", "calculate the quick ratio". Definitional
- *  asks ("what is a current ratio", "explain working capital") are NOT compute and
- *  keep the KB explanation. Used so a known-gap COMPUTE question declines precisely
- *  BEFORE the conceptual/KB synthesis path, which could otherwise narrate a
- *  fabricated ratio (bare ratios slip the ₹/%/count provenance guard). */
-function isComputeIntent(q: string): boolean {
-  if (/\bwhat\s+is\s+an?\b|\bdefine\b|\bmeaning\b|\bmeans?\b|\bexplain\b|how (do|does|to)\b.*\b(calculat|comput|work out)/i.test(q)) return false;
-  return /\b(my|our|calculate|compute|figure out|work out)\b|what'?s\s+my\b/i.test(q);
-}
-
 interface Plan {
   tools: { def: ToolDef; args: PlanArgs }[];
   conceptual: boolean;
@@ -4827,7 +4749,6 @@ export function isPlannerPunt(
 ): boolean {
   if (plan.tools.length > 0) return false;
   if (plan.conceptual || plan.action) return false;
-  if (matchKnownGap(question)) return false;
   return BUSINESS_DATA_RE.test(question);
 }
 
@@ -5119,43 +5040,6 @@ async function runBrain(
           ...emptyTrace(question, company.id, company.name, t0),
           planner: plan.planner,
           plannedTools: [],
-          conceptual: plan.conceptual,
-          answerPeriod,
-          totalMs: Date.now() - t0,
-        },
-      };
-    }
-  }
-
-  /* A2 (early decline): a COMPUTE question for a known-unsupported metric (current
-     ratio, etc.) declines with the precise reason HERE — before the conceptual/KB
-     path, which can otherwise narrate a fabricated ratio from KB context (bare
-     ratios slip the ₹/%/count guard). Definitional "what is a current ratio" is
-     exempt (isComputeIntent=false) and keeps its KB explanation. Fires only when
-     the planner found no data tool (the no-stretch rule held). */
-  if (plan.tools.length === 0) {
-    const gap = matchKnownGap(question);
-    if (gap && isComputeIntent(question)) {
-      emitGapFeedback({
-        gapType: "known_gap",
-        question,
-        intentGuess: gap.key,
-        neededTool: gap.neededTool,
-        neededData: gap.neededData,
-        companyId: company.id,
-        companyName: company.name,
-        period: answerPeriod?.label,
-        planner: plan.planner,
-      });
-      return {
-        answer: gap.message,
-        deterministic: true,
-        insights: [],
-        visuals: [],
-        trace: {
-          ...emptyTrace(question, company.id, company.name, t0),
-          planner: plan.planner,
-          repairs: plan.repairs,
           conceptual: plan.conceptual,
           answerPeriod,
           totalMs: Date.now() - t0,
@@ -5677,17 +5561,14 @@ async function runBrain(
      refusal — the synthesis prompt below has the attachment block and can answer
      the question directly from it (see plan §MVP-1). */
   if (okRuns.length === 0 && kb.static.length === 0 && kb.advisory.length === 0 && kb.customer.length === 0 && !hasSessionAttachments) {
-    const gap = matchKnownGap(question);
     const isBusiness = BUSINESS_DATA_RE.test(question);
-    const refusal = gap
-      ? gap.message
-      : isBusiness
-        ? "I could not pull this from your business data, so I can't answer it safely. Try rephrasing (e.g. \"sales this month\", \"who owes me money\"), or ask me a GST/TDS/Tally process question."
-        : "I don't have a data source or knowledge note that covers this yet. You can teach me — save a note to your knowledge base and I'll use it next time.";
+    const refusal = isBusiness
+      ? "I could not pull this from your business data, so I can't answer it safely. Try rephrasing (e.g. \"sales this month\", \"who owes me money\"), or ask me a GST/TDS/Tally process question."
+      : "I don't have a data source or knowledge note that covers this yet. You can teach me — save a note to your knowledge base and I'll use it next time.";
 
-    // Telemetry only for gaps worth learning from — a known gap, or a real
-    // business-data question we couldn't serve. Pure non-business noise is skipped.
-    if (gap || isBusiness) {
+    // Telemetry only for gaps worth learning from — a real business-data
+    // question we couldn't serve. Pure non-business noise is skipped.
+    if (isBusiness) {
       const base = {
         question,
         companyId: company.id,
@@ -5696,21 +5577,11 @@ async function runBrain(
         plannedTools: plan.tools.map((t) => t.def.tool),
         planner: plan.planner,
       };
-      if (gap) {
-        emitGapFeedback({
-          ...base,
-          gapType: "known_gap",
-          intentGuess: gap.key,
-          neededTool: gap.neededTool,
-          neededData: gap.neededData,
-        });
-      } else {
-        // Novel gap: hypothesise the missing capability, then emit. Detached so it
-        // never delays the reply (the turn has already failed).
-        void inferGapNeed(question).then((need) =>
-          emitGapFeedback({ ...base, gapType: "novel", ...need }),
-        );
-      }
+      // Novel gap: hypothesise the missing capability, then emit. Detached so it
+      // never delays the reply (the turn has already failed).
+      void inferGapNeed(question).then((need) =>
+        emitGapFeedback({ ...base, gapType: "novel", ...need }),
+      );
     }
 
     return {
