@@ -17,7 +17,7 @@
    and the backend is REMINDER_EMAIL_ONLY too, so WhatsApp/SMS stay off.
    ═══════════════════════════════════════════════════════════════ */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getValidIdToken } from "./auth-context";
 
 interface Envelope {
@@ -67,11 +67,21 @@ export interface LiveReminder {
   email: string | null;
   sentCount: number;
   lastSentAt: string | null;
+  /** How often the reminder repeats (days between sends). Configurable. */
+  frequencyDays: number;
   error: string | null;
+  /** true while a manual "Send now" is in flight. */
+  sendingNow: boolean;
   /** Persist an email for the party (unlocks enabling). */
   saveEmail: (email: string) => Promise<void>;
   /** Enable/disable the daily reminder for the party. */
   setEnabled: (next: boolean) => Promise<void>;
+  /** Change how often the reminder repeats (days). Persists immediately. */
+  setFrequency: (days: number) => Promise<void>;
+  /** Send one reminder email right now via the direct send-batch route — does
+   *  NOT count toward the auto cap or flip enabled off. Figures are resolved
+   *  live; pass the company name for the email's "sent on behalf of" line. */
+  sendNow: (opts?: { companyName?: string }) => Promise<{ ok: boolean; error?: string }>;
   reload: () => Promise<void>;
 }
 
@@ -93,7 +103,9 @@ export function useLiveReminder(
   open: boolean,
 ): LiveReminder {
   const active = companyId > 0 && !!partyName;
-  const [st, setSt] = useState<Omit<LiveReminder, "saveEmail" | "setEnabled" | "reload">>({
+  const [st, setSt] = useState<
+    Omit<LiveReminder, "saveEmail" | "setEnabled" | "setFrequency" | "reload" | "sendNow" | "sendingNow">
+  >({
     ready: false,
     loading: false,
     saving: false,
@@ -101,8 +113,13 @@ export function useLiveReminder(
     email: null,
     sentCount: 0,
     lastSentAt: null,
+    frequencyDays: DEFAULT_FREQUENCY_DAYS,
     error: null,
   });
+  // Latest state for callbacks that must read current values without
+  // re-creating themselves (setEnabled/setFrequency read frequency/enabled).
+  const stRef = useRef(st);
+  stRef.current = st;
 
   const reload = useCallback(async () => {
     if (!active) return;
@@ -122,6 +139,7 @@ export function useLiveReminder(
         email: c?.email ?? null,
         sentCount: s?.reminders_sent_count ?? 0,
         lastSentAt: s?.last_sent_at ?? null,
+        frequencyDays: Number(s?.reminder_frequency_days) || DEFAULT_FREQUENCY_DAYS,
         error: null,
       });
     } catch (e) {
@@ -163,6 +181,7 @@ export function useLiveReminder(
   const setEnabled = useCallback(
     async (next: boolean) => {
       if (!active) return;
+      const freq = stRef.current.frequencyDays || DEFAULT_FREQUENCY_DAYS;
       setSt((s) => ({ ...s, enabled: next, saving: true, error: null })); // optimistic
       try {
         await callRpc("upsert_party_reminder_settings", {
@@ -170,7 +189,7 @@ export function useLiveReminder(
           p_party_name: partyName,
           p_enabled: next,
           p_first_reminder_offset_days: DEFAULT_OFFSET_DAYS,
-          p_reminder_frequency_days: DEFAULT_FREQUENCY_DAYS,
+          p_reminder_frequency_days: freq,
         });
         setSt((s) => ({ ...s, saving: false }));
         // Tell the aggregate enrollment set (Outstanding green pills) to refetch.
@@ -193,7 +212,115 @@ export function useLiveReminder(
     [active, companyId, partyName],
   );
 
-  return { ...st, saveEmail, setEnabled, reload };
+  const setFrequency = useCallback(
+    async (days: number) => {
+      if (!active) return;
+      const prev = stRef.current.frequencyDays;
+      setSt((s) => ({ ...s, frequencyDays: days, saving: true, error: null })); // optimistic
+      try {
+        await callRpc("upsert_party_reminder_settings", {
+          p_company_id: companyId,
+          p_party_name: partyName,
+          // Keep the current enabled state; only the cadence changes.
+          p_enabled: stRef.current.enabled,
+          p_first_reminder_offset_days: DEFAULT_OFFSET_DAYS,
+          p_reminder_frequency_days: days,
+        });
+        setSt((s) => ({ ...s, saving: false }));
+      } catch (e) {
+        setSt((s) => ({
+          ...s,
+          frequencyDays: prev, // revert
+          saving: false,
+          error: e instanceof Error ? e.message : "Could not update frequency",
+        }));
+      }
+    },
+    [active, companyId, partyName],
+  );
+
+  const [sendingNow, setSendingNow] = useState(false);
+  const sendNow = useCallback(
+    async (opts?: { companyName?: string }): Promise<{ ok: boolean; error?: string }> => {
+      if (!active) return { ok: false, error: "No party selected." };
+      if (!stRef.current.email) return { ok: false, error: "Add an email first." };
+      setSendingNow(true);
+      try {
+        const token = await getValidIdToken().catch(() => null);
+        const authHeaders: Record<string, string> = { "content-type": "application/json" };
+        if (token) authHeaders["x-riko-token"] = token;
+
+        // Resolve the party's live figures for the email body. We go through the
+        // send-batch route (a direct one-off send) rather than send-payment: only
+        // send-payment runs the enqueue→process-queue path that counts toward the
+        // 5-reminder cap and flips enabled=false. send-batch never touches
+        // party_reminder_settings, so a manual "Send now" leaves auto-reminder ON.
+        let amount = 0;
+        let daysOverdue = 0;
+        let invoiceNo = "Multiple";
+        let dueDate: string | undefined;
+        try {
+          const recv = await callRpc<{ party_name: string; outstanding_amount: number | string | null }>(
+            "get_receivables_from_ledger",
+            { p_company_id: companyId },
+          );
+          const row = recv.find((x) => x.party_name === partyName);
+          amount = Math.abs(Number(row?.outstanding_amount ?? 0));
+        } catch {
+          /* leave amount 0 — email still sends with the share link */
+        }
+        try {
+          const bills = await callRpc<{
+            days_overdue: number | string | null;
+            invoice_number?: string | null;
+            due_date?: string | null;
+          }>("get_billwise_receivables_for_party", { p_company_id: companyId, p_party_name: partyName });
+          if (bills.length) {
+            const oldest = bills.reduce((m, b) => (Number(b.days_overdue) > Number(m.days_overdue) ? b : m), bills[0]);
+            daysOverdue = Number(oldest.days_overdue) || 0;
+            invoiceNo = oldest.invoice_number || "Multiple";
+            dueDate = oldest.due_date || undefined;
+          }
+        } catch {
+          /* no bill-wise rows — send with defaults */
+        }
+
+        const res = await fetch("/api/riko/reminders/send-batch", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({
+            recipients: [{ email: stRef.current.email, partyName, amount, invoiceNo, dueDate, daysOverdue }],
+            channels: ["email"],
+            companyId,
+            companyName: opts?.companyName ?? "",
+            tone: "standard",
+            appBaseUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+          }),
+        });
+        const j = (await res.json().catch(() => ({}))) as {
+          success?: boolean;
+          summary?: { sent?: number; failed?: number };
+          results?: { status?: string; error?: string }[];
+          error?: string;
+        };
+        if (!res.ok || j.success === false) {
+          return { ok: false, error: j.error || `Couldn't send (HTTP ${res.status})` };
+        }
+        const first = j.results?.[0];
+        if ((j.summary?.sent ?? 0) < 1) {
+          return { ok: false, error: first?.error || "Nothing was sent — check the email is on file." };
+        }
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : "Couldn't send right now." };
+      } finally {
+        setSendingNow(false);
+      }
+    },
+    [active, companyId, partyName],
+  );
+
+  return { ...st, sendingNow, saveEmail, setEnabled, setFrequency, sendNow, reload };
 }
 
 export const REMINDER_CADENCE_LABEL = `every ${DEFAULT_FREQUENCY_DAYS}d after due`;

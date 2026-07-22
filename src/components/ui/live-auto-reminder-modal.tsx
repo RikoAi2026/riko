@@ -14,8 +14,12 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { X, Mail, CheckCircle2, Lock, Loader2, AlertTriangle, Check } from "lucide-react";
-import { useLiveReminder, REMINDER_CADENCE_LABEL } from "@/lib/reminders-live";
+import { X, Mail, CheckCircle2, Lock, Loader2, AlertTriangle, Check, Send } from "lucide-react";
+import { useLiveReminder } from "@/lib/reminders-live";
+import { useLiveCompanyName } from "@/lib/live-data";
+
+/** Selectable reminder cadences (days between repeats). */
+const FREQUENCY_OPTIONS = [1, 3, 7, 14, 30] as const;
 
 interface Props {
   open: boolean;
@@ -28,20 +32,34 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: Props) {
   const r = useLiveReminder(companyId, partyName, open);
+  const companyName = useLiveCompanyName();
   const [editingEmail, setEditingEmail] = useState(false);
   const [draftEmail, setDraftEmail] = useState("");
+  const [sendNowMsg, setSendNowMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Reseed the email editor whenever the modal opens for a new party.
   useEffect(() => {
     if (open) {
       setEditingEmail(false);
       setDraftEmail("");
+      setSendNowMsg(null);
     }
   }, [open, partyName]);
+
+  const handleSendNow = async () => {
+    setSendNowMsg(null);
+    const res = await r.sendNow({ companyName });
+    setSendNowMsg(
+      res.ok
+        ? { ok: true, text: `Sent to ${r.email} ✓` }
+        : { ok: false, text: res.error ?? "Couldn't send right now." },
+    );
+  };
 
   const hasEmail = !!r.email;
   const showEmailInput = editingEmail || (r.ready && !hasEmail);
   const draftValid = EMAIL_RE.test(draftEmail.trim());
+  const cadence = `every ${r.frequencyDays}d after due`;
 
   const handleSaveEmail = async () => {
     if (!draftValid) return;
@@ -88,7 +106,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                     {partyName}
                   </h3>
                   <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
-                    Email payment reminder · {REMINDER_CADENCE_LABEL}
+                    Email payment reminder · {cadence}
                   </p>
                 </div>
                 <button
@@ -207,8 +225,8 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                           {!hasEmail
                             ? "Add an email above to switch this on"
                             : r.enabled
-                            ? `On · emails ${partyName.length > 18 ? "the party" : partyName} ${REMINDER_CADENCE_LABEL}`
-                            : `Off · would email ${REMINDER_CADENCE_LABEL}`}
+                            ? `On · emails ${partyName.length > 18 ? "the party" : partyName} ${cadence}`
+                            : `Off · would email ${cadence}`}
                         </p>
                       </div>
                       <button
@@ -236,6 +254,61 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                       </button>
                     </div>
 
+                    {/* Reminder frequency — how often the reminder repeats.
+                        Persists immediately; disabled until an email is on file. */}
+                    <div>
+                      <p
+                        className="text-[12px] uppercase tracking-wider font-semibold mb-1.5"
+                        style={{ color: "var(--text-4)" }}
+                      >
+                        Repeat every
+                      </p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {FREQUENCY_OPTIONS.map((days) => {
+                          const active = r.frequencyDays === days;
+                          return (
+                            <button
+                              key={days}
+                              type="button"
+                              disabled={!hasEmail || r.saving}
+                              onClick={() => void r.setFrequency(days)}
+                              className="text-[12px] font-semibold px-3 py-1.5 rounded-md cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              style={{
+                                background: active ? "color-mix(in srgb, var(--green) 14%, transparent)" : "var(--bg-primary)",
+                                color: active ? "var(--green)" : "var(--text-3)",
+                                border: `1px solid ${active ? "color-mix(in srgb, var(--green) 45%, transparent)" : "var(--border)"}`,
+                              }}
+                            >
+                              {days === 1 ? "Daily" : `${days} days`}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Send now — a manual, immediate reminder outside the
+                        scheduled cadence. Needs an email on file (same lock
+                        as the toggle); works whether or not auto-reminder
+                        is switched on. */}
+                    <button
+                      type="button"
+                      onClick={handleSendNow}
+                      disabled={!hasEmail || r.sendingNow}
+                      className="flex items-center justify-center gap-1.5 text-[12px] font-semibold px-3 py-2 rounded-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-1)" }}
+                    >
+                      {r.sendingNow ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+                      {r.sendingNow ? "Sending…" : "Send email now"}
+                    </button>
+                    {sendNowMsg && (
+                      <p
+                        className="text-[12px] -mt-2"
+                        style={{ color: sendNowMsg.ok ? "var(--green)" : "var(--red)" }}
+                      >
+                        {sendNowMsg.text}
+                      </p>
+                    )}
+
                     {/* Sent history (if any) */}
                     {r.sentCount > 0 && (
                       <div className="flex items-center gap-2" style={{ color: "var(--text-4)" }}>
@@ -251,7 +324,7 @@ export function LiveAutoReminderModal({ open, onClose, partyName, companyId }: P
                       className="text-[12px] leading-relaxed italic"
                       style={{ color: "var(--text-4)" }}
                     >
-                      Riko emails a polite payment reminder, then again {REMINDER_CADENCE_LABEL} until it&apos;s
+                      Riko emails a polite payment reminder, then again {cadence} until it&apos;s
                       paid. WhatsApp &amp; SMS are off for now.
                     </p>
                   </>
