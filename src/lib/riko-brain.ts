@@ -2242,19 +2242,29 @@ const GENERIC_FNS = new Set<string>();
  * — keeps pointing at the same live array. Does NOT clear PLAN_CACHE (that only
  * matters at runtime; see ensureFreshCatalog) so it is safe to call at module load,
  * before PLAN_CACHE is defined. */
-function rebuildCatalog(tools: ManualChatTool[]): void {
+export function rebuildCatalog(tools: ManualChatTool[], disabledFns: string[] = []): void {
   MANUAL_BY_FN.clear();
   for (const mt of tools) if (!MANUAL_BY_FN.has(mt.fn)) MANUAL_BY_FN.set(mt.fn, mt);
 
+  // Hide a curated tool ONLY when ai_tool_definitions says it is explicitly muted.
+  // NOT when it is merely absent from `tools`: 13 of the curated fns
+  // (get_cash_flow_summary, get_profit_and_loss_statement, get_receivables_from_ledger,
+  // …) are not registered at all, so filtering on catalog membership would delete
+  // working tools. `disabledFns` is the only signal that distinguishes the two.
+  const disabled = new Set(disabledFns);
   BRAIN_TOOLS.length = 0;
-  BRAIN_TOOLS.push(...CURATED_BASE);
+  BRAIN_TOOLS.push(...CURATED_BASE.filter((d) => !disabled.has(d.fn)));
 
   CURATED_FNS.clear();
-  for (const d of CURATED_BASE) CURATED_FNS.add(d.fn);
+  for (const d of BRAIN_TOOLS) CURATED_FNS.add(d.fn);
   GENERIC_FNS.clear();
 
   for (const t of tools) {
-    if (CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
+    // `disabled` is authoritative over BOTH halves. Dropping a muted fn from the
+    // curated push alone isn't enough: it also sits in `tools` (the committed
+    // baseline is a stale snapshot, and a stale gateway read can carry it), so it
+    // would be re-added here as a generic tool — muting would resurrect it.
+    if (disabled.has(t.fn) || CURATED_FNS.has(t.fn) || GENERIC_SKIP_FNS.has(t.fn)) continue; // curated ToolDef wins
     BRAIN_TOOLS.push({
       tool: t.tool,
       fn: t.fn,
@@ -2577,10 +2587,14 @@ async function ensureFreshCatalog(force = false): Promise<void> {
   try {
     const res = await fetch("/api/tools/catalog", { cache: "no-store" });
     if (!res.ok) return;
-    const snap = (await res.json()) as { tools?: ManualChatTool[]; generatedAt?: string };
+    const snap = (await res.json()) as {
+      tools?: ManualChatTool[];
+      generatedAt?: string;
+      disabledFns?: string[];
+    };
     if (!Array.isArray(snap.tools) || typeof snap.generatedAt !== "string") return;
     if (snap.generatedAt === builtGeneratedAt) return; // unchanged — nothing to rebuild
-    rebuildCatalog(snap.tools);
+    rebuildCatalog(snap.tools, snap.disabledFns ?? []);
     PLAN_CACHE.clear(); // a removed/renamed tool must not survive in a cached plan
     builtGeneratedAt = snap.generatedAt;
   } catch {
