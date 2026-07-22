@@ -93,6 +93,9 @@ export default function SharedStatementPage() {
           return;
         }
         setData(row);
+        // No bill-wise breakup → the ledger IS the detail; open it by default
+        // instead of hiding the only thing there is to see behind a toggle.
+        if ((row.bills?.length ?? 0) === 0 && (row.ledger_entries?.length ?? 0) > 0) setShowLedger(true);
       } catch {
         if (alive) setErr("Couldn't load the statement — please check your connection and try again.");
       } finally {
@@ -105,7 +108,15 @@ export default function SharedStatementPage() {
   }, [token]);
 
   const bills = data?.bills ?? [];
-  const totalOutstanding = bills.reduce((s, b) => s + Number(b.outstanding_amount ?? 0), 0);
+  const billsSum = bills.reduce((s, b) => s + Number(b.outstanding_amount ?? 0), 0);
+  // Some parties carry a real running balance but no bill-wise breakup (an
+  // aggregated ledger — the same "bill-level detail unavailable" case the
+  // app shows elsewhere). Bill-summing alone would show ₹0 / "settled" for
+  // them even though they owe money, so fall back to the ledger's own
+  // closing balance whenever there are no bill rows to sum.
+  const totalOutstanding =
+    bills.length > 0 ? billsSum : Math.abs(Number(data?.balance_info?.closing_balance ?? 0));
+  const noBillWiseData = bills.length === 0 && totalOutstanding > 0;
   const oldest = bills.reduce((m, b) => Math.max(m, Number(b.days_overdue ?? 0)), 0);
   const noun = data?.type === "payable" ? "payable" : "receivable";
 
@@ -214,7 +225,9 @@ export default function SharedStatementPage() {
                   {bills.length === 0 ? (
                     <tr>
                       <td colSpan={5} style={{ padding: 20, textAlign: "center", color: "var(--text-4, #6b7280)" }}>
-                        No open bills — your account is fully settled. Thank you!
+                        {noBillWiseData
+                          ? "This account is tracked as a running ledger balance rather than itemized bills — see the total above, and the full ledger below."
+                          : "No open bills — your account is fully settled. Thank you!"}
                       </td>
                     </tr>
                   ) : (
