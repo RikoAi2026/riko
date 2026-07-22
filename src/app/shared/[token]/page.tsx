@@ -14,9 +14,11 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { VoucherInvoice } from "@/components/screens/daybook";
 
 interface SharedBill {
   tally_id: number;
+  company_id?: number | null;
   bill_name: string | null;
   invoice_number: string | null;
   invoice_date: string | null;
@@ -69,7 +71,14 @@ export default function SharedStatementPage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [data, setData] = useState<SharedStatement | null>(null);
-  const [showLedger, setShowLedger] = useState(false);
+  // Which detail view is showing — the bill-wise breakup or the running ledger.
+  const [tab, setTab] = useState<"bills" | "ledger">("bills");
+  // The bill the customer tapped → opens the SAME full tax invoice the owner
+  // sees in the app (VoucherInvoice), scoped to the party's company id from the
+  // statement. null = no invoice open.
+  const [invoice, setInvoice] = useState<
+    { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number } | null
+  >(null);
 
   useEffect(() => {
     if (!token) return;
@@ -93,9 +102,9 @@ export default function SharedStatementPage() {
           return;
         }
         setData(row);
-        // No bill-wise breakup → the ledger IS the detail; open it by default
-        // instead of hiding the only thing there is to see behind a toggle.
-        if ((row.bills?.length ?? 0) === 0 && (row.ledger_entries?.length ?? 0) > 0) setShowLedger(true);
+        // No bill-wise breakup → the ledger IS the detail; land on that tab
+        // instead of an empty Bills tab.
+        if ((row.bills?.length ?? 0) === 0 && (row.ledger_entries?.length ?? 0) > 0) setTab("ledger");
       } catch {
         if (alive) setErr("Couldn't load the statement — please check your connection and try again.");
       } finally {
@@ -199,121 +208,186 @@ export default function SharedStatementPage() {
               </div>
             </div>
 
-            {/* Bills */}
-            <p style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: 1, color: "var(--text-4, #6b7280)", margin: "24px 0 8px" }}>
-              Open bills
-            </p>
-            <div
-              style={{
-                background: "var(--bg-surface, #fff)",
-                border: "1px solid var(--border, #e5e7eb)",
-                borderRadius: 12,
-                overflowX: "auto",
-              }}
-            >
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 460 }}>
-                <thead>
-                  <tr style={{ background: "var(--bg-secondary, #f9fafb)", color: "var(--text-4, #6b7280)", textAlign: "left" }}>
-                    <th style={{ padding: "10px 12px", fontWeight: 600 }}>Bill / Invoice</th>
-                    <th style={{ padding: "10px 12px", fontWeight: 600 }}>Date</th>
-                    <th style={{ padding: "10px 12px", fontWeight: 600 }}>Due</th>
-                    <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Overdue</th>
-                    <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Outstanding</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bills.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} style={{ padding: 20, textAlign: "center", color: "var(--text-4, #6b7280)" }}>
-                        {noBillWiseData
-                          ? "This account is tracked as a running ledger balance rather than itemized bills — see the total above, and the full ledger below."
-                          : "No open bills — your account is fully settled. Thank you!"}
-                      </td>
-                    </tr>
-                  ) : (
-                    bills.map((b, i) => (
-                      <tr key={`${b.tally_id}-${i}`} style={{ borderTop: "1px solid var(--border, #eef0f2)" }}>
-                        <td style={{ padding: "10px 12px", color: "var(--text-1, #111827)" }}>
-                          {b.invoice_number || b.bill_name || `#${b.tally_id}`}
-                        </td>
-                        <td style={{ padding: "10px 12px", color: "var(--text-3, #6b7280)" }}>{b.invoice_date ?? "—"}</td>
-                        <td style={{ padding: "10px 12px", color: "var(--text-3, #6b7280)" }}>{b.due_date ?? "—"}</td>
-                        <td style={{ padding: "10px 12px", textAlign: "right", color: Number(b.days_overdue) > 0 ? "#dc2626" : "var(--text-3, #6b7280)" }}>
-                          {Number(b.days_overdue ?? 0)}d
-                        </td>
-                        <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, color: "var(--text-1, #111827)" }}>
-                          {inr(b.outstanding_amount)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Ledger (collapsible) */}
-            {(data.ledger_entries?.length ?? 0) > 0 && (
-              <div style={{ marginTop: 20 }}>
-                <button
-                  type="button"
-                  onClick={() => setShowLedger((s) => !s)}
+            {/* Tabs — Bills (bill-wise breakup) vs Ledger (running account).
+                The Ledger tab only appears when the party carries ledger entries. */}
+            {(() => {
+              const hasLedger = (data.ledger_entries?.length ?? 0) > 0;
+              const tabs: { id: "bills" | "ledger"; label: string }[] = [
+                { id: "bills", label: bills.length > 0 ? `Bills (${bills.length})` : "Bills" },
+                ...(hasLedger ? [{ id: "ledger" as const, label: `Ledger (${data.ledger_entries!.length})` }] : []),
+              ];
+              return (
+                <div
                   style={{
-                    fontSize: 13,
-                    fontWeight: 600,
-                    color: GREEN,
-                    background: "transparent",
-                    border: "none",
-                    cursor: "pointer",
-                    padding: 0,
+                    display: "flex",
+                    gap: 4,
+                    marginTop: 24,
+                    borderBottom: "1px solid var(--border, #e5e7eb)",
                   }}
                 >
-                  {showLedger ? "▾ Hide full ledger" : `▸ View full ledger (${data.ledger_entries!.length} entries)`}
-                </button>
-                {showLedger && (
-                  <div
-                    style={{
-                      marginTop: 8,
-                      background: "var(--bg-surface, #fff)",
-                      border: "1px solid var(--border, #e5e7eb)",
-                      borderRadius: 12,
-                      overflowX: "auto",
-                    }}
-                  >
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 480 }}>
-                      <thead>
-                        <tr style={{ background: "var(--bg-secondary, #f9fafb)", color: "var(--text-4, #6b7280)", textAlign: "left" }}>
-                          <th style={{ padding: "10px 12px", fontWeight: 600 }}>Date</th>
-                          <th style={{ padding: "10px 12px", fontWeight: 600 }}>Voucher</th>
-                          <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Debit</th>
-                          <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Credit</th>
+                  {tabs.map((t) => {
+                    const active = tab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTab(t.id)}
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 700,
+                          color: active ? GREEN : "var(--text-3, #6b7280)",
+                          background: "transparent",
+                          border: "none",
+                          borderBottom: `2px solid ${active ? GREEN : "transparent"}`,
+                          cursor: "pointer",
+                          padding: "8px 12px",
+                          marginBottom: -1,
+                        }}
+                      >
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {/* Bills tab */}
+            {tab === "bills" && (
+              <>
+                {bills.length > 0 && (
+                  <p style={{ fontSize: 11, color: "var(--text-4, #9ca3af)", margin: "10px 2px 8px" }}>
+                    Tap a bill to view its invoice
+                  </p>
+                )}
+                <div
+                  style={{
+                    background: "var(--bg-surface, #fff)",
+                    border: "1px solid var(--border, #e5e7eb)",
+                    borderRadius: 12,
+                    overflowX: "auto",
+                    marginTop: bills.length > 0 ? 0 : 12,
+                  }}
+                >
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 460 }}>
+                    <thead>
+                      <tr style={{ background: "var(--bg-secondary, #f9fafb)", color: "var(--text-4, #6b7280)", textAlign: "left" }}>
+                        <th style={{ padding: "10px 12px", fontWeight: 600 }}>Bill / Invoice</th>
+                        <th style={{ padding: "10px 12px", fontWeight: 600 }}>Date</th>
+                        <th style={{ padding: "10px 12px", fontWeight: 600 }}>Due</th>
+                        <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Overdue</th>
+                        <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Outstanding</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bills.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ padding: 20, textAlign: "center", color: "var(--text-4, #6b7280)" }}>
+                            {noBillWiseData
+                              ? "This account is tracked as a running ledger balance rather than itemized bills — see the total above, and the Ledger tab."
+                              : "No open bills — your account is fully settled. Thank you!"}
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {data.ledger_entries!.map((l) => (
-                          <tr key={l.id} style={{ borderTop: "1px solid var(--border, #eef0f2)" }}>
-                            <td style={{ padding: "8px 12px", color: "var(--text-3, #6b7280)" }}>{l.invoice_date ?? "—"}</td>
-                            <td style={{ padding: "8px 12px", color: "var(--text-2, #374151)" }}>
-                              {l.voucher_type_name || "—"}
-                              {l.invoice_number ? ` · ${l.invoice_number}` : ""}
+                      ) : (
+                        bills.map((b, i) => (
+                          <tr
+                            key={`${b.tally_id}-${i}`}
+                            onClick={() =>
+                              setInvoice({
+                                date: b.invoice_date ?? "",
+                                invoice: b.invoice_number || b.bill_name || `#${b.tally_id}`,
+                                type: b.voucher_type_name || "Sales",
+                                party: data.party_name ?? "",
+                                amount: Number(b.bill_amount ?? b.outstanding_amount ?? 0),
+                                tallyId: b.tally_id,
+                              })
+                            }
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                (e.currentTarget as HTMLElement).click();
+                              }
+                            }}
+                            title="View invoice"
+                            style={{ borderTop: "1px solid var(--border, #eef0f2)", cursor: "pointer" }}
+                          >
+                            <td style={{ padding: "10px 12px", color: GREEN, fontWeight: 600 }}>
+                              {b.invoice_number || b.bill_name || `#${b.tally_id}`}
+                              <span style={{ color: "var(--text-4, #9ca3af)", fontWeight: 400 }}> ›</span>
                             </td>
-                            <td style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-1, #111827)" }}>
-                              {l.debit ? inr(l.debit) : "—"}
+                            <td style={{ padding: "10px 12px", color: "var(--text-3, #6b7280)" }}>{b.invoice_date ?? "—"}</td>
+                            <td style={{ padding: "10px 12px", color: "var(--text-3, #6b7280)" }}>{b.due_date ?? "—"}</td>
+                            <td style={{ padding: "10px 12px", textAlign: "right", color: Number(b.days_overdue) > 0 ? "#dc2626" : "var(--text-3, #6b7280)" }}>
+                              {Number(b.days_overdue ?? 0)}d
                             </td>
-                            <td style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-1, #111827)" }}>
-                              {l.credit ? inr(l.credit) : "—"}
+                            <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, color: "var(--text-1, #111827)" }}>
+                              {inr(b.outstanding_amount)}
                             </td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {/* Ledger tab */}
+            {tab === "ledger" && (data.ledger_entries?.length ?? 0) > 0 && (
+              <div
+                style={{
+                  marginTop: 12,
+                  background: "var(--bg-surface, #fff)",
+                  border: "1px solid var(--border, #e5e7eb)",
+                  borderRadius: 12,
+                  overflowX: "auto",
+                }}
+              >
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 480 }}>
+                  <thead>
+                    <tr style={{ background: "var(--bg-secondary, #f9fafb)", color: "var(--text-4, #6b7280)", textAlign: "left" }}>
+                      <th style={{ padding: "10px 12px", fontWeight: 600 }}>Date</th>
+                      <th style={{ padding: "10px 12px", fontWeight: 600 }}>Voucher</th>
+                      <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Debit</th>
+                      <th style={{ padding: "10px 12px", fontWeight: 600, textAlign: "right" }}>Credit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.ledger_entries!.map((l) => (
+                      <tr key={l.id} style={{ borderTop: "1px solid var(--border, #eef0f2)" }}>
+                        <td style={{ padding: "8px 12px", color: "var(--text-3, #6b7280)" }}>{l.invoice_date ?? "—"}</td>
+                        <td style={{ padding: "8px 12px", color: "var(--text-2, #374151)" }}>
+                          {l.voucher_type_name || "—"}
+                          {l.invoice_number ? ` · ${l.invoice_number}` : ""}
+                        </td>
+                        <td style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-1, #111827)" }}>
+                          {l.debit ? inr(l.debit) : "—"}
+                        </td>
+                        <td style={{ padding: "8px 12px", textAlign: "right", color: "var(--text-1, #111827)" }}>
+                          {l.credit ? inr(l.credit) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
 
             <p style={{ fontSize: 11, color: "var(--text-4, #9ca3af)", marginTop: 24, textAlign: "center" }}>
               Sent via Riko · figures read live from the books. Questions? Reply to the reminder you received.
             </p>
+
+            {/* Full tax invoice for the tapped bill — the same document the owner
+                sees in the app, scoped to the party's company id. */}
+            {invoice && (
+              <VoucherInvoice
+                v={invoice}
+                companyId={data.company_id ?? undefined}
+                onClose={() => setInvoice(null)}
+              />
+            )}
           </>
         )}
       </div>
