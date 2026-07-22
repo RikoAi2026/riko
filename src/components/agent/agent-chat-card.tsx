@@ -44,6 +44,15 @@ interface KbStep { kind: "kb"; titles: string[] }
 type TimelineItem = ToolStep | IntentStep | KbStep;
 type Status = "starting" | "running" | "awaiting_user" | "done" | "failed";
 
+/* Precise side-panel summary: only mention what's actually there — "2 charts and 1 table",
+   "3 charts", or "1 table" (never "0 charts …"). Caller only renders it when hasCanvas. */
+function canvasSummary(nCharts: number, nTables: number): string {
+  const parts: string[] = [];
+  if (nCharts > 0) parts.push(`${nCharts} chart${nCharts === 1 ? "" : "s"}`);
+  if (nTables > 0) parts.push(`${nTables} table${nTables === 1 ? "" : "s"}`);
+  return `${parts.join(" and ")} in the side panel`;
+}
+
 const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
 const fmtFig = (f: { value: number; unit: string }) =>
   f.unit === "ratio" ? f.value.toFixed(2) : f.unit === "percent" ? f.value.toFixed(1) + "%" : f.unit === "currency" ? inr(f.value) : String(f.value);
@@ -106,10 +115,11 @@ export function AgentChatCard({ question, initialResult, onResult, onBusyChange 
         es = new EventSource(`${eventsUrl}?token=${encodeURIComponent(runToken)}`);
         const on = (t: string, fn: (d: any) => void) => es!.addEventListener(t, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch { /* ignore */ } });
         on("step_intent", (d) => push({ kind: "intent", text: d.text }));
-        // tool_call / tool_result are INTERNAL — never surfaced as trail lines (they leak
-        // raw fn names + figures, #3). We only harvest the result rows for the side canvas;
-        // the spinner lives on the summarized intent line instead (see Trail).
-        on("tool_result", (d) => { if (Array.isArray(d.detail) && d.detail.length) tablesRef.current.push(toTable(d)); });
+        // tool_call / tool_result carry raw fn names + figures — recorded into `items` for
+        // the DEV-only "Why this answer" trace (debugging), but the live/collapsed Trail
+        // hides them and shows only summarized intents (#3).
+        on("tool_call", (d) => push({ kind: "tool", label: d.label }));
+        on("tool_result", (d) => { attachResult(d.summary); if (Array.isArray(d.detail) && d.detail.length) tablesRef.current.push(toTable(d)); });
         on("figure", (d) => setNumbers((p) => (p.some((n) => n.label === d.label) ? p : [...p, { label: d.label, display: d.display }])));
         on("kb_retrieval", (d) => push({ kind: "kb", titles: d.doc_titles ?? [] }));
         on("clarification", (d) => { setClarify({ question: d.question, options: d.options ?? undefined }); setStatus("awaiting_user"); });
@@ -139,6 +149,11 @@ export function AgentChatCard({ question, initialResult, onResult, onBusyChange 
   }, [busy]);
 
   function push(it: TimelineItem) { itemsRef.current = [...itemsRef.current, it]; setItems(itemsRef.current); }
+  function attachResult(summary: string) {
+    const n = [...itemsRef.current];
+    for (let i = n.length - 1; i >= 0; i--) { const it = n[i]; if (it.kind === "tool" && it.summary === undefined) { n[i] = { ...it, summary }; break; } }
+    itemsRef.current = n; setItems(n);
+  }
   function finalize(figs: Figure[], d: any, ms: number) {
     // read the final narrative from the ref — `run_completed` doesn't carry it, and the
     // `answer` state var is a stale mount-time closure here (was persisting "" → restored
@@ -154,7 +169,9 @@ export function AgentChatCard({ question, initialResult, onResult, onBusyChange 
   async function stopRun() { if (stopRef.current) { try { await fetch(stopRef.current, { method: "POST" }); } catch { /* SSE surfaces the partial */ } } }
   const askNext = (q: string) => window.dispatchEvent(new CustomEvent("riko:ask-riko", { detail: { ask: q, mode: "brain" } }));
 
-  const hasCanvas = (detailRef.current?.visuals.length ?? 0) > 0 || (detailRef.current?.tables.length ?? 0) > 0;
+  const nCharts = detailRef.current?.visuals.length ?? 0;
+  const nTables = detailRef.current?.tables.length ?? 0;
+  const hasCanvas = nCharts > 0 || nTables > 0;
   const working = busy;
 
   return (
@@ -212,7 +229,7 @@ export function AgentChatCard({ question, initialResult, onResult, onBusyChange 
 
           {hasCanvas && (
             <button onClick={() => detailRef.current && window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail: detailRef.current }))} className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>
-              <PanelRight size={13} /> {(detailRef.current?.visuals.length ?? 0)} chart{(detailRef.current?.visuals.length ?? 0) === 1 ? "" : "s"} + full table in the side panel
+              <PanelRight size={13} /> {canvasSummary(nCharts, nTables)}
             </button>
           )}
 
@@ -273,7 +290,7 @@ function WhyThisAnswer({ items, figures, guarded, usage }: { items: TimelineItem
       {items.length > 0 && (
         <section>
           <TraceHead>What Riko did</TraceHead>
-          <Trail items={items} />
+          <DetailedTrail items={items} />
         </section>
       )}
       {figures.length > 0 && (
@@ -344,6 +361,29 @@ function Trail({ items, live }: { items: TimelineItem[]; live?: boolean }) {
   );
 }
 
+/* DEV-only full trace: the SAME trail with the internal tool calls (raw fn name + result
+   summary) surfaced for debugging. Only ever rendered inside "Why this answer", which is
+   gated to !IS_CLIENT_MODE — customers never see fn names, but devs can debug. */
+function DetailedTrail({ items }: { items: TimelineItem[] }) {
+  return (
+    <div className="flex flex-col gap-1">
+      {items.map((it, i) => {
+        if (it.kind === "intent") return <div key={i} className="text-[12px] italic py-[2px]" style={{ color: "var(--text-2)" }}>{it.text}</div>;
+        if (it.kind === "kb") return <div key={i} className="flex items-center gap-1.5 text-[12px] py-[2px]" style={{ color: "var(--text-3)" }}><BookOpen size={13} /> {it.titles.length ? `Consulted knowledge: ${it.titles.slice(0, 2).join(", ")}` : "Consulted knowledge"}</div>;
+        const done = it.summary !== undefined;
+        return (
+          <div key={i} className="flex items-start gap-1.5 text-[12px] py-[2px]" style={{ color: "var(--text-3)" }}>
+            {done ? <Check size={13} style={{ color: "var(--green)", flexShrink: 0, marginTop: 2 }} /> : <Loader2 size={13} className="animate-spin" style={{ flexShrink: 0, marginTop: 2 }} />}
+            <Database size={12} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span className="font-mono" style={{ color: "var(--text-2)" }}>{it.label}</span>
+            {done && it.summary && <span style={{ color: "var(--text-4)" }}>· {it.summary}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Clarify({ clarify, onSend }: { clarify: { question: string; options?: string[] }; onSend: (t: string) => void }) {
   const [v, setV] = useState("");
   return (
@@ -369,11 +409,29 @@ function friendlyFail(reason?: string): string {
   return "Something went wrong reaching your live data. Please try again.";
 }
 
+/* The model is told to reference internal ids — a `cell` id per figure (c1, c3…) and a
+   `table` id per chart (t2, t4…) — so it sprinkles "c1"/"(c3)"/"(tool result: t4)" through
+   the prose. The guard, portals, and charts bind by VALUE / structured fields, not these
+   ids, so they're pure noise for the reader — strip them all for display. */
+function stripInternalRefs(md: string): string {
+  return md
+    // "(tool result: t4)" / "tool result t2" — internal table-id refs, incl. nested wrappers
+    .replace(/[([【]?\s*tool\s+results?\s*:?\s*t\d+\s*[)\]】]?/gi, "")
+    .replace(/\s*[[(【]\s*[ct]\d+(?:\s*,\s*[ct]\d+)*\s*[\])】]/gi, "") // (c1) [c1, c2] 【c3】
+    .replace(/\s*[†*]?\b[ct]\d+\b/g, "")                          // bare c1 / †c1
+    .replace(/[ \t]{2,}/g, " ")                                  // collapse doubled spaces
+    .replace(/\s+([.,;:)])/g, "$1")                              // tidy space-before-punct
+    .replace(/\(\s*,[\s,]*\)/g, "")                              // drop "(, )" / "(,)" debris
+    .replace(/\(\s*\)/g, "")                                     // drop empty parens left behind
+    .replace(/\s+([.,;:)])/g, "$1")                              // final tidy after paren debris
+    .replace(/[ \t]{2,}/g, " ");
+}
+
 /* themed mini-markdown with FIGURE PORTALS: ₹/%/ratio tokens that match a grounded
    cell become tappable chips. */
 const FIG_TOKEN = /(₹\s*[\d,]+(?:\.\d+)?\s*(?:cr|crore|lakh|l|k)?|\d+(?:\.\d+)?%|\b\d\.\d{1,2}\b)/gi;
 function Markdown({ text, figures, onFig }: { text: string; figures: Figure[]; onFig: (f: Figure) => void }) {
-  const lines = text.split("\n");
+  const lines = stripInternalRefs(text).split("\n");
   const out: React.ReactNode[] = [];
   let i = 0;
   const withFigs = (s: string, key: string) => {

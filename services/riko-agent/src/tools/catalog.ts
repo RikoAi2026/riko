@@ -57,7 +57,7 @@ export const ASK_USER_SPEC: ToolSpec = {
 export const FINAL_ANSWER_SPEC: ToolSpec = {
   name: "final_answer",
   description:
-    "Submit the final answer. This is the ONLY way to finish. Break the question into its aspects; mark each answered or not; every ₹/%/ratio in `narrative` MUST reference a `cell` id you saw in a tool result (never invent a number). Disclose anything you could not answer in `uncovered`.",
+    "Submit the final answer. This is the ONLY way to finish. Break the question into its aspects; mark each answered or not. For every ₹/%/ratio you state, add it to that aspect's `figures` list with the `cell` id you saw (never invent a number). Write `narrative` as clean user-facing prose: quote the numbers verbatim but do NOT print cell ids (c1, c2…) in the text — the binding lives in `figures`, not the prose. Disclose anything you could not answer in `uncovered`.",
   inputSchema: {
     json: {
       type: "object",
@@ -80,7 +80,7 @@ export const FINAL_ANSWER_SPEC: ToolSpec = {
             required: ["part", "answered"],
           },
         },
-        narrative: { type: "string", description: "The user-facing answer, markdown." },
+        narrative: { type: "string", description: "The user-facing answer, markdown. Clean prose only — never print cell ids (c1, c2…) in the text; the figure→cell binding lives in `figures`." },
         observation: { type: "string", description: "OPTIONAL: one genuinely useful thing you noticed in the data that the user did NOT ask about (e.g. a slowing payer, a concentration risk) — one sentence, grounded in figures you retrieved. Omit if nothing stands out; never pad." },
         follow_ups: { type: "array", items: { type: "string" }, description: "OPTIONAL: up to 3 natural next questions grounded in what you found this turn (e.g. 'Age these receivables?'). Omit if none are obviously useful." },
         charts: {
