@@ -45,7 +45,6 @@ import {
   computePartyEligibility,
   computeReminderAttribution,
   computeCatchUpBuckets,
-  computePayableTds,
   computePayableCashImpact,
   type ReminderListFilter,
   getPartyReminderHistory,
@@ -929,6 +928,8 @@ export default function OutstandingsScreen() {
   // View mode — Detailed (default) vs Ageing pivot. Borrowed from
   // Credflow's tab pattern; same data, different columns.
   const [viewMode, setViewMode] = useState<ViewMode>("detailed");
+  // Payables view mode — Detailed vs Ageing pivot, mirrors the receivables toggle.
+  const [payViewMode, setPayViewMode] = useState<ViewMode>("detailed");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [whatsappTarget, setWhatsappTarget] = useState<{ name: string; amount: string; days: number; phone?: string } | null>(null);
@@ -2623,6 +2624,29 @@ export default function OutstandingsScreen() {
               )}
             </motion.div>
 
+            {/* View toggle — Detailed vs Ageing pivot, mirrors the receivables
+                table. Same data, different columns (desktop only). */}
+            <div className="hidden sm:flex items-center gap-1 mb-2">
+              <span className="text-[12px] mr-1.5" style={{ color: "var(--text-4)" }}>View:</span>
+              {([
+                { id: "detailed" as const, label: "Detailed Summary" },
+                { id: "ageing"   as const, label: "Ageing Summary" },
+              ]).map((v) => (
+                <button
+                  key={v.id}
+                  onClick={() => setPayViewMode(v.id)}
+                  className="text-[12px] px-2.5 py-1 rounded transition-colors"
+                  style={{
+                    background: payViewMode === v.id ? "var(--bg-hover)" : "transparent",
+                    color: payViewMode === v.id ? "var(--text-1)" : "var(--text-4)",
+                    border: `1px solid ${payViewMode === v.id ? "var(--text-3)" : "var(--border)"}`,
+                  }}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+
             {/* Search parties by name — sits on top of the payables table. */}
             <div className="mb-2">
               <PartySearchBar
@@ -2665,9 +2689,19 @@ export default function OutstandingsScreen() {
                       </th>
                       <th className="py-2.5 px-3 text-left font-medium sticky left-0" style={{ background: "var(--bg-secondary)" }}>Vendor</th>
                       <th className="py-2.5 px-3 text-left font-medium">GSTIN</th>
-                      <th className="py-2.5 px-3 text-right font-medium">Gross</th>
-                      <th className="py-2.5 px-3 text-right font-medium" title="Tax Deducted at Source — Section 194">TDS · Net</th>
-                      <th className="py-2.5 px-3 text-right font-medium">Days</th>
+                      {payViewMode === "detailed" ? (
+                        <>
+                          <th className="py-2.5 px-3 text-right font-medium">Gross</th>
+                          <th className="py-2.5 px-3 text-right font-medium">Days</th>
+                        </>
+                      ) : (
+                        <>
+                          {AGING_BUCKETS.map((label) => (
+                            <th key={label} className="py-2.5 px-3 text-right font-medium">{label}d</th>
+                          ))}
+                          <th className="py-2.5 px-3 text-right font-medium">Total</th>
+                        </>
+                      )}
                       <th className="py-2.5 px-3 text-center font-medium">Priority</th>
                     </tr>
                   </thead>
@@ -2678,7 +2712,6 @@ export default function OutstandingsScreen() {
                       const i = PAYABLES.indexOf(p);
                       const isSelected = payableSelected.has(i);
                       const isHovered = payableHoveredRow === i;
-                      const tdsRow = computePayableTds(p);
                       return (
                         <motion.tr
                           key={p.name}
@@ -2750,54 +2783,53 @@ export default function OutstandingsScreen() {
                             {p.gstin}
                           </td>
 
-                          <td
-                            className={`${DENSITY_PY[density]} px-3 text-right font-bold tabular-nums`}
-                            style={{
-                              color: "var(--text-1)",
-                              fontFamily: "'Space Grotesk', sans-serif",
-                            }}
-                          >
-                            {fmt(p.amount)}
-                          </td>
-
-                          {/* TDS · Net — vendor doesn't actually receive
-                              the gross. Surfacing this prevents the
-                              founder from overpaying out of the bank. */}
-                          <td
-                            className={`${DENSITY_PY[density]} px-3 text-right tabular-nums`}
-                          >
-                            {tdsRow.rate > 0 ? (
-                              <div className="flex flex-col items-end leading-tight">
-                                <span
-                                  className="text-[12px] font-semibold"
-                                  style={{ color: "var(--text-2)" }}
-                                >
-                                  {fmt(tdsRow.net)}
-                                </span>
-                                <span
-                                  className="text-[12px]"
-                                  style={{ color: "var(--text-4)" }}
-                                >
-                                  {fmt(tdsRow.tds)} · {(tdsRow.rate * 100).toFixed(0)}%
-                                </span>
-                              </div>
-                            ) : (
-                              <span
-                                className="text-[12px]"
-                                style={{ color: "var(--text-4)" }}
-                                title="No TDS on goods purchase"
+                          {payViewMode === "detailed" ? (
+                            <>
+                              <td
+                                className={`${DENSITY_PY[density]} px-3 text-right font-bold tabular-nums`}
+                                style={{
+                                  color: "var(--text-1)",
+                                  fontFamily: "'Space Grotesk', sans-serif",
+                                }}
                               >
-                                No TDS
-                              </span>
-                            )}
-                          </td>
+                                {fmt(p.amount)}
+                              </td>
 
-                          <td
-                            className={`${DENSITY_PY[density]} px-3 text-right font-semibold tabular-nums`}
-                            style={{ color: daysColorPayable(p.days) }}
-                          >
-                            {p.days}
-                          </td>
+                              <td
+                                className={`${DENSITY_PY[density]} px-3 text-right font-semibold tabular-nums`}
+                                style={{ color: daysColorPayable(p.days) }}
+                              >
+                                {p.days}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              {/* Ageing pivot: the vendor's full amount lands in the
+                                  bucket their oldest-unpaid-days falls into. */}
+                              {AGING_BUCKETS.map((label, bucketIdx) => {
+                                const inThisBucket = bucketIdx === agingBucketIndex(p.days);
+                                return (
+                                  <td
+                                    key={label}
+                                    className={`${DENSITY_PY[density]} px-3 text-right tabular-nums`}
+                                    style={{
+                                      color: inThisBucket ? AGING_BUCKET_COLORS[bucketIdx] : "var(--text-4)",
+                                      fontWeight: inThisBucket ? 700 : 400,
+                                      fontFamily: inThisBucket ? "'Space Grotesk', sans-serif" : undefined,
+                                    }}
+                                  >
+                                    {inThisBucket ? fmt(p.amount) : "—"}
+                                  </td>
+                                );
+                              })}
+                              <td
+                                className={`${DENSITY_PY[density]} px-3 text-right font-bold tabular-nums`}
+                                style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}
+                              >
+                                {fmt(p.amount)}
+                              </td>
+                            </>
+                          )}
 
                           <td className={`${DENSITY_PY[density]} px-3 text-center`}>
                             <Pill color={priorityColor[priorityFromDays(p.days)]}>
@@ -2973,7 +3005,6 @@ export default function OutstandingsScreen() {
               <div className="sm:hidden flex flex-col">
                 {pagedPayables.map((p) => {
                   const i = PAYABLES.indexOf(p);
-                  const tdsRow = computePayableTds(p);
                   return (
                     <motion.div
                       key={p.name}
@@ -3021,14 +3052,6 @@ export default function OutstandingsScreen() {
                           >
                             {fmt(p.amount)}
                           </span>
-                          {tdsRow.rate > 0 && (
-                            <span
-                              className="text-[12px] tabular-nums"
-                              style={{ color: "var(--text-4)" }}
-                            >
-                              Net {fmt(tdsRow.net)} · {fmt(tdsRow.tds)} TDS
-                            </span>
-                          )}
                         </div>
                         <span
                           className="text-xs font-semibold"
