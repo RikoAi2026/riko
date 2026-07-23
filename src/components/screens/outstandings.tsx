@@ -47,7 +47,6 @@ import {
   computeCatchUpBuckets,
   computePayableTds,
   computePayableCashImpact,
-  computeMsmeDaysRemaining,
   type ReminderListFilter,
   getPartyReminderHistory,
 } from "@/lib/data";
@@ -2666,12 +2665,9 @@ export default function OutstandingsScreen() {
                       </th>
                       <th className="py-2.5 px-3 text-left font-medium sticky left-0" style={{ background: "var(--bg-secondary)" }}>Vendor</th>
                       <th className="py-2.5 px-3 text-left font-medium">GSTIN</th>
-                      <th className="py-2.5 px-3 text-left font-medium">Category</th>
                       <th className="py-2.5 px-3 text-right font-medium">Gross</th>
                       <th className="py-2.5 px-3 text-right font-medium" title="Tax Deducted at Source — Section 194">TDS · Net</th>
                       <th className="py-2.5 px-3 text-right font-medium">Days</th>
-                      <th className="py-2.5 px-3 text-center font-medium">MSME</th>
-                      <th className="py-2.5 px-3 text-center font-medium">Pay via</th>
                       <th className="py-2.5 px-3 text-center font-medium">Priority</th>
                     </tr>
                   </thead>
@@ -2683,9 +2679,6 @@ export default function OutstandingsScreen() {
                       const isSelected = payableSelected.has(i);
                       const isHovered = payableHoveredRow === i;
                       const tdsRow = computePayableTds(p);
-                      const msmeDaysLeft = computeMsmeDaysRemaining(p.msmeDueDate);
-                      const msmeUrgent =
-                        msmeDaysLeft !== null && msmeDaysLeft <= 7;
                       return (
                         <motion.tr
                           key={p.name}
@@ -2758,13 +2751,6 @@ export default function OutstandingsScreen() {
                           </td>
 
                           <td
-                            className={`${DENSITY_PY[density]} px-3`}
-                            style={{ color: "var(--text-3)" }}
-                          >
-                            {p.category}
-                          </td>
-
-                          <td
                             className={`${DENSITY_PY[density]} px-3 text-right font-bold tabular-nums`}
                             style={{
                               color: "var(--text-1)",
@@ -2811,81 +2797,6 @@ export default function OutstandingsScreen() {
                             style={{ color: daysColorPayable(p.days) }}
                           >
                             {p.days}
-                          </td>
-
-                          {/* MSME status + statutory countdown (Pazy
-                              pattern). The 45-day MSMED Act rule has
-                              real legal teeth — surface the remaining
-                              days inline so the operator doesn't have
-                              to compute against today's date. */}
-                          <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                            {p.msme ? (
-                              <div className="flex flex-col items-center gap-0.5">
-                                <span
-                                  className="text-[12px] font-bold px-1.5 py-0.5 rounded"
-                                  style={{
-                                    color: "var(--red)",
-                                    background: "color-mix(in srgb, var(--red) 15%, transparent)",
-                                    border: "1px solid color-mix(in srgb, var(--red) 25%, transparent)",
-                                  }}
-                                  title={p.msmeDueDate ? `Statutory deadline ${p.msmeDueDate}` : undefined}
-                                >
-                                  MSME
-                                </span>
-                                {msmeDaysLeft !== null && (
-                                  <span
-                                    className="text-[12px] font-semibold tabular-nums"
-                                    style={{
-                                      color:
-                                        msmeDaysLeft < 0
-                                          ? "var(--red)"
-                                          : msmeUrgent
-                                          ? "var(--orange)"
-                                          : "var(--text-4)",
-                                    }}
-                                  >
-                                    {msmeDaysLeft < 0
-                                      ? `${Math.abs(msmeDaysLeft)}d breached`
-                                      : msmeDaysLeft === 0
-                                      ? "Due today"
-                                      : `${msmeDaysLeft}d left`}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-[12px]" style={{ color: "var(--text-4)" }}>—</span>
-                            )}
-                          </td>
-
-                          {/* Suggested payment method — Ramp shows method
-                              hint up front so the operator picks the
-                              right rail before the payment run. UPI cap
-                              is ₹5L per NPCI rules; larger goes NEFT/RTGS. */}
-                          <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                            <span
-                              className="text-[12px] font-semibold px-1.5 py-0.5 rounded tabular-nums"
-                              style={{
-                                color:
-                                  p.suggestedPayMethod === "UPI"
-                                    ? "var(--green)"
-                                    : p.suggestedPayMethod === "NEFT"
-                                    ? "var(--blue)"
-                                    : "var(--text-3)",
-                                background:
-                                  p.suggestedPayMethod === "UPI"
-                                    ? "color-mix(in srgb, var(--green) 12%, transparent)"
-                                    : p.suggestedPayMethod === "NEFT"
-                                    ? "color-mix(in srgb, var(--blue) 12%, transparent)"
-                                    : "var(--bg-hover)",
-                              }}
-                              title={
-                                p.suggestedPayMethod === "UPI"
-                                  ? "UPI — under ₹5L NPCI cap"
-                                  : "NEFT — large-value bank transfer"
-                              }
-                            >
-                              {p.suggestedPayMethod ?? "—"}
-                            </span>
                           </td>
 
                           <td className={`${DENSITY_PY[density]} px-3 text-center`}>
@@ -3063,9 +2974,6 @@ export default function OutstandingsScreen() {
                 {pagedPayables.map((p) => {
                   const i = PAYABLES.indexOf(p);
                   const tdsRow = computePayableTds(p);
-                  const msmeDaysLeft = computeMsmeDaysRemaining(p.msmeDueDate);
-                  const msmeUrgent =
-                    msmeDaysLeft !== null && msmeDaysLeft <= 7;
                   return (
                     <motion.div
                       key={p.name}
@@ -3094,23 +3002,12 @@ export default function OutstandingsScreen() {
                           {p.name}
                         </button>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
-                          {p.msme && (
-                            <span
-                              className="text-[12px] font-bold px-1.5 py-0.5 rounded"
-                              style={{
-                                color: "var(--red)",
-                                background: "color-mix(in srgb, var(--red) 15%, transparent)",
-                              }}
-                            >
-                              MSME
-                            </span>
-                          )}
                           <Pill color={priorityColor[priorityFromDays(p.days)]}>{priorityFromDays(p.days)}</Pill>
                         </div>
                       </div>
 
                       <p className="text-[12px] mb-1.5" style={{ color: "var(--text-4)" }}>
-                        {p.category} · {p.gstin}
+                        {p.gstin}
                       </p>
 
                       <div className="flex items-baseline justify-between mb-1.5">
@@ -3141,44 +3038,12 @@ export default function OutstandingsScreen() {
                         </span>
                       </div>
 
-                      {/* MSME statutory countdown — only when relevant */}
-                      {msmeDaysLeft !== null && (
-                        <p
-                          className="text-[12px] font-semibold mb-2"
-                          style={{
-                            color:
-                              msmeDaysLeft < 0
-                                ? "var(--red)"
-                                : msmeUrgent
-                                ? "var(--orange)"
-                                : "var(--text-3)",
-                          }}
-                        >
-                          {msmeDaysLeft < 0
-                            ? `⚠ ${Math.abs(msmeDaysLeft)}d past MSMED Act deadline`
-                            : msmeDaysLeft === 0
-                            ? "⚠ MSMED Act deadline today"
-                            : `${msmeDaysLeft}d to MSMED Act deadline · ${p.msmeDueDate}`}
-                        </p>
-                      )}
-
                       <div className="flex items-center justify-between">
                         <span
                           className="text-[12px] tabular-nums"
                           style={{ color: "var(--text-4)" }}
                         >
-                          {p.bills} bills · pay via{" "}
-                          <span
-                            style={{
-                              color:
-                                p.suggestedPayMethod === "UPI"
-                                  ? "var(--green)"
-                                  : "var(--blue)",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {p.suggestedPayMethod ?? "—"}
-                          </span>
+                          {p.bills} bills
                         </span>
                       </div>
                     </motion.div>
