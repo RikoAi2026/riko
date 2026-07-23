@@ -27,25 +27,22 @@ describe("rebuildCatalog — the admin toggle must reach curated tools", () => {
     expect(has("get_top_expense_heads")).toBe(false);
   });
 
-  it("keeps unregistered curated tools — absence is NOT a mute", () => {
-    // These 13 are hardcoded but have no ai_tool_definitions row, so they never
-    // appear in `tools`. Filtering on catalog membership would delete them.
-    const unregistered = [
-      "get_cash_flow_summary",
-      "get_profit_and_loss_statement",
-      "get_receivables_from_ledger",
-      "get_payables_from_ledger",
-      "get_cash_bank_breakdown",
-      "get_comprehensive_cash_flow",
-    ];
-    const catalogFns = new Set(MANUAL_CHAT_TOOLS.map((t) => t.fn));
-    for (const fn of unregistered) {
-      expect(catalogFns.has(fn), `${fn} should be absent from the catalog`).toBe(false);
-    }
-    rebuildCatalog(MANUAL_CHAT_TOOLS, ["get_top_expense_heads"]);
-    for (const fn of unregistered) {
-      expect(has(fn), `${fn} must survive — absent != muted`).toBe(true);
-    }
+  it("keeps a curated tool absent from the catalog — absence is NOT a mute", () => {
+    // A curated tool is hardcoded in riko-brain (CURATED_BASE); it must survive a
+    // rebuild even when the catalog snapshot does NOT list it. Absence from the
+    // catalog is not a mute: a curated fn with no ai_tool_definitions row (or a
+    // stale/partial snapshot) must never silently delete a working tool — only the
+    // explicit disabled set hides one. Simulate the absence by rebuilding from a
+    // catalog with the fn removed, so the invariant holds regardless of what the
+    // live catalog currently registers.
+    const CURATED = "get_cash_flow_summary"; // hardcoded curated fn
+    const catalogWithout = MANUAL_CHAT_TOOLS.filter((t) => t.fn !== CURATED);
+    // absent from the catalog, NOT muted → curated base re-seeds it → present
+    rebuildCatalog(catalogWithout, []);
+    expect(has(CURATED), "absent from catalog + not muted → must survive").toBe(true);
+    // absent from the catalog AND explicitly muted → gone
+    rebuildCatalog(catalogWithout, [CURATED]);
+    expect(has(CURATED), "explicit mute → hidden").toBe(false);
   });
 
   it("restores a curated tool when it is un-muted", () => {
