@@ -37,6 +37,8 @@ import {
   createLedger,
   createStockItem,
   listAppCreatedRecords,
+  listPendingBills,
+  type PendingBill,
   type LedgerOption,
   type StockItemOption,
   type CreateVoucherResult,
@@ -145,6 +147,15 @@ const PARTY_DEBIT_TYPES = new Set(["sales", "debit note", "payment"]);
 /* Pure-accounting voucher types never carry inventory in Tally — the Stock
    items block is hidden (and any drafted stock lines dropped) for these. */
 const NO_STOCK_TYPES = new Set(["receipt", "payment", "contra", "journal"]);
+
+/* Against Reference (bill-wise), like Tally: Receipt/Journal settle the
+   party's pending SALES bills (receivables); Payment settles pending
+   PURCHASE bills (payables). */
+const AGST_REF_TYPES: Record<string, "receivable" | "payable"> = {
+  receipt: "receivable",
+  journal: "receivable",
+  payment: "payable",
+};
 
 export function CreateEntryScreen() {
   const [activeTab, setActiveTab] = useState<CreateTab>("voucher");
@@ -515,6 +526,48 @@ function VoucherForm() {
     if (noStock) setStocks([]);
   }, [noStock]);
 
+  /* ── Against Reference (bill-wise) ──────────────────────────────────
+     For Receipt/Journal (receivables) and Payment (payables): once a party
+     is picked, load their pending bills and let the user allocate this
+     voucher's amount against them (Agst Ref). Unallocated remainder is
+     saved as On Account, exactly like Tally. */
+  const agstKind = AGST_REF_TYPES[voucherType.trim().toLowerCase()] ?? null;
+  const partyName = useMemo(
+    () => ledgers.find((l) => String(l.ledger_tally_id) === partyId)?.ledger_name ?? null,
+    [ledgers, partyId],
+  );
+  const [pendingBills, setPendingBills] = useState<PendingBill[] | null>(null);
+  const [billsLoading, setBillsLoading] = useState(false);
+  const [billAllocs, setBillAllocs] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setBillAllocs({});
+    setPendingBills(null);
+    if (!cid || !agstKind || !partyName) return;
+    let mounted = true;
+    setBillsLoading(true);
+    listPendingBills(cid, partyName, agstKind)
+      .then((rows) => {
+        if (!mounted) return;
+        setPendingBills(rows);
+        setBillsLoading(false);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setPendingBills([]);
+        setBillsLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [cid, agstKind, partyName]);
+
+  const allocOf = (name: string) => {
+    const n = parseFloat(billAllocs[name] ?? "");
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  };
+  const allocTotal = Object.keys(billAllocs).reduce((s, k) => s + allocOf(k), 0);
+
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const updateStock = (key: number, patch: Partial<StockDraft>) =>
@@ -574,6 +627,7 @@ function VoucherForm() {
   const linesValid = lines.every((l) => !lineStarted(l) || (l.ledgerId !== "" && amountOf(l) > 0));
   // Every started stock row must be fully filled (item + qty). Zero rows is fine.
   const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
+  const overAllocated = allocTotal - grandTotal > 0.005;
   const canSubmit =
     cid > 0 &&
     !saving &&
@@ -583,6 +637,7 @@ function VoucherForm() {
     linesValid &&
     stocksValid &&
     grandTotal > 0 &&
+    !overAllocated &&
     !(isSales && stockTotal > 0 && salesLedgerId === "");
 
   const submit = async () => {
@@ -618,6 +673,9 @@ function VoucherForm() {
           quantity: numOr0(s.qty),
           rate: numOr0(s.rate),
         })),
+        billAllocations: Object.keys(billAllocs)
+          .filter((name) => allocOf(name) > 0)
+          .map((name) => ({ name, amount: allocOf(name) })),
         invoiceNumber: voucherNo,
         partyLedgerTallyId: partyId ? Number(partyId) : null,
         reference,
@@ -639,6 +697,7 @@ function VoucherForm() {
       setNarration("");
       setLines([newLine(), newLine()]);
       setStocks([]);
+      setBillAllocs({});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save voucher");
     } finally {
@@ -804,6 +863,112 @@ function VoucherForm() {
           )}
         </div>
       </div>
+
+      {/* Against Reference (bill-wise) — Receipt/Journal settle pending SALES
+          bills, Payment settles pending PURCHASE bills, like Tally. */}
+      {agstKind && partyId !== "" && (
+        <div
+          className="rounded-xl p-4 md:p-5 space-y-3"
+          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+        >
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Against Reference{" "}
+              <span className="font-normal" style={{ color: "var(--text-4)" }}>
+                (pending {agstKind === "receivable" ? "sales" : "purchase"} bills)
+              </span>
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              Allocate this voucher against {partyName}&apos;s open bills — the unallocated
+              remainder is saved On Account. Only bills dated on or before the voucher date
+              settle in Tally.
+            </div>
+          </div>
+
+          {billsLoading ? (
+            <div className="flex items-center gap-2 text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+              <Loader2 size={13} className="animate-spin" /> Loading pending bills…
+            </div>
+          ) : !pendingBills || pendingBills.length === 0 ? (
+            <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+              No pending {agstKind === "receivable" ? "sales" : "purchase"} bills for {partyName}.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {/* Column labels */}
+              <div
+                className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+                style={{ color: "var(--text-4)" }}
+              >
+                <div className="flex-1 min-w-0">Bill</div>
+                <div className="w-[110px] flex-shrink-0 text-right">Outstanding</div>
+                <div className="w-[120px] flex-shrink-0 text-right">Allocate</div>
+              </div>
+              {pendingBills.map((b) => {
+                const out = Number(b.outstanding_amount ?? 0);
+                const overdue = Number(b.days_overdue ?? 0);
+                return (
+                  <div key={b.bill_name} className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                        {b.bill_name}
+                      </div>
+                      <div className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                        {[
+                          b.invoice_date ? String(b.invoice_date).slice(0, 10) : null,
+                          b.due_date ? `due ${String(b.due_date).slice(0, 10)}` : null,
+                          overdue > 0 ? `${overdue}d overdue` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </div>
+                    <span
+                      className="w-[110px] flex-shrink-0 text-right text-[13px] tabular-nums"
+                      style={{ color: "var(--text-2)" }}
+                    >
+                      {fmtINR(out)}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={billAllocs[b.bill_name] ?? ""}
+                      onChange={(e) =>
+                        setBillAllocs((m) => ({ ...m, [b.bill_name]: e.target.value }))
+                      }
+                      placeholder="0.00"
+                      className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                      style={fieldStyle}
+                      aria-label={`Allocate against bill ${b.bill_name}`}
+                    />
+                  </div>
+                );
+              })}
+              <div
+                className="flex items-center justify-between pt-2 text-[12px]"
+                style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+              >
+                <span className="tabular-nums">
+                  Allocated{" "}
+                  <span className="font-bold" style={{ color: "var(--text-2)" }}>
+                    {fmtINR(allocTotal)}
+                  </span>
+                  {grandTotal > 0 && allocTotal < grandTotal - 0.005 && (
+                    <span> · On Account {fmtINR(grandTotal - allocTotal)}</span>
+                  )}
+                </span>
+                {overAllocated && (
+                  <span className="font-bold" style={{ color: "var(--red)" }}>
+                    Exceeds the voucher amount ({fmtINR(grandTotal)})
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Stock items (inventory) — before the ledger lines, optional. Hidden
           entirely for pure-accounting types (Receipt/Payment/Contra/Journal). */}

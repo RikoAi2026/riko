@@ -58,17 +58,52 @@ export interface StockLineInput {
   rate: number;
 }
 
+/** One "Against Reference" allocation against a party's pending bill. */
+export interface BillAllocationInput {
+  name: string; // the bill's reference name (bill_name from the billwise RPCs)
+  amount: number;
+}
+
 export interface CreateVoucherInput {
   companyId: number;
   voucherType: string;
   invoiceDate: string; // yyyy-mm-dd
   lines: VoucherLineInput[];
   stockLines?: StockLineInput[];
+  billAllocations?: BillAllocationInput[];
   invoiceNumber?: string;
   partyLedgerTallyId?: number | null;
   reference?: string;
   narration?: string;
   enteredBy?: string;
+}
+
+/* ── Pending bills (Against Reference sources) ──────────────────────
+   Receipt/Journal allocate against the party's pending SALES bills
+   (receivables); Payment against pending PURCHASE bills (payables). */
+
+export interface PendingBill {
+  party_name: string;
+  bill_name: string;
+  invoice_number: string | null;
+  invoice_date: string | null;
+  bill_amount: number | string | null;
+  adjusted_amount: number | string | null;
+  outstanding_amount: number | string | null;
+  due_date: string | null;
+  days_overdue: number | string | null;
+}
+
+export async function listPendingBills(
+  companyId: number,
+  partyName: string,
+  kind: "receivable" | "payable",
+): Promise<PendingBill[]> {
+  const fn =
+    kind === "receivable"
+      ? "get_billwise_receivables_for_party"
+      : "get_billwise_payables_for_party";
+  return rpc<PendingBill>(fn, { p_company_id: companyId, p_party_name: partyName });
 }
 
 export interface CreateVoucherResult {
@@ -292,6 +327,10 @@ export async function createVoucher(input: CreateVoucherInput): Promise<CreateVo
         rate: s.rate,
       })),
     ),
+    p_bill_allocations:
+      input.billAllocations && input.billAllocations.length > 0
+        ? JSON.stringify(input.billAllocations.map((b) => ({ name: b.name, amount: b.amount })))
+        : null,
   });
   const result = rows[0];
   if (!result || typeof result.voucher_id !== "number") {
