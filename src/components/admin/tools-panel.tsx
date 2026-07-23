@@ -2,15 +2,21 @@
 
 /* Admin › Tools — CRUD over ai_tool_definitions (the functions the AI planner can
    call). Reads/writes go through the admin_* RPCs (SECURITY DEFINER + has_role gated;
-   the proxy also staff-gates any admin_* RPC). "Refresh chat now" regenerates the S3
-   planner catalog on demand instead of waiting for the nightly run. */
+   the proxy also staff-gates any admin_* RPC). "Refresh chat now" drops the server's
+   cached catalog so the next read hits the gateway (there is no S3 artifact and no
+   nightly run — that design was dropped; see tool-catalog-source.ts).
+
+   This tab lists CHAT tools only: admin_list_tools filters is_manual_written = true.
+   ~85 of the product's ~152 RPCs (dashboard, reports, inventory, GSTR, settings) are
+   not registered here at all and are therefore invisible + ungoverned. */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Wrench, Search, Plus, RefreshCw, Loader2, Pencil, X, Eye, EyeOff } from "lucide-react";
+import { Wrench, Search, Plus, RefreshCw, Loader2, Pencil, X, Eye, EyeOff, AlertTriangle } from "lucide-react";
 import {
   listAdminTools, upsertAdminTool, setToolActive, regenerateChatTools,
   type AdminToolDef,
 } from "@/lib/admin-live";
+import { getValidIdToken } from "@/lib/auth-context";
 
 function Badge({ label, tone }: { label: string; tone: "green" | "neutral" }) {
   const map = {
@@ -27,6 +33,7 @@ export function ToolsPanel() {
   const [tools, setTools] = useState<AdminToolDef[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [surface, setSurface] = useState<string | null>(null);
   const [editing, setEditing] = useState<AdminToolDef | "new" | null>(null);
   const [busy, setBusy] = useState("");        // tool_name currently toggling
   const [refreshMsg, setRefreshMsg] = useState("");
@@ -39,15 +46,43 @@ export function ToolsPanel() {
   }
   useEffect(() => { void load(); }, []);
 
+  /* What chat is ACTUALLY running. The loader falls back to the committed baseline
+     on any gateway failure and only console.errors, so a broken catalog looks
+     identical to a working one from in here — every toggle below silently does
+     nothing. That fallback hid a dead catalog for weeks; surface it. */
+  const [catalogSource, setCatalogSource] = useState<string | null>(null);
+  useEffect(() => {
+    // Forward the admin's token so the loader reads the LIVE catalog on prod
+    // (same reason as the planner) — otherwise this banner always reads "baseline".
+    void (async () => {
+      const headers: Record<string, string> = {};
+      const tok = await getValidIdToken().catch(() => null);
+      if (tok) headers["x-riko-token"] = tok;
+      fetch("/api/tools/catalog", { cache: "no-store", headers })
+        .then((r) => r.json())
+        .then((s: { source?: string }) => setCatalogSource(s?.source ?? null))
+        .catch(() => setCatalogSource(null));
+    })();
+  }, [refreshMsg]);
+
+  /* Every surface present, with a count — so "chat 82 / dashboard 16 / …" is visible
+     rather than something you have to know to look for. */
+  const surfaces = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const t of tools ?? []) for (const s of t.surfaces ?? []) n.set(s, (n.get(s) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [tools]);
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const list = tools ?? [];
+    let list = tools ?? [];
+    if (surface) list = list.filter((t) => (t.surfaces ?? []).includes(surface));
     if (!s) return list;
     return list.filter((t) =>
       t.tool_name.toLowerCase().includes(s) ||
       (t.rpc_function_name ?? "").toLowerCase().includes(s) ||
       t.description.toLowerCase().includes(s));
-  }, [tools, q]);
+  }, [tools, q, surface]);
 
   async function toggle(t: AdminToolDef) {
     setBusy(t.tool_name);
@@ -70,10 +105,11 @@ export function ToolsPanel() {
       <div className="flex items-center gap-2 flex-wrap">
         <div className="flex-1 min-w-[220px]">
           <h2 className="text-[15px] font-bold flex items-center gap-1.5" style={{ color: "var(--text-1)" }}>
-            <Wrench size={16} /> Chat tools
+            <Wrench size={16} /> Tools
           </h2>
           <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
-            The functions the AI planner can call. Registrable functions must be read-only + company-scoped.
+            Every backend function the product calls, by surface. Switching one off applies
+            everywhere it&apos;s used — a function on several surfaces goes dark on all of them.
           </p>
         </div>
         <button onClick={refreshChat} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] font-semibold"
@@ -88,12 +124,48 @@ export function ToolsPanel() {
       {refreshMsg && <p className="text-[12px]" style={{ color: "var(--text-3)" }}>{refreshMsg}</p>}
       {error && <p className="text-[12px]" style={{ color: "var(--red, #d33)" }}>{error}</p>}
 
+      {catalogSource === "baseline" && (
+        <div className="flex items-start gap-1.5 rounded-md px-3 py-2"
+          style={{
+            background: "color-mix(in srgb, var(--amber, #d97706) 10%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--amber, #d97706) 30%, transparent)",
+          }}>
+          <AlertTriangle size={13} style={{ color: "var(--amber, #d97706)", flexShrink: 0, marginTop: 1 }} />
+          <span className="text-[12px] leading-snug" style={{ color: "var(--text-2)" }}>
+            Chat is running the <strong>committed baseline</strong>, not this table — the tool catalog
+            couldn&apos;t be read from the gateway. Toggles below are saved but <strong>will not affect
+            chat</strong> until it loads. Try &ldquo;Refresh chat now&rdquo;.
+          </span>
+        </div>
+      )}
+
       <div className="relative">
         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-4)" }} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tools…"
           className="w-full pl-9 pr-3 py-2 rounded-md text-[13px] outline-none"
           style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }} />
       </div>
+
+      {surfaces.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {[["All", null] as const, ...surfaces.map((s) => [`${s[0]} ${s[1]}`, s[0]] as const)].map(
+            ([label, key]) => {
+              const on = surface === key;
+              return (
+                <button key={label} onClick={() => setSurface(key)}
+                  className="text-[11.5px] font-medium px-2.5 py-1 rounded-md cursor-pointer"
+                  style={{
+                    background: on ? "var(--bg-surface)" : "transparent",
+                    color: on ? "var(--text-1)" : "var(--text-3)",
+                    border: `1px solid ${on ? "var(--text-3)" : "var(--border)"}`,
+                  }}>
+                  {label}
+                </button>
+              );
+            },
+          )}
+        </div>
+      )}
 
       {tools === null ? (
         <div className="py-10 text-center text-[13px]" style={{ color: "var(--text-4)" }}>
@@ -104,7 +176,7 @@ export function ToolsPanel() {
           <table className="w-full text-[12.5px]" style={{ borderCollapse: "collapse" }}>
             <thead>
               <tr style={{ background: "var(--bg-secondary)" }}>
-                {["Tool", "Function", "Source", "Status", ""].map((h) => (
+                {["Tool", "Function", "Surfaces", "Source", "Status", ""].map((h) => (
                   <th key={h} className="text-left font-semibold px-3 py-2 text-[11.5px] uppercase tracking-wide" style={{ color: "var(--text-3)" }}>{h}</th>
                 ))}
               </tr>
@@ -117,6 +189,14 @@ export function ToolsPanel() {
                     <div className="truncate max-w-[340px]" style={{ color: "var(--text-4)" }}>{t.description}</div>
                   </td>
                   <td className="px-3 py-2.5" style={{ color: "var(--text-2)" }}>{t.rpc_function_name ?? "—"}</td>
+                  <td className="px-3 py-2.5">
+                    <span className="inline-flex gap-1 flex-wrap">
+                      {(t.surfaces ?? []).map((s) => (
+                        <Badge key={s} label={s} tone={s === "chat" ? "green" : "neutral"} />
+                      ))}
+                      {!(t.surfaces ?? []).length && <span style={{ color: "var(--text-4)" }}>—</span>}
+                    </span>
+                  </td>
                   <td className="px-3 py-2.5"><Badge label={t.source ?? "builtin"} tone="neutral" /></td>
                   <td className="px-3 py-2.5"><Badge label={t.is_active ? "active" : "hidden"} tone={t.is_active ? "green" : "neutral"} /></td>
                   <td className="px-3 py-2.5 text-right whitespace-nowrap">

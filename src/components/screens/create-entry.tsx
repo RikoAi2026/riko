@@ -3,12 +3,11 @@
 /* ═══════════════════════════════════════════════════════════════
    Create Entry — manual master/voucher creation, saved to Riko's books.
 
-   Four tabs: Voucher · Ledger · Groups · Stocks. The Voucher tab is live:
-   it drafts a balanced Dr/Cr voucher against REAL company ledgers and
-   saves it through the gateway's create_voucher RPC into the same tables
-   the Tally sync writes (voucher + voucher_ledger_entries), flagged
-   pushed_to_tally = false until the connector pushes it into Tally.
-   Ledger / Groups / Stocks creation are placeholders for now.
+   Three tabs: Voucher · Ledger · Stocks (group creation is deliberately
+   NOT exposed to users). Every creator writes sync-shape rows (negative
+   tally_id, created_via_app = true, pushed_to_tally = false) so the
+   connector can push them into Tally on its next sync; each form shows a
+   paginated list of the records created here with their push status.
 
    Dropdowns are live data, keyed to the selected company:
    - Voucher Type ← get_distinct_voucher_types
@@ -19,7 +18,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
   BookOpen,
-  FolderTree,
   Package,
   Plus,
   Trash2,
@@ -36,19 +34,30 @@ import { useRpc, useLiveCompany } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
 import {
   createVoucher,
+  createLedger,
+  createStockItem,
+  listAppCreatedRecords,
+  listPendingBills,
+  type PendingBill,
   type LedgerOption,
   type StockItemOption,
   type CreateVoucherResult,
+  type LedgerGroupOption,
+  type StockGroupOption,
+  type UnitOption,
+  type CreateLedgerResult,
+  type CreateStockItemResult,
+  type AppRecordType,
+  type AppCreatedRecord,
 } from "@/lib/create-entry-live";
 
 /* ── Tabs ───────────────────────────────────────────────────── */
 
-type CreateTab = "voucher" | "ledger" | "groups" | "stocks";
+type CreateTab = "voucher" | "ledger" | "stocks";
 
 const TABS: { key: CreateTab; label: string; icon: LucideIcon }[] = [
   { key: "voucher", label: "Voucher", icon: FileText },
   { key: "ledger", label: "Ledger", icon: BookOpen },
-  { key: "groups", label: "Groups", icon: FolderTree },
   { key: "stocks", label: "Stocks", icon: Package },
 ];
 
@@ -75,17 +84,27 @@ function fmtINR(v: number): string {
 interface LineDraft {
   key: number;
   ledgerId: string; // ledger tally_id as string ("" = unset)
-  side: "debit" | "credit";
   amount: string;
+  /* true while the amount is the auto-calculated GST (Duties & Taxes ledger
+     + stock items with a GST rate); a manual edit clears it. */
+  autoGst: boolean;
 }
 
 let lineKey = 1;
-const newLine = (side: LineDraft["side"]): LineDraft => ({
+const newLine = (): LineDraft => ({
   key: lineKey++,
   ledgerId: "",
-  side,
   amount: "",
+  autoGst: false,
 });
+
+/* GST helpers for Duties & Taxes ledger lines: the taxable base comes from
+   the voucher's stock lines (qty × rate × the item's GST rate). CGST/SGST
+   ledgers carry half the rate each; IGST (or an unnamed tax ledger) the full
+   rate. */
+const DUTIES_GROUP = "duties & taxes";
+const gstFactorFor = (ledgerName: string): number =>
+  /\b[cs]gst\b/i.test(ledgerName) ? 0.5 : 1;
 
 /* One inventory (stock) row of the draft. */
 interface StockDraft {
@@ -114,6 +133,30 @@ const STANDARD_VOUCHER_TYPES = [
   "Debit Note",
 ];
 
+/* Tally's sales-invoice conventions: the party on a Sales voucher is a
+   debtor/creditor ledger, and the nominal side is a "Sales Accounts" ledger. */
+const normGroup = (g: string | null | undefined) => (g ?? "").trim().toLowerCase();
+const SALES_PARTY_GROUPS = new Set(["sundry debtors", "sundry creditors"]);
+const SALES_LEDGER_GROUP = "sales accounts";
+
+/* With Dr/Cr removed from the UI, the party ledger auto-balances the voucher:
+   it takes the grand total on one side, everything else goes on the other.
+   Which side the party sits on follows Tally's convention per voucher type. */
+const PARTY_DEBIT_TYPES = new Set(["sales", "debit note", "payment"]);
+
+/* Pure-accounting voucher types never carry inventory in Tally — the Stock
+   items block is hidden (and any drafted stock lines dropped) for these. */
+const NO_STOCK_TYPES = new Set(["receipt", "payment", "contra", "journal"]);
+
+/* Against Reference (bill-wise), like Tally: Receipt/Journal settle the
+   party's pending SALES bills (receivables); Payment settles pending
+   PURCHASE bills (payables). */
+const AGST_REF_TYPES: Record<string, "receivable" | "payable"> = {
+  receipt: "receivable",
+  journal: "receivable",
+  payment: "payable",
+};
+
 export function CreateEntryScreen() {
   const [activeTab, setActiveTab] = useState<CreateTab>("voucher");
 
@@ -125,7 +168,7 @@ export function CreateEntryScreen() {
           Create Entry
         </h1>
         <p className="text-[13px] mt-0.5" style={{ color: "var(--text-3)" }}>
-          Create vouchers, ledgers, groups and stock items — saved in Riko now, pushed to
+          Create vouchers, ledgers and stock items — saved in Riko now, pushed to
           Tally on the next sync.
         </p>
       </div>
@@ -157,35 +200,8 @@ export function CreateEntryScreen() {
       </div>
 
       {activeTab === "voucher" && <VoucherForm />}
-      {activeTab === "ledger" && (
-        <ComingSoon icon={BookOpen} noun="Ledger" what="ledger accounts" />
-      )}
-      {activeTab === "groups" && (
-        <ComingSoon icon={FolderTree} noun="Group" what="ledger groups" />
-      )}
-      {activeTab === "stocks" && (
-        <ComingSoon icon={Package} noun="Stock item" what="stock items" />
-      )}
-    </div>
-  );
-}
-
-/* ── Placeholder tabs ───────────────────────────────────────── */
-
-function ComingSoon({ icon: Icon, noun, what }: { icon: LucideIcon; noun: string; what: string }) {
-  return (
-    <div
-      className="rounded-xl p-8 flex flex-col items-center text-center gap-2"
-      style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)" }}
-    >
-      <Icon size={28} style={{ color: "var(--text-4)" }} />
-      <div className="text-sm font-bold" style={{ color: "var(--text-2)" }}>
-        {noun} creation is coming soon
-      </div>
-      <p className="text-[12px] max-w-sm" style={{ color: "var(--text-4)" }}>
-        Creating {what} from Riko lands here next. The Voucher tab is live today — new
-        vouchers are saved to your books and queued for push to Tally.
-      </p>
+      {activeTab === "ledger" && <LedgerForm />}
+      {activeTab === "stocks" && <StockItemForm />}
     </div>
   );
 }
@@ -437,13 +453,120 @@ function VoucherForm() {
   const [voucherNo, setVoucherNo] = useState("");
   const [reference, setReference] = useState("");
   const [partyId, setPartyId] = useState("");
+  const [salesLedgerId, setSalesLedgerId] = useState("");
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([newLine("debit"), newLine("credit")]);
+  const [lines, setLines] = useState<LineDraft[]>([newLine(), newLine()]);
   const [stocks, setStocks] = useState<StockDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateVoucherResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
+
+  const isSales = voucherType.trim().toLowerCase() === "sales";
+
+  /* Party options: a Sales voucher's party is a Sundry Debtor/Creditor;
+     every other type offers all ledgers. */
+  const partyItems = useMemo<ComboItem[]>(
+    () =>
+      isSales
+        ? ledgerItems.filter((it) => SALES_PARTY_GROUPS.has(normGroup(it.sub)))
+        : ledgerItems,
+    [ledgerItems, isSales],
+  );
+
+  /* Sales-ledger options: the company's "Sales Accounts" ledgers. */
+  const salesLedgerItems = useMemo<ComboItem[]>(
+    () => ledgerItems.filter((it) => normGroup(it.sub) === SALES_LEDGER_GROUP),
+    [ledgerItems],
+  );
+
+  /* Ledger-line options: party ledgers (Sundry Debtors/Creditors) are picked
+     in the Party field, so the lines offer everything EXCEPT them. */
+  const lineLedgerItems = useMemo<ComboItem[]>(
+    () => ledgerItems.filter((it) => !SALES_PARTY_GROUPS.has(normGroup(it.sub))),
+    [ledgerItems],
+  );
+
+  /* The dropdowns are company-keyed, so a company switch would leave stale
+     selections pointing at another company's ledgers — clear the whole draft. */
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    setVoucherType("");
+    setDate(today());
+    setVoucherNo("");
+    setReference("");
+    setPartyId("");
+    setSalesLedgerId("");
+    setNarration("");
+    setLines([newLine(), newLine()]);
+    setStocks([]);
+    setError(null);
+    setSaved(null);
+  }, [cid]);
+
+  /* Keep the Sales-only fields consistent with the voucher type: drop a
+     party outside Sundry Debtors/Creditors when switching TO Sales, and
+     drop the sales ledger when switching away. */
+  useEffect(() => {
+    if (!isSales) {
+      setSalesLedgerId("");
+      return;
+    }
+    if (partyId && !partyItems.some((it) => it.id === partyId)) setPartyId("");
+  }, [isSales, partyId, partyItems]);
+
+  /* Receipt/Payment/Contra/Journal are pure-accounting vouchers — no
+     inventory in Tally. Hide the Stock items block and drop any drafted
+     stock lines when switching to one of them. */
+  const noStock = NO_STOCK_TYPES.has(voucherType.trim().toLowerCase());
+  useEffect(() => {
+    if (noStock) setStocks([]);
+  }, [noStock]);
+
+  /* ── Against Reference (bill-wise) ──────────────────────────────────
+     For Receipt/Journal (receivables) and Payment (payables): once a party
+     is picked, load their pending bills and let the user allocate this
+     voucher's amount against them (Agst Ref). Unallocated remainder is
+     saved as On Account, exactly like Tally. */
+  const agstKind = AGST_REF_TYPES[voucherType.trim().toLowerCase()] ?? null;
+  const partyName = useMemo(
+    () => ledgers.find((l) => String(l.ledger_tally_id) === partyId)?.ledger_name ?? null,
+    [ledgers, partyId],
+  );
+  const [pendingBills, setPendingBills] = useState<PendingBill[] | null>(null);
+  const [billsLoading, setBillsLoading] = useState(false);
+  const [billAllocs, setBillAllocs] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setBillAllocs({});
+    setPendingBills(null);
+    if (!cid || !agstKind || !partyName) return;
+    let mounted = true;
+    setBillsLoading(true);
+    listPendingBills(cid, partyName, agstKind)
+      .then((rows) => {
+        if (!mounted) return;
+        setPendingBills(rows);
+        setBillsLoading(false);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setPendingBills([]);
+        setBillsLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [cid, agstKind, partyName]);
+
+  const allocOf = (name: string) => {
+    const n = parseFloat(billAllocs[name] ?? "");
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  };
+  const allocTotal = Object.keys(billAllocs).reduce((s, k) => s + allocOf(k), 0);
 
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -454,12 +577,8 @@ function VoucherForm() {
     const n = parseFloat(l.amount);
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
   };
-  const totalDr = lines.reduce((s, l) => s + (l.side === "debit" ? amountOf(l) : 0), 0);
-  const totalCr = lines.reduce((s, l) => s + (l.side === "credit" ? amountOf(l) : 0), 0);
-  const balanced = Math.abs(totalDr - totalCr) < 0.005 && totalDr > 0;
 
-  // Stock line helpers. qty × rate = line value (informational; not in the
-  // ledger balance — the nominal ledger is entered as a ledger line).
+  // Stock line helpers. qty × rate = the stock line's amount.
   const numOr0 = (v: string) => {
     const n = parseFloat(v);
     return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -467,32 +586,96 @@ function VoucherForm() {
   const stockValueOf = (s: StockDraft) => Math.round(numOr0(s.qty) * numOr0(s.rate) * 100) / 100;
   const stockTotal = stocks.reduce((sum, s) => sum + stockValueOf(s), 0);
 
-  const linesComplete = lines.length >= 2 && lines.every((l) => l.ledgerId !== "" && amountOf(l) > 0);
+  /* GST base from the stock lines: Σ line value × the item's own GST rate.
+     Feeds the auto-filled amount of Duties & Taxes ledger lines. */
+  const stockGstTotal = stocks.reduce((sum, s) => {
+    const item = stockItems.find((x) => String(x.stock_tally_id) === s.stockId);
+    const rate = item?.gst_rate != null ? Number(item.gst_rate) : 0;
+    return sum + (stockValueOf(s) * (Number.isFinite(rate) ? rate : 0)) / 100;
+  }, 0);
+
+  const ledgerOf = (id: string) => ledgers.find((l) => String(l.ledger_tally_id) === id);
+  const isDutiesLedger = (led?: LedgerOption) => normGroup(led?.primary_group) === DUTIES_GROUP;
+  const autoGstAmount = (led: LedgerOption) =>
+    Math.round(stockGstTotal * gstFactorFor(led.ledger_name) * 100) / 100;
+
+  /* Keep auto-filled GST lines in step as stock lines change; manually
+     edited amounts (autoGst=false) are never touched. */
+  useEffect(() => {
+    setLines((ls) =>
+      ls.map((l) => {
+        if (!l.autoGst || l.ledgerId === "") return l;
+        const led = ledgers.find((x) => String(x.ledger_tally_id) === l.ledgerId);
+        if (!led || normGroup(led.primary_group) !== DUTIES_GROUP) return l;
+        const amt = Math.round(stockGstTotal * gstFactorFor(led.ledger_name) * 100) / 100;
+        const next = amt > 0 ? String(amt) : "";
+        return next === l.amount ? l : { ...l, amount: next };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stockGstTotal]);
+
+  /* No Dr/Cr on the lines any more — every ledger line's amount adds into
+     the voucher total. On a Sales voucher the stock total flows in through
+     the selected Sales ledger; the party ledger balances the whole voucher. */
+  const linesTotal = lines.reduce((s, l) => s + amountOf(l), 0);
+  const salesAmt = isSales && salesLedgerId !== "" ? Math.round(stockTotal * 100) / 100 : 0;
+  const grandTotal = Math.round((linesTotal + salesAmt) * 100) / 100;
+
+  // Untouched rows are ignored; a started row must be fully filled.
+  const lineStarted = (l: LineDraft) => l.ledgerId !== "" || l.amount.trim() !== "";
+  const linesValid = lines.every((l) => !lineStarted(l) || (l.ledgerId !== "" && amountOf(l) > 0));
   // Every started stock row must be fully filled (item + qty). Zero rows is fine.
   const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
+  const overAllocated = allocTotal - grandTotal > 0.005;
   const canSubmit =
-    cid > 0 && !saving && voucherType !== "" && date !== "" && linesComplete && balanced && stocksValid;
+    cid > 0 &&
+    !saving &&
+    voucherType !== "" &&
+    date !== "" &&
+    partyId !== "" &&
+    linesValid &&
+    stocksValid &&
+    grandTotal > 0 &&
+    !overAllocated &&
+    !(isSales && stockTotal > 0 && salesLedgerId === "");
 
   const submit = async () => {
     if (!canSubmit) return;
     setSaving(true);
     setError(null);
     setSaved(null);
+    // Build balanced Dr/Cr rows for create_voucher: party takes the grand
+    // total on its conventional side, the Sales ledger carries the stock
+    // total, and each ledger line goes opposite the party.
+    const partyDebits = PARTY_DEBIT_TYPES.has(voucherType.trim().toLowerCase());
+    const asSides = (amt: number, debit: boolean) => ({
+      debit: debit ? amt : 0,
+      credit: debit ? 0 : amt,
+    });
+    const voucherLines = [
+      { ledger_tally_id: Number(partyId), ...asSides(grandTotal, partyDebits) },
+      ...(salesAmt > 0
+        ? [{ ledger_tally_id: Number(salesLedgerId), ...asSides(salesAmt, !partyDebits) }]
+        : []),
+      ...lines
+        .filter((l) => l.ledgerId !== "" && amountOf(l) > 0)
+        .map((l) => ({ ledger_tally_id: Number(l.ledgerId), ...asSides(amountOf(l), !partyDebits) })),
+    ];
     try {
       const result = await createVoucher({
         companyId: cid,
         voucherType,
         invoiceDate: date,
-        lines: lines.map((l) => ({
-          ledger_tally_id: Number(l.ledgerId),
-          debit: l.side === "debit" ? amountOf(l) : 0,
-          credit: l.side === "credit" ? amountOf(l) : 0,
-        })),
+        lines: voucherLines,
         stockLines: stocks.map((s) => ({
           stock_item_tally_id: Number(s.stockId),
           quantity: numOr0(s.qty),
           rate: numOr0(s.rate),
         })),
+        billAllocations: Object.keys(billAllocs)
+          .filter((name) => allocOf(name) > 0)
+          .map((name) => ({ name, amount: allocOf(name) })),
         invoiceNumber: voucherNo,
         partyLedgerTallyId: partyId ? Number(partyId) : null,
         reference,
@@ -500,6 +683,7 @@ function VoucherForm() {
         enteredBy: user?.email,
       });
       setSaved(result);
+      setSavedTick((t) => t + 1);
       window.dispatchEvent(
         new CustomEvent("riko:toast", {
           detail: `${result.voucher_type} voucher saved · ${fmtINR(result.total_amount)}`,
@@ -509,9 +693,11 @@ function VoucherForm() {
       setVoucherNo("");
       setReference("");
       setPartyId("");
+      setSalesLedgerId("");
       setNarration("");
-      setLines([newLine("debit"), newLine("credit")]);
+      setLines([newLine(), newLine()]);
       setStocks([]);
+      setBillAllocs({});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save voucher");
     } finally {
@@ -647,10 +833,10 @@ function VoucherForm() {
           </div>
           <div>
             <label className={labelCls} style={{ color: "var(--text-3)" }}>
-              Party (optional)
+              Party <span style={{ color: "var(--red)" }}>*</span>
             </label>
             <SearchCombobox
-              items={ledgerItems}
+              items={partyItems}
               value={partyId}
               onChange={setPartyId}
               placeholder="Party A/c name"
@@ -659,10 +845,134 @@ function VoucherForm() {
               noun="ledgers"
             />
           </div>
+          {isSales && (
+            <div>
+              <label className={labelCls} style={{ color: "var(--text-3)" }}>
+                Sales Ledger
+              </label>
+              <SearchCombobox
+                items={salesLedgerItems}
+                value={salesLedgerId}
+                onChange={setSalesLedgerId}
+                placeholder="Sales A/c ledger"
+                loading={ledgersQ.loading}
+                ariaLabel="Sales ledger"
+                noun="sales ledgers"
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Stock items (inventory) — before the ledger lines, optional */}
+      {/* Against Reference (bill-wise) — Receipt/Journal settle pending SALES
+          bills, Payment settles pending PURCHASE bills, like Tally. */}
+      {agstKind && partyId !== "" && (
+        <div
+          className="rounded-xl p-4 md:p-5 space-y-3"
+          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+        >
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Against Reference{" "}
+              <span className="font-normal" style={{ color: "var(--text-4)" }}>
+                (pending {agstKind === "receivable" ? "sales" : "purchase"} bills)
+              </span>
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              Allocate this voucher against {partyName}&apos;s open bills — the unallocated
+              remainder is saved On Account. Only bills dated on or before the voucher date
+              settle in Tally.
+            </div>
+          </div>
+
+          {billsLoading ? (
+            <div className="flex items-center gap-2 text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+              <Loader2 size={13} className="animate-spin" /> Loading pending bills…
+            </div>
+          ) : !pendingBills || pendingBills.length === 0 ? (
+            <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+              No pending {agstKind === "receivable" ? "sales" : "purchase"} bills for {partyName}.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {/* Column labels */}
+              <div
+                className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+                style={{ color: "var(--text-4)" }}
+              >
+                <div className="flex-1 min-w-0">Bill</div>
+                <div className="w-[110px] flex-shrink-0 text-right">Outstanding</div>
+                <div className="w-[120px] flex-shrink-0 text-right">Allocate</div>
+              </div>
+              {pendingBills.map((b) => {
+                const out = Number(b.outstanding_amount ?? 0);
+                const overdue = Number(b.days_overdue ?? 0);
+                return (
+                  <div key={b.bill_name} className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                        {b.bill_name}
+                      </div>
+                      <div className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                        {[
+                          b.invoice_date ? String(b.invoice_date).slice(0, 10) : null,
+                          b.due_date ? `due ${String(b.due_date).slice(0, 10)}` : null,
+                          overdue > 0 ? `${overdue}d overdue` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </div>
+                    <span
+                      className="w-[110px] flex-shrink-0 text-right text-[13px] tabular-nums"
+                      style={{ color: "var(--text-2)" }}
+                    >
+                      {fmtINR(out)}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={billAllocs[b.bill_name] ?? ""}
+                      onChange={(e) =>
+                        setBillAllocs((m) => ({ ...m, [b.bill_name]: e.target.value }))
+                      }
+                      placeholder="0.00"
+                      className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                      style={fieldStyle}
+                      aria-label={`Allocate against bill ${b.bill_name}`}
+                    />
+                  </div>
+                );
+              })}
+              <div
+                className="flex items-center justify-between pt-2 text-[12px]"
+                style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+              >
+                <span className="tabular-nums">
+                  Allocated{" "}
+                  <span className="font-bold" style={{ color: "var(--text-2)" }}>
+                    {fmtINR(allocTotal)}
+                  </span>
+                  {grandTotal > 0 && allocTotal < grandTotal - 0.005 && (
+                    <span> · On Account {fmtINR(grandTotal - allocTotal)}</span>
+                  )}
+                </span>
+                {overAllocated && (
+                  <span className="font-bold" style={{ color: "var(--red)" }}>
+                    Exceeds the voucher amount ({fmtINR(grandTotal)})
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Stock items (inventory) — before the ledger lines, optional. Hidden
+          entirely for pure-accounting types (Receipt/Payment/Contra/Journal). */}
+      {!noStock && (
       <div
         className="rounded-xl p-4 md:p-5 space-y-3"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
@@ -699,6 +1009,21 @@ function VoucherForm() {
           </div>
         ) : (
           <div className="space-y-2">
+            {/* Column labels — widths mirror the row's fixed-width fields so
+                Qty / Rate / Value sit exactly above their inputs. */}
+            <div
+              className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: "var(--text-4)" }}
+            >
+              <div className="flex-1 min-w-0">Item</div>
+              <div className="w-[76px] flex-shrink-0 text-right">Qty</div>
+              <span className="text-[12px] flex-shrink-0 invisible" aria-hidden="true">
+                ×
+              </span>
+              <div className="w-[90px] flex-shrink-0 text-right">Rate</div>
+              <div className="w-[104px] flex-shrink-0 text-right">Amount</div>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
             {stocks.map((st) => (
               <div key={st.key} className="flex items-center gap-2">
                 <div className="flex-1 min-w-0">
@@ -764,18 +1089,24 @@ function VoucherForm() {
                 </button>
               </div>
             ))}
+            {/* Total sits directly under the Amount column (widths mirror a row). */}
             <div
-              className="flex items-center justify-end gap-2 pt-2 text-[12px]"
+              className="flex items-center gap-2 pt-2 text-[12px]"
               style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
             >
-              Stock value{" "}
-              <span className="font-bold tabular-nums" style={{ color: "var(--text-2)" }}>
+              <div className="flex-1 min-w-0 text-right font-semibold">Total</div>
+              <span
+                className="w-[104px] flex-shrink-0 text-right text-[13px] font-bold tabular-nums"
+                style={{ color: "var(--text-1)" }}
+              >
                 {fmtINR(stockTotal)}
               </span>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
             </div>
           </div>
         )}
       </div>
+      )}
 
       {/* Ledger lines — two Dr/Cr rows by default; add/remove the rest */}
       <div
@@ -788,11 +1119,11 @@ function VoucherForm() {
               Ledger lines
             </div>
             <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-              Two lines by default — add or remove; debits must equal credits.
+              Amounts add into the voucher total — the party ledger balances it automatically.
             </div>
           </div>
           <button
-            onClick={() => setLines((ls) => [...ls, newLine(totalDr <= totalCr ? "debit" : "credit")])}
+            onClick={() => setLines((ls) => [...ls, newLine()])}
             className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
             style={{
               background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -806,87 +1137,91 @@ function VoucherForm() {
         </div>
 
         <div className="space-y-2">
-          {lines.map((l) => (
-            <div key={l.key} className="flex items-center gap-2">
-              <div className="flex-1 min-w-0">
-                <SearchCombobox
-                  items={ledgerItems}
-                  value={l.ledgerId}
-                  onChange={(v) => updateLine(l.key, { ledgerId: v })}
-                  placeholder="Select ledger"
-                  loading={ledgersQ.loading}
-                  ariaLabel="Ledger"
-                  noun="ledgers"
-                />
+          {lines.map((l) => {
+            const led = ledgerOf(l.ledgerId);
+            const halfRate = led ? gstFactorFor(led.ledger_name) === 0.5 : false;
+            return (
+              <div key={l.key}>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <SearchCombobox
+                      items={lineLedgerItems}
+                      value={l.ledgerId}
+                      onChange={(v) => {
+                        // Duties & Taxes ledger + stock GST available → auto-fill
+                        // the GST amount (still editable).
+                        const picked = ledgerOf(v);
+                        if (picked && isDutiesLedger(picked)) {
+                          const amt = autoGstAmount(picked);
+                          if (amt > 0) {
+                            updateLine(l.key, { ledgerId: v, amount: String(amt), autoGst: true });
+                            return;
+                          }
+                        }
+                        updateLine(l.key, { ledgerId: v, autoGst: false });
+                      }}
+                      placeholder="Select ledger"
+                      loading={ledgersQ.loading}
+                      ariaLabel="Ledger"
+                      noun="ledgers"
+                    />
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={l.amount}
+                    onChange={(e) => updateLine(l.key, { amount: e.target.value, autoGst: false })}
+                    placeholder="0.00"
+                    className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                    style={fieldStyle}
+                    aria-label="Amount"
+                  />
+                  <button
+                    onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                    disabled={lines.length <= 1}
+                    className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
+                    style={{ color: "var(--red)" }}
+                    aria-label="Remove line"
+                    title={lines.length <= 1 ? "Keep at least one ledger line" : "Remove line"}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                {l.autoGst && amountOf(l) > 0 && (
+                  <div className="text-[11px] mt-1 px-1" style={{ color: "var(--text-4)" }}>
+                    GST auto-calculated from the stock items
+                    {halfRate ? " (half rate — CGST/SGST)" : ""} · edit the amount to override
+                  </div>
+                )}
               </div>
-              <select
-                value={l.side}
-                onChange={(e) => updateLine(l.key, { side: e.target.value as LineDraft["side"] })}
-                className={`${baseFieldCls} w-[70px] flex-shrink-0`}
-                style={fieldStyle}
-                aria-label="Dr or Cr"
-              >
-                <option value="debit">Dr</option>
-                <option value="credit">Cr</option>
-              </select>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={l.amount}
-                onChange={(e) => updateLine(l.key, { amount: e.target.value })}
-                placeholder="0.00"
-                className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
-                style={fieldStyle}
-                aria-label="Amount"
-              />
-              <button
-                onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                disabled={lines.length <= 2}
-                className="p-2 rounded-lg cursor-pointer transition-opacity hover:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
-                style={{ color: "var(--red)" }}
-                aria-label="Remove line"
-                title={lines.length <= 2 ? "A voucher needs at least two lines" : "Remove line"}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        {/* Totals + balance state */}
+        {/* Voucher total: ledger lines + (on Sales) the stock total via the
+            Sales ledger. The party ledger takes this total on the other side. */}
         <div
           className="flex items-center justify-between pt-3 text-[13px]"
           style={{ borderTop: "1px solid var(--border)" }}
         >
-          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-2)" }}>
+          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-3)" }}>
             <span>
-              Dr <span className="font-bold">{fmtINR(totalDr)}</span>
+              Ledgers <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(linesTotal)}</span>
             </span>
-            <span>
-              Cr <span className="font-bold">{fmtINR(totalCr)}</span>
-            </span>
+            {salesAmt > 0 && (
+              <span>
+                Stock (Sales ledger){" "}
+                <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(salesAmt)}</span>
+              </span>
+            )}
           </div>
-          <span
-            className="text-[12px] font-bold px-2.5 py-1 rounded-full"
-            style={
-              balanced
-                ? {
-                    background: "color-mix(in srgb, var(--green) 12%, transparent)",
-                    color: "var(--green)",
-                  }
-                : {
-                    background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
-                    color: "var(--yellow)",
-                  }
-            }
-          >
-            {balanced
-              ? "Balanced"
-              : totalDr + totalCr === 0
-                ? "Enter amounts"
-                : `Off by ${fmtINR(Math.abs(totalDr - totalCr))}`}
+          <span className="tabular-nums" style={{ color: "var(--text-2)" }}>
+            Total{" "}
+            <span className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>
+              {fmtINR(grandTotal)}
+            </span>
           </span>
         </div>
       </div>
@@ -924,6 +1259,901 @@ function VoucherForm() {
           {saving ? "Saving…" : "Create voucher"}
         </button>
       </div>
+
+      <AppCreatedList type="voucher" noun="vouchers" refreshKey={savedTick} />
+    </div>
+  );
+}
+
+/* ── Shared banners + submit row for the master forms ───────────── */
+
+function MasterBanner({ kind, children }: { kind: "ok" | "err"; children: React.ReactNode }) {
+  const color = kind === "ok" ? "var(--green)" : "var(--red)";
+  const Icon = kind === "ok" ? CheckCircle2 : AlertCircle;
+  return (
+    <div
+      className="flex items-start gap-2.5 rounded-xl px-4 py-3"
+      style={{
+        background: `color-mix(in srgb, ${color} 8%, transparent)`,
+        border: `1px solid color-mix(in srgb, ${color} 30%, transparent)`,
+      }}
+    >
+      <Icon size={16} className="mt-0.5 flex-shrink-0" style={{ color }} />
+      <div className="text-[13px]" style={{ color: "var(--text-2)" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function MasterSubmitRow({
+  saving,
+  canSubmit,
+  onSubmit,
+  noun,
+}: {
+  saving: boolean;
+  canSubmit: boolean;
+  onSubmit: () => void;
+  noun: string;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-3">
+      <span className="text-[12px]" style={{ color: "var(--text-4)" }}>
+        Saved to your Riko books · pushed to Tally on next sync
+      </span>
+      <button
+        onClick={onSubmit}
+        disabled={!canSubmit}
+        className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+        style={{ background: "var(--green)", color: "white" }}
+      >
+        {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+        {saving ? "Saving…" : `Create ${noun}`}
+      </button>
+    </div>
+  );
+}
+
+function SelectCompanyNote() {
+  return (
+    <div
+      className="rounded-xl p-6 text-[13px]"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)", color: "var(--text-3)" }}
+    >
+      Select a live company (top-left switcher) to create entries.
+    </div>
+  );
+}
+
+/* ── App-created records list ───────────────────────────────────
+   Paginated list under each creation form: ONLY records created through
+   the app (created_via_app), never synced-from-Tally rows, each with its
+   push status. refreshKey bumps after every successful save. */
+
+const LIST_PAGE_SIZE = 10;
+
+function AppCreatedList({
+  type,
+  noun,
+  refreshKey,
+}: {
+  type: AppRecordType;
+  noun: string; // plural, e.g. "vouchers"
+  refreshKey: number;
+}) {
+  const cid = useLiveCompany();
+  const [page, setPage] = useState(0);
+  const [rows, setRows] = useState<AppCreatedRecord[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /* Back to page 1 when the company changes or a new record is saved. */
+  useEffect(() => {
+    setPage(0);
+  }, [cid, refreshKey]);
+
+  useEffect(() => {
+    if (!cid) return;
+    let mounted = true;
+    setLoading(true);
+    setError(null);
+    listAppCreatedRecords(cid, type, LIST_PAGE_SIZE, page * LIST_PAGE_SIZE)
+      .then((r) => {
+        if (!mounted) return;
+        setRows(r);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setError(e instanceof Error ? e.message : "Failed to load records");
+        setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [cid, type, page, refreshKey]);
+
+  const total = rows && rows.length > 0 ? Number(rows[0].total_count) : 0;
+  const from = page * LIST_PAGE_SIZE + 1;
+  const to = page * LIST_PAGE_SIZE + (rows?.length ?? 0);
+  const lastPage = total > 0 ? Math.ceil(total / LIST_PAGE_SIZE) - 1 : 0;
+
+  const fmtWhen = (iso: string | null) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime())
+      ? ""
+      : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
+  return (
+    <div
+      className="rounded-xl p-4 md:p-5 space-y-3"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      <div>
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Created in Riko — {noun}
+        </div>
+        <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          Only {noun} created here (not synced from Tally), with their push status.
+        </div>
+      </div>
+
+      {error ? (
+        <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--red)" }}>
+          {error}
+        </div>
+      ) : loading && !rows ? (
+        <div className="flex items-center gap-2 text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+          <Loader2 size={13} className="animate-spin" /> Loading…
+        </div>
+      ) : !rows || rows.length === 0 ? (
+        <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+          Nothing created here yet — {noun} you create above will appear in this list.
+        </div>
+      ) : (
+        <div className="space-y-1.5" style={{ opacity: loading ? 0.6 : 1 }}>
+          {rows.map((r) => {
+            const amt = r.amount != null ? Number(r.amount) : null;
+            return (
+              <div
+                key={r.record_id}
+                className="flex items-center gap-3 px-3 py-2 rounded-lg"
+                style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                    {r.title}
+                  </div>
+                  <div className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                    {[r.subtitle, r.created_by, fmtWhen(r.created_at)].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+                {amt != null && amt !== 0 && (
+                  <span
+                    className="text-[13px] tabular-nums flex-shrink-0"
+                    style={{ color: "var(--text-2)" }}
+                  >
+                    {fmtINR(amt)}
+                  </span>
+                )}
+                <span
+                  className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-full flex-shrink-0"
+                  style={
+                    r.pushed_to_tally
+                      ? {
+                          background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                          color: "var(--green)",
+                        }
+                      : {
+                          background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
+                          color: "var(--yellow)",
+                        }
+                  }
+                >
+                  {r.pushed_to_tally ? <CheckCircle2 size={11} /> : <CloudUpload size={11} />}
+                  {r.pushed_to_tally ? "Pushed to Tally" : "Pending push"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {total > LIST_PAGE_SIZE && (
+        <div
+          className="flex items-center justify-between pt-2 text-[12px]"
+          style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+        >
+          <span>
+            Showing {from}–{to} of {total}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || loading}
+              className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={fieldStyle}
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+              disabled={page >= lastPage || loading}
+              className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={fieldStyle}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Ledger tab — new ledger master, mapped to the ledger table ──── */
+
+const GST_REG_TYPES = ["Regular", "Composition", "Consumer", "Unregistered", "Overseas"];
+
+function LedgerForm() {
+  const cid = useLiveCompany();
+  const { user } = useAuth();
+
+  /* "Under" dropdown ← the company's ledger_groups. */
+  const groupsQ = useRpc<LedgerGroupOption>(
+    "get_company_ledger_groups",
+    cid ? { p_company_id: cid, p_search: null, p_limit: 500, p_offset: 0 } : null,
+  );
+  const groupItems = useMemo<ComboItem[]>(
+    () =>
+      (groupsQ.data ?? []).map((g) => ({
+        id: String(g.group_tally_id),
+        label: g.name,
+        sub:
+          g.parent_name && normGroup(g.parent_name) !== "primary"
+            ? `under ${g.parent_name}`
+            : g.nature_of_group,
+      })),
+    [groupsQ.data],
+  );
+
+  const [name, setName] = useState("");
+  const [groupId, setGroupId] = useState("");
+  const [alias, setAlias] = useState("");
+  const [obAmount, setObAmount] = useState("");
+  const [obType, setObType] = useState<"Dr" | "Cr">("Dr");
+  const [mailingName, setMailingName] = useState("");
+  const [street, setStreet] = useState("");
+  const [city, setCity] = useState("");
+  const [stateName, setStateName] = useState("");
+  const [country, setCountry] = useState("");
+  const [pinCode, setPinCode] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
+  const [pan, setPan] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [gstRegType, setGstRegType] = useState("");
+  const [creditLimit, setCreditLimit] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<CreateLedgerResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
+
+  const clearForm = () => {
+    setName("");
+    setGroupId("");
+    setAlias("");
+    setObAmount("");
+    setObType("Dr");
+    setMailingName("");
+    setStreet("");
+    setCity("");
+    setStateName("");
+    setCountry("");
+    setPinCode("");
+    setMobile("");
+    setEmail("");
+    setPan("");
+    setGstin("");
+    setGstRegType("");
+    setCreditLimit("");
+  };
+
+  /* Company switch clears the draft — the group selection is company-keyed. */
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    clearForm();
+    setError(null);
+    setSaved(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cid]);
+
+  const numOrNull = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const ob = numOrNull(obAmount);
+  const canSubmit = cid > 0 && !saving && name.trim() !== "" && groupId !== "";
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const result = await createLedger({
+        companyId: cid,
+        ledgerName: name.trim(),
+        groupTallyId: Number(groupId),
+        alias,
+        openingBalance: ob,
+        openingBalanceType: ob != null && ob !== 0 ? obType : null,
+        mailingName,
+        street,
+        city,
+        state: stateName,
+        country,
+        pinCode,
+        mobile,
+        email,
+        pan,
+        gstin,
+        gstRegistrationType: gstRegType,
+        creditLimit: numOrNull(creditLimit),
+        createdBy: user?.email,
+      });
+      setSaved(result);
+      setSavedTick((t) => t + 1);
+      window.dispatchEvent(
+        new CustomEvent("riko:toast", { detail: `Ledger "${result.ledger_name}" saved` }),
+      );
+      clearForm();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save ledger");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!cid) return <SelectCompanyNote />;
+
+  return (
+    <div className="space-y-4">
+      {saved && (
+        <MasterBanner kind="ok">
+          <span className="font-bold" style={{ color: "var(--green)" }}>
+            Ledger saved.
+          </span>{" "}
+          {saved.ledger_name} · under {saved.ledger_group}
+          {saved.opening_balance ? ` · opening ${fmtINR(saved.opening_balance)} ${saved.opening_balance_type ?? ""}` : ""}
+          <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
+            <CloudUpload size={12} />
+            Queued for Tally — pushed on the connector&apos;s next sync.
+          </div>
+        </MasterBanner>
+      )}
+      {error && (
+        <MasterBanner kind="err">
+          <span className="font-bold" style={{ color: "var(--red)" }}>
+            Could not save:
+          </span>{" "}
+          {error}
+        </MasterBanner>
+      )}
+
+      {/* Identity */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Name <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ledger name"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Under <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <SearchCombobox
+              items={groupItems}
+              value={groupId}
+              onChange={setGroupId}
+              placeholder="Select ledger group"
+              loading={groupsQ.loading}
+              ariaLabel="Ledger group"
+              noun="groups"
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Alias
+            </label>
+            <input
+              type="text"
+              value={alias}
+              onChange={(e) => setAlias(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Opening Balance
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={obAmount}
+                onChange={(e) => setObAmount(e.target.value)}
+                placeholder="0.00"
+                className={`${baseFieldCls} flex-1 min-w-0 text-right tabular-nums`}
+                style={fieldStyle}
+                aria-label="Opening balance"
+              />
+              <select
+                value={obType}
+                onChange={(e) => setObType(e.target.value as "Dr" | "Cr")}
+                className={`${baseFieldCls} w-[70px] flex-shrink-0`}
+                style={fieldStyle}
+                aria-label="Opening balance type"
+              >
+                <option value="Dr">Dr</option>
+                <option value="Cr">Cr</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Credit Limit
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={creditLimit}
+              onChange={(e) => setCreditLimit(e.target.value)}
+              placeholder="Optional"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Mailing & contact */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Mailing &amp; contact{" "}
+          <span className="font-normal" style={{ color: "var(--text-4)" }}>
+            (optional)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {(
+            [
+              ["Mailing name", mailingName, setMailingName, "Defaults to the ledger name"],
+              ["Street", street, setStreet, ""],
+              ["City", city, setCity, ""],
+              ["State", stateName, setStateName, ""],
+              ["Country", country, setCountry, ""],
+              ["PIN code", pinCode, setPinCode, ""],
+              ["Mobile", mobile, setMobile, ""],
+              ["Email", email, setEmail, ""],
+            ] as const
+          ).map(([label, value, set, ph]) => (
+            <div key={label}>
+              <label className={labelCls} style={{ color: "var(--text-3)" }}>
+                {label}
+              </label>
+              <input
+                type="text"
+                value={value}
+                onChange={(e) => set(e.target.value)}
+                placeholder={ph || "Optional"}
+                className={inputCls}
+                style={fieldStyle}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tax registration */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Tax registration{" "}
+          <span className="font-normal" style={{ color: "var(--text-4)" }}>
+            (optional)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              GSTIN
+            </label>
+            <input
+              type="text"
+              value={gstin}
+              onChange={(e) => setGstin(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              GST Registration Type
+            </label>
+            <select
+              value={gstRegType}
+              onChange={(e) => setGstRegType(e.target.value)}
+              className={inputCls}
+              style={fieldStyle}
+            >
+              <option value="">Not set</option>
+              {GST_REG_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              PAN
+            </label>
+            <input
+              type="text"
+              value={pan}
+              onChange={(e) => setPan(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+        </div>
+      </div>
+
+      <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="ledger" />
+
+      <AppCreatedList type="ledger" noun="ledgers" refreshKey={savedTick} />
+    </div>
+  );
+}
+
+/* ── Stocks tab — new stock item master, mapped to stock_items ───── */
+
+function StockItemForm() {
+  const cid = useLiveCompany();
+  const { user } = useAuth();
+
+  const groupsQ = useRpc<StockGroupOption>(
+    "get_company_stock_groups",
+    cid ? { p_company_id: cid } : null,
+  );
+  const unitsQ = useRpc<UnitOption>("get_company_units", cid ? { p_company_id: cid } : null);
+
+  const groupItems = useMemo<ComboItem[]>(
+    () =>
+      (groupsQ.data ?? []).map((g) => ({
+        id: g.stock_group_name,
+        label: g.stock_group_name,
+        sub: null,
+      })),
+    [groupsQ.data],
+  );
+  const unitItems = useMemo<ComboItem[]>(
+    () => (unitsQ.data ?? []).map((u) => ({ id: u.unit_name, label: u.unit_name, sub: null })),
+    [unitsQ.data],
+  );
+
+  const [name, setName] = useState("");
+  const [groupName, setGroupName] = useState("");
+  const [unitName, setUnitName] = useState("");
+  const [hsn, setHsn] = useState("");
+  const [gstRate, setGstRate] = useState("");
+  const [qty, setQty] = useState("");
+  const [rate, setRate] = useState("");
+  const [description, setDescription] = useState("");
+  const [partNo, setPartNo] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<CreateStockItemResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
+
+  const clearForm = () => {
+    setName("");
+    setGroupName("");
+    setUnitName("");
+    setHsn("");
+    setGstRate("");
+    setQty("");
+    setRate("");
+    setDescription("");
+    setPartNo("");
+  };
+
+  const prevCid = useRef(cid);
+  useEffect(() => {
+    if (prevCid.current === cid) return;
+    prevCid.current = cid;
+    clearForm();
+    setError(null);
+    setSaved(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cid]);
+
+  const numOr0 = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const numOrNull = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const openingValue = Math.round(numOr0(qty) * numOr0(rate) * 100) / 100;
+
+  /* Unit is required: Tally can't import a stock item without a base unit. */
+  const canSubmit = cid > 0 && !saving && name.trim() !== "" && unitName !== "";
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const g = (groupsQ.data ?? []).find((x) => x.stock_group_name === groupName);
+      const u = (unitsQ.data ?? []).find((x) => x.unit_name === unitName);
+      const result = await createStockItem({
+        companyId: cid,
+        name: name.trim(),
+        unitName,
+        unitId: u?.unit_id ?? null,
+        stockGroupName: groupName || undefined,
+        stockGroupId: g?.stock_group_id ?? null,
+        hsnCode: hsn,
+        gstRate: numOrNull(gstRate),
+        openingQty: numOrNull(qty),
+        openingRate: numOrNull(rate),
+        description,
+        partNo,
+        createdBy: user?.email,
+      });
+      setSaved(result);
+      setSavedTick((t) => t + 1);
+      window.dispatchEvent(
+        new CustomEvent("riko:toast", { detail: `Stock item "${result.name}" saved` }),
+      );
+      clearForm();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save stock item");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!cid) return <SelectCompanyNote />;
+
+  return (
+    <div className="space-y-4">
+      {saved && (
+        <MasterBanner kind="ok">
+          <span className="font-bold" style={{ color: "var(--green)" }}>
+            Stock item saved.
+          </span>{" "}
+          {saved.name}
+          {saved.unit_name ? ` · ${saved.unit_name}` : ""}
+          {saved.opening_qty ? ` · opening ${saved.opening_qty} @ ${fmtINR(saved.opening_rate)}` : ""}
+          <div className="flex items-center gap-1.5 mt-1 text-[12px]" style={{ color: "var(--text-4)" }}>
+            <CloudUpload size={12} />
+            Queued for Tally — pushed on the connector&apos;s next sync.
+          </div>
+        </MasterBanner>
+      )}
+      {error && (
+        <MasterBanner kind="err">
+          <span className="font-bold" style={{ color: "var(--red)" }}>
+            Could not save:
+          </span>{" "}
+          {error}
+        </MasterBanner>
+      )}
+
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-4"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Name <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Stock item name"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Under
+            </label>
+            <SearchCombobox
+              items={groupItems}
+              value={groupName}
+              onChange={setGroupName}
+              placeholder="Primary"
+              loading={groupsQ.loading}
+              ariaLabel="Stock group"
+              noun="stock groups"
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Unit <span style={{ color: "var(--red)" }}>*</span>
+            </label>
+            <SearchCombobox
+              items={unitItems}
+              value={unitName}
+              onChange={setUnitName}
+              placeholder="Base unit (e.g. PCS)"
+              loading={unitsQ.loading}
+              ariaLabel="Unit"
+              noun="units"
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              HSN Code
+            </label>
+            <input
+              type="text"
+              value={hsn}
+              onChange={(e) => setHsn(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              GST Rate (%)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              inputMode="decimal"
+              value={gstRate}
+              onChange={(e) => setGstRate(e.target.value)}
+              placeholder="e.g. 18"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Part No.
+            </label>
+            <input
+              type="text"
+              value={partNo}
+              onChange={(e) => setPartNo(e.target.value)}
+              placeholder="Optional"
+              className={inputCls}
+              style={fieldStyle}
+            />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls} style={{ color: "var(--text-3)" }}>
+            Description
+          </label>
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Optional"
+            className={inputCls}
+            style={fieldStyle}
+          />
+        </div>
+      </div>
+
+      {/* Opening stock */}
+      <div
+        className="rounded-xl p-4 md:p-5 space-y-3"
+        style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Opening stock{" "}
+          <span className="font-normal" style={{ color: "var(--text-4)" }}>
+            (optional)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Quantity
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="any"
+              inputMode="decimal"
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              placeholder="0"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Rate
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              placeholder="0.00"
+              className={`${inputCls} text-right tabular-nums`}
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-3)" }}>
+              Value
+            </label>
+            <div
+              className={`${baseFieldCls} w-full text-right tabular-nums`}
+              style={{ ...fieldStyle, color: "var(--text-2)" }}
+              aria-label="Opening value"
+            >
+              {fmtINR(openingValue)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="stock item" />
+
+      <AppCreatedList type="stock_item" noun="stock items" refreshKey={savedTick} />
     </div>
   );
 }

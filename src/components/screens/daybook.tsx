@@ -50,7 +50,7 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, fetchVoucherPartyDetails, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta, type VoucherPartyDetails } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, fetchVoucherPartyDetails, fetchSharedVoucherInvoice, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta, type VoucherPartyDetails } from "@/lib/drilldown-live";
 import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
 import { getDefaultBankLedger } from "@/lib/default-bank";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
@@ -1189,9 +1189,21 @@ function reconcileVoucherLedger(
 export function VoucherInvoice({
   v,
   onClose,
+  companyId,
+  shareToken,
 }: {
   v: { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number };
   onClose: () => void;
+  /* Explicit company scope for the fetches. The Day Book / Sales drawers ride the
+     signed-in user's selected company (useLiveCompany, below). The PUBLIC shared
+     statement (/shared/[token]) has no selected company, so it passes the id
+     get_shared_party_bills returned for the party — letting the same invoice
+     document render on the login-less email link. */
+  companyId?: number;
+  /* Share-link mode: when set, the invoice is fetched through ONE token-gated
+     aggregate (get_shared_voucher_invoice) instead of the per-voucher RPCs, which
+     require a signed-in user and 401 on the public /shared page (prod). */
+  shareToken?: string;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
 
@@ -1290,7 +1302,8 @@ export function VoucherInvoice({
   // Real posted ledger legs (Dr/Cr particulars) for THIS voucher, fetched by
   // tally_id — the exact lines as in Tally, the same source the dashboard's
   // verifiable voucher sheet uses. No more fabricated goods / GST split.
-  const cid = useLiveCompany();
+  const liveCid = useLiveCompany();
+  const cid = companyId && companyId > 0 ? companyId : liveCid;
   const [ledger, setLedger] = useState<VoucherDetail | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState(false);
@@ -1306,50 +1319,77 @@ export function VoucherInvoice({
   const [items, setItems] = useState<VoucherItems | null>(null);
   const [itemsLoading, setItemsLoading] = useState(true);
   useEffect(() => {
-    if (cid <= 0 || !v.tallyId) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
+    if (!v.tallyId) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
     let alive = true;
-    setLedgerLoading(true);
-    setLedgerError(false);
-    setGpLoading(true);
-    fetchVoucherDetail(cid, v.tallyId)
-      .then((d) => { if (alive) { setLedger(d); setLedgerLoading(false); } })
-      .catch(() => { if (alive) { setLedgerError(true); setLedgerLoading(false); } });
-    fetchVoucherGP(cid, v.tallyId)
-      .then((row) => { if (alive) { setGp(row); setGpLoading(false); } })
-      .catch(() => { if (alive) { setGpLoading(false); } });
-    if (wantItems && v.invoice) {
-      setItemsLoading(true);
-      fetchSalesVoucherItems(cid, v.invoice, v.amount, v.party)
-        .then((r) => { if (alive) { setItems(r); setItemsLoading(false); } })
-        .catch(() => { if (alive) { setItemsLoading(false); } });
-    } else {
-      setItemsLoading(false);
+
+    // Per-voucher path — the authenticated RPCs by company id. Used directly by the
+    // Day Book / Sales drawers (signed-in company), and as the share-link FALLBACK
+    // when the token-gated aggregate is unavailable (e.g. not yet deployed / a dev
+    // gateway rebuild dropped it) so the invoice never renders empty where dev-auth
+    // can still answer.
+    const loadViaCompany = () => {
+      if (cid <= 0) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
+      setLedgerLoading(true); setLedgerError(false); setGpLoading(true);
+      fetchVoucherDetail(cid, v.tallyId)
+        .then((d) => { if (alive) { setLedger(d); setLedgerLoading(false); } })
+        .catch(() => { if (alive) { setLedgerError(true); setLedgerLoading(false); } });
+      fetchVoucherGP(cid, v.tallyId)
+        .then((row) => { if (alive) { setGp(row); setGpLoading(false); } })
+        .catch(() => { if (alive) { setGpLoading(false); } });
+      if (wantItems && v.invoice) {
+        setItemsLoading(true);
+        fetchSalesVoucherItems(cid, v.invoice, v.amount, v.party)
+          .then((r) => { if (alive) { setItems(r); setItemsLoading(false); } })
+          .catch(() => { if (alive) { setItemsLoading(false); } });
+      } else {
+        setItemsLoading(false);
+      }
+      fetchVoucherHeader(cid, v.tallyId).then((h) => { if (alive) setHeader(h); }).catch(() => {});
+      fetchVoucherInvoiceMeta(cid, v.tallyId).then((m) => { if (alive) setMeta(m); }).catch(() => {});
+      fetchVoucherPartyDetails(cid, v.tallyId).then((p) => { if (alive) setParty(p); }).catch(() => {});
+      fetchCompanyProfile(cid).then((p) => { if (alive) setCompanyProfile(p); }).catch(() => {});
+      fetchBankLedgers(cid)
+        .then((banks) => {
+          if (!alive) return;
+          setBankAccounts(banks);
+          // Pre-select the company's default bank (Settings ▸ Bank Details), else first.
+          const def = getDefaultBankLedger(cid);
+          const idx = def ? banks.findIndex((bnk) => bnk.ledgerName === def) : -1;
+          setBankIdx(idx >= 0 ? idx : 0);
+        })
+        .catch(() => {});
+    };
+
+    // Share-link mode — one token-gated aggregate call feeds every piece, so the
+    // public /shared page renders the SAME invoice without a signed-in user.
+    if (shareToken) {
+      setLedgerLoading(true); setLedgerError(false); setGpLoading(true); setItemsLoading(true);
+      fetchSharedVoucherInvoice(shareToken, v.tallyId, v.amount, v.party)
+        .then((agg) => {
+          if (!alive) return;
+          if (agg) {
+            setLedger(agg.detail); setGp(agg.gp); setItems(agg.items);
+            setHeader(agg.header); setMeta(agg.meta); setParty(agg.party);
+            setCompanyProfile(agg.companyProfile);
+            setBankAccounts(agg.bankLedgers); setBankIdx(0);
+            setLedgerLoading(false); setGpLoading(false); setItemsLoading(false);
+          } else if (cid > 0) {
+            loadViaCompany(); // aggregate unavailable → fall back to the per-voucher RPCs
+          } else {
+            setLedgerError(true); setLedgerLoading(false); setGpLoading(false); setItemsLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!alive) return;
+          if (cid > 0) loadViaCompany();
+          else { setLedgerError(true); setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); }
+        });
+      return () => { alive = false; };
     }
-    fetchVoucherHeader(cid, v.tallyId)
-      .then((h) => { if (alive) setHeader(h); })
-      .catch(() => {});
-    fetchVoucherInvoiceMeta(cid, v.tallyId)
-      .then((m) => { if (alive) setMeta(m); })
-      .catch(() => {});
-    fetchVoucherPartyDetails(cid, v.tallyId)
-      .then((p) => { if (alive) setParty(p); })
-      .catch(() => {});
-    fetchCompanyProfile(cid)
-      .then((p) => { if (alive) setCompanyProfile(p); })
-      .catch(() => {});
-    fetchBankLedgers(cid)
-      .then((banks) => {
-        if (!alive) return;
-        setBankAccounts(banks);
-        // Pre-select the company's default bank (set in Settings ▸ Bank Details),
-        // else the first account.
-        const def = getDefaultBankLedger(cid);
-        const idx = def ? banks.findIndex((bnk) => bnk.ledgerName === def) : -1;
-        setBankIdx(idx >= 0 ? idx : 0);
-      })
-      .catch(() => {});
+
+    loadViaCompany();
     return () => { alive = false; };
-  }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party]);
+  }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party, shareToken]);
 
   // Completed particulars: real legs, plus the base leg the fn omits on
   // item invoices (see reconcileVoucherLedger). Recomputed from both fetches.
@@ -1515,11 +1555,20 @@ export function VoucherInvoice({
     };
   };
   const onDownload = async () => {
-    const { buildInvoicePdf } = await import("@/lib/invoice-pdf");
-    buildInvoicePdf(buildPdfData()).save(`${fileBase}.pdf`);
+    const [{ buildInvoicePdf }, { deliverFile }] = await Promise.all([
+      import("@/lib/invoice-pdf"),
+      import("@/lib/file-download"),
+    ]);
+    const blob = buildInvoicePdf(buildPdfData()).output("blob") as Blob;
+    // iOS-safe: keeps the .pdf name/extension so the file is re-shareable
+    // (jsPDF pdf.save() saves an extension-less "download" on iOS Safari).
+    await deliverFile(blob, `${fileBase}.pdf`, "application/pdf");
   };
   const onShare = async () => {
-    const { buildInvoicePdf } = await import("@/lib/invoice-pdf");
+    const [{ buildInvoicePdf }, { saveBlob }] = await Promise.all([
+      import("@/lib/invoice-pdf"),
+      import("@/lib/file-download"),
+    ]);
     const blob = buildInvoicePdf(buildPdfData()).output("blob") as Blob;
     const file = new File([blob], `${fileBase}.pdf`, { type: "application/pdf" });
     const shareText = `${title} · ${buyer.name} · ${inr(v.amount)}`;
@@ -1529,7 +1578,7 @@ export function VoucherInvoice({
       return;
     }
     // No file-share (usually desktop): download the PDF + open WhatsApp with a note.
-    buildInvoicePdf(buildPdfData()).save(`${fileBase}.pdf`);
+    saveBlob(blob, `${fileBase}.pdf`);
     window.open(`https://wa.me/?text=${encodeURIComponent(`${shareText} — invoice PDF downloaded; please attach it here.`)}`, "_blank", "noopener");
   };
 
@@ -1586,21 +1635,25 @@ export function VoucherInvoice({
               {/* Field customiser — remove any field for THIS invoice only (no DB).
                   Hidden fields drop from both the screen and the printed PDF; the
                   grid reflows so it never looks empty or misaligned. */}
-              <div className="flex items-center justify-end gap-2 mb-2 -mt-1">
-                {hiddenFields.size > 0 && (
-                  <button onClick={resetFields} className="text-[10px] font-medium cursor-pointer" style={{ color: "var(--text-4)" }} title="Restore all fields">
-                    Reset ({hiddenFields.size})
+              {/* Field customiser is hidden on the public shared link — the emailed
+                  invoice is read-only for the recipient (no Edit/Reset). */}
+              {!shareToken && (
+                <div className="flex items-center justify-end gap-2 mb-2 -mt-1">
+                  {hiddenFields.size > 0 && (
+                    <button onClick={resetFields} className="text-[10px] font-medium cursor-pointer" style={{ color: "var(--text-4)" }} title="Restore all fields">
+                      Reset ({hiddenFields.size})
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setEditFields((e) => !e)}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
+                    style={{ color: editFields ? "var(--green)" : "var(--text-3)", border: `1px solid ${editFields ? "var(--green)" : "var(--border)"}` }}
+                    title="Remove fields from this invoice before printing"
+                  >
+                    <SlidersHorizontal size={11} /> {editFields ? "Done" : "Edit fields"}
                   </button>
-                )}
-                <button
-                  onClick={() => setEditFields((e) => !e)}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
-                  style={{ color: editFields ? "var(--green)" : "var(--text-3)", border: `1px solid ${editFields ? "var(--green)" : "var(--border)"}` }}
-                  title="Remove fields from this invoice before printing"
-                >
-                  <SlidersHorizontal size={11} /> {editFields ? "Done" : "Edit fields"}
-                </button>
-              </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 content-start rounded-md overflow-hidden" style={{ border: b }}>
                 {visibleMeta.map((f, i) => (
                   <div key={f.key} className="relative group px-2 py-1.5" style={{ borderBottom: b, borderRight: i % 2 === 0 ? b : undefined }}>
@@ -1651,22 +1704,22 @@ export function VoucherInvoice({
                   <thead>
                     <tr style={{ background: "var(--bg-secondary)" }}>
                       <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Name of Item</th>
-                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>HSN/SAC</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Quantity</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Rate</th>
-                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>per</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Amount</th>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>HSN/SAC</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>Quantity</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>Rate</th>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>per</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>Amount</th>
                     </tr>
                   </thead>
                   <tbody>
                     {items.items.map((it, i) => (
                       <tr key={`${it.stock_item_name}-${i}`} style={{ borderTop: b }}>
                         <td className="px-2 py-1.5 font-medium">{it.stock_item_name}</td>
-                        <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-3)" }}>{it.hsn_code || "—"}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{it.billed_qty.toLocaleString("en-IN")}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(it.rate)}</td>
-                        <td className="px-2 py-1.5" style={{ color: "var(--text-3)" }}>{it.unit_name || ""}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(it.line_amount)}</td>
+                        <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-3)", borderLeft: b }}>{it.hsn_code || "—"}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{it.billed_qty.toLocaleString("en-IN")}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{money2(it.rate)}</td>
+                        <td className="px-2 py-1.5" style={{ color: "var(--text-3)", borderLeft: b }}>{it.unit_name || ""}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{money2(it.line_amount)}</td>
                       </tr>
                     ))}
                     <tr style={{ borderTop: b }}>
@@ -1687,9 +1740,9 @@ export function VoucherInvoice({
                     )}
                     <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
                       <td className="px-2 py-1.5 font-bold" colSpan={2}>Total</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums font-semibold" style={{ color: "var(--text-3)" }}>{items.items.reduce((s, it) => s + it.billed_qty, 0).toLocaleString("en-IN")}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-semibold" style={{ color: "var(--text-3)", borderLeft: b }}>{items.items.reduce((s, it) => s + it.billed_qty, 0).toLocaleString("en-IN")}</td>
                       <td colSpan={2} />
-                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(v.amount)}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-bold" style={{ borderLeft: b }}>{money2(v.amount)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1764,7 +1817,9 @@ export function VoucherInvoice({
             <div className="rounded-md p-3" style={{ border: b }}>
               <div className="flex items-center justify-between gap-2 mb-1">
                 {lab("Company's Bank Details")}
-                <BankPicker accounts={bankAccounts} index={bankIdx} onChange={setBankIdx} />
+                {/* No account switcher on the public shared link — the recipient sees
+                    the sender's chosen bank, static (can't change the A/c number). */}
+                {!shareToken && <BankPicker accounts={bankAccounts} index={bankIdx} onChange={setBankIdx} />}
               </div>
               <p style={{ color: "var(--text-2)" }}>Bank: <span style={{ color: "var(--text-1)" }}>{invoiceBank.name}</span></p>
               <p style={{ color: "var(--text-2)" }}>A/c No: <span className="tabular-nums" style={{ color: "var(--text-1)" }}>{invoiceBank.ac}</span></p>
@@ -1778,15 +1833,19 @@ export function VoucherInvoice({
               <div>
                 <div className="flex items-center justify-between gap-2">
                   {lab("Declaration")}
-                  <button
-                    type="button"
-                    onClick={() => setEditingDecl((val) => !val)}
-                    className="text-[10px] font-semibold inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer flex-shrink-0"
-                    style={{ color: editingDecl ? "var(--green)" : "var(--text-4)", border: `1px solid ${editingDecl ? "var(--green)" : "var(--border)"}` }}
-                    title="Edit the declaration text (saved for future invoices)"
-                  >
-                    <SlidersHorizontal size={9} /> {editingDecl ? "Done" : "Edit"}
-                  </button>
+                  {/* Declaration is fixed on the public shared link — not editable by
+                      the recipient. */}
+                  {!shareToken && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingDecl((val) => !val)}
+                      className="text-[10px] font-semibold inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer flex-shrink-0"
+                      style={{ color: editingDecl ? "var(--green)" : "var(--text-4)", border: `1px solid ${editingDecl ? "var(--green)" : "var(--border)"}` }}
+                      title="Edit the declaration text (saved for future invoices)"
+                    >
+                      <SlidersHorizontal size={9} /> {editingDecl ? "Done" : "Edit"}
+                    </button>
+                  )}
                 </div>
                 {editingDecl ? (
                   <textarea

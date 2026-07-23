@@ -101,7 +101,7 @@ import { LedgerPickerModal } from "@/components/ui/ledger-picker-modal";
 import { useRbac } from "@/lib/rbac-context";
 import { useAuth } from "@/lib/auth-context";
 import { rpc } from "@/lib/founder-briefing-live";
-import { useLiveCompany } from "@/lib/live-data";
+import { useLiveCompany, useLiveCompanyName } from "@/lib/live-data";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { getDefaultBankLedger, setDefaultBankLedger } from "@/lib/default-bank";
 
@@ -332,6 +332,41 @@ const BANK_GROUPS: { id: string; label: string }[] = [
   { id: "Bank Accounts", label: "Bank Accounts" },
   { id: "Bank OD A/c", label: "Bank OD A/c" },
 ];
+
+/** Resolve the company's DEFAULT invoice bank ledger (the one starred in Bank
+ *  Details) to its full row, for the invoice-footer preview. Searches both bank
+ *  groups since the default can be a current or OD account. Returns null when no
+ *  default is set or the ledgers can't be read — the caller then falls back to
+ *  the static company master. */
+function useDefaultBankLedger(): BankLedgerRow | null {
+  const cid = useLiveCompany();
+  const [row, setRow] = useState<BankLedgerRow | null>(null);
+  useEffect(() => {
+    if (!cid) {
+      setRow(null);
+      return;
+    }
+    let alive = true;
+    const name = getDefaultBankLedger(cid);
+    Promise.all(
+      BANK_GROUPS.map((g) =>
+        rpc<BankLedgerRow>("get_bank_ledgers", { p_company_id: cid, p_primary_group: g.id }).catch(
+          () => [] as BankLedgerRow[],
+        ),
+      ),
+    ).then((groups) => {
+      if (!alive) return;
+      const all = groups.flat();
+      // Prefer the starred default; otherwise fall back to the FIRST live bank
+      // ledger so the footer shows real Tally details, never placeholder data.
+      setRow((name && all.find((r) => r.ledger_name === name)) || all[0] || null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cid]);
+  return row;
+}
 
 function BankDetailsTab() {
   const cid = useLiveCompany();
@@ -3106,9 +3141,6 @@ function RemindersTab() {
         onManageContacts={() => setContactManagerOpen(true)}
       />
 
-      {/* ─── 3. Monitor ─────────────────────────────────────── */}
-      <MonitorSection rules={rules} />
-
       {/* ─── Advanced settings (collapsed by default) ─────────── */}
       <AdvancedSection rules={rules} update={update} />
 
@@ -3502,6 +3534,19 @@ function DefaultsSection({
   ) => void;
   onManageContacts: () => void;
 }) {
+  // Invoice-footer bank details come from the account starred as default in Bank
+  // Details; fall back to the static company master when none is set / resolvable.
+  const bankRow = useDefaultBankLedger();
+  const companyName = useLiveCompanyName();
+  const footerBank = bankRow
+    ? {
+        holder: companyName || bankRow.ledger_name,
+        bankName: bankRow.bank_name || bankRow.ledger_name,
+        branch: bankRow.branch_name || "",
+        accountNumber: bankRow.account_number || "—",
+        ifsc: bankRow.ifsc_code || "—",
+      }
+    : null;
   return (
     <div
       className="rounded-md overflow-hidden"
@@ -3868,8 +3913,8 @@ function DefaultsSection({
                     Add bank account to footer
                   </p>
                   <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
-                    Appends your company bank details so the recipient can settle directly.
-                    Pulled from your Tally company master.
+                    Appends the account you&apos;ve starred as default in Bank Details (or your
+                    first Tally bank ledger) so the recipient can settle directly.
                   </p>
                 </div>
                 <button
@@ -3912,13 +3957,20 @@ function DefaultsSection({
                       >
                         Footer preview
                       </p>
-                      <div style={{ color: "var(--text-2)" }}>
-                        <p style={{ fontWeight: 600 }}>
-                          {COMPANY.bankDetails.accountHolder}
+                      {footerBank ? (
+                        <div style={{ color: "var(--text-2)" }}>
+                          <p style={{ fontWeight: 600 }}>{footerBank.holder}</p>
+                          <p>
+                            {footerBank.bankName}
+                            {footerBank.branch ? ` · ${footerBank.branch}` : ""}
+                          </p>
+                          <p>A/c: {footerBank.accountNumber} · IFSC: {footerBank.ifsc}</p>
+                        </div>
+                      ) : (
+                        <p style={{ color: "var(--text-4)" }}>
+                          No bank ledger found in your Tally — connect a bank account to add it here.
                         </p>
-                        <p>{COMPANY.bankDetails.bankName} · {COMPANY.bankDetails.branch}</p>
-                        <p>A/c: {COMPANY.bankDetails.accountNumber} · IFSC: {COMPANY.bankDetails.ifsc}</p>
-                      </div>
+                      )}
                     </div>
                   </motion.div>
                 )}

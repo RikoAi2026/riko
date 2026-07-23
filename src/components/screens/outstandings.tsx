@@ -12,6 +12,7 @@ import {
   ArrowRight,
   BellRing,
   BellOff,
+  CheckCircle2,
   FileText,
   Send,
   CalendarClock,
@@ -20,6 +21,7 @@ import {
   ArrowLeftRight,
   ChevronDown,
   Database,
+  Search,
   Sparkles,
 } from "lucide-react";
 import { Pill } from "@/components/ui/pill";
@@ -40,6 +42,7 @@ import {
   agingColor5,
   REMINDER_LIST_FILTERS,
   REMINDER_AUTOMATION_DEFAULTS,
+  computePartyEligibility,
   computeReminderAttribution,
   computeCatchUpBuckets,
   computePayableTds,
@@ -66,11 +69,60 @@ const ChartRenderer = dynamic(
   },
 );
 import { useLiveCompany } from "@/lib/live-data";
-import { useAutoReminderEnabled } from "@/lib/use-auto-reminder";
+import { useAutoReminderEnabled, usePartyEnrollmentMap, isPartyAutoReminderOn } from "@/lib/use-auto-reminder";
+import { useLiveReminderEnabledSet } from "@/lib/reminders-live";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
+
+/** Party name search bar — sits on top of the receivables/payables table.
+ *  Module-level (not defined inside the screen) so it keeps focus across
+ *  keystrokes instead of remounting. */
+function PartySearchBar({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <div className="relative w-full sm:max-w-xs">
+      <Search
+        size={14}
+        className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+        style={{ color: "var(--text-4)" }}
+      />
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className="w-full text-[13px] rounded-lg pl-9 pr-8 outline-none"
+        style={{
+          background: "var(--bg-surface)",
+          border: "1px solid var(--border)",
+          color: "var(--text-1)",
+          minHeight: 40,
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label="Clear search"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+          style={{ color: "var(--text-4)" }}
+        >
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
 import { approvedTemplateCount } from "@/lib/templates";
 
 /* Stable "today" for the demo — keeps filters purity-safe (React 19's
@@ -897,6 +949,17 @@ export default function OutstandingsScreen() {
   // Reminder enable state — persists via localStorage so flipping ON
   // on Outstanding propagates to the Settings master toggle (same hook).
   const [remindersOn, setRemindersOn] = useAutoReminderEnabled();
+  // Per-party auto-reminder enrollment — read once here (rows are mapped
+  // inline, so we can't call the per-party hook per row). Drives the green
+  // "Auto reminder" pill when a party is actively enrolled. In LIVE mode the
+  // truth is the backend enrollment set (party_reminder_settings); in mock
+  // mode it's the local eligibility + override map.
+  const partyEnrollment = usePartyEnrollmentMap();
+  const liveReminderSet = useLiveReminderEnabledSet(arApLive ? liveCid : 0);
+  const isAutoReminderOn = (party: (typeof RECEIVABLES)[number]) =>
+    arApLive
+      ? liveReminderSet.has(party.name)
+      : isPartyAutoReminderOn(party.name, computePartyEligibility(party).verdict, remindersOn, partyEnrollment);
 
   // Catch-up modal — fires when user clicks the Hero with reminders OFF.
   // The first toggle ON moment is the informed-consent gate: we show
@@ -959,9 +1022,15 @@ export default function OutstandingsScreen() {
   // Toast shown after clicking WA/Email/SMS in the bulk bar — pure demo.
   const [bulkToast, setBulkToast] = useState<string | null>(null);
 
-  // Filtered receivables based on the active reminder chip
+  // Party name search — filters the receivables/payables tables by party name.
+  const [partyQuery, setPartyQuery] = useState("");
+  const nameMatches = (name: string) =>
+    name.toLowerCase().includes(partyQuery.trim().toLowerCase());
+
+  // Filtered receivables based on the active reminder chip + party search
   const filteredReceivables = useMemo(() => {
     return RECEIVABLES.filter((r) => {
+      if (!nameMatches(r.name)) return false;
       if (reminderFilter === "all") return true;
       const contact = getPartyContact(r.name);
       const history = getPartyReminderHistory(r.name, 1);
@@ -979,7 +1048,42 @@ export default function OutstandingsScreen() {
     // RECEIVABLES is in the deps: rows swap from mock → live when the
     // RDS fetch lands, and the table must recompute or it stays frozen
     // on the mount-time (mock) snapshot.
-  }, [reminderFilter, RECEIVABLES]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reminderFilter, RECEIVABLES, partyQuery]);
+
+  // Pagination — 15 rows per page. Reset to page 1 whenever the filter or
+  // search narrows the set so we never strand the user on an empty page.
+  const RECEIVABLES_PER_PAGE = 15;
+  const [recvPage, setRecvPage] = useState(1);
+  useEffect(() => {
+    setRecvPage(1);
+  }, [reminderFilter, partyQuery]);
+  const recvPageCount = Math.max(1, Math.ceil(filteredReceivables.length / RECEIVABLES_PER_PAGE));
+  const recvPageSafe = Math.min(recvPage, recvPageCount);
+  const pagedReceivables = filteredReceivables.slice(
+    (recvPageSafe - 1) * RECEIVABLES_PER_PAGE,
+    recvPageSafe * RECEIVABLES_PER_PAGE,
+  );
+
+  // Payables filtered by the party search (payables have no reminder chips).
+  const filteredPayables = useMemo(
+    () => PAYABLES.filter((p) => nameMatches(p.name)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [PAYABLES, partyQuery],
+  );
+
+  // Payables pagination — 15 rows per page, same as receivables.
+  const PAYABLES_PER_PAGE = 15;
+  const [payPage, setPayPage] = useState(1);
+  useEffect(() => {
+    setPayPage(1);
+  }, [partyQuery]);
+  const payPageCount = Math.max(1, Math.ceil(filteredPayables.length / PAYABLES_PER_PAGE));
+  const payPageSafe = Math.min(payPage, payPageCount);
+  const pagedPayables = filteredPayables.slice(
+    (payPageSafe - 1) * PAYABLES_PER_PAGE,
+    payPageSafe * PAYABLES_PER_PAGE,
+  );
 
   /** Count helpers for the filter chip counter pills. */
   const chipCount = (f: ReminderListFilter): number => {
@@ -1277,9 +1381,17 @@ export default function OutstandingsScreen() {
               }}
             />
 
-            {/* Reminder filter chips — slice the table below. */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {REMINDER_LIST_FILTERS.map((f) => {
+            {/* Party search — on its own row above the filters. */}
+            <PartySearchBar
+              value={partyQuery}
+              onChange={setPartyQuery}
+              placeholder="Search customer by name…"
+            />
+
+            {/* Filter chips (left) + View toggle (right) on one aligned row. */}
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {REMINDER_LIST_FILTERS.map((f) => {
                 const active = reminderFilter === f.id;
                 const count = chipCount(f.id);
                 return (
@@ -1308,16 +1420,12 @@ export default function OutstandingsScreen() {
                     </span>
                   </button>
                 );
-              })}
-            </div>
+                })}
+              </div>
 
-            {/* Density toggle */}
-            <div className="hidden sm:flex items-center justify-end gap-4 mb-2 flex-wrap">
-              {/* View toggle — Detailed vs Ageing pivot. Same data,
-                  different columns. Borrowed from Credflow's tab
-                  pattern but kept inline here so it sits next to
-                  the existing Density control. */}
-              <div className="flex items-center gap-1">
+              {/* View toggle — Detailed vs Ageing pivot, in line with the
+                  filter chips. Same data, different columns. */}
+              <div className="hidden sm:flex items-center gap-1">
                 <span className="text-[12px] mr-1.5" style={{ color: "var(--text-4)" }}>View:</span>
                 {([
                   { id: "detailed" as const, label: "Detailed Summary" },
@@ -1326,7 +1434,7 @@ export default function OutstandingsScreen() {
                   <button
                     key={v.id}
                     onClick={() => setViewMode(v.id)}
-                    className="text-[12px] px-2.5 py-0.5 rounded transition-colors"
+                    className="text-[12px] px-2.5 py-1 rounded transition-colors"
                     style={{
                       background: viewMode === v.id ? "var(--bg-hover)" : "transparent",
                       color: viewMode === v.id ? "var(--text-1)" : "var(--text-4)",
@@ -1337,7 +1445,6 @@ export default function OutstandingsScreen() {
                   </button>
                 ))}
               </div>
-
             </div>
 
             {/* Data Table (desktop) / Card List (mobile) */}
@@ -1394,7 +1501,7 @@ export default function OutstandingsScreen() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredReceivables.map((r, rowIdx) => {
+                    {pagedReceivables.map((r, rowIdx) => {
                       // We still need the original index into RECEIVABLES so
                       // selection (which uses original indices) works after
                       // the filter chip narrows the view.
@@ -1410,6 +1517,8 @@ export default function OutstandingsScreen() {
                         { nextFollowUpDate: r.nextFollowUpDate, remark: r.remark },
                         followUpMap[r.name],
                       );
+                      // Is auto-reminder actively ON for this party? → green pill.
+                      const autoOn = isAutoReminderOn(r);
                       return (
                       <motion.tr
                         key={r.name}
@@ -1643,20 +1752,29 @@ export default function OutstandingsScreen() {
                                 even if no contact (modal explains why
                                 it's locked). */}
                             <button
-                              className="inline-flex items-center gap-1 text-[12px] font-medium px-2 py-1 rounded-md transition-all cursor-pointer"
-                              style={{
-                                color: "var(--text-3)",
-                                background: "transparent",
-                                border: "1px solid var(--border)",
-                                opacity: isHovered || isSelected ? 1 : 0.5,
-                              }}
+                              className="inline-flex items-center gap-1.5 text-[12px] font-medium px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap"
+                              style={
+                                autoOn
+                                  ? {
+                                      color: "var(--green)",
+                                      background: "color-mix(in srgb, var(--green) 10%, transparent)",
+                                      border: "1px solid color-mix(in srgb, var(--green) 35%, transparent)",
+                                      opacity: 1,
+                                    }
+                                  : {
+                                      color: "var(--text-3)",
+                                      background: "transparent",
+                                      border: "1px solid var(--border)",
+                                      opacity: isHovered || isSelected ? 1 : 0.5,
+                                    }
+                              }
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setAutoReminderTarget(r.name);
                               }}
-                              title="Configure auto-reminders for this party"
+                              title={autoOn ? "Auto-reminders are ON for this party — click to adjust" : "Configure auto-reminders for this party"}
                             >
-                              <BellRing size={11} />
+                              {autoOn ? <CheckCircle2 size={12} /> : <BellRing size={11} />}
                               Auto reminder
                             </button>
                             {/* Manual one-off Remind — opens WAMe modal. */}
@@ -1834,7 +1952,7 @@ export default function OutstandingsScreen() {
 
               {/* Mobile card layout */}
               <div className="sm:hidden flex flex-col">
-                {filteredReceivables.map((r, rowIdx) => {
+                {pagedReceivables.map((r, rowIdx) => {
                   const ag = agingColor5(r.days);
                   const contact = getPartyContact(r.name);
                   // Same merge as desktop — overlay any localStorage edits
@@ -1843,6 +1961,7 @@ export default function OutstandingsScreen() {
                     { nextFollowUpDate: r.nextFollowUpDate, remark: r.remark },
                     followUpMap[r.name],
                   );
+                  const autoOn = isAutoReminderOn(r);
                   return (
                     <motion.div
                       key={r.name}
@@ -1989,15 +2108,23 @@ export default function OutstandingsScreen() {
                       {/* Row 5: Actions — Auto + Remind + Run */}
                       <div className="flex items-center justify-end gap-1.5 flex-wrap">
                         <button
-                          className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1.5"
-                          style={{
-                            color: "var(--text-2)",
-                            background: "transparent",
-                            border: "1px solid var(--border)",
-                          }}
+                          className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                          style={
+                            autoOn
+                              ? {
+                                  color: "var(--green)",
+                                  background: "color-mix(in srgb, var(--green) 10%, transparent)",
+                                  border: "1px solid color-mix(in srgb, var(--green) 35%, transparent)",
+                                }
+                              : {
+                                  color: "var(--text-2)",
+                                  background: "transparent",
+                                  border: "1px solid var(--border)",
+                                }
+                          }
                           onClick={() => setAutoReminderTarget(r.name)}
                         >
-                          <BellRing size={11} />
+                          {autoOn ? <CheckCircle2 size={12} /> : <BellRing size={11} />}
                           Auto reminder
                         </button>
                         <button
@@ -2022,6 +2149,43 @@ export default function OutstandingsScreen() {
                   );
                 })}
               </div>
+
+              {/* Pagination — 15 rows per page (desktop table + mobile cards). */}
+              {filteredReceivables.length > 0 && (
+                <div
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 flex-wrap"
+                  style={{ borderTop: "1px solid var(--border)" }}
+                >
+                  <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                    Showing {(recvPageSafe - 1) * RECEIVABLES_PER_PAGE + 1}–
+                    {Math.min(recvPageSafe * RECEIVABLES_PER_PAGE, filteredReceivables.length)} of{" "}
+                    {filteredReceivables.length}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setRecvPage((p) => Math.max(1, p - 1))}
+                      disabled={recvPageSafe <= 1}
+                      className="text-[12px] font-medium px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ color: "var(--text-2)", background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                    >
+                      Prev
+                    </button>
+                    <span className="text-[12px] tabular-nums px-1" style={{ color: "var(--text-3)" }}>
+                      {recvPageSafe} / {recvPageCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRecvPage((p) => Math.min(recvPageCount, p + 1))}
+                      disabled={recvPageSafe >= recvPageCount}
+                      className="text-[12px] font-medium px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ color: "var(--text-2)", background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <WhatsAppModal
@@ -2460,6 +2624,15 @@ export default function OutstandingsScreen() {
               )}
             </motion.div>
 
+            {/* Search parties by name — sits on top of the payables table. */}
+            <div className="mb-2">
+              <PartySearchBar
+                value={partyQuery}
+                onChange={setPartyQuery}
+                placeholder="Search vendor by name…"
+              />
+            </div>
+
             {/* Payables table (desktop) / cards (mobile) */}
             <div
               className="rounded-md overflow-hidden relative"
@@ -2503,7 +2676,10 @@ export default function OutstandingsScreen() {
                     </tr>
                   </thead>
                   <tbody>
-                    {PAYABLES.map((p, i) => {
+                    {pagedPayables.map((p) => {
+                      // Original index into PAYABLES so selection/hover (which
+                      // key off original indices) survive the search filter.
+                      const i = PAYABLES.indexOf(p);
                       const isSelected = payableSelected.has(i);
                       const isHovered = payableHoveredRow === i;
                       const tdsRow = computePayableTds(p);
@@ -2884,7 +3060,8 @@ export default function OutstandingsScreen() {
 
               {/* Mobile card layout (payables) */}
               <div className="sm:hidden flex flex-col">
-                {PAYABLES.map((p, i) => {
+                {pagedPayables.map((p) => {
+                  const i = PAYABLES.indexOf(p);
                   const tdsRow = computePayableTds(p);
                   const msmeDaysLeft = computeMsmeDaysRemaining(p.msmeDueDate);
                   const msmeUrgent =
@@ -3008,6 +3185,43 @@ export default function OutstandingsScreen() {
                   );
                 })}
               </div>
+
+              {/* Pagination — 15 rows per page (desktop table + mobile cards). */}
+              {filteredPayables.length > 0 && (
+                <div
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 flex-wrap"
+                  style={{ borderTop: "1px solid var(--border)" }}
+                >
+                  <span className="text-[12px] tabular-nums" style={{ color: "var(--text-4)" }}>
+                    Showing {(payPageSafe - 1) * PAYABLES_PER_PAGE + 1}–
+                    {Math.min(payPageSafe * PAYABLES_PER_PAGE, filteredPayables.length)} of{" "}
+                    {filteredPayables.length}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPayPage((p) => Math.max(1, p - 1))}
+                      disabled={payPageSafe <= 1}
+                      className="text-[12px] font-medium px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ color: "var(--text-2)", background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                    >
+                      Prev
+                    </button>
+                    <span className="text-[12px] tabular-nums px-1" style={{ color: "var(--text-3)" }}>
+                      {payPageSafe} / {payPageCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPayPage((p) => Math.min(payPageCount, p + 1))}
+                      disabled={payPageSafe >= payPageCount}
+                      className="text-[12px] font-medium px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ color: "var(--text-2)", background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* MSME Alert box */}

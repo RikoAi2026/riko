@@ -273,9 +273,6 @@ function OverviewTab({ d, cid, onParty }: { d: LiveSales; cid: number; onParty: 
         />
       </div>
 
-      {/* Sales growth analysis — yearly bars + growth line (rikoai parity). */}
-      <YearlyGrowth d={d} />
-
       {/* Monthly revenue — SVG bars + prior-year ghost + value labels. */}
       <MonthlyChart d={d} />
 
@@ -345,118 +342,6 @@ function SalesInsightsBlock({ d }: { d: LiveSales }) {
         </div>
       )}
     </>
-  );
-}
-
-/* ── Sales growth analysis (yearly) ──
-   Bars = Σ get_monthly_sales_data per calendar year (labeled client
-   aggregation); line = growth % vs prior year of the same series.
-   Tie check: Σ(years) must equal get_sales_total lifetime. */
-function YearlyGrowth({ d }: { d: LiveSales }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const years = d.yearly;
-  if (years.length === 0) return null;
-  const W = 700;
-  const H = 190;
-  const padL = 10;
-  const padR = 10;
-  const top = 26;
-  const floor = H - 38;
-  const maxY = Math.max(1, ...years.map((y) => y.total));
-  const bw = (W - padL - padR) / years.length;
-  /* Growth-line vertical scale: clamp to ±100% band for readability. */
-  const gy = (pct: number) => {
-    const clamped = Math.max(-100, Math.min(100, pct));
-    return top + ((100 - clamped) / 200) * (floor - top);
-  };
-  const linePts = years
-    .map((y, i) => {
-      // Anchor the first year at the 0% baseline (it has no prior year to grow
-      // from) so the growth line connects across the whole span instead of
-      // starting mid-chart at the second bar.
-      const pct = y.growthPct ?? (i === 0 ? 0 : null);
-      return pct === null ? null : `${padL + i * bw + bw / 2},${gy(pct)}`;
-    })
-    .filter((p): p is string => p !== null)
-    .join(" ");
-  return (
-    <div className="rounded-md p-4" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div>
-          <p className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-            Sales growth analysis
-          </p>
-          <p className="text-[12px] mt-0.5" style={{ color: "var(--text-4)" }}>
-            {d.monthSpan ? `${d.monthSpan.count} months (${d.monthSpan.first} – ${d.monthSpan.last})` : "lifetime"} · bars = sales per calendar year · line = growth % vs prior year
-          </p>
-        </div>
-      </div>
-      <div className="overflow-x-auto mt-2">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[560px] sm:min-w-0" role="img" aria-label="Yearly sales with growth line" onMouseLeave={() => setHover(null)}>
-        {years.map((y, i) => {
-          const h = Math.max(3, (y.total / maxY) * (floor - top));
-          const x = padL + i * bw + bw * 0.14;
-          const isHover = hover === i;
-          return (
-            <g key={y.year}>
-              {isHover && <rect x={padL + i * bw} y={top - 8} width={bw} height={floor - top + 8} fill="var(--green)" opacity={0.07} />}
-              <rect x={x} y={floor - h} width={bw * 0.72} height={h} rx={3} fill={`color-mix(in srgb, var(--green) ${isHover ? 92 : 72}%, transparent)`} />
-              <text x={padL + i * bw + bw / 2} y={floor - h - 6} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--text-2)">
-                {lakh(y.total)}
-              </text>
-              <text x={padL + i * bw + bw / 2} y={floor + 13} textAnchor="middle" fontSize="10" fill="var(--text-4)">
-                {y.year}
-              </text>
-              <text
-                x={padL + i * bw + bw / 2}
-                y={floor + 26}
-                textAnchor="middle"
-                fontSize="9"
-                fontWeight="600"
-                fill={y.growthPct === null ? "var(--text-4)" : y.growthPct >= 0 ? "var(--green)" : "var(--red)"}
-              >
-                {y.growthPct === null ? "—" : `${y.growthPct >= 0 ? "+" : ""}${y.growthPct.toFixed(1)}%`}
-              </text>
-              {/* full-column hover hit area (on top) */}
-              <rect x={padL + i * bw} y={0} width={bw} height={H} fill="transparent" style={{ cursor: "pointer", pointerEvents: "all" }} onMouseEnter={() => setHover(i)} />
-            </g>
-          );
-        })}
-        {linePts.includes(" ") && (
-          <polyline points={linePts} fill="none" stroke="var(--red)" strokeWidth="1.6" strokeLinejoin="round" opacity="0.85" pointerEvents="none" />
-        )}
-        {years.map((y, i) =>
-          y.growthPct === null ? null : (
-            <circle key={y.year} cx={padL + i * bw + bw / 2} cy={gy(y.growthPct)} r={hover === i ? 3.6 : 2.6} fill="var(--red)" pointerEvents="none" />
-          ),
-        )}
-        {/* Hover popup — year, sales, months with sales, YoY. */}
-        {hover !== null && years[hover] && (() => {
-          const y = years[hover];
-          const cx = padL + hover * bw + bw / 2;
-          const boxW = 152, boxH = 40, by = 2;
-          const bx = Math.min(Math.max(cx - boxW / 2, padL), W - padR - boxW);
-          const g = y.growthPct;
-          return (
-            <g pointerEvents="none">
-              <rect x={bx} y={by} width={boxW} height={boxH} rx={5} fill="var(--bg-surface)" stroke="var(--border)" strokeWidth={1} />
-              <text x={bx + 8} y={by + 15} fontSize="9.5" fontWeight="700" fill="var(--text-1)">{y.year}</text>
-              {g !== null && (
-                <text x={bx + boxW - 8} y={by + 15} textAnchor="end" fontSize="8.5" fontWeight="700" fill={g >= 0 ? "var(--green)" : "var(--red)"}>
-                  {g >= 0 ? "+" : ""}{g.toFixed(1)}% YoY
-                </text>
-              )}
-              <text x={bx + 8} y={by + 31} fontSize="8.5" fill="var(--text-2)">Sales</text>
-              <text x={bx + boxW - 8} y={by + 31} textAnchor="end" fontSize="9.5" fontWeight="700" fill="var(--text-1)">{lakh(y.total)}</text>
-            </g>
-          );
-        })()}
-      </svg>
-      </div>
-      <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
-        Line = year-on-year growth %, clamped to ±100% for scale; the exact value is printed under each year.
-      </p>
-    </div>
   );
 }
 

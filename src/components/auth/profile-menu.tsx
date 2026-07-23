@@ -23,7 +23,7 @@ const inputStyle: CSSProperties = {
 const labelStyle: CSSProperties = { fontSize: 11, color: "var(--text-3)", marginTop: 10, display: "block" };
 
 export function ProfileMenu() {
-  const { user, signOut, updateProfile } = useAuth();
+  const { user, signOut, updateProfile, changePassword } = useAuth();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -31,12 +31,25 @@ export function ProfileMenu() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
+  // Change password — its own mini-form, collapsed by default.
+  const [pwOpen, setPwOpen] = useState(false);
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   // Load current values whenever the menu opens.
   useEffect(() => {
     if (open && user) {
       setName(user.fullName && user.fullName !== user.email ? user.fullName : "");
       setPhone(user.phone ?? "");
       setMsg(null);
+      setPwOpen(false);
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwMsg(null);
     }
   }, [open, user]);
 
@@ -72,6 +85,25 @@ export function ProfileMenu() {
     const r = await updateProfile(name, phone);
     setBusy(false);
     setMsg(r.ok ? { ok: true, text: "Saved ✓" } : { ok: false, text: r.error ?? "Couldn't save" });
+  };
+
+  const savePassword = async () => {
+    setPwMsg(null);
+    if (newPassword !== confirmPassword) {
+      setPwMsg({ ok: false, text: "New passwords don't match." });
+      return;
+    }
+    setPwBusy(true);
+    const r = await changePassword(oldPassword, newPassword);
+    setPwBusy(false);
+    if (r.ok) {
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwMsg({ ok: true, text: "Password changed ✓" });
+    } else {
+      setPwMsg({ ok: false, text: r.error ?? "Couldn't change password" });
+    }
   };
 
   return (
@@ -141,6 +173,84 @@ export function ProfileMenu() {
           >
             {busy ? "Saving…" : "Save changes"}
           </button>
+
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+            <button
+              onClick={() => {
+                setPwOpen((o) => !o);
+                setPwMsg(null);
+              }}
+              style={{
+                width: "100%",
+                background: "transparent",
+                border: "none",
+                padding: 0,
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: "var(--text-2)",
+                cursor: "pointer",
+                textAlign: "left",
+              }}
+            >
+              {pwOpen ? "▾ Change password" : "▸ Change password"}
+            </button>
+
+            {pwOpen && (
+              <div style={{ marginTop: 8 }}>
+                <label style={labelStyle}>Current password</label>
+                <input
+                  type="password"
+                  value={oldPassword}
+                  onChange={(e) => setOldPassword(e.target.value)}
+                  autoComplete="current-password"
+                  style={inputStyle}
+                />
+
+                <label style={labelStyle}>New password</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="8+ characters"
+                  autoComplete="new-password"
+                  style={inputStyle}
+                />
+
+                <label style={labelStyle}>Confirm new password</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  style={inputStyle}
+                />
+
+                {pwMsg && (
+                  <div style={{ fontSize: 11.5, marginTop: 8, color: pwMsg.ok ? GREEN : "#ef4444" }}>{pwMsg.text}</div>
+                )}
+
+                <button
+                  onClick={savePassword}
+                  disabled={pwBusy || !oldPassword || !newPassword || !confirmPassword}
+                  style={{
+                    width: "100%",
+                    marginTop: 10,
+                    padding: "8px 0",
+                    borderRadius: 8,
+                    background: GREEN,
+                    color: "#fff",
+                    fontWeight: 600,
+                    fontSize: 13,
+                    border: "none",
+                    cursor: pwBusy ? "default" : "pointer",
+                    opacity: pwBusy || !oldPassword || !newPassword || !confirmPassword ? 0.6 : 1,
+                  }}
+                >
+                  {pwBusy ? "Changing…" : "Change password"}
+                </button>
+              </div>
+            )}
+          </div>
 
           <button
             onClick={() => {

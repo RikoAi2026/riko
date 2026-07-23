@@ -31,6 +31,12 @@ export interface ToolCatalogSnapshot {
   generatedAt: string; // stamp from the RPC (max updated_at), or "baseline"
   count: number;
   source: "rpc" | "baseline";
+  /** Tools the admin has explicitly muted (is_active=false). The planner needs
+   *  this to hide a CURATED tool: those are hardcoded in riko-brain, so absence
+   *  from `tools` can't distinguish "muted" from "never registered" — and 13 of
+   *  them are never registered. Empty on the baseline: a committed file predates
+   *  any toggle, so it can only claim tools exist, never that one is off. */
+  disabledFns: string[];
 }
 
 // The committed catalog — the guaranteed-safe fallback. Frozen so a reader
@@ -41,6 +47,7 @@ const BASELINE: ToolCatalogSnapshot = Object.freeze({
   generatedAt: "baseline",
   count: MANUAL_CHAT_TOOLS.length,
   source: "baseline",
+  disabledFns: [],
 }) as ToolCatalogSnapshot;
 
 function envVar(name: string): string | undefined {
@@ -72,23 +79,38 @@ function toSnapshot(raw: unknown): ToolCatalogSnapshot {
     !t || typeof (t as ManualChatTool).fn !== "string" || !Array.isArray((t as ManualChatTool).inArgs);
   if (!Array.isArray(tools) || tools.some(bad)) throw new Error("catalog.tools is malformed");
   const list = tools as ManualChatTool[];
+  // Tolerate a gateway that predates 007 — an absent disabledFns is simply "none
+  // muted", which is exactly today's behaviour.
+  const disabled = Array.isArray(o.disabledFns)
+    ? (o.disabledFns as unknown[]).filter((f): f is string => typeof f === "string")
+    : [];
   return {
     tools: list,
     rpcAllowlist: [...new Set(list.map((t) => t.fn))],
     generatedAt: typeof o.generatedAt === "string" ? o.generatedAt : "unknown",
     count: typeof o.count === "number" ? o.count : list.length,
     source: "rpc",
+    disabledFns: disabled,
   };
 }
 
-async function fetchFromGateway(): Promise<ToolCatalogSnapshot> {
+async function fetchFromGateway(token?: string): Promise<ToolCatalogSnapshot> {
   const base = apiBase();
   const user = devUser();
-  if (!base || !user) return BASELINE; // not configured (Vercel mock) → baseline (zero-regression)
+  // Need a base URL and SOME way to authenticate: the dev-user shim (dev box, where
+  // ALLOW_DEV_AUTH=true) OR a real Cognito token forwarded from the signed-in caller
+  // (prod, where the shim is off and the gateway 401s x-dev-user-id alone).
+  if (!base || (!user && !token)) return BASELINE; // not configured → baseline (zero-regression)
   try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (user) headers["x-dev-user-id"] = user;
+    // The SPA sends the id token as x-riko-token (nginx owns Authorization on the
+    // box); translate it to Authorization: Bearer here, exactly like the /api/riko
+    // proxy — this is what makes the LIVE catalog readable on prod.
+    if (token) headers["authorization"] = `Bearer ${token}`;
     const res = await fetch(`${base.replace(/\/$/, "")}/rpc/get_chat_tools_catalog`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-dev-user-id": user },
+      headers,
       body: "{}",
       cache: "no-store",
     });
@@ -114,19 +136,22 @@ async function fetchFromGateway(): Promise<ToolCatalogSnapshot> {
 
 /** Async: freshest snapshot, fetching from the gateway only when the TTL has
  *  expired. Concurrent callers share one in-flight fetch. Never throws. */
-export async function getToolCatalog(): Promise<ToolCatalogSnapshot> {
-  if (!apiBase() || !devUser()) return BASELINE;
-  if (!isStale()) return cached;
-  inFlight ??= fetchFromGateway().finally(() => {
+export async function getToolCatalog(token?: string): Promise<ToolCatalogSnapshot> {
+  if (!apiBase() || (!devUser() && !token)) return BASELINE;
+  // Serve the cache only once it's genuinely LIVE and fresh. Never let a prior
+  // baseline fallback (or a tokenless miss on prod) block a real, token-bearing
+  // fetch — otherwise the TTL would pin the planner to baseline for 5 min.
+  if (cached.source === "rpc" && !isStale()) return cached;
+  inFlight ??= fetchFromGateway(token).finally(() => {
     inFlight = null;
   });
   return inFlight;
 }
 
 /** Force a fresh fetch, ignoring the TTL. For the admin reload / "Refresh chat now". */
-export async function refreshCatalogNow(): Promise<ToolCatalogSnapshot> {
+export async function refreshCatalogNow(token?: string): Promise<ToolCatalogSnapshot> {
   if (inFlight) await inFlight.catch(() => undefined);
-  inFlight = fetchFromGateway().finally(() => {
+  inFlight = fetchFromGateway(token).finally(() => {
     inFlight = null;
   });
   return inFlight;

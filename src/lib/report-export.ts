@@ -4,14 +4,28 @@
    report-export — one document model for every Report.
 
    A `ReportDoc` is what a report renders on screen (summary KVs +
-   full section tables) AND what gets downloaded / shared. Excel and
-   Word exports are real files (HTML-table blobs that Excel/Word open
-   natively — same proven technique as the Cash Runway workbook, no
-   external library). Share uses the Web Share API where available,
-   else a WhatsApp deep link with a text summary.
+   full section tables) AND what gets downloaded / shared. The
+   spreadsheet export is CSV (UTF-8 BOM) — opens natively in Excel,
+   Google Sheets and Numbers on desktop AND mobile, unlike the old
+   HTML-table-as-.xls trick which Android Excel flags as corrupt.
+   Share uses the Web Share API where available, else a WhatsApp deep
+   link with a text summary.
    ═══════════════════════════════════════════════════════════════ */
 
-import { trackEngagementAction } from "./credits";
+import { deliverFile } from "./file-download";
+
+/** Fire the "first report export" engagement bonus if that subsystem exists
+ *  on this branch. Loaded dynamically (not a static named import) so this
+ *  module still builds where credits.ts doesn't export trackEngagementAction
+ *  (e.g. the master branch, which lacks the engagement subsystem). */
+async function trackExport(): Promise<void> {
+  try {
+    const m = (await import("./credits")) as { trackEngagementAction?: (k: string) => Promise<void> };
+    await m.trackEngagementAction?.("export_first_report");
+  } catch {
+    /* engagement tracking is optional */
+  }
+}
 
 export interface ReportKV {
   label: string;
@@ -84,34 +98,58 @@ function docHtml(doc: ReportDoc): string {
 const slug = (s: string): string =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "report";
 
-function download(content: string, filename: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+// iOS-safe file delivery lives in one shared place — see file-download.ts.
+
+/** One CSV cell — quote if it contains comma, quote or newline; double inner quotes. */
+const csvCell = (v: unknown): string => {
+  const s = String(v ?? "");
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** Build a CSV of the whole report: title/meta, summary, then each section
+ *  (header row + data rows + note), sections separated by a blank line. */
+function docCsv(doc: ReportDoc): string {
+  const lines: string[] = [];
+  lines.push(csvCell(doc.title));
+  lines.push(csvCell(`${doc.company} · ${doc.periodLabel} · generated ${doc.generatedAt}`));
+  lines.push("");
+  if (doc.summary.length) {
+    lines.push(doc.summary.map((k) => csvCell(k.label)).join(","));
+    lines.push(doc.summary.map((k) => csvCell(k.value)).join(","));
+    lines.push("");
+  }
+  for (const s of doc.sections) {
+    lines.push(csvCell(s.name));
+    lines.push(s.columns.map(csvCell).join(","));
+    for (const r of s.rows) lines.push(r.map(csvCell).join(","));
+    if (s.note) lines.push(csvCell(s.note));
+    lines.push("");
+  }
+  return lines.join("\r\n");
 }
 
-/** Real .xls (Excel opens the HTML table natively, no format warning). */
-export function exportReportXlsx(doc: ReportDoc): void {
-  download(docHtml(doc), `${slug(doc.title)}-${slug(doc.periodLabel)}.xls`, "application/vnd.ms-excel");
+/** Spreadsheet export as CSV — opens natively in Excel, Google Sheets and
+ *  Numbers on every platform (desktop + Android + iOS). A UTF-8 BOM makes
+ *  Excel read unicode (₹, ·) correctly. */
+export async function exportReportXlsx(doc: ReportDoc): Promise<void> {
+  const blob = new Blob(["﻿" + docCsv(doc)], { type: "text/csv;charset=utf-8" });
+  await deliverFile(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.csv`, "text/csv");
   // Engagement bonus — the user just exported a financial report.
-  void trackEngagementAction("export_first_report");
+  void trackExport();
 }
 /** Real .doc (Word opens the HTML natively). */
-export function exportReportDocx(doc: ReportDoc): void {
-  download(docHtml(doc), `${slug(doc.title)}-${slug(doc.periodLabel)}.doc`, "application/msword");
-  void trackEngagementAction("export_first_report");
+export async function exportReportDocx(doc: ReportDoc): Promise<void> {
+  const blob = new Blob([docHtml(doc)], { type: "application/msword" });
+  await deliverFile(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.doc`, "application/msword");
+  void trackExport();
 }
 
-/** Real .pdf via jsPDF (A4). Imported dynamically so jsPDF only loads on
- *  Download — same pattern as the invoice PDF. Note: jsPDF's built-in fonts
- *  have no ₹ glyph, so amounts print as "Rs." (matches invoice-pdf.ts). */
-export async function exportReportPdf(doc: ReportDoc): Promise<void> {
+/** Builds the report PDF (jsPDF, A4) and returns the live document instance —
+ *  shared by the Download button (saves to disk) and WhatsApp share (needs
+ *  the raw bytes as a Blob/File to attach). Imported dynamically so jsPDF
+ *  only loads when actually needed. Note: jsPDF's built-in fonts have no ₹
+ *  glyph, so amounts print as "Rs." (matches invoice-pdf.ts). */
+async function buildReportPdf(doc: ReportDoc) {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "pt", format: "a4" });
   const W = pdf.internal.pageSize.getWidth();
@@ -224,8 +262,17 @@ export async function exportReportPdf(doc: ReportDoc): Promise<void> {
   pdf.setTextColor(156, 163, 175);
   pdf.text("Generated by Riko from live Tally books. Figures are books-side unless a section notes otherwise.", M, y);
 
-  pdf.save(`${slug(doc.title)}-${slug(doc.periodLabel)}.pdf`);
-  void trackEngagementAction("export_first_report");
+  return pdf;
+}
+
+/** Real .pdf via jsPDF (A4) — Download button. Uses our own blob saver
+ *  (delayed URL revoke) rather than jsPDF's pdf.save(), whose immediate
+ *  revoke leaves iOS Safari sharing an EMPTY file. */
+export async function exportReportPdf(doc: ReportDoc): Promise<void> {
+  const pdf = await buildReportPdf(doc);
+  const blob = pdf.output("blob") as Blob;
+  await deliverFile(blob, `${slug(doc.title)}-${slug(doc.periodLabel)}.pdf`, "application/pdf");
+  void trackExport();
 }
 
 export function reportSummaryText(doc: ReportDoc): string {
@@ -235,17 +282,43 @@ export function reportSummaryText(doc: ReportDoc): string {
   return lines.join("\n");
 }
 
-/** Web Share where available; else open WhatsApp with a text summary. */
-export async function shareReport(doc: ReportDoc): Promise<void> {
-  const text = reportSummaryText(doc);
-  const nav = navigator as Navigator & { share?: (d: { title?: string; text?: string }) => Promise<void> };
+/** Share the report's PDF straight through the OS/browser share sheet
+ *  (navigator.share with `files`) — NO download. The sheet opens WhatsApp's
+ *  contact list so the user picks who to forward the PDF to, with the file
+ *  already attached. Works on both mobile and desktop where the Web Share
+ *  API supports files.
+ *
+ *  Fallback (only when the browser has no file-capable Web Share API — rare,
+ *  old browsers): open WhatsApp Web with a text summary so it still switches
+ *  to WhatsApp rather than doing nothing. */
+export async function shareReportOnWhatsapp(doc: ReportDoc): Promise<void> {
+  const filename = `${slug(doc.title)}-${slug(doc.periodLabel)}.pdf`;
+  const pdf = await buildReportPdf(doc);
+  const blob = pdf.output("blob") as Blob;
+
+  const nav = navigator as Navigator & {
+    share?: (d: { title?: string; text?: string; files?: File[] }) => Promise<void>;
+    canShare?: (d: { files?: File[] }) => boolean;
+  };
+
+  // Preferred path — hand the PDF to the share sheet; user picks the WhatsApp
+  // contact(s) to forward it to from there. No file saved to disk.
   if (typeof nav.share === "function") {
-    try {
-      await nav.share({ title: doc.title, text });
-      return;
-    } catch {
-      /* user cancelled or unsupported → fall through to WhatsApp */
+    const file = new File([blob], filename, { type: "application/pdf" });
+    if (typeof nav.canShare !== "function" || nav.canShare({ files: [file] })) {
+      try {
+        await nav.share({ title: doc.title, text: reportSummaryText(doc), files: [file] });
+        void trackExport();
+        return;
+      } catch (err) {
+        // AbortError = user closed the sheet on purpose → stop, don't fall back.
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        /* any other failure → fall through to the WhatsApp Web fallback */
+      }
     }
   }
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+
+  // Fallback: no file-capable share sheet → at least switch to WhatsApp Web.
+  void trackExport();
+  window.open(`https://wa.me/?text=${encodeURIComponent(reportSummaryText(doc))}`, "_blank", "noopener");
 }

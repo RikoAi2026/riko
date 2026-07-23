@@ -230,6 +230,10 @@ export interface AdminToolDef {
   is_manual_written: boolean;
   tool_category: string | null;
   source: string | null;
+  /** Which product surfaces call this fn — chat / dashboard / reports / … A fn can
+   *  serve several, and muting it hits all of them. Optional so the UI still renders
+   *  against a gateway that predates the surfaces column. */
+  surfaces?: string[] | null;
   updated_at: string | null;
 }
 
@@ -242,9 +246,25 @@ export interface UpsertToolInput {
   is_active?: boolean;
 }
 
-/** All tool definitions (active + inactive) for the admin Tools board. */
-export function listAdminTools() {
-  return adminRpc<AdminToolDef[]>("admin_list_tools", {});
+/** All tool definitions (active + inactive) for the admin Tools board.
+ *
+ *  Post-fetch sanitisation: admin_* / rbac_* functions are console plumbing (the
+ *  gen-tool-registry sweep excludes them with `EXCLUDE_FN`). If the DB still has
+ *  stale surfaces = ['chat'] on one of them we strip it here so the tools panel
+ *  doesn't wrongly label them as chat tools. */
+export async function listAdminTools() {
+  const r = await adminRpc<AdminToolDef[]>("admin_list_tools", {});
+  if (r.ok && r.data) {
+    const PLUMBING = /^(admin_|rbac_)/;
+    for (const t of r.data) {
+      const fn = t.rpc_function_name ?? t.tool_name;
+      if (PLUMBING.test(fn) && Array.isArray(t.surfaces)) {
+        t.surfaces = t.surfaces.filter((s) => s !== "chat");
+        if (t.surfaces.length === 0) t.surfaces = null;
+      }
+    }
+  }
+  return r;
 }
 
 /** Create or update a tool. The RPC validates that the referenced function exists,
