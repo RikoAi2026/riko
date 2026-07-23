@@ -1635,21 +1635,25 @@ export function VoucherInvoice({
               {/* Field customiser — remove any field for THIS invoice only (no DB).
                   Hidden fields drop from both the screen and the printed PDF; the
                   grid reflows so it never looks empty or misaligned. */}
-              <div className="flex items-center justify-end gap-2 mb-2 -mt-1">
-                {hiddenFields.size > 0 && (
-                  <button onClick={resetFields} className="text-[10px] font-medium cursor-pointer" style={{ color: "var(--text-4)" }} title="Restore all fields">
-                    Reset ({hiddenFields.size})
+              {/* Field customiser is hidden on the public shared link — the emailed
+                  invoice is read-only for the recipient (no Edit/Reset). */}
+              {!shareToken && (
+                <div className="flex items-center justify-end gap-2 mb-2 -mt-1">
+                  {hiddenFields.size > 0 && (
+                    <button onClick={resetFields} className="text-[10px] font-medium cursor-pointer" style={{ color: "var(--text-4)" }} title="Restore all fields">
+                      Reset ({hiddenFields.size})
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setEditFields((e) => !e)}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
+                    style={{ color: editFields ? "var(--green)" : "var(--text-3)", border: `1px solid ${editFields ? "var(--green)" : "var(--border)"}` }}
+                    title="Remove fields from this invoice before printing"
+                  >
+                    <SlidersHorizontal size={11} /> {editFields ? "Done" : "Edit fields"}
                   </button>
-                )}
-                <button
-                  onClick={() => setEditFields((e) => !e)}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded cursor-pointer"
-                  style={{ color: editFields ? "var(--green)" : "var(--text-3)", border: `1px solid ${editFields ? "var(--green)" : "var(--border)"}` }}
-                  title="Remove fields from this invoice before printing"
-                >
-                  <SlidersHorizontal size={11} /> {editFields ? "Done" : "Edit fields"}
-                </button>
-              </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 content-start rounded-md overflow-hidden" style={{ border: b }}>
                 {visibleMeta.map((f, i) => (
                   <div key={f.key} className="relative group px-2 py-1.5" style={{ borderBottom: b, borderRight: i % 2 === 0 ? b : undefined }}>
@@ -1813,7 +1817,9 @@ export function VoucherInvoice({
             <div className="rounded-md p-3" style={{ border: b }}>
               <div className="flex items-center justify-between gap-2 mb-1">
                 {lab("Company's Bank Details")}
-                <BankPicker accounts={bankAccounts} index={bankIdx} onChange={setBankIdx} />
+                {/* No account switcher on the public shared link — the recipient sees
+                    the sender's chosen bank, static (can't change the A/c number). */}
+                {!shareToken && <BankPicker accounts={bankAccounts} index={bankIdx} onChange={setBankIdx} />}
               </div>
               <p style={{ color: "var(--text-2)" }}>Bank: <span style={{ color: "var(--text-1)" }}>{invoiceBank.name}</span></p>
               <p style={{ color: "var(--text-2)" }}>A/c No: <span className="tabular-nums" style={{ color: "var(--text-1)" }}>{invoiceBank.ac}</span></p>
@@ -1827,15 +1833,19 @@ export function VoucherInvoice({
               <div>
                 <div className="flex items-center justify-between gap-2">
                   {lab("Declaration")}
-                  <button
-                    type="button"
-                    onClick={() => setEditingDecl((val) => !val)}
-                    className="text-[10px] font-semibold inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer flex-shrink-0"
-                    style={{ color: editingDecl ? "var(--green)" : "var(--text-4)", border: `1px solid ${editingDecl ? "var(--green)" : "var(--border)"}` }}
-                    title="Edit the declaration text (saved for future invoices)"
-                  >
-                    <SlidersHorizontal size={9} /> {editingDecl ? "Done" : "Edit"}
-                  </button>
+                  {/* Declaration is fixed on the public shared link — not editable by
+                      the recipient. */}
+                  {!shareToken && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingDecl((val) => !val)}
+                      className="text-[10px] font-semibold inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer flex-shrink-0"
+                      style={{ color: editingDecl ? "var(--green)" : "var(--text-4)", border: `1px solid ${editingDecl ? "var(--green)" : "var(--border)"}` }}
+                      title="Edit the declaration text (saved for future invoices)"
+                    >
+                      <SlidersHorizontal size={9} /> {editingDecl ? "Done" : "Edit"}
+                    </button>
+                  )}
                 </div>
                 {editingDecl ? (
                   <textarea
