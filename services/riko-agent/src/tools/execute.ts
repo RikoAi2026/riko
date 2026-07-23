@@ -9,7 +9,7 @@ import type { CoreToolName } from "./types";
 import type { CellPool } from "../cells";
 import type { TableRegistry } from "../tables";
 import type { ProvenancePools } from "../provenance";
-import { harvestRaw } from "../provenance";
+import { harvestRaw, harvestByUnit } from "../provenance";
 import type { RunTool, PeriodContext } from "../recipes/evaluate";
 import { evaluateRecipe } from "../recipes/evaluate";
 import { recipeByName } from "../recipes/registry";
@@ -90,8 +90,8 @@ export async function executeTool(
       const cell = ctx.cells.add(canonical.value, canonical.unit, recipe.label, {
         metric: canonical.metric, period, terms: canonical.terms,
       });
-      harvestRaw(ctx.pool, canonical.value);
-      for (const t of Object.values(canonical.terms)) harvestRaw(ctx.pool, t.value);
+      harvestByUnit(ctx.pool, canonical.value, canonical.unit);
+      for (const t of Object.values(canonical.terms)) harvestByUnit(ctx.pool, t.value, t.unit);
       const d = digestMetric(canonical);
       const model = { ...(d.model as object), cell: cell.id };
       const display = (d.model as { display?: string }).display ?? String(canonical.value);
@@ -124,7 +124,7 @@ export async function executeTool(
         const cell = ctx.cells.add(value, unit, label, {
           op, inputs: cells.map((c) => c.id), terms, note: `derive:${op}`,
         });
-        harvestRaw(ctx.pool, value);
+        harvestByUnit(ctx.pool, value, unit);
         return {
           model: { cell: cell.id, value: formatDerived(value, unit).value, display, unit, op, inputs: cells.map((c) => c.id) },
           ui: `${label} = ${display}`,

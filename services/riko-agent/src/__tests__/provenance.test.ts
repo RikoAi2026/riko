@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { emptyPools, harvestRaw, validateFigures, salvageProse } from "../provenance";
+import { emptyPools, harvestRaw, harvestByUnit, validateFigures, salvageProse } from "../provenance";
 
 describe("figure guard — validateFigures", () => {
   it("passes figures that trace to the harvested pool", () => {
@@ -42,6 +42,38 @@ describe("figure guard — validateFigures", () => {
     harvestRaw(pool, { n: 3 });
     expect(validateFigures("You have 3 debtors.", pool)).toEqual([]);
     expect(validateFigures("You have 47 debtors.", pool).length).toBe(1);
+  });
+});
+
+describe("figure guard — negative figures (losses / negative net worth)", () => {
+  it("verifies a loss quoted as a positive magnitude against a negative pool value", () => {
+    const pool = emptyPools();
+    harvestRaw(pool, -27644159.12); // PBT loss, as the recipe returns it (signed)
+    // the model phrases it as a positive magnitude — must still be grounded
+    expect(validateFigures("Profit before tax was a loss of ₹2,76,44,159.", pool)).toEqual([]);
+  });
+  it("verifies negative net worth quoted as a magnitude", () => {
+    const pool = emptyPools();
+    harvestByUnit(pool, -815787.41, "currency"); // shareholders' funds (negative)
+    expect(validateFigures("Net worth is negative — about ₹8,15,787 in the red.", pool)).toEqual([]);
+  });
+});
+
+describe("figure guard — typed derive/metric results (harvestByUnit)", () => {
+  it("verifies a percentage OVER 100 (opex as % of sales)", () => {
+    const pool = emptyPools();
+    harvestByUnit(pool, 107.9, "percent"); // opex ÷ sales × 100
+    expect(validateFigures("Operating expenses were 107.9% of sales.", pool)).toEqual([]);
+  });
+  it("still flags an unsourced percentage", () => {
+    const pool = emptyPools();
+    harvestByUnit(pool, 107.9, "percent");
+    expect(validateFigures("Margins improved to 42.5%.", pool).length).toBe(1);
+  });
+  it("verifies a ratio result", () => {
+    const pool = emptyPools();
+    harvestByUnit(pool, 2.28, "ratio");
+    expect(validateFigures("The current ratio is 2.28.", pool, true)).toEqual([]);
   });
 });
 

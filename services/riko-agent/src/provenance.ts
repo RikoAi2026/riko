@@ -61,9 +61,13 @@ export function harvestInto(pools: ProvenancePools, text: string): void {
 export function harvestRaw(pools: ProvenancePools, value: unknown): void {
   const walk = (v: unknown): void => {
     if (typeof v === "number" && Number.isFinite(v)) {
-      pools.cur.push(v);
       const abs = Math.abs(v);
-      if (abs <= 100) { pools.rat.push(v); pools.pct.push(v); }
+      // Push BOTH the signed value and its magnitude: the model quotes a loss / negative
+      // net worth as a positive magnitude ("a loss of ₹2.76Cr"), and FIG_RE only ever
+      // captures the magnitude — so the pool must carry it to verify the figure.
+      pools.cur.push(v);
+      if (v < 0) pools.cur.push(abs);
+      if (abs <= 100) { pools.rat.push(v); pools.pct.push(v); if (v < 0) { pools.rat.push(abs); pools.pct.push(abs); } }
       if (Number.isInteger(v)) pools.cnt.push(v); // entity counts (e.g. "3 debtors")
     } else if (typeof v === "string") {
       const n = Number(v.replace(/,/g, ""));
@@ -75,6 +79,21 @@ export function harvestRaw(pools: ProvenancePools, value: unknown): void {
     }
   };
   walk(value);
+}
+
+/** Harvest a metric/derive RESULT into the pool that matches its declared unit — so a
+ *  percentage over 100 (opex 108% of sales), a ratio, or a day-count is verifiable, not
+ *  just currency. `harvestRaw` is magnitude-blind (only seeds rat/pct when |v| ≤ 100); a
+ *  typed result knows better. Pushes the magnitude too (losses quoted as positive). */
+export function harvestByUnit(pools: ProvenancePools, value: number, unit: string): void {
+  if (!Number.isFinite(value)) return;
+  const abs = Math.abs(value);
+  switch (unit) {
+    case "percent": pools.pct.push(value, abs); break;
+    case "ratio": pools.rat.push(value, abs); break;
+    case "days": case "count": pools.cnt.push(value, abs); pools.cur.push(value, abs); break;
+    case "currency": default: pools.cur.push(value, abs); break;
+  }
 }
 
 function provenCur(value: number, pool: number[], suffixed: boolean): boolean {
