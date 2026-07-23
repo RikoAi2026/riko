@@ -9,6 +9,54 @@ describe("dayBefore — pure date rollback (no Date.now)", () => {
   it("handles leap day", () => expect(dayBefore("2024-03-01")).toBe("2024-02-29"));
 });
 
+describe("recipe references — composites over other recipes", () => {
+  const period = { from: "2024-04-01", to: "2025-03-31" };
+  // two leaf recipes, each one primitive term; the runTool stub returns a fixed closing.
+  const leaf = (name: string, closing: number): MetricRecipe => ({
+    name, label: name, family: "profitability", description: "",
+    terms: { v: { tool: "get_nature", fixedArgs: {}, window: "period", extract: (rows) => Number(rows[0]?.closing ?? 0) } },
+    reduce: (t) => t.v,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  });
+  const grossProfit = leaf("gross_profit", 5_000_000);
+  const operatingExpenses = leaf("operating_expenses", 3_061_000);
+  // composite: ebitda = gross_profit − operating_expenses, purely via refs (no own terms).
+  const ebitda: MetricRecipe = {
+    name: "ebitda", label: "EBITDA", family: "profitability", description: "",
+    terms: {},
+    refs: { gp: "gross_profit", opex: "operating_expenses" },
+    reduce: (t) => t.gp - t.opex,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  };
+  const registry: Record<string, MetricRecipe> = { gross_profit: grossProfit, operating_expenses: operatingExpenses, ebitda };
+  const resolve = (n: string) => registry[n];
+  const runTool: RunTool = async (_tool, args) => {
+    // return the closing for whichever leaf is being evaluated (encoded in fixedArgs via note is n/a here);
+    // both leaves use empty fixedArgs, so disambiguate by a marker we set below.
+    return [{ closing: (args.__closing as number) ?? 0 }];
+  };
+  // inject the per-leaf closing through fixedArgs so the shared stub can serve both.
+  grossProfit.terms.v.fixedArgs = { __closing: 5_000_000 };
+  operatingExpenses.terms.v.fixedArgs = { __closing: 3_061_000 };
+
+  it("resolves refs against the same period and reduces over their values", async () => {
+    const out = await evaluateRecipe(ebitda, period, runTool, resolve);
+    expect(out.value).toBe(1_939_000);
+    expect(out.metric).toBe("ebitda");
+    // both referenced metrics appear as cells for the derivation trace
+    expect(out.terms.gp.value).toBe(5_000_000);
+    expect(out.terms.opex.value).toBe(3_061_000);
+    expect(out.terms.gp.source.tool).toBeUndefined(); // a ref has no single primitive
+  });
+
+  it("rejects reference cycles", async () => {
+    const a: MetricRecipe = { name: "a", label: "a", family: "profitability", description: "", terms: {}, refs: { x: "b" }, reduce: (t) => t.x, output: { unit: "currency", additive: true, defaultAgg: "sum" } };
+    const b: MetricRecipe = { name: "b", label: "b", family: "profitability", description: "", terms: {}, refs: { y: "a" }, reduce: (t) => t.y, output: { unit: "currency", additive: true, defaultAgg: "sum" } };
+    const reg = (n: string) => ({ a, b } as Record<string, MetricRecipe>)[n];
+    await expect(evaluateRecipe(a, period, runTool, reg)).rejects.toThrow(/cycle/i);
+  });
+});
+
 describe("windowArgs — period resolution per window", () => {
   const period = { from: "2024-04-01", to: "2025-03-31" };
   it("point_in_time → from 1900, to/as_of = period.to", () => {

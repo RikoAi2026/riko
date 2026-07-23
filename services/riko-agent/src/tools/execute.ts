@@ -15,6 +15,7 @@ import { evaluateRecipe } from "../recipes/evaluate";
 import { recipeByName } from "../recipes/registry";
 import { digestMetric, digestRows } from "../digest";
 import { CORE_TOOL_NAME_SET } from "./catalog";
+import { computeDerive, formatDerived, DeriveError, type DeriveOp } from "../derive";
 
 export interface FinalAnswerFigure { cell?: string; statement?: string }
 export interface FinalAnswerAspect { part: string; answered: boolean; figures?: FinalAnswerFigure[] }
@@ -98,6 +99,42 @@ export async function executeTool(
         model, ui: d.ui, detail: canonical,
         figures: [{ label: recipe.label, value: canonical.value, unit: canonical.unit, display }],
       };
+    }
+
+    if (name === "derive") {
+      const op = str(input.op) as DeriveOp | undefined;
+      const ids = Array.isArray(input.operands) ? (input.operands as unknown[]).map((x) => String(x)) : [];
+      const label = str(input.label) ?? (op ?? "Derived value");
+      if (!op) return { model: { error: "derive: missing 'op'" }, ui: "derive: missing op", isError: true };
+      // Operands MUST be cell ids — the model can never pass a raw number (anti-hallucination).
+      const resolved = ids.map((id) => ({ id, cell: ctx.cells.get(id) }));
+      const missing = resolved.filter((r) => !r.cell).map((r) => r.id);
+      if (!ids.length || missing.length) {
+        const msg = !ids.length
+          ? "derive: 'operands' must be cell ids of values you already fetched (compute_metric / a prior derive)."
+          : `derive: unknown cell id(s) ${missing.join(", ")}. Fetch the input(s) first (compute_metric), then derive over their cell ids.`;
+        return { model: { error: msg }, ui: `derive: ${missing.length ? `unknown cell ${missing.join(",")}` : "no operands"}`, isError: true };
+      }
+      try {
+        const cells = resolved.map((r) => r.cell!);
+        const { value, unit } = computeDerive(op, cells.map((c) => c.value), cells.map((c) => c.unit));
+        const { display } = formatDerived(value, unit);
+        // provenance: terms keyed by operand label so the figure portal renders the derivation.
+        const terms = Object.fromEntries(cells.map((c) => [c.label, { value: c.value, unit: c.unit }]));
+        const cell = ctx.cells.add(value, unit, label, {
+          op, inputs: cells.map((c) => c.id), terms, note: `derive:${op}`,
+        });
+        harvestRaw(ctx.pool, value);
+        return {
+          model: { cell: cell.id, value: formatDerived(value, unit).value, display, unit, op, inputs: cells.map((c) => c.id) },
+          ui: `${label} = ${display}`,
+          detail: { op, label, unit, value, inputs: cells.map((c) => ({ id: c.id, label: c.label, value: c.value })) },
+          figures: [{ label, value, unit, display }],
+        };
+      } catch (e) {
+        if (e instanceof DeriveError) return { model: { error: e.message }, ui: `derive failed: ${e.message}`, isError: true };
+        throw e;
+      }
     }
 
     if (name === "search_knowledge") {

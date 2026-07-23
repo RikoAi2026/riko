@@ -11,6 +11,7 @@
 import {
   bsSideGroup,
   bsSideGroupAbs,
+  bsSideGroupsSum,
   cashBankClosing,
   natureClosing,
   stockClosing,
@@ -18,6 +19,12 @@ import {
   sumClosingNeg,
 } from "./extract";
 import type { MetricRecipe, TermSpec } from "./types";
+
+/** Tally's reserved equity group names, wherever they land on the balance sheet.
+ *  "Reserves & Surplus" is included defensively (some tenants keep it as its own
+ *  top-level group; others nest it under Capital Account — bs_side won't double-count
+ *  either way). "Profit & Loss A/c" is retained earnings (± the accumulated result). */
+const EQUITY_GROUPS = ["Capital Account", "Reserves & Surplus", "Profit & Loss A/c"];
 
 /** 0 when the denominator is undefined (no sales/liabilities) — the executor/verifier
  *  layer decides how to disclose "not computable"; the reducer stays total + pure. */
@@ -60,6 +67,37 @@ const T = {
   cl: {
     tool: "get_nature", fixedArgs: { nature: "Liabilities", grain: "bs_side" },
     window: "point_in_time", extract: bsSideGroupAbs("Current Liabilities"),
+  } satisfies TermSpec,
+
+  // ── P&L peel-back + capital structure (grounded to co-77's clean primary groups,
+  //    dev-RDS 2026-07-23; Cr groups negated to read positive) ──────────────
+  taxExp: {
+    tool: "get_nature", fixedArgs: { nature: "Current Tax", grain: "primary_group" },
+    window: "period", extract: sumClosing, // Dr → positive
+  } satisfies TermSpec,
+  indirectExp: {
+    tool: "get_nature", fixedArgs: { nature: "Indirect Expenses", grain: "primary_group" },
+    window: "period", extract: sumClosing,
+  } satisfies TermSpec,
+  // Equity spans both balance-sheet sides (retained earnings flips side by profit/loss),
+  // so we read the equity groups off EACH side and the recipe negates the total once.
+  equityLiab: {
+    tool: "get_nature", fixedArgs: { nature: "Liabilities", grain: "bs_side" },
+    window: "point_in_time", extract: bsSideGroupsSum(EQUITY_GROUPS),
+  } satisfies TermSpec,
+  equityAsset: {
+    tool: "get_nature", fixedArgs: { nature: "Assets", grain: "bs_side" },
+    window: "point_in_time", extract: bsSideGroupsSum(EQUITY_GROUPS),
+  } satisfies TermSpec,
+  // Debt = the reserved "Loans (Liability)" top-level group (bs_side rolls Secured /
+  // Unsecured / Bank-OD children into it) — generic across tenants.
+  debt: {
+    tool: "get_nature", fixedArgs: { nature: "Liabilities", grain: "bs_side" },
+    window: "point_in_time", extract: bsSideGroupAbs("Loans (Liability)"),
+  } satisfies TermSpec,
+  fixedAssets: {
+    tool: "get_nature", fixedArgs: { nature: "Assets", grain: "bs_side" },
+    window: "point_in_time", extract: bsSideGroup("Fixed Assets"), // Assets side +Dr
   } satisfies TermSpec,
 };
 
@@ -221,6 +259,72 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     },
     reduce: (t) => t.assets,
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+
+  // ── P&L peel-back (period). EBITDA/EBIT are intentionally ABSENT: real SMB books
+  //    (co-77) often don't book depreciation and scatter interest inside Indirect
+  //    Expenses, so they cannot be isolated reliably — the agent discloses that rather
+  //    than fabricate. PBT/PAT/Tax ARE clean and here. ──────────────────────
+  {
+    name: "tax_expense", label: "Tax Expense", family: "profitability",
+    description: "Income-tax expense for the period (the P&L 'Current Tax' group).",
+    terms: { tax: T.taxExp },
+    reduce: (t) => t.tax,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    name: "operating_expenses", label: "Operating & Indirect Expenses", family: "profitability",
+    description: "Total operating/indirect expenses for the period (Indirect Expenses group — admin, selling, marketing, salaries). NOTE: on many Tally books this bucket also contains interest/finance ledgers, so it is not a pure ex-interest operating figure.",
+    terms: { opex: T.indirectExp },
+    reduce: (t) => t.opex,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    name: "pat", label: "Profit After Tax (PAT)", family: "profitability",
+    description: "Bottom-line profit after ALL expenses including tax, for the period (same as net profit). Negative = net loss.",
+    terms: {},
+    refs: { np: "net_profit" },
+    reduce: (t) => t.np,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    name: "pbt", label: "Profit Before Tax (PBT)", family: "profitability",
+    description: "Profit before income tax for the period: profit after tax + tax expense. Negative = loss before tax.",
+    terms: {},
+    refs: { np: "net_profit", tax: "tax_expense" },
+    reduce: (t) => t.np + t.tax,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+
+  // ── Capital structure (point-in-time) ────────────────────────────────────
+  {
+    name: "shareholders_funds", label: "Shareholders' Funds", family: "capital-structure",
+    description: "Owners' equity (net worth) as of a date: share capital + reserves & surplus + retained earnings (the accumulated Profit & Loss A/c). Read from the balance sheet, so it correctly nets accumulated losses — can be NEGATIVE when losses exceed capital + reserves.",
+    terms: { liab: T.equityLiab, asset: T.equityAsset },
+    reduce: (t) => -(t.liab + t.asset), // Cr equity is negative; negate the signed sum to read net worth
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    name: "total_debt", label: "Total Debt", family: "capital-structure",
+    description: "Total borrowings as of a date — the balance sheet's Loans (Liability), which rolls up secured + unsecured loans + bank overdraft / cash credit.",
+    terms: { debt: T.debt },
+    reduce: (t) => t.debt,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    name: "net_fixed_assets", label: "Net Fixed Assets", family: "capital-structure",
+    description: "Net book value of fixed assets as of a date (the balance sheet's Fixed Assets line).",
+    terms: { fa: T.fixedAssets },
+    reduce: (t) => t.fa,
+    output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    name: "debt_to_equity", label: "Debt-to-Equity", family: "capital-structure",
+    description: "Leverage: total debt ÷ shareholders' funds, as of a date. A ratio — never summed.",
+    terms: {},
+    refs: { debt: "total_debt", eq: "shareholders_funds" },
+    reduce: (t) => safeDiv(t.debt, t.eq),
+    output: { unit: "ratio", additive: false, defaultAgg: "none" },
   },
 ];
 

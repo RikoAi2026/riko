@@ -4,6 +4,7 @@
 
 import { CORE_TOOL_SPECS, type ToolSpec } from "./primitives";
 import { recipeNames } from "../recipes/registry";
+import { DERIVE_OPS } from "../derive";
 
 const DATE = { type: "string", description: "date, YYYY-MM-DD" };
 
@@ -21,6 +22,28 @@ export const COMPUTE_METRIC_SPEC: ToolSpec = {
         to_date: DATE,
       },
       required: ["name"],
+    },
+  },
+};
+
+export const DERIVE_SPEC: ToolSpec = {
+  name: "derive",
+  description:
+    "Do last-mile arithmetic DETERMINISTICALLY over numbers you have ALREADY fetched. You give the operation and the `cell` ids of the inputs — the arithmetic runs in code and returns a NEW cell you can then cite. You NEVER type the resulting number yourself, and every operand MUST be a cell id (from a compute_metric result or a previous derive) — you cannot pass a raw number. Use this for figures that aren't a named metric: EBITDA/EBIT/PBT (subtract), custom ratios (divide), a margin or share (percent_of), growth vs a prior period (pct_change), an average like avg debtors (average), or a collection/payment period (days_period). Chain calls for multi-step formulas (EBITDA → subtract depreciation → EBIT). Constants (×100 for %, 365 for day-counts, ÷count for averages) are built in — do not supply them.\n" +
+    "• add: a+b+…  • subtract: a−b−… (ordered)  • multiply: a×b×…  • divide: a÷b  • percent_of: a as % of b  • pct_change: operands=[old,new] → % change  • average: mean  • min/max  • days_period: 365÷turnover.",
+  inputSchema: {
+    json: {
+      type: "object",
+      properties: {
+        op: { type: "string", enum: DERIVE_OPS, description: "The arithmetic operation." },
+        operands: {
+          type: "array",
+          items: { type: "string" },
+          description: "Cell ids of the inputs (e.g. ['c3','c5']) — never raw numbers. Order matters for subtract/divide/pct_change.",
+        },
+        label: { type: "string", description: "Human label for the result, e.g. 'EBITDA' or 'Debt-to-Equity'." },
+      },
+      required: ["op", "operands", "label"],
     },
   },
 };
@@ -105,6 +128,7 @@ export const FINAL_ANSWER_SPEC: ToolSpec = {
 export const ALL_TOOL_SPECS: ToolSpec[] = [
   ...CORE_TOOL_SPECS,
   COMPUTE_METRIC_SPEC,
+  DERIVE_SPEC,
   SEARCH_KNOWLEDGE_SPEC,
   ASK_USER_SPEC,
   FINAL_ANSWER_SPEC,

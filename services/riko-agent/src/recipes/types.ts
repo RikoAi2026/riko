@@ -16,7 +16,8 @@ export type MetricFamily =
   | "profitability"
   | "liquidity"
   | "working-capital"
-  | "receivables";
+  | "receivables"
+  | "capital-structure";
 
 /** When a term's figure is a point-in-time balance (BS / ratio) vs a period flow.
  *  point_in_time → executor uses from='1900-01-01', to=as_of (tally-architecture A11).
@@ -39,11 +40,13 @@ export interface TermSpec {
   extract: (rows: PrimitiveRow[]) => number;
 }
 
-/** A resolved term value with provenance — flows into the cell pool + chart substrate. */
+/** A resolved term value with provenance — flows into the cell pool + chart substrate.
+ *  `tool` is omitted for values produced by composing OTHER recipes (a ref), which have
+ *  no single primitive behind them. */
 export interface Cell {
   value: number;
   unit: Unit;
-  source: { tool: CoreToolName; args: Record<string, unknown>; note: string };
+  source: { tool?: CoreToolName; args: Record<string, unknown>; note: string };
 }
 
 /** The computed output of a recipe. */
@@ -67,7 +70,13 @@ export interface MetricRecipe {
   description: string;
   /** each term = one Tier-0 cell. */
   terms: Record<string, TermSpec>;
-  /** PURE deterministic combine over the resolved term values (keyed by term name). */
+  /** OPTIONAL: other recipes this one composes, keyed by the name used in `reduce`
+   *  (value = the referenced recipe's `name`). Evaluated against the SAME period, their
+   *  resolved values flow into `reduce` alongside the terms. Lets composites like
+   *  ebitda = gross_profit − operating_expenses stay declarative one-liners instead of
+   *  re-expanding to primitives. Cycles are rejected at eval time. */
+  refs?: Record<string, string>;
+  /** PURE deterministic combine over the resolved term + ref values (keyed by name). */
   reduce: (t: Record<string, number>) => number;
   /** declared column semantics — read by the figure binder AND the chart engine
    *  (a ratio/percent is never summed or charted as currency). */

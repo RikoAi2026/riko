@@ -55,6 +55,17 @@ export function bsSideGroupAbs(primaryGroup: string): (rows: PrimitiveRow[]) => 
   return (rows) => Math.abs(f(rows));
 }
 
+/** Σ signed `closing` of bs_side rows whose primary_group is in a SET (case-insensitive).
+ *  For figures that span several top-level groups AND can land on either side — notably
+ *  equity, where "Profit & Loss A/c" (retained earnings) sits on the Liabilities side when
+ *  cumulative profit but the Assets side when cumulative loss. Keeping the sign lets a
+ *  caller sum both sides and negate once (Cr → positive net worth). Generic across
+ *  tenants: matches only Tally's reserved equity group names, whichever side they fall on. */
+export function bsSideGroupsSum(primaryGroups: string[]): (rows: PrimitiveRow[]) => number {
+  const want = new Set(primaryGroups.map(ci));
+  return (rows) => rows.filter((r) => want.has(ci(r.primary_group))).reduce((s, r) => s + num(r.closing), 0);
+}
+
 /** get_stock closing_stock (value mode → always ≥ 0). Reads the first row. */
 export function stockClosing(rows: PrimitiveRow[]): number {
   return rows.length ? num(rows[0].closing_stock) : 0;

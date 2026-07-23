@@ -5,6 +5,10 @@
 
 import type { CoreToolName, PrimitiveRow } from "../tools/types";
 import type { Canonical, Cell, MetricRecipe, TermWindow } from "./types";
+import { recipeByName } from "./registry";
+
+/** Resolve a recipe name → recipe. Injectable so tests can stub without the full registry. */
+export type RecipeResolver = (name: string) => MetricRecipe | undefined;
 
 export interface PeriodContext {
   /** period window start (P&L flows), 'YYYY-MM-DD'. */
@@ -45,32 +49,59 @@ export function windowArgs(window: TermWindow, period: PeriodContext): Record<st
   }
 }
 
-/** Evaluate one recipe against a period. Runs terms concurrently. */
+/** Evaluate one recipe against a period. Terms (primitive calls) and refs (other recipes)
+ *  resolve concurrently; refs recurse against the SAME period. `resolve` maps a ref name →
+ *  recipe (defaults to the live registry; injectable for tests). `seen` guards cycles. */
 export async function evaluateRecipe(
   recipe: MetricRecipe,
   period: PeriodContext,
   runTool: RunTool,
+  resolve: RecipeResolver = recipeByName,
+  seen: readonly string[] = [],
 ): Promise<Canonical> {
-  const termNames = Object.keys(recipe.terms);
+  if (seen.includes(recipe.name)) {
+    throw new Error(`recipe cycle detected: ${[...seen, recipe.name].join(" → ")}`);
+  }
+  const chain = [...seen, recipe.name];
 
-  const resolved = await Promise.all(
-    termNames.map(async (name) => {
-      const term = recipe.terms[name];
-      const args = { ...term.fixedArgs, ...windowArgs(term.window, period) };
-      const rows = await runTool(term.tool, args);
-      const value = term.extract(rows);
-      const cell: Cell = {
-        value,
-        unit: "currency", // term-level values are currency inputs; recipe.output carries the metric unit
-        source: { tool: term.tool, args, note: `${recipe.name}.${name}` },
-      };
-      return [name, value, cell] as const;
-    }),
-  );
+  const termNames = Object.keys(recipe.terms);
+  const refNames = Object.keys(recipe.refs ?? {});
+
+  const [termResolved, refResolved] = await Promise.all([
+    Promise.all(
+      termNames.map(async (name) => {
+        const term = recipe.terms[name];
+        const args = { ...term.fixedArgs, ...windowArgs(term.window, period) };
+        const rows = await runTool(term.tool, args);
+        const value = term.extract(rows);
+        const cell: Cell = {
+          value,
+          unit: "currency", // term-level values are currency inputs; recipe.output carries the metric unit
+          source: { tool: term.tool, args, note: `${recipe.name}.${name}` },
+        };
+        return [name, value, cell] as const;
+      }),
+    ),
+    Promise.all(
+      refNames.map(async (name) => {
+        const targetName = recipe.refs![name];
+        const target = resolve(targetName);
+        if (!target) throw new Error(`recipe '${recipe.name}' references unknown recipe '${targetName}'`);
+        const canonical = await evaluateRecipe(target, period, runTool, resolve, chain);
+        // one cell per ref = the referenced metric's value (no single primitive behind it).
+        const cell: Cell = {
+          value: canonical.value,
+          unit: canonical.unit,
+          source: { args: {}, note: `${recipe.name}.${name}=${canonical.metric}` },
+        };
+        return [name, canonical.value, cell] as const;
+      }),
+    ),
+  ]);
 
   const values: Record<string, number> = {};
   const cells: Record<string, Cell> = {};
-  for (const [name, value, cell] of resolved) {
+  for (const [name, value, cell] of [...termResolved, ...refResolved]) {
     values[name] = value;
     cells[name] = cell;
   }
