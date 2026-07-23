@@ -384,7 +384,7 @@ export default function SharedStatementPage() {
             {invoice && (
               <VoucherInvoice
                 v={invoice}
-                shareToken={token}
+                companyId={data.company_id ?? undefined}
                 onClose={() => setInvoice(null)}
               />
             )}
