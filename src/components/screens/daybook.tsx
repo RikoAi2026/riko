@@ -50,7 +50,7 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, fetchVoucherPartyDetails, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta, type VoucherPartyDetails } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, fetchVoucherPartyDetails, fetchSharedVoucherInvoice, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta, type VoucherPartyDetails } from "@/lib/drilldown-live";
 import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
 import { getDefaultBankLedger } from "@/lib/default-bank";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
@@ -1190,6 +1190,7 @@ export function VoucherInvoice({
   v,
   onClose,
   companyId,
+  shareToken,
 }: {
   v: { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number };
   onClose: () => void;
@@ -1199,6 +1200,10 @@ export function VoucherInvoice({
      get_shared_party_bills returned for the party — letting the same invoice
      document render on the login-less email link. */
   companyId?: number;
+  /* Share-link mode: when set, the invoice is fetched through ONE token-gated
+     aggregate (get_shared_voucher_invoice) instead of the per-voucher RPCs, which
+     require a signed-in user and 401 on the public /shared page (prod). */
+  shareToken?: string;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
 
@@ -1314,6 +1319,31 @@ export function VoucherInvoice({
   const [items, setItems] = useState<VoucherItems | null>(null);
   const [itemsLoading, setItemsLoading] = useState(true);
   useEffect(() => {
+    // Share-link mode — one token-gated aggregate call feeds every piece, so the
+    // public /shared page renders the SAME invoice without a signed-in user.
+    if (shareToken) {
+      if (!v.tallyId) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
+      let alive = true;
+      setLedgerLoading(true); setLedgerError(false); setGpLoading(true); setItemsLoading(true);
+      fetchSharedVoucherInvoice(shareToken, v.tallyId, v.amount, v.party)
+        .then((agg) => {
+          if (!alive) return;
+          if (agg) {
+            setLedger(agg.detail); setGp(agg.gp); setItems(agg.items);
+            setHeader(agg.header); setMeta(agg.meta); setParty(agg.party);
+            setCompanyProfile(agg.companyProfile);
+            setBankAccounts(agg.bankLedgers); setBankIdx(0);
+          } else {
+            setLedgerError(true);
+          }
+          setLedgerLoading(false); setGpLoading(false); setItemsLoading(false);
+        })
+        .catch(() => {
+          if (!alive) return;
+          setLedgerError(true); setLedgerLoading(false); setGpLoading(false); setItemsLoading(false);
+        });
+      return () => { alive = false; };
+    }
     if (cid <= 0 || !v.tallyId) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
     let alive = true;
     setLedgerLoading(true);
@@ -1357,7 +1387,7 @@ export function VoucherInvoice({
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party]);
+  }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party, shareToken]);
 
   // Completed particulars: real legs, plus the base leg the fn omits on
   // item invoices (see reconcileVoucherLedger). Recomputed from both fetches.
