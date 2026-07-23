@@ -50,7 +50,7 @@ import {
 import { DashboardDateRange } from "@/components/dashboard/date-range-picker";
 import { fetchDashboardPeriods, type DashboardPeriod } from "@/lib/dashboard-live";
 import { useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
-import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, fetchVoucherPartyDetails, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta, type VoucherPartyDetails } from "@/lib/drilldown-live";
+import { fetchVoucherDetail, fetchSalesVoucherItems, fetchVoucherHeader, fetchCompanyProfile, fetchBankLedgers, fetchVoucherInvoiceMeta, fetchVoucherPartyDetails, fetchSharedVoucherInvoice, type VoucherDetail, type VoucherLine, type VoucherItems, type VoucherHeader, type CompanyProfile, type InvoiceBankAccount, type VoucherInvoiceMeta, type VoucherPartyDetails } from "@/lib/drilldown-live";
 import { fetchVoucherGP, type VoucherGP } from "@/lib/sales-live";
 import { getDefaultBankLedger } from "@/lib/default-bank";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
@@ -1190,6 +1190,7 @@ export function VoucherInvoice({
   v,
   onClose,
   companyId,
+  shareToken,
 }: {
   v: { date: string; invoice: string; type: string; party: string; amount: number; tallyId: number };
   onClose: () => void;
@@ -1199,6 +1200,10 @@ export function VoucherInvoice({
      get_shared_party_bills returned for the party — letting the same invoice
      document render on the login-less email link. */
   companyId?: number;
+  /* Share-link mode: when set, the invoice is fetched through ONE token-gated
+     aggregate (get_shared_voucher_invoice) instead of the per-voucher RPCs, which
+     require a signed-in user and 401 on the public /shared page (prod). */
+  shareToken?: string;
 }) {
   const color = TYPE_COLORS[v.type] ?? "var(--text-3)";
 
@@ -1314,50 +1319,77 @@ export function VoucherInvoice({
   const [items, setItems] = useState<VoucherItems | null>(null);
   const [itemsLoading, setItemsLoading] = useState(true);
   useEffect(() => {
-    if (cid <= 0 || !v.tallyId) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
+    if (!v.tallyId) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
     let alive = true;
-    setLedgerLoading(true);
-    setLedgerError(false);
-    setGpLoading(true);
-    fetchVoucherDetail(cid, v.tallyId)
-      .then((d) => { if (alive) { setLedger(d); setLedgerLoading(false); } })
-      .catch(() => { if (alive) { setLedgerError(true); setLedgerLoading(false); } });
-    fetchVoucherGP(cid, v.tallyId)
-      .then((row) => { if (alive) { setGp(row); setGpLoading(false); } })
-      .catch(() => { if (alive) { setGpLoading(false); } });
-    if (wantItems && v.invoice) {
-      setItemsLoading(true);
-      fetchSalesVoucherItems(cid, v.invoice, v.amount, v.party)
-        .then((r) => { if (alive) { setItems(r); setItemsLoading(false); } })
-        .catch(() => { if (alive) { setItemsLoading(false); } });
-    } else {
-      setItemsLoading(false);
+
+    // Per-voucher path — the authenticated RPCs by company id. Used directly by the
+    // Day Book / Sales drawers (signed-in company), and as the share-link FALLBACK
+    // when the token-gated aggregate is unavailable (e.g. not yet deployed / a dev
+    // gateway rebuild dropped it) so the invoice never renders empty where dev-auth
+    // can still answer.
+    const loadViaCompany = () => {
+      if (cid <= 0) { setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); return; }
+      setLedgerLoading(true); setLedgerError(false); setGpLoading(true);
+      fetchVoucherDetail(cid, v.tallyId)
+        .then((d) => { if (alive) { setLedger(d); setLedgerLoading(false); } })
+        .catch(() => { if (alive) { setLedgerError(true); setLedgerLoading(false); } });
+      fetchVoucherGP(cid, v.tallyId)
+        .then((row) => { if (alive) { setGp(row); setGpLoading(false); } })
+        .catch(() => { if (alive) { setGpLoading(false); } });
+      if (wantItems && v.invoice) {
+        setItemsLoading(true);
+        fetchSalesVoucherItems(cid, v.invoice, v.amount, v.party)
+          .then((r) => { if (alive) { setItems(r); setItemsLoading(false); } })
+          .catch(() => { if (alive) { setItemsLoading(false); } });
+      } else {
+        setItemsLoading(false);
+      }
+      fetchVoucherHeader(cid, v.tallyId).then((h) => { if (alive) setHeader(h); }).catch(() => {});
+      fetchVoucherInvoiceMeta(cid, v.tallyId).then((m) => { if (alive) setMeta(m); }).catch(() => {});
+      fetchVoucherPartyDetails(cid, v.tallyId).then((p) => { if (alive) setParty(p); }).catch(() => {});
+      fetchCompanyProfile(cid).then((p) => { if (alive) setCompanyProfile(p); }).catch(() => {});
+      fetchBankLedgers(cid)
+        .then((banks) => {
+          if (!alive) return;
+          setBankAccounts(banks);
+          // Pre-select the company's default bank (Settings ▸ Bank Details), else first.
+          const def = getDefaultBankLedger(cid);
+          const idx = def ? banks.findIndex((bnk) => bnk.ledgerName === def) : -1;
+          setBankIdx(idx >= 0 ? idx : 0);
+        })
+        .catch(() => {});
+    };
+
+    // Share-link mode — one token-gated aggregate call feeds every piece, so the
+    // public /shared page renders the SAME invoice without a signed-in user.
+    if (shareToken) {
+      setLedgerLoading(true); setLedgerError(false); setGpLoading(true); setItemsLoading(true);
+      fetchSharedVoucherInvoice(shareToken, v.tallyId, v.amount, v.party)
+        .then((agg) => {
+          if (!alive) return;
+          if (agg) {
+            setLedger(agg.detail); setGp(agg.gp); setItems(agg.items);
+            setHeader(agg.header); setMeta(agg.meta); setParty(agg.party);
+            setCompanyProfile(agg.companyProfile);
+            setBankAccounts(agg.bankLedgers); setBankIdx(0);
+            setLedgerLoading(false); setGpLoading(false); setItemsLoading(false);
+          } else if (cid > 0) {
+            loadViaCompany(); // aggregate unavailable → fall back to the per-voucher RPCs
+          } else {
+            setLedgerError(true); setLedgerLoading(false); setGpLoading(false); setItemsLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!alive) return;
+          if (cid > 0) loadViaCompany();
+          else { setLedgerError(true); setLedgerLoading(false); setGpLoading(false); setItemsLoading(false); }
+        });
+      return () => { alive = false; };
     }
-    fetchVoucherHeader(cid, v.tallyId)
-      .then((h) => { if (alive) setHeader(h); })
-      .catch(() => {});
-    fetchVoucherInvoiceMeta(cid, v.tallyId)
-      .then((m) => { if (alive) setMeta(m); })
-      .catch(() => {});
-    fetchVoucherPartyDetails(cid, v.tallyId)
-      .then((p) => { if (alive) setParty(p); })
-      .catch(() => {});
-    fetchCompanyProfile(cid)
-      .then((p) => { if (alive) setCompanyProfile(p); })
-      .catch(() => {});
-    fetchBankLedgers(cid)
-      .then((banks) => {
-        if (!alive) return;
-        setBankAccounts(banks);
-        // Pre-select the company's default bank (set in Settings ▸ Bank Details),
-        // else the first account.
-        const def = getDefaultBankLedger(cid);
-        const idx = def ? banks.findIndex((bnk) => bnk.ledgerName === def) : -1;
-        setBankIdx(idx >= 0 ? idx : 0);
-      })
-      .catch(() => {});
+
+    loadViaCompany();
     return () => { alive = false; };
-  }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party]);
+  }, [cid, v.tallyId, wantItems, v.invoice, v.amount, v.party, shareToken]);
 
   // Completed particulars: real legs, plus the base leg the fn omits on
   // item invoices (see reconcileVoucherLedger). Recomputed from both fetches.
