@@ -16,6 +16,7 @@ import {
   listAdminTools, upsertAdminTool, setToolActive, regenerateChatTools,
   type AdminToolDef,
 } from "@/lib/admin-live";
+import { getValidIdToken } from "@/lib/auth-context";
 
 function Badge({ label, tone }: { label: string; tone: "green" | "neutral" }) {
   const map = {
@@ -51,10 +52,17 @@ export function ToolsPanel() {
      nothing. That fallback hid a dead catalog for weeks; surface it. */
   const [catalogSource, setCatalogSource] = useState<string | null>(null);
   useEffect(() => {
-    fetch("/api/tools/catalog", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((s: { source?: string }) => setCatalogSource(s?.source ?? null))
-      .catch(() => setCatalogSource(null));
+    // Forward the admin's token so the loader reads the LIVE catalog on prod
+    // (same reason as the planner) — otherwise this banner always reads "baseline".
+    void (async () => {
+      const headers: Record<string, string> = {};
+      const tok = await getValidIdToken().catch(() => null);
+      if (tok) headers["x-riko-token"] = tok;
+      fetch("/api/tools/catalog", { cache: "no-store", headers })
+        .then((r) => r.json())
+        .then((s: { source?: string }) => setCatalogSource(s?.source ?? null))
+        .catch(() => setCatalogSource(null));
+    })();
   }, [refreshMsg]);
 
   /* Every surface present, with a count — so "chat 82 / dashboard 16 / …" is visible

@@ -18,7 +18,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const denied = requireAdmin(req);
   if (denied) return denied;
   try {
-    const snap = await refreshCatalogNow();
+    // Forward the admin's token so the forced refresh can read the live catalog on
+    // prod (dev-auth shim is off there); without it the refresh would 401 → baseline.
+    const token = req.headers.get("x-riko-token") ?? undefined;
+    const snap = await refreshCatalogNow(token);
     return NextResponse.json({
       ok: true,
       source: snap.source,

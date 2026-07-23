@@ -2585,7 +2585,17 @@ async function ensureFreshCatalog(force = false): Promise<void> {
   if (!force && Date.now() - catalogFetchedAtMs < CATALOG_TTL_MS) return;
   catalogFetchedAtMs = Date.now(); // stamp up-front so concurrent plans don't double-fetch
   try {
-    const res = await fetch("/api/tools/catalog", { cache: "no-store" });
+    // Forward the signed-in user's Cognito token so the server route can read the
+    // LIVE catalog from the gateway (prod runs ALLOW_DEV_AUTH=off, so the dev-user
+    // shim alone 401s — the real token is required, same as the /api/riko proxy).
+    // Logged out / no token → the route falls back to baseline, unchanged.
+    const headers: Record<string, string> = {};
+    try {
+      const { getValidIdToken } = await import("./auth-context");
+      const tok = await getValidIdToken().catch(() => null);
+      if (tok) headers["x-riko-token"] = tok;
+    } catch { /* no auth module / not logged in → baseline fallback */ }
+    const res = await fetch("/api/tools/catalog", { cache: "no-store", headers });
     if (!res.ok) return;
     const snap = (await res.json()) as {
       tools?: ManualChatTool[];

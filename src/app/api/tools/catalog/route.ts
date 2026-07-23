@@ -16,7 +16,12 @@ import { getToolCatalog } from "@/lib/server/tool-catalog-source";
    ═══════════════════════════════════════════════════════════════ */
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<NextResponse> {
-  const snap = await getToolCatalog();
+export async function GET(req: Request): Promise<NextResponse> {
+  // Forward the signed-in caller's Cognito id token (sent as x-riko-token, same as
+  // the /api/riko proxy) so the loader can authenticate the live catalog read on
+  // prod, where the dev-auth shim is off. Absent (logged-out / dev box) → the
+  // loader falls back to the dev-user shim, then the committed baseline.
+  const token = req.headers.get("x-riko-token") ?? undefined;
+  const snap = await getToolCatalog(token);
   return NextResponse.json(snap, { headers: { "cache-control": "no-store" } });
 }
