@@ -46,6 +46,7 @@ import { VoucherInvoice } from "@/components/screens/daybook";
 import { MessageTemplateModal } from "./message-template-modal";
 import { PartyLedgerStatement } from "@/components/screens/ledger-report";
 import { fnCite, clientSafe } from "@/lib/feature-flags";
+import { useLiveReminder } from "@/lib/reminders-live";
 
 interface Party360DrawerProps {
   open: boolean;
@@ -393,7 +394,7 @@ export function Party360Drawer({ open, onClose, partyName, cid, liveRow, kind = 
                   )}
 
                   {/* Contact info row (PRD §Priority 3) */}
-                  <ContactInfoRow partyName={partyName} />
+                  <ContactInfoRow partyName={partyName} cid={cid} open={open} />
 
                   {/* AI Payment Reminder card (PRD §Priority 3 — states A/B/C) */}
                   <AiReminderCard
@@ -915,51 +916,115 @@ function HistoryRow({
    Contact Info Row — displays phone + email + source tag
    (Tally / Manual / none) with an Edit affordance. Maps to PRD §Priority 3.
    ═══════════════════════════════════════════════════════════════ */
-function ContactInfoRow({ partyName }: { partyName: string }) {
-  const [editing, setEditing] = useState(false);
-  const contact = getPartyContact(partyName);
+function ContactInfoRow({
+  partyName,
+  cid,
+  open,
+}: {
+  partyName: string;
+  cid?: number | null;
+  open: boolean;
+}) {
+  const companyId = cid ?? 0;
+  const isLive = companyId > 0;
+  // The email is the SAME one the auto-reminder tab reads/writes: it lives in
+  // party_contacts and is loaded/saved via useLiveReminder (get_party_contacts /
+  // upsert_party_contact). So whatever email is set here shows in the reminder
+  // tab and vice-versa. Phone/contact-person stay from the party master (mock/
+  // Tally) — the reminder channel is email.
+  const rem = useLiveReminder(companyId, partyName, open);
+  const mock = getPartyContact(partyName);
 
-  if (contact.source === "none" && !editing) {
+  const email = isLive ? rem.email : mock.email;
+  const phone = mock.phone;
+  const optedOut = mock.optedOut;
+
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  // Seed the input with the current email whenever we enter edit mode or the
+  // loaded email changes.
+  useEffect(() => {
+    if (editing) setDraft(email ?? "");
+  }, [editing, email]);
+
+  const save = async () => {
+    const v = draft.trim();
+    if (isLive && v && v !== (email ?? "")) {
+      try {
+        await rem.saveEmail(v);
+      } catch {
+        return; // keep the editor open; rem.error surfaces the reason
+      }
+    }
+    setEditing(false);
+  };
+
+  const loadingContact = isLive && rem.loading && !rem.ready;
+  const hasEmail = !!email;
+
+  const emailInput = (
+    <div className="flex items-center gap-2">
+      <input
+        type="email"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder="name@company.in"
+        autoFocus
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void save();
+        }}
+        className="flex-1 min-w-0 bg-transparent px-2 py-1.5 text-xs rounded-md outline-none"
+        style={{ color: "var(--text-1)", background: "var(--bg-primary)", border: "1px solid var(--border)" }}
+      />
+      <button
+        onClick={() => void save()}
+        disabled={rem.saving || !draft.trim()}
+        className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex-shrink-0"
+        style={{
+          background: rem.saving || !draft.trim() ? "var(--bg-hover)" : "var(--green)",
+          color: rem.saving || !draft.trim() ? "var(--text-4)" : "#fff",
+        }}
+      >
+        {rem.saving ? "Saving…" : "Save"}
+      </button>
+    </div>
+  );
+
+  /* No email yet — an inline "add email" affordance (replaces the old
+     "No contact info on file" nag). Adding one here enables reminders and is the
+     same email the auto-reminder tab uses. */
+  if (!hasEmail && !loadingContact) {
     return (
       <div
-        className="rounded-md p-4 flex items-start justify-between gap-3"
+        className="rounded-md p-4"
         style={{
           background: "color-mix(in srgb, var(--yellow) 8%, var(--bg-secondary))",
           border: "1px solid color-mix(in srgb, var(--yellow) 25%, transparent)",
         }}
       >
-        <div className="flex items-start gap-2 flex-1 min-w-0">
-          <AlertTriangle size={14} style={{ color: "var(--yellow)", flexShrink: 0, marginTop: 2 }} />
+        <div className="flex items-start gap-2 mb-2.5">
+          <Mail size={14} style={{ color: "var(--yellow)", flexShrink: 0, marginTop: 2 }} />
           <div className="min-w-0">
             <p className="text-xs font-semibold" style={{ color: "var(--text-1)" }}>
-              No contact info on file
+              Add an email to enable reminders
             </p>
             <p className="text-[12px] mt-0.5" style={{ color: "var(--text-3)" }}>
-              Add a mobile number or email to enable reminders for this party — manually below
-              or via bulk import on the Outstanding page.
+              Saved to this party&apos;s reminder settings — the same address the auto-reminder
+              tab sends to.
             </p>
           </div>
         </div>
-        <button
-          onClick={() => setEditing(true)}
-          className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex-shrink-0"
-          style={{
-            background: "var(--yellow)",
-            color: "#1F1F1F",
-          }}
-        >
-          + Add
-        </button>
+        {isLive ? emailInput : (
+          <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
+            Connect your books to save a reminder email.
+          </p>
+        )}
+        {rem.error && (
+          <p className="text-[11px] mt-1.5" style={{ color: "var(--red)" }}>{rem.error}</p>
+        )}
       </div>
     );
   }
-
-  const sourceMeta = ({
-    tally:    { label: "Tally",    color: "var(--green)"  },
-    manual:   { label: "Manual",   color: "var(--blue)"   },
-    enriched: { label: "Enriched", color: "var(--purple)" },
-    none:     { label: "—",        color: "var(--text-4)" },
-  } as const)[contact.source];
 
   return (
     <div
@@ -977,33 +1042,33 @@ function ContactInfoRow({ partyName }: { partyName: string }) {
           Contact
         </p>
         <div className="flex items-center gap-1.5">
-          <span
-            className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
-            style={{
-              background: `color-mix(in srgb, ${sourceMeta.color} 15%, transparent)`,
-              color: sourceMeta.color,
-            }}
-            title={
-              contact.source === "tally"
-                ? "Synced from Tally party master"
-                : "Entered manually (via bulk import or this drawer)"
-            }
-          >
-            {sourceMeta.label}
-          </span>
-          <button
-            onClick={() => setEditing((v) => !v)}
-            className="text-[12px] font-semibold px-2 py-0.5 rounded-md cursor-pointer"
-            style={{
-              background: editing ? "var(--green)" : "var(--bg-hover)",
-              color: editing ? "#fff" : "var(--text-3)",
-            }}
-          >
-            {editing ? "Save" : "Edit"}
-          </button>
+          {hasEmail && (
+            <span
+              className="text-[12px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+              style={{
+                background: "color-mix(in srgb, var(--green) 15%, transparent)",
+                color: "var(--green)",
+              }}
+              title="On file — used for payment reminders"
+            >
+              Reminder
+            </span>
+          )}
+          {isLive && (
+            <button
+              onClick={() => (editing ? void save() : setEditing(true))}
+              className="text-[12px] font-semibold px-2 py-0.5 rounded-md cursor-pointer"
+              style={{
+                background: editing ? "var(--green)" : "var(--bg-hover)",
+                color: editing ? "#fff" : "var(--text-3)",
+              }}
+            >
+              {editing ? (rem.saving ? "Saving…" : "Save") : "Edit"}
+            </button>
+          )}
         </div>
       </div>
-      {contact.optedOut && (
+      {optedOut && (
         <div
           className="flex items-center gap-1.5 text-[12px] font-semibold mb-2 px-2 py-1 rounded-md"
           style={{
@@ -1016,25 +1081,22 @@ function ContactInfoRow({ partyName }: { partyName: string }) {
         </div>
       )}
       <div className="flex flex-col gap-2">
-        <FieldRow
-          icon={<Phone size={12} />}
-          value={contact.phone ?? "—"}
-          placeholder="+91 …"
-          editing={editing}
-        />
-        <FieldRow
-          icon={<Mail size={12} />}
-          value={contact.email ?? "—"}
-          placeholder="name@company.in"
-          editing={editing}
-        />
-        {contact.contactPerson && !editing && (
-          <FieldRow
-            icon={<UserRound size={12} />}
-            value={contact.contactPerson}
-            placeholder=""
-            editing={false}
-          />
+        {phone && (
+          <FieldRow icon={<Phone size={12} />} value={phone} placeholder="+91 …" editing={false} />
+        )}
+        {editing ? (
+          <div className="flex items-center gap-2 text-xs">
+            <span style={{ color: "var(--text-4)" }}><Mail size={12} /></span>
+            {emailInput}
+          </div>
+        ) : (
+          <FieldRow icon={<Mail size={12} />} value={email ?? "—"} placeholder="name@company.in" editing={false} />
+        )}
+        {mock.contactPerson && !editing && (
+          <FieldRow icon={<UserRound size={12} />} value={mock.contactPerson} placeholder="" editing={false} />
+        )}
+        {rem.error && editing && (
+          <p className="text-[11px]" style={{ color: "var(--red)" }}>{rem.error}</p>
         )}
       </div>
     </div>
