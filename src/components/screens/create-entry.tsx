@@ -142,6 +142,10 @@ const SALES_LEDGER_GROUP = "sales accounts";
    Which side the party sits on follows Tally's convention per voucher type. */
 const PARTY_DEBIT_TYPES = new Set(["sales", "debit note", "payment"]);
 
+/* Pure-accounting voucher types never carry inventory in Tally — the Stock
+   items block is hidden (and any drafted stock lines dropped) for these. */
+const NO_STOCK_TYPES = new Set(["receipt", "payment", "contra", "journal"]);
+
 export function CreateEntryScreen() {
   const [activeTab, setActiveTab] = useState<CreateTab>("voucher");
 
@@ -503,6 +507,14 @@ function VoucherForm() {
     if (partyId && !partyItems.some((it) => it.id === partyId)) setPartyId("");
   }, [isSales, partyId, partyItems]);
 
+  /* Receipt/Payment/Contra/Journal are pure-accounting vouchers — no
+     inventory in Tally. Hide the Stock items block and drop any drafted
+     stock lines when switching to one of them. */
+  const noStock = NO_STOCK_TYPES.has(voucherType.trim().toLowerCase());
+  useEffect(() => {
+    if (noStock) setStocks([]);
+  }, [noStock]);
+
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const updateStock = (key: number, patch: Partial<StockDraft>) =>
@@ -793,7 +805,9 @@ function VoucherForm() {
         </div>
       </div>
 
-      {/* Stock items (inventory) — before the ledger lines, optional */}
+      {/* Stock items (inventory) — before the ledger lines, optional. Hidden
+          entirely for pure-accounting types (Receipt/Payment/Contra/Journal). */}
+      {!noStock && (
       <div
         className="rounded-xl p-4 md:p-5 space-y-3"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
@@ -927,6 +941,7 @@ function VoucherForm() {
           </div>
         )}
       </div>
+      )}
 
       {/* Ledger lines — two Dr/Cr rows by default; add/remove the rest */}
       <div
