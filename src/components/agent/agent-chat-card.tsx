@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2, ShieldCheck, HelpCircle, PanelRight, AlertTriangle, Lightbulb, ArrowRight, X, Coins, ScanSearch } from "lucide-react";
 import { publishBrainResult, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
-import { getActiveId } from "@/lib/use-chat-history";
+import { getActiveId, type SessionAttachmentSummary } from "@/lib/use-chat-history";
 import { getValidIdToken } from "@/lib/auth-context";
 import { getLiveCompany } from "@/lib/live-data";
 
@@ -68,7 +68,25 @@ function tokenValue(tok: string): number | null {
 }
 const figMatches = (a: number, b: number) => { const x = Math.abs(a), y = Math.abs(b); return y < 10 ? Math.abs(x - y) <= 0.02 : Math.abs(x - y) <= y * 0.012 + 1; };
 
-export function AgentChatCard({ question, initialResult, onResult, onBusyChange }: { question: string; initialResult?: AgentCardResult | null; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void }) {
+/* Compact a session attachment to the run-create wire shape (drops documentId, bounds the
+   raw OCR text). The service (sanitizeAttachments) coerces + re-bounds; this just keeps the
+   POST body from carrying a whole bank statement's text verbatim. */
+const WIRE_RAWTEXT_CAP = 8000;
+function toAttachmentInput(a: SessionAttachmentSummary) {
+  return {
+    fileName: a.fileName,
+    documentType: a.documentType ?? null,
+    confidence: a.confidence ?? null,
+    rawText: a.rawText ? a.rawText.slice(0, WIRE_RAWTEXT_CAP) : null,
+    purpose: a.purpose ?? null,
+    direction: a.direction ?? null,
+    finance: a.finance,
+    lineItems: a.lineItems,
+    extractedAt: a.extractedAt,
+  };
+}
+
+export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void }) {
   const [status, setStatus] = useState<Status>(initialResult ? "done" : "starting");
   const [items, setItems] = useState<TimelineItem[]>(initialResult?.steps ?? []);
   const [numbers, setNumbers] = useState<NumFig[]>([]);
@@ -105,7 +123,10 @@ export function AgentChatCard({ question, initialResult, onResult, onBusyChange 
         const idToken = await getValidIdToken().catch(() => null);
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (idToken) headers["x-riko-token"] = idToken;
-        const r = await fetch("/api/agent/runs", { method: "POST", headers, body: JSON.stringify({ question, threadId: getActiveId(), companyId: getLiveCompany() || undefined }) });
+        // attachments the user uploaded in this thread (OCR'd) — so the agent can answer
+        // about the document. Captured at run-start (mount); compacted for the wire.
+        const attachments = (sessionAttachments ?? []).map(toAttachmentInput);
+        const r = await fetch("/api/agent/runs", { method: "POST", headers, body: JSON.stringify({ question, threadId: getActiveId(), companyId: getLiveCompany() || undefined, attachments: attachments.length ? attachments : undefined }) });
         if (!r.ok) { setError("Couldn't reach your live data just now. Please try again."); setStatus("failed"); return; }
         const { runToken, eventsUrl, replyUrl, stopUrl } = await r.json();
         replyRef.current = `${replyUrl}?token=${encodeURIComponent(runToken)}`;

@@ -22,6 +22,7 @@ import { makeKbClient } from "./kb";
 import { runLoop, type LoopDeps } from "./loop";
 import { buildSystemPrompt } from "./prompt";
 import { mintRunToken, verifyRunToken } from "./token";
+import { sanitizeAttachments, renderAttachments, type AttachmentInput } from "./attachments";
 import type { Message } from "@aws-sdk/client-bedrock-runtime";
 import type { ToolContext } from "./tools/execute";
 
@@ -59,8 +60,12 @@ app.get("/health", (c) => c.json({ ok: true }));
 /* ── app→service: create a run (loopback only, shared-key) ─────────── */
 app.post("/internal/runs", async (c) => {
   if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
-  const body = await c.req.json<{ threadId: string; companyId: number; userId: string; question: string; model?: string }>();
+  const body = await c.req.json<{ threadId: string; companyId: number; userId: string; question: string; model?: string; attachments?: unknown }>();
   if (!body?.question || !body?.companyId) return c.json({ error: "bad request" }, 400);
+
+  // Files the user attached in the thread (OCR'd app-side). Coerced + bounded here since
+  // it crosses the app→service boundary. Seeded into the first user turn (§launch).
+  const attachments = sanitizeAttachments(body.attachments);
 
   // optional per-run orchestrator override (eval/bake-off) — residency-linted.
   let modelOverride: string | undefined;
@@ -75,14 +80,14 @@ app.post("/internal/runs", async (c) => {
   const exp = Math.floor(Date.now() / 1000) + 600; // 10 min
   const runToken = mintRunToken(runId, exp, cfg.tokenSecret);
 
-  void launch(runId, body.companyId, body.question, modelOverride);
+  void launch(runId, body.companyId, body.question, modelOverride, attachments);
   return c.json({ runId, runToken });
 });
 
 function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
 
 /* ── build ctx + kick off the loop ────────────────────────────────── */
-async function launch(runId: string, companyId: number, question: string, modelOverride?: string): Promise<void> {
+async function launch(runId: string, companyId: number, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
   const ctx: ToolContext = {
     companyId,
     runTool: makeRunTool(pool, companyId),
@@ -97,8 +102,16 @@ async function launch(runId: string, companyId: number, question: string, modelO
     system: buildSystemPrompt({ today: today(), booksThrough: cfg.booksThrough }),
     shouldStop: () => aborts.has(runId),
   };
-  await journal.append(runId, "run_started", { question, company_id: companyId });
-  const messages: Message[] = [{ role: "user", content: [{ text: question }] }];
+  await journal.append(runId, "run_started", {
+    question, company_id: companyId,
+    attachments: attachments.map((a) => a.fileName), // fileNames only — observability, not the payload
+  });
+  // Seed the attachment context into the FIRST user turn (before the question) so the
+  // model reads the uploaded document(s), then the ask. Lives in `messages`, so it also
+  // survives an ask_user pause/resume (the paused transcript is reused verbatim).
+  const attachBlock = renderAttachments(attachments);
+  const userText = attachBlock ? `${attachBlock}\n\n---\n\nUser's question: ${question}` : question;
+  const messages: Message[] = [{ role: "user", content: [{ text: userText }] }];
   try {
     const outcome = await runLoop(runId, messages, deps);
     if (outcome.status === "awaiting_user") paused.set(runId, { messages, deps });

@@ -4487,6 +4487,10 @@ export function ChatScreen({
               // re-renders it instead of re-running the brain.
               if (m.intent === "riko-brain" && m.brainQuestion) {
                 const q = m.brainQuestion;
+                // Session attachments from THIS render's messages array (bypasses the
+                // module cache race — see extractSessionAttachmentsFromMessages). Both the
+                // agent path and the legacy path need them.
+                const sessionAttachments = extractSessionAttachmentsFromMessages(messages);
                 // NEW agentic chat path (flag on) — themed AgentChatCard over the
                 // riko-agent service; reuses this same canvas. Legacy path unchanged
                 // when the flag is off (default), so merges stay behavior-neutral.
@@ -4496,6 +4500,7 @@ export function ChatScreen({
                       <AgentChatCard
                         question={q}
                         initialResult={m.agentResult ?? null}
+                        sessionAttachments={sessionAttachments}
                         onResult={(result) => {
                           setMessages((prev) =>
                             prev.map((msg) => (msg.id === m.id ? { ...msg, agentResult: result } : msg)),
@@ -4509,9 +4514,6 @@ export function ChatScreen({
                     </RikoMsg>
                   );
                 }
-                // Compute session attachments from THIS render's messages array
-                // (bypasses the module cache race — see extractSessionAttachmentsFromMessages).
-                const sessionAttachments = extractSessionAttachmentsFromMessages(messages);
                 return (
                   <RikoMsg key={m.id}>
                     <RikoBrainCard

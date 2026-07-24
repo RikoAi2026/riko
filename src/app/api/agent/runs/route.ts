@@ -58,7 +58,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  let body: { question?: string; threadId?: string; companyId?: number };
+  let body: { question?: string; threadId?: string; companyId?: number; attachments?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -66,6 +66,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const question = (body.question ?? "").trim();
   if (!question) return NextResponse.json({ error: "question required" }, { status: 400 });
+
+  // Files attached in the thread (OCR'd client-side). Passed through to the service,
+  // which coerces + bounds them (sanitizeAttachments). We only cap the array length here
+  // so a malformed client can't post an unbounded list; the service owns the shape.
+  const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : undefined;
 
   // company_id resolution (I11/step 4): the client sends the active company as a HINT
   // (body.companyId, from useLiveCompany) + the Cognito id token (x-riko-token). We
@@ -86,7 +91,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const res = await fetch(`${INTERNAL_URL}/internal/runs`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Agent-Key": INTERNAL_KEY },
-    body: JSON.stringify({ question, threadId: body.threadId ?? `t-${Date.now()}`, companyId, userId }),
+    body: JSON.stringify({ question, threadId: body.threadId ?? `t-${Date.now()}`, companyId, userId, attachments }),
   });
   if (!res.ok) {
     return NextResponse.json({ error: `agent service error ${res.status}` }, { status: 502 });
