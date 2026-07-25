@@ -31,13 +31,23 @@ export const RIKO_MODE: RikoMode =
 export const IS_CLIENT_MODE = RIKO_MODE === "client";
 
 /* ─────────────────────────────────────────────────────────────────
-   Agentic chat card (riko-agent). Default OFF: chat renders the legacy
-   RikoBrainCard. Turn ON per environment (NEXT_PUBLIC_AGENT_CHAT=1) to swap in
-   the new AgentChatCard for QA/dev testing — so merges to dev/master stay
-   behavior-neutral until the env flips it (AGENT-CHAT-INTEGRATION I1). Requires
-   the riko-agent service reachable via /api/agent/runs.
+   Agentic chat card (riko-agent). Default ON in dev mode, OFF in client mode
+   (AGENT-DEV-CUTOVER D1): the dev box and local get the agentic chat with no
+   build-env change, and the client box can never inherit it by accident — the
+   master cutover flips client mode on deliberately (integration doc I10).
+
+   NEXT_PUBLIC_AGENT_CHAT overrides either way: "1" forces on, "0" forces off.
+
+   ⚠️ This is a BUILD-TIME value (NEXT_PUBLIC_* inlines into the client bundle),
+   so it is NOT the rollback path — flipping it needs a full rebuild + redeploy.
+   The runtime kill switch is AGENT_CHAT_DISABLED, read server-side by
+   /api/agent/runs; setting it + `systemctl restart riko` reverts to the legacy
+   RikoBrainCard in seconds (D2). Requires the riko-agent service reachable via
+   /api/agent/runs.
    ───────────────────────────────────────────────────────────────── */
-export const AGENT_CHAT_ENABLED = process.env.NEXT_PUBLIC_AGENT_CHAT === "1";
+const AGENT_CHAT_OVERRIDE = process.env.NEXT_PUBLIC_AGENT_CHAT;
+export const AGENT_CHAT_ENABLED =
+  AGENT_CHAT_OVERRIDE === "1" ? true : AGENT_CHAT_OVERRIDE === "0" ? false : !IS_CLIENT_MODE;
 
 /* ─────────────────────────────────────────────────────────────────
    The hide-list — tab ids hidden from clients (RIKO_MODE="client").

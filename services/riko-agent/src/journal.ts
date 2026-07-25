@@ -35,6 +35,47 @@ const bus = new EventEmitter();
 bus.setMaxListeners(0);
 const liveTopic = (runId: string) => `run:${runId}`;
 
+/* ── durable-payload cap (AGENT-DEV-CUTOVER C5) ─────────────────────────────
+   Measured on dev-RDS 2026-07-25: agent.events was 43 MB over 328 runs (~131 KB/run) with
+   `tool_result` accounting for 88% of the bytes and one payload at 3.4 MB — unbounded,
+   because we stringified whole result sets forever. At 1k runs/day that is ~48 GB/year on
+   the SAME instance as the Tally mirror.
+
+   We cap the DURABLE copy only: live SSE subscribers still receive the full payload, so
+   nothing changes on screen during a run.
+
+   MAX_DETAIL_ROWS deliberately equals the 200-row slice in agent-chat-card's `toTable()`,
+   which is what the full-table panel and PDF export actually render. So a REPLAYED run
+   (mid-run SSE reconnect) renders identically to a live one — the rows we drop were never
+   displayed. ⚠️ If that slice changes, change this together with it or replay silently
+   starts losing visible rows. */
+const MAX_DETAIL_ROWS = 200;
+const MAX_PAYLOAD_BYTES = 256 * 1024;
+
+/** Shrink one event payload for storage. Pure + exported for unit tests. */
+export function capPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  let out = payload;
+
+  const detail = payload.detail;
+  if (Array.isArray(detail) && detail.length > MAX_DETAIL_ROWS) {
+    out = {
+      ...payload,
+      detail: detail.slice(0, MAX_DETAIL_ROWS),
+      detail_row_count: detail.length,
+      detail_truncated: true,
+    };
+  }
+
+  // Backstop for anything still oversized (a few very wide rows, or a big non-`detail`
+  // field). Drop the bulky part rather than the event: the timeline summary is what makes
+  // a run explainable, and losing the event entirely would break seq-based replay.
+  if (JSON.stringify(out).length > MAX_PAYLOAD_BYTES) {
+    const { detail: _dropped, ...rest } = out;
+    out = { ...rest, detail: [], detail_row_count: Array.isArray(detail) ? detail.length : undefined, detail_truncated: true, detail_dropped_oversize: true };
+  }
+  return out;
+}
+
 export class Journal {
   constructor(private pool: pg.Pool) {}
 
@@ -67,7 +108,8 @@ export class Journal {
     const res = await this.pool.query(
       `insert into agent.events (run_id, seq, type, payload)
        values ($1,$2,$3,$4) returning ts`,
-      [runId, seq, type, JSON.stringify(payload)],
+      // Stored copy is capped (see capPayload); the live event below carries the full payload.
+      [runId, seq, type, JSON.stringify(capPayload(payload))],
     );
     const evt: AgentEvent = { seq, ts: String(res.rows[0].ts), type, payload };
     bus.emit(liveTopic(runId), evt);

@@ -11,6 +11,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { loadConfig } from "./config";
+import { loadSecretsIntoEnv } from "./secrets";
 import { assertResidencySafe } from "./registry";
 import { makePool, makeRunTool } from "./db";
 import { Journal } from "./journal";
@@ -25,6 +26,15 @@ import { mintRunToken, verifyRunToken } from "./token";
 import { sanitizeAttachments, renderAttachments, type AttachmentInput } from "./attachments";
 import type { Message } from "@aws-sdk/client-bedrock-runtime";
 import type { ToolContext } from "./tools/execute";
+
+/* Secrets BEFORE config: loadConfig() fails fast on missing env, so the blob has to be in
+   process.env by then. Top-level await — the bundle is ESM (esbuild --format=esm). A
+   Secrets Manager failure is fatal on purpose (see secrets.ts). */
+const filledFromSecrets = await loadSecretsIntoEnv();
+if (filledFromSecrets.length) {
+  // Names only — never log secret values.
+  console.log(`[secrets] loaded ${filledFromSecrets.length} key(s) from APP_SECRETS_ARN: ${filledFromSecrets.join(", ")}`);
+}
 
 const cfg = loadConfig();
 const pool = makePool(cfg.databaseUrl);
@@ -101,6 +111,7 @@ async function launch(runId: string, companyId: number, question: string, modelO
     client: bedrock, journal, ctx, cfg: cfg.registry, modelOverride,
     system: buildSystemPrompt({ today: today(), booksThrough: cfg.booksThrough }),
     shouldStop: () => aborts.has(runId),
+    question, // carried for gap telemetry only (C4)
   };
   await journal.append(runId, "run_started", {
     question, company_id: companyId,

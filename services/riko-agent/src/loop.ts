@@ -13,6 +13,7 @@ import { chainFor, type RegistryConfig } from "./registry";
 import { validateFigures, salvageProse } from "./provenance";
 import { bindCharts, type ChartSpec } from "./charts";
 import { costFor } from "./pricing";
+import { recordAgentGap } from "./telemetry";
 
 export interface LoopBudgets {
   maxIters: number;
@@ -35,6 +36,9 @@ export interface LoopDeps {
   budgets?: LoopBudgets;
   modelOverride?: string; // eval/bake-off: pin one residency-safe model (else registry chain)
   shouldStop?: () => boolean; // user-initiated stop (server sets a per-run abort flag)
+  /** The user's question — carried purely so gap telemetry can report WHAT fell short (C4).
+   *  Optional so the eval harness and tests can omit it. */
+  question?: string;
 }
 
 /** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
@@ -138,6 +142,10 @@ export async function runLoop(
   let modelRecorded = false;
   let verifyRetried = false;
   const usage = newUsage();
+  // Which tools the loop actually reached for — reported with any gap so a shortfall can be
+  // read against what it tried, not just what it failed to say (C4).
+  const toolsUsed = new Set<string>();
+  let lastModel = "";
 
   for (let iter = 0; iter < budgets.maxIters; iter++) {
     if (deps.shouldStop?.()) return forceFinish(runId, deps, "stopped by user", usage);
@@ -152,9 +160,15 @@ export async function runLoop(
     } catch (e) {
       await journal.append(runId, "run_failed", { reason: (e as Error).message });
       await journal.finish(runId, "failed", null);
+      recordAgentGap({
+        gapType: "run_failed", runId, question: deps.question ?? "",
+        companyId: ctx.companyId, detail: (e as Error).message,
+        toolsUsed: [...toolsUsed], iterations: iter, model: lastModel,
+      });
       return { status: "failed" };
     }
 
+    lastModel = modelId;
     if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }
     usage.add(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
     const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
@@ -174,6 +188,7 @@ export async function runLoop(
 
     // execute all tool calls in this turn concurrently
     for (const tu of turn.toolUses) {
+      toolsUsed.add(tu.name);
       await journal.append(runId, "tool_call", { tool: tu.name, label: labelFor(tu), args: tu.input });
     }
     const results = await Promise.all(turn.toolUses.map((tu) => executeTool(tu.name, tu.input, ctx)));
@@ -248,6 +263,22 @@ export async function runLoop(
         usage: { ...usage.total(), byModel: usage.summary() },
       });
       await journal.finish(runId, "completed", { ...final, narrative, charts, observation, follow_ups: followUps });
+
+      // Shortfall telemetry (C4). A run can complete AND still have fallen short — these are
+      // the two ways that happens, and both are roadmap signal:
+      const gapBase = {
+        runId, question: deps.question ?? "", companyId: ctx.companyId,
+        toolsUsed: [...toolsUsed], iterations: iter + 1, model: lastModel,
+      };
+      if (uncovered.length) {
+        // the model itself declared aspects it could not cover → a capability request
+        recordAgentGap({ ...gapBase, gapType: "uncovered_aspect", detail: uncovered.join(" | ") });
+      }
+      if (!v.pass) {
+        // the guard stripped ungrounded figures. Most important signal here: the model
+        // TRIED to state a number it could not source, so something is missing or unclear.
+        recordAgentGap({ ...gapBase, gapType: "figure_guard_stripped", detail: v.unproven.join(", ") });
+      }
       return { status: "completed", final };
     }
 
@@ -314,5 +345,11 @@ async function forceFinish(runId: string, deps: LoopDeps, reason: string, usage?
     usage: usage ? { ...usage.total(), byModel: usage.summary() } : undefined,
   });
   await deps.journal.finish(runId, "completed", { narrative, uncovered: [`Incomplete: ${reason}`] });
+  // An honest partial is still a shortfall. "stopped by user" is usually a latency
+  // complaint, so it gets its own type rather than being lumped in with budget breaches.
+  recordAgentGap({
+    gapType: stopped ? "stopped_early" : "incomplete_run",
+    runId, question: deps.question ?? "", companyId: deps.ctx.companyId, detail: reason,
+  });
   return { status: "completed" };
 }

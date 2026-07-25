@@ -93,7 +93,7 @@ export function recordChatGap(sample: GapSample): void {
 async function emit(sample: GapSample): Promise<void> {
   const ts = Date.now();
   const stream = `${ENV}/${new Date(ts).toISOString().slice(0, 10)}`; // env/YYYY-MM-DD
-  const record = { evt: "chat_gap", env: ENV, ...sample, ts: new Date(ts).toISOString() };
+  const record = { evt: "chat_gap", env: ENV, surface: "legacy", ...sample, ts: new Date(ts).toISOString() };
 
   // Structured log (high-cardinality signal).
   try {
@@ -119,6 +119,12 @@ async function emit(sample: GapSample): Promise<void> {
         Dimensions: [
           { Name: "Env", Value: ENV },
           { Name: "GapType", Value: sample.gapType },
+          // Which chat surface produced the gap. The riko-agent service writes
+          // Surface="agent" into this same metric, so the two are directly comparable
+          // while both are live (AGENT-DEV-CUTOVER D6). NOTE: adding a dimension starts a
+          // NEW metric series — ChatGap history before the cutover lives on the 2-dim
+          // series; annotate any dashboard that graphs it.
+          { Name: "Surface", Value: "legacy" },
         ],
       },
     ];
