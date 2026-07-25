@@ -218,6 +218,17 @@ jobs:
               "$DEV_USER@$DEV_HOST" '
             set -e
             systemctl is-active riko
+
+            # The agent service is provisioned by hand, once (AGENT-DEV-CUTOVER S4). Before
+            # that, checking it would fail the pipeline for a box that is CORRECTLY in its
+            # pre-cutover state — the app falls back to the legacy chat on its own. Skip,
+            # loudly. After provisioning this branch never runs, so real breakage still fails.
+            if [ ! -f /etc/systemd/system/riko-agent.service ]; then
+              echo "::warning::riko-agent.service not installed — skipping agent health checks (pre-cutover state)."
+              echo "app is serving and falls back to the legacy chat. To go live: S1-S5 in docs/AGENT-DEV-CUTOVER.md"
+              exit 0
+            fi
+
             systemctl is-active riko-agent
             curl -sf http://127.0.0.1:8787/health
             # Boot-time failures /health alone would not reveal.
@@ -244,10 +255,15 @@ jobs:
           ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
               "$DEV_USER@$DEV_HOST" 'bash -s' <<'REMOTE'
             set -e
+            # Pre-cutover: nothing to smoke yet (see the health step above).
+            if [ ! -f /etc/systemd/system/riko-agent.service ]; then
+              echo "::warning::riko-agent.service not installed — skipping the smoke run (pre-cutover state)."
+              exit 0
+            fi
             # AGENT_INTERNAL_KEY lives in Secrets Manager, so it is not readable from the
             # unit env. Ask the app to mint the run instead — same seam the browser uses.
             KEY=$(sudo systemctl show riko-agent -p Environment --no-pager \
-                    | tr ' ' '\n' | sed -n 's/^AGENT_INTERNAL_KEY=//p')
+                    | tr ' ' '\n' | sed -n 's/^AGENT_INTERNAL_KEY=//p' || true)
             if [ -z "$KEY" ]; then
               echo "::warning::AGENT_INTERNAL_KEY not in the unit env (it comes from Secrets Manager) — skipping the smoke run. Run step 2 of AGENT-DEV-CUTOVER §4/S6 by hand."
               exit 0
