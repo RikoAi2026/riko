@@ -455,7 +455,7 @@ function VoucherForm() {
   const [partyId, setPartyId] = useState("");
   const [salesLedgerId, setSalesLedgerId] = useState("");
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([newLine(), newLine()]);
+  const [lines, setLines] = useState<LineDraft[]>([newLine()]);
   const [stocks, setStocks] = useState<StockDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
@@ -501,7 +501,7 @@ function VoucherForm() {
     setPartyId("");
     setSalesLedgerId("");
     setNarration("");
-    setLines([newLine(), newLine()]);
+    setLines([newLine()]);
     setStocks([]);
     setError(null);
     setSaved(null);
@@ -538,10 +538,16 @@ function VoucherForm() {
   );
   const [pendingBills, setPendingBills] = useState<PendingBill[] | null>(null);
   const [billsLoading, setBillsLoading] = useState(false);
+  /* Receipt/Journal: user TYPES an amount per bill. Payment: user only TICKS
+     which purchase bills this payment settles — the amounts come from the
+     ledger lines (see selectedAllocs below), so nothing is typed. */
   const [billAllocs, setBillAllocs] = useState<Record<string, string>>({});
+  const [billSel, setBillSel] = useState<Record<string, boolean>>({});
+  const agstSelectMode = agstKind === "payable";
 
   useEffect(() => {
     setBillAllocs({});
+    setBillSel({});
     setPendingBills(null);
     if (!cid || !agstKind || !partyName) return;
     let mounted = true;
@@ -622,12 +628,51 @@ function VoucherForm() {
   const salesAmt = isSales && salesLedgerId !== "" ? Math.round(stockTotal * 100) / 100 : 0;
   const grandTotal = Math.round((linesTotal + salesAmt) * 100) / 100;
 
+  /* Payment (select mode): the allocation amounts are DERIVED from the ledger
+     lines — the voucher amount is applied to the ticked bills oldest-first,
+     each taking at most its outstanding. Whatever is left over is saved On
+     Account by create_voucher. Nothing to type, and it can never
+     over-allocate. Receipt/Journal keep the typed per-bill amounts. */
+  const outstandingOf = (b: PendingBill) => {
+    const n = Number(b.outstanding_amount ?? 0);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  };
+  const selectedAllocs = useMemo(() => {
+    if (!agstSelectMode || !pendingBills) return [] as { name: string; amount: number }[];
+    let left = grandTotal;
+    const out: { name: string; amount: number }[] = [];
+    for (const b of pendingBills) {
+      if (!billSel[b.bill_name]) continue;
+      if (left <= 0.005) break;
+      const amt = Math.round(Math.min(outstandingOf(b), left) * 100) / 100;
+      if (amt > 0.005) {
+        out.push({ name: b.bill_name, amount: amt });
+        left = Math.round((left - amt) * 100) / 100;
+      }
+    }
+    return out;
+  }, [agstSelectMode, pendingBills, billSel, grandTotal]);
+  const selectedAllocMap = useMemo(
+    () => new Map(selectedAllocs.map((a) => [a.name, a.amount])),
+    [selectedAllocs],
+  );
+  /* The allocations actually saved, and their total, for whichever mode. */
+  const effectiveAllocs = agstSelectMode
+    ? selectedAllocs
+    : Object.keys(billAllocs)
+        .filter((name) => allocOf(name) > 0)
+        .map((name) => ({ name, amount: allocOf(name) }));
+  const allocatedTotal = agstSelectMode
+    ? Math.round(selectedAllocs.reduce((s, a) => s + a.amount, 0) * 100) / 100
+    : allocTotal;
+
   // Untouched rows are ignored; a started row must be fully filled.
   const lineStarted = (l: LineDraft) => l.ledgerId !== "" || l.amount.trim() !== "";
   const linesValid = lines.every((l) => !lineStarted(l) || (l.ledgerId !== "" && amountOf(l) > 0));
   // Every started stock row must be fully filled (item + qty). Zero rows is fine.
   const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
-  const overAllocated = allocTotal - grandTotal > 0.005;
+  // Select mode derives amounts from the voucher total, so it can't over-allocate.
+  const overAllocated = !agstSelectMode && allocTotal - grandTotal > 0.005;
   const canSubmit =
     cid > 0 &&
     !saving &&
@@ -673,9 +718,7 @@ function VoucherForm() {
           quantity: numOr0(s.qty),
           rate: numOr0(s.rate),
         })),
-        billAllocations: Object.keys(billAllocs)
-          .filter((name) => allocOf(name) > 0)
-          .map((name) => ({ name, amount: allocOf(name) })),
+        billAllocations: effectiveAllocs,
         invoiceNumber: voucherNo,
         partyLedgerTallyId: partyId ? Number(partyId) : null,
         reference,
@@ -695,7 +738,7 @@ function VoucherForm() {
       setPartyId("");
       setSalesLedgerId("");
       setNarration("");
-      setLines([newLine(), newLine()]);
+      setLines([newLine()]);
       setStocks([]);
       setBillAllocs({});
     } catch (e) {
@@ -879,9 +922,12 @@ function VoucherForm() {
               </span>
             </div>
             <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-              Allocate this voucher against {partyName}&apos;s open bills — the unallocated
-              remainder is saved On Account. Only bills dated on or before the voucher date
-              settle in Tally.
+              {agstSelectMode
+                ? `Tick the bills this payment settles — the amounts come from the ledger lines
+                   (applied oldest-first), and any remainder is saved On Account.`
+                : `Allocate this voucher against ${partyName}'s open bills — the unallocated
+                   remainder is saved On Account.`}{" "}
+              Only bills dated on or before the voucher date settle in Tally.
             </div>
           </div>
 
@@ -900,15 +946,32 @@ function VoucherForm() {
                 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
                 style={{ color: "var(--text-4)" }}
               >
+                {agstSelectMode && <div className="w-[18px] flex-shrink-0" aria-hidden="true" />}
                 <div className="flex-1 min-w-0">Bill</div>
                 <div className="w-[110px] flex-shrink-0 text-right">Outstanding</div>
-                <div className="w-[120px] flex-shrink-0 text-right">Allocate</div>
+                <div className="w-[120px] flex-shrink-0 text-right">
+                  {agstSelectMode ? "Settling" : "Allocate"}
+                </div>
               </div>
               {pendingBills.map((b) => {
                 const out = Number(b.outstanding_amount ?? 0);
                 const overdue = Number(b.days_overdue ?? 0);
+                const ticked = billSel[b.bill_name] === true;
+                const settling = selectedAllocMap.get(b.bill_name) ?? 0;
                 return (
                   <div key={b.bill_name} className="flex items-center gap-2">
+                    {agstSelectMode && (
+                      <input
+                        type="checkbox"
+                        checked={ticked}
+                        onChange={(e) =>
+                          setBillSel((m) => ({ ...m, [b.bill_name]: e.target.checked }))
+                        }
+                        className="w-[18px] h-[18px] flex-shrink-0 cursor-pointer"
+                        style={{ accentColor: "var(--green)" }}
+                        aria-label={`Settle bill ${b.bill_name}`}
+                      />
+                    )}
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
                         {b.bill_name}
@@ -929,20 +992,30 @@ function VoucherForm() {
                     >
                       {fmtINR(out)}
                     </span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      inputMode="decimal"
-                      value={billAllocs[b.bill_name] ?? ""}
-                      onChange={(e) =>
-                        setBillAllocs((m) => ({ ...m, [b.bill_name]: e.target.value }))
-                      }
-                      placeholder="0.00"
-                      className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
-                      style={fieldStyle}
-                      aria-label={`Allocate against bill ${b.bill_name}`}
-                    />
+                    {agstSelectMode ? (
+                      /* derived from the ledger lines — read-only */
+                      <span
+                        className="w-[120px] flex-shrink-0 text-right text-[13px] font-semibold tabular-nums"
+                        style={{ color: settling > 0 ? "var(--green)" : "var(--text-4)" }}
+                      >
+                        {ticked ? (settling > 0 ? fmtINR(settling) : "—") : ""}
+                      </span>
+                    ) : (
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        inputMode="decimal"
+                        value={billAllocs[b.bill_name] ?? ""}
+                        onChange={(e) =>
+                          setBillAllocs((m) => ({ ...m, [b.bill_name]: e.target.value }))
+                        }
+                        placeholder="0.00"
+                        className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                        style={fieldStyle}
+                        aria-label={`Allocate against bill ${b.bill_name}`}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -953,10 +1026,13 @@ function VoucherForm() {
                 <span className="tabular-nums">
                   Allocated{" "}
                   <span className="font-bold" style={{ color: "var(--text-2)" }}>
-                    {fmtINR(allocTotal)}
+                    {fmtINR(allocatedTotal)}
                   </span>
-                  {grandTotal > 0 && allocTotal < grandTotal - 0.005 && (
-                    <span> · On Account {fmtINR(grandTotal - allocTotal)}</span>
+                  {grandTotal > 0 && allocatedTotal < grandTotal - 0.005 && (
+                    <span> · On Account {fmtINR(grandTotal - allocatedTotal)}</span>
+                  )}
+                  {agstSelectMode && grandTotal <= 0 && (
+                    <span> · enter the amount in the ledger lines below</span>
                   )}
                 </span>
                 {overAllocated && (
