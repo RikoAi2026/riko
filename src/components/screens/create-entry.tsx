@@ -84,6 +84,9 @@ function fmtINR(v: number): string {
 interface LineDraft {
   key: number;
   ledgerId: string; // ledger tally_id as string ("" = unset)
+  /* A line is either a debit or a credit, never both — the UI renders this as
+     two columns (Debit | Credit) but only the active side holds the value. */
+  side: "debit" | "credit";
   amount: string;
   /* true while the amount is the auto-calculated GST (Duties & Taxes ledger
      + stock items with a GST rate); a manual edit clears it. */
@@ -91,9 +94,10 @@ interface LineDraft {
 }
 
 let lineKey = 1;
-const newLine = (): LineDraft => ({
+const newLine = (side: LineDraft["side"]): LineDraft => ({
   key: lineKey++,
   ledgerId: "",
+  side,
   amount: "",
   autoGst: false,
 });
@@ -139,9 +143,10 @@ const normGroup = (g: string | null | undefined) => (g ?? "").trim().toLowerCase
 const SALES_PARTY_GROUPS = new Set(["sundry debtors", "sundry creditors"]);
 const SALES_LEDGER_GROUP = "sales accounts";
 
-/* With Dr/Cr removed from the UI, the party ledger auto-balances the voucher:
-   it takes the grand total on one side, everything else goes on the other.
-   Which side the party sits on follows Tally's convention per voucher type. */
+/* Ledger lines carry their own Dr/Cr; the party ledger is not typed, it
+   auto-balances the voucher by taking whatever is needed on the short side.
+   This set is Tally's convention for which side the party sits on per voucher
+   type, and it seeds the default side of a new ledger line (the opposite one). */
 const PARTY_DEBIT_TYPES = new Set(["sales", "debit note", "payment"]);
 
 /* Pure-accounting voucher types never carry inventory in Tally — the Stock
@@ -446,7 +451,7 @@ function VoucherForm() {
   );
 
   /* Form state. Party is a header field (Tally's "Party A/c name"); ledger
-     lines default to two Dr/Cr rows, add/remove for the rest. Stock lines
+     lines start as one Dr/Cr row, add/remove for the rest. Stock lines
      start empty. */
   const [voucherType, setVoucherType] = useState("");
   const [date, setDate] = useState(today());
@@ -455,7 +460,7 @@ function VoucherForm() {
   const [partyId, setPartyId] = useState("");
   const [salesLedgerId, setSalesLedgerId] = useState("");
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([newLine()]);
+  const [lines, setLines] = useState<LineDraft[]>([newLine("debit")]);
   const [stocks, setStocks] = useState<StockDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
@@ -464,6 +469,12 @@ function VoucherForm() {
   const [savedTick, setSavedTick] = useState(0);
 
   const isSales = voucherType.trim().toLowerCase() === "sales";
+
+  /* Which side Tally puts the party on for this voucher type, and therefore
+     the side a fresh ledger line defaults to (the opposite one — that is where
+     the nominal/bank leg sits). Any line can be moved to the other column. */
+  const partyDebits = PARTY_DEBIT_TYPES.has(voucherType.trim().toLowerCase());
+  const defaultLineSide: LineDraft["side"] = partyDebits ? "credit" : "debit";
 
   /* Party options: a Sales voucher's party is a Sundry Debtor/Creditor;
      every other type offers all ledgers. */
@@ -501,7 +512,7 @@ function VoucherForm() {
     setPartyId("");
     setSalesLedgerId("");
     setNarration("");
-    setLines([newLine()]);
+    setLines([newLine("debit")]);
     setStocks([]);
     setError(null);
     setSaved(null);
@@ -576,6 +587,19 @@ function VoucherForm() {
 
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  /* Two columns, one value: typing in the Debit box moves the line to the debit
+     side (emptying Credit) and vice versa. Clearing the column the line is NOT
+     on is a no-op — otherwise backspacing in the empty box would wipe the
+     amount held by the other one. */
+  const setLineSide = (key: number, side: LineDraft["side"], raw: string) =>
+    setLines((ls) =>
+      ls.map((l) => {
+        if (l.key !== key) return l;
+        if (raw.trim() === "" && l.side !== side) return l;
+        return { ...l, side, amount: raw, autoGst: false };
+      }),
+    );
   const updateStock = (key: number, patch: Partial<StockDraft>) =>
     setStocks((ss) => ss.map((s) => (s.key === key ? { ...s, ...patch } : s)));
 
@@ -621,25 +645,40 @@ function VoucherForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stockGstTotal]);
 
-  /* No Dr/Cr on the lines any more — every ledger line's amount adds into
-     the voucher total. On a Sales voucher the stock total flows in through
-     the selected Sales ledger; the party ledger balances the whole voucher. */
-  const linesTotal = lines.reduce((s, l) => s + amountOf(l), 0);
-  const salesAmt = isSales && salesLedgerId !== "" ? Math.round(stockTotal * 100) / 100 : 0;
-  const grandTotal = Math.round((linesTotal + salesAmt) * 100) / 100;
+  /* Each ledger line carries its own Dr/Cr. On a Sales voucher the stock total
+     flows in through the selected Sales ledger, which sits opposite the party.
+     The party ledger is never typed: it takes whatever balances the voucher, on
+     whichever side is short. So the voucher total is the larger of the two
+     sides — after the party line is added, both sides equal it. */
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const linesDr = lines.reduce((s, l) => s + (l.side === "debit" ? amountOf(l) : 0), 0);
+  const linesCr = lines.reduce((s, l) => s + (l.side === "credit" ? amountOf(l) : 0), 0);
+  const salesAmt = isSales && salesLedgerId !== "" ? round2(stockTotal) : 0;
+  const drTotal = round2(linesDr + (partyDebits ? 0 : salesAmt));
+  const crTotal = round2(linesCr + (partyDebits ? salesAmt : 0));
+  const partyAmt = round2(Math.abs(drTotal - crTotal));
+  const partyIsDebit = drTotal < crTotal;
+  const grandTotal = Math.max(drTotal, crTotal);
+  /* Dr already equals Cr, so the party line would be ₹0 and the voucher would
+     save with no party leg (and nothing for bill allocations to attach to). */
+  const partyHasNothingToBalance = grandTotal > 0 && partyAmt <= 0.005;
 
   /* Payment (select mode): the allocation amounts are DERIVED from the ledger
-     lines — the voucher amount is applied to the ticked bills oldest-first,
-     each taking at most its outstanding. Whatever is left over is saved On
-     Account by create_voucher. Nothing to type, and it can never
-     over-allocate. Receipt/Journal keep the typed per-bill amounts. */
+     lines — the party's balancing amount is applied to the ticked bills
+     oldest-first, each taking at most its outstanding. Whatever is left over is
+     saved On Account by create_voucher. Nothing to type, and it can never
+     over-allocate. Receipt/Journal keep the typed per-bill amounts.
+
+     Note this settles against partyAmt, NOT the voucher total: bills hang off
+     the party's ledger entry, and once lines can sit on either side the two
+     diverge (e.g. Bank Dr 5,000 with Discount Cr 500 → party carries 4,500). */
   const outstandingOf = (b: PendingBill) => {
     const n = Number(b.outstanding_amount ?? 0);
     return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
   };
   const selectedAllocs = useMemo(() => {
     if (!agstSelectMode || !pendingBills) return [] as { name: string; amount: number }[];
-    let left = grandTotal;
+    let left = partyAmt;
     const out: { name: string; amount: number }[] = [];
     for (const b of pendingBills) {
       if (!billSel[b.bill_name]) continue;
@@ -651,7 +690,7 @@ function VoucherForm() {
       }
     }
     return out;
-  }, [agstSelectMode, pendingBills, billSel, grandTotal]);
+  }, [agstSelectMode, pendingBills, billSel, partyAmt]);
   const selectedAllocMap = useMemo(
     () => new Map(selectedAllocs.map((a) => [a.name, a.amount])),
     [selectedAllocs],
@@ -671,8 +710,8 @@ function VoucherForm() {
   const linesValid = lines.every((l) => !lineStarted(l) || (l.ledgerId !== "" && amountOf(l) > 0));
   // Every started stock row must be fully filled (item + qty). Zero rows is fine.
   const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
-  // Select mode derives amounts from the voucher total, so it can't over-allocate.
-  const overAllocated = !agstSelectMode && allocTotal - grandTotal > 0.005;
+  // Select mode derives amounts from partyAmt, so it can't over-allocate.
+  const overAllocated = !agstSelectMode && allocTotal - partyAmt > 0.005;
   const canSubmit =
     cid > 0 &&
     !saving &&
@@ -682,6 +721,7 @@ function VoucherForm() {
     linesValid &&
     stocksValid &&
     grandTotal > 0 &&
+    !partyHasNothingToBalance &&
     !overAllocated &&
     !(isSales && stockTotal > 0 && salesLedgerId === "");
 
@@ -690,22 +730,24 @@ function VoucherForm() {
     setSaving(true);
     setError(null);
     setSaved(null);
-    // Build balanced Dr/Cr rows for create_voucher: party takes the grand
-    // total on its conventional side, the Sales ledger carries the stock
-    // total, and each ledger line goes opposite the party.
-    const partyDebits = PARTY_DEBIT_TYPES.has(voucherType.trim().toLowerCase());
+    // Build balanced Dr/Cr rows for create_voucher: each ledger line goes on
+    // its own side, the Sales ledger carries the stock total opposite the
+    // party, and the party takes the remainder on whichever side is short.
     const asSides = (amt: number, debit: boolean) => ({
       debit: debit ? amt : 0,
       credit: debit ? 0 : amt,
     });
     const voucherLines = [
-      { ledger_tally_id: Number(partyId), ...asSides(grandTotal, partyDebits) },
+      { ledger_tally_id: Number(partyId), ...asSides(partyAmt, partyIsDebit) },
       ...(salesAmt > 0
         ? [{ ledger_tally_id: Number(salesLedgerId), ...asSides(salesAmt, !partyDebits) }]
         : []),
       ...lines
         .filter((l) => l.ledgerId !== "" && amountOf(l) > 0)
-        .map((l) => ({ ledger_tally_id: Number(l.ledgerId), ...asSides(amountOf(l), !partyDebits) })),
+        .map((l) => ({
+          ledger_tally_id: Number(l.ledgerId),
+          ...asSides(amountOf(l), l.side === "debit"),
+        })),
     ];
     try {
       const result = await createVoucher({
@@ -738,7 +780,7 @@ function VoucherForm() {
       setPartyId("");
       setSalesLedgerId("");
       setNarration("");
-      setLines([newLine()]);
+      setLines([newLine(defaultLineSide)]);
       setStocks([]);
       setBillAllocs({});
     } catch (e) {
@@ -948,7 +990,7 @@ function VoucherForm() {
               >
                 {agstSelectMode && <div className="w-[18px] flex-shrink-0" aria-hidden="true" />}
                 <div className="flex-1 min-w-0">Bill</div>
-                <div className="w-[110px] flex-shrink-0 text-right">Outstanding</div>
+                <div className="w-[104px] flex-shrink-0 text-right">Outstanding</div>
                 <div className="w-[120px] flex-shrink-0 text-right">
                   {agstSelectMode ? "Settling" : "Allocate"}
                 </div>
@@ -987,7 +1029,7 @@ function VoucherForm() {
                       </div>
                     </div>
                     <span
-                      className="w-[110px] flex-shrink-0 text-right text-[13px] tabular-nums"
+                      className="w-[104px] flex-shrink-0 text-right text-[13px] tabular-nums"
                       style={{ color: "var(--text-2)" }}
                     >
                       {fmtINR(out)}
@@ -1028,16 +1070,16 @@ function VoucherForm() {
                   <span className="font-bold" style={{ color: "var(--text-2)" }}>
                     {fmtINR(allocatedTotal)}
                   </span>
-                  {grandTotal > 0 && allocatedTotal < grandTotal - 0.005 && (
-                    <span> · On Account {fmtINR(grandTotal - allocatedTotal)}</span>
+                  {partyAmt > 0 && allocatedTotal < partyAmt - 0.005 && (
+                    <span> · On Account {fmtINR(partyAmt - allocatedTotal)}</span>
                   )}
-                  {agstSelectMode && grandTotal <= 0 && (
+                  {agstSelectMode && partyAmt <= 0 && (
                     <span> · enter the amount in the ledger lines below</span>
                   )}
                 </span>
                 {overAllocated && (
                   <span className="font-bold" style={{ color: "var(--red)" }}>
-                    Exceeds the voucher amount ({fmtINR(grandTotal)})
+                    Exceeds the party amount ({fmtINR(partyAmt)})
                   </span>
                 )}
               </div>
@@ -1195,11 +1237,12 @@ function VoucherForm() {
               Ledger lines
             </div>
             <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-              Amounts add into the voucher total — the party ledger balances it automatically.
+              Enter each line under Debit or Credit — the party ledger balances the voucher
+              automatically.
             </div>
           </div>
           <button
-            onClick={() => setLines((ls) => [...ls, newLine()])}
+            onClick={() => setLines((ls) => [...ls, newLine(defaultLineSide)])}
             className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
             style={{
               background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -1213,6 +1256,17 @@ function VoucherForm() {
         </div>
 
         <div className="space-y-2">
+          {/* Column labels — widths mirror the row's fixed-width fields so
+              Debit / Credit sit exactly above their inputs. */}
+          <div
+            className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+            style={{ color: "var(--text-4)" }}
+          >
+            <div className="flex-1 min-w-0">Particulars</div>
+            <div className="w-[104px] flex-shrink-0 text-right">Debit</div>
+            <div className="w-[104px] flex-shrink-0 text-right">Credit</div>
+            <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+          </div>
           {lines.map((l) => {
             const led = ledgerOf(l.ledgerId);
             const halfRate = led ? gstFactorFor(led.ledger_name) === 0.5 : false;
@@ -1247,12 +1301,24 @@ function VoucherForm() {
                     min="0"
                     step="0.01"
                     inputMode="decimal"
-                    value={l.amount}
-                    onChange={(e) => updateLine(l.key, { amount: e.target.value, autoGst: false })}
+                    value={l.side === "debit" ? l.amount : ""}
+                    onChange={(e) => setLineSide(l.key, "debit", e.target.value)}
                     placeholder="0.00"
-                    className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                    className={`${baseFieldCls} w-[104px] flex-shrink-0 text-right tabular-nums`}
                     style={fieldStyle}
-                    aria-label="Amount"
+                    aria-label="Debit"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={l.side === "credit" ? l.amount : ""}
+                    onChange={(e) => setLineSide(l.key, "credit", e.target.value)}
+                    placeholder="0.00"
+                    className={`${baseFieldCls} w-[104px] flex-shrink-0 text-right tabular-nums`}
+                    style={fieldStyle}
+                    aria-label="Credit"
                   />
                   <button
                     onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
@@ -1276,29 +1342,61 @@ function VoucherForm() {
           })}
         </div>
 
-        {/* Voucher total: ledger lines + (on Sales) the stock total via the
-            Sales ledger. The party ledger takes this total on the other side. */}
-        <div
-          className="flex items-center justify-between pt-3 text-[13px]"
-          style={{ borderTop: "1px solid var(--border)" }}
-        >
-          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-3)" }}>
-            <span>
-              Ledgers <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(linesTotal)}</span>
-            </span>
-            {salesAmt > 0 && (
-              <span>
-                Stock (Sales ledger){" "}
-                <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(salesAmt)}</span>
+        {/* Dr / Cr totals of what has been typed, then the party leg that
+            balances them, then the voucher total. Column widths mirror a row so
+            the Debit and Credit sums line up under their inputs. */}
+        <div className="space-y-1.5 pt-3" style={{ borderTop: "1px solid var(--border)" }}>
+          {salesAmt > 0 && (
+            <div className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-3)" }}>
+              <div className="flex-1 min-w-0 text-right">Stock via Sales ledger</div>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyDebits ? "" : fmtINR(salesAmt)}
               </span>
-            )}
-          </div>
-          <span className="tabular-nums" style={{ color: "var(--text-2)" }}>
-            Total{" "}
-            <span className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyDebits ? fmtINR(salesAmt) : ""}
+              </span>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
+          )}
+          {partyAmt > 0 && (
+            <div className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-3)" }}>
+              <div className="flex-1 min-w-0 text-right">
+                {partyName ?? "Party"} <span style={{ color: "var(--text-4)" }}>(auto-balance)</span>
+              </div>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyIsDebit ? fmtINR(partyAmt) : ""}
+              </span>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyIsDebit ? "" : fmtINR(partyAmt)}
+              </span>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
+          )}
+          <div
+            className="flex items-center gap-2 pt-1.5 text-[13px]"
+            style={{ borderTop: "1px solid var(--border)", color: "var(--text-2)" }}
+          >
+            <div className="flex-1 min-w-0 text-right font-semibold">Total</div>
+            <span
+              className="w-[104px] flex-shrink-0 text-right font-bold tabular-nums"
+              style={{ color: "var(--text-1)" }}
+            >
               {fmtINR(grandTotal)}
             </span>
-          </span>
+            <span
+              className="w-[104px] flex-shrink-0 text-right font-bold tabular-nums"
+              style={{ color: "var(--text-1)" }}
+            >
+              {fmtINR(grandTotal)}
+            </span>
+            <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+          </div>
+          {partyHasNothingToBalance && (
+            <div className="text-[11px] pt-1" style={{ color: "var(--yellow)" }}>
+              Debits already equal credits, so the party ledger has nothing to carry. Move or clear a
+              line so the party takes the voucher amount.
+            </div>
+          )}
         </div>
       </div>
 
