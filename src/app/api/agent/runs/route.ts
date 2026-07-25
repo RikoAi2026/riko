@@ -70,9 +70,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "agent chat disabled", code: "disabled" }, { status: 503 });
   }
 
+  // The riko-agent service isn't wired up in THIS environment (no systemd unit / nginx route
+  // yet). Carry `code: "not_configured"` so the card hands back to the legacy RikoBrainCard
+  // exactly as it does for the kill switch — the user still gets an answer.
+  //
+  // This matters because AGENT_CHAT_ENABLED now defaults ON in dev mode: without this code,
+  // merging to dev BEFORE the service is provisioned would show an error on every question
+  // instead of quietly using the legacy brain. Fail safe, not fail broken.
   if (!INTERNAL_URL || !INTERNAL_KEY) {
     return NextResponse.json(
-      { error: "agent service not configured (AGENT_INTERNAL_URL / AGENT_INTERNAL_KEY unset)" },
+      {
+        error: "agent service not configured (AGENT_INTERNAL_URL / AGENT_INTERNAL_KEY unset)",
+        code: "not_configured",
+      },
       { status: 503 },
     );
   }

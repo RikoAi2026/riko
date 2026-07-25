@@ -143,9 +143,13 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
           // The route answers with a machine-readable `code` so we can say something true
           // rather than one catch-all message (C1/C3).
           const code = await r.json().then((b) => String(b?.code ?? "")).catch(() => "");
-          if (code === "disabled") {
-            // Runtime kill switch: hand this message back to the legacy card. Deliberately
-            // NOT an error state — the user should just get an answer.
+          if (code === "disabled" || code === "not_configured") {
+            // Hand this message back to the legacy card. Deliberately NOT an error state —
+            // the user should just get an answer.
+            //   disabled       — operator flipped the runtime kill switch (rollback)
+            //   not_configured — the service isn't wired up in this environment yet, e.g.
+            //                    dev right after the merge but before S4/S5 are done.
+            // Both are "the agent isn't available here", which is a handoff, not a failure.
             onDisabled?.();
             return;
           }

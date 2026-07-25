@@ -15,6 +15,20 @@ BUNDLE=/tmp/riko-agent.tar.gz
 TS=$(date +%s)
 
 test -f "$BUNDLE"
+
+# The systemd unit is provisioned by hand, once (AGENT-DEV-CUTOVER S4). Until that happens
+# there is nothing to deploy INTO — so skip cleanly instead of failing the pipeline. Merging
+# the branch must not turn dev's deploy red just because the box isn't provisioned yet; the
+# app side degrades to the legacy brain on its own (code:"not_configured").
+# Once the unit exists this branch never runs again, so a genuine deploy failure still fails.
+if [ ! -f /etc/systemd/system/riko-agent.service ]; then
+  echo "::warning::riko-agent.service is not installed on this box — skipping the service deploy."
+  echo "The app falls back to the legacy chat until it is provisioned."
+  echo "To provision: follow S4 + S5 in docs/AGENT-DEV-CUTOVER.md (systemd unit, env drop-in, nginx /agent/ route)."
+  rm -f "$BUNDLE"
+  exit 0
+fi
+
 sudo rm -rf "$APP.new"
 sudo mkdir -p "$APP.new"
 sudo tar -xzf "$BUNDLE" -C "$APP.new"
