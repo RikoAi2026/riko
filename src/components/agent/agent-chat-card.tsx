@@ -44,6 +44,15 @@ interface KbStep { kind: "kb"; titles: string[] }
 type TimelineItem = ToolStep | IntentStep | KbStep;
 type Status = "starting" | "running" | "awaiting_user" | "done" | "failed";
 
+/* Why a run could not start. The API distinguishes these deliberately (AGENT-DEV-CUTOVER
+   D5/C3) because they need different words and different user actions:
+     • no_company          — signed in, but no Tally books linked. TERMINAL: retrying can't
+                             help. Previously this silently served company 77's books.
+     • backend_unavailable — we could not verify which company they may see. TRANSIENT.
+     • generic             — anything else (service down, bad response).
+   `disabled` is NOT here: it never surfaces to the user, it swaps in the legacy card (D2). */
+type StartFailure = "no_company" | "backend_unavailable" | "generic";
+
 /* Precise side-panel summary: only mention what's actually there — "2 charts and 1 table",
    "3 charts", or "1 table" (never "0 charts …"). Caller only renders it when hasCanvas. */
 function canvasSummary(nCharts: number, nTables: number): string {
@@ -86,7 +95,9 @@ function toAttachmentInput(a: SessionAttachmentSummary) {
   };
 }
 
-export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void }) {
+export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
+   *  message with the legacy RikoBrainCard instead — the user sees a normal answer, not an
+   *  error (AGENT-DEV-CUTOVER D2). */ onDisabled?: () => void }) {
   const [status, setStatus] = useState<Status>(initialResult ? "done" : "starting");
   const [items, setItems] = useState<TimelineItem[]>(initialResult?.steps ?? []);
   const [numbers, setNumbers] = useState<NumFig[]>([]);
@@ -102,6 +113,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
   const [provOpen, setProvOpen] = useState(false);
   const [activeFig, setActiveFig] = useState<Figure | null>(null);
   const [error, setError] = useState("");
+  const [startFailure, setStartFailure] = useState<StartFailure | null>(null);
   const detailRef = useRef<BrainResultDetail | null>(initialResult?.detail ?? null);
   const replyRef = useRef(""); const stopRef = useRef("");
   const startedRef = useRef(false);
@@ -127,7 +139,20 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
         // about the document. Captured at run-start (mount); compacted for the wire.
         const attachments = (sessionAttachments ?? []).map(toAttachmentInput);
         const r = await fetch("/api/agent/runs", { method: "POST", headers, body: JSON.stringify({ question, threadId: getActiveId(), companyId: getLiveCompany() || undefined, attachments: attachments.length ? attachments : undefined }) });
-        if (!r.ok) { setError("Couldn't reach your live data just now. Please try again."); setStatus("failed"); return; }
+        if (!r.ok) {
+          // The route answers with a machine-readable `code` so we can say something true
+          // rather than one catch-all message (C1/C3).
+          const code = await r.json().then((b) => String(b?.code ?? "")).catch(() => "");
+          if (code === "disabled") {
+            // Runtime kill switch: hand this message back to the legacy card. Deliberately
+            // NOT an error state — the user should just get an answer.
+            onDisabled?.();
+            return;
+          }
+          setStartFailure(code === "no_company" || code === "backend_unavailable" ? code : "generic");
+          setStatus("failed");
+          return;
+        }
         const { runToken, eventsUrl, replyUrl, stopUrl } = await r.json();
         replyRef.current = `${replyUrl}?token=${encodeURIComponent(runToken)}`;
         stopRef.current = `${stopUrl}?token=${encodeURIComponent(runToken)}`;
@@ -194,6 +219,45 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
   const nTables = detailRef.current?.tables.length ?? 0;
   const hasCanvas = nCharts > 0 || nTables > 0;
   const working = busy;
+
+  /* A run that never started has nothing else to show — no trail, no numbers, no answer.
+     Render just the reason, and make the terminal case (no books linked) read as a next
+     step rather than a failure. NOTE: a fully un-onboarded user never reaches chat at all
+     (page.tsx renders DashboardEmpty instead of <Chat>), so `no_company` here means the
+     narrower case: onboarded, but no company the backend will vouch for — e.g. membership
+     revoked mid-session. Hence guidance, not a full onboarding flow. */
+  if (startFailure) {
+    return (
+      <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>
+        {startFailure === "no_company" ? (
+          <div className="flex items-start gap-2">
+            <Database size={15} style={{ color: "var(--text-3)", marginTop: 1 }} />
+            <div>
+              <div style={{ color: "var(--text-1)" }}>Connect your Tally books to use chat.</div>
+              <div className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
+                I answer only from your own synced data — never from anyone else&apos;s, and never
+                from guesses. Once your books are linked, ask me this again.
+              </div>
+            </div>
+          </div>
+        ) : startFailure === "backend_unavailable" ? (
+          <div className="flex items-start gap-2">
+            <AlertTriangle size={15} style={{ color: "var(--text-3)", marginTop: 1 }} />
+            <div>
+              <div style={{ color: "var(--text-1)" }}>I couldn&apos;t confirm which books to read just now.</div>
+              <div className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
+                Rather than risk showing you the wrong company&apos;s figures, I stopped. Please try again in a moment.
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[12px]" style={{ color: "var(--red)" }}>
+            <AlertTriangle size={14} /> Couldn&apos;t reach your live data just now. Please try again.
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>

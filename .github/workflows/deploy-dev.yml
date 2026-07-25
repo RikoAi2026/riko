@@ -82,8 +82,15 @@ jobs:
           ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no -f -N \
               -o ExitOnForwardFailure=yes -L "5433:${RDS_HOST}:5432" "$DEV_USER@$DEV_HOST"
           for _ in $(seq 1 15); do nc -z 127.0.0.1 5433 && break || sleep 1; done
+          # Only apply migrations that are idempotent AND need no parameters. Two are
+          # excluded by design, and each file says so in its own header:
+          #   *retention* — a bulk DELETE; runs as a weekly cron on the box, never on a push
+          #   *role*      — needs -v agent_pw, and CI must not hold the DB password
           for f in services/riko-agent/migrations/0*.sql; do
-            case "$f" in *retention*) echo "skipping $f (cron-only)"; continue ;; esac
+            case "$f" in
+              *retention*) echo "skipping $f (cron-only: contains a DELETE)"; continue ;;
+              *role*)      echo "skipping $f (manual: needs -v agent_pw)"; continue ;;
+            esac
             echo "→ applying $f"
             psql "$AGENT_MIGRATION_URL" -v ON_ERROR_STOP=1 -f "$f"
           done

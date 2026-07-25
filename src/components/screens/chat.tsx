@@ -3325,6 +3325,12 @@ export function ChatScreen({
   // here via onBusyChange; the InputBar reads agentBusy + calls agentStopRef.
   const [agentBusy, setAgentBusy] = useState(false);
   const agentStopRef = useRef<(() => void) | null>(null);
+  // Runtime rollback (AGENT-DEV-CUTOVER D2). AGENT_CHAT_ENABLED is baked into the bundle at
+  // build time, so it can't turn the agent off without a redeploy. When the server reports
+  // the kill switch (AGENT_CHAT_DISABLED=1 → 503 {code:"disabled"}), we latch it here and
+  // every riko-brain message — this one included — re-renders with the legacy RikoBrainCard.
+  // Costs one wasted round-trip per session, paid only during an actual rollback.
+  const [agentDisabled, setAgentDisabled] = useState(false);
   // Chat opens on the empty state (greeting + example-query prompts).
   // The proactive working-capital nudge is rendered INSIDE that empty
   // state (see below) rather than seeded as a message — so the banking
@@ -4494,7 +4500,7 @@ export function ChatScreen({
                 // NEW agentic chat path (flag on) — themed AgentChatCard over the
                 // riko-agent service; reuses this same canvas. Legacy path unchanged
                 // when the flag is off (default), so merges stay behavior-neutral.
-                if (AGENT_CHAT_ENABLED) {
+                if (AGENT_CHAT_ENABLED && !agentDisabled) {
                   return (
                     <RikoMsg key={m.id}>
                       <AgentChatCard
@@ -4509,6 +4515,14 @@ export function ChatScreen({
                         onBusyChange={(busy, stop) => {
                           agentStopRef.current = stop;
                           setAgentBusy(busy);
+                        }}
+                        onDisabled={() => {
+                          // Server-side kill switch. Clear the busy/stop state the card
+                          // registered, then latch: this message re-renders below as a
+                          // RikoBrainCard, which runs the legacy brain and answers normally.
+                          agentStopRef.current = null;
+                          setAgentBusy(false);
+                          setAgentDisabled(true);
                         }}
                       />
                     </RikoMsg>
