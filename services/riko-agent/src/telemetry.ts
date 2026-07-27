@@ -49,7 +49,11 @@ export type AgentGapType =
   /** the loop hit its iteration cap / a tool kept failing → honest partial. */
   | "incomplete_run"
   /** the run failed outright. */
-  | "run_failed";
+  | "run_failed"
+  /** the model wrote non-English (CJK) text. Both models in the chain are Chinese-origin,
+   *  so this is a known drift mode worth trending — a rising count means the prompt rule is
+   *  losing and the guard is carrying the load. */
+  | "non_english_output";
 
 export interface AgentGapSample {
   gapType: AgentGapType;

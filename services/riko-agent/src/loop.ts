@@ -14,6 +14,7 @@ import { validateFigures, salvageProse } from "./provenance";
 import { bindCharts, type ChartSpec } from "./charts";
 import { costFor } from "./pricing";
 import { recordAgentGap } from "./telemetry";
+import { findCJK, stripCJK } from "./language";
 
 export interface LoopBudgets {
   maxIters: number;
@@ -174,7 +175,22 @@ export async function runLoop(
     const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
     await journal.addUsage(runId, turn.usage.inputTokens, turn.usage.outputTokens, turnCost);
 
-    if (intent.trim()) await journal.append(runId, "step_intent", { text: intent.trim() });
+    // The reasoning trail is shown LIVE, long before final_answer exists — so the verify
+    // gate can never protect it. Scrub CJK here instead: a dropped headline is invisible to
+    // the user, whereas a Chinese one is the exact bug we are fixing. If scrubbing empties
+    // the line, emit nothing (the trail just has no headline for this step).
+    if (intent.trim()) {
+      const raw = intent.trim();
+      const clean = stripCJK(raw);
+      if (clean) await journal.append(runId, "step_intent", { text: clean });
+      if (clean !== raw) {
+        recordAgentGap({
+          gapType: "non_english_output", runId, question: deps.question ?? "",
+          companyId: ctx.companyId, detail: `step_intent scrubbed: ${findCJK(raw).join(" ")}`,
+          toolsUsed: [...toolsUsed], iterations: iter, model: modelId,
+        });
+      }
+    }
 
     if (turn.stopReason !== "tool_use" || turn.toolUses.length === 0) {
       // model answered in prose without finishing properly — nudge once, else wrap up.
@@ -217,6 +233,24 @@ export async function runLoop(
     const askIdx = results.findIndex((r) => r.ask);
     if (askIdx >= 0) {
       const ask = results[askIdx].ask!;
+      // A clarification is shown to the user and PAUSES the run, so there is no later gate
+      // that could catch it. If it came back in Chinese, don't ask it — drop the pause and
+      // push the model to continue in English instead of stranding the user on a question
+      // they cannot read.
+      const askCjk = findCJK(`${ask.question} ${(ask.options ?? []).join(" ")}`);
+      if (askCjk.length) {
+        recordAgentGap({
+          gapType: "non_english_output", runId, question: deps.question ?? "",
+          companyId: ctx.companyId, detail: `ask_user in non-English: ${askCjk.join(" ")}`,
+          toolsUsed: [...toolsUsed], iterations: iter + 1, model: lastModel,
+        });
+        messages.push(assistantTurn(turn));
+        messages.push(toolResultsTurn(turn.toolUses, results));
+        messages.push({ role: "user", content: [{ text:
+          `Your clarifying question was not in English. The user reads ENGLISH ONLY. ` +
+          `Either ask it again in English, or proceed with your best assumption and state it in the answer.` }] });
+        continue;
+      }
       await journal.append(runId, "clarification", { question: ask.question, options: ask.options ?? null });
       await journal.setStatus(runId, "awaiting_user");
       return { status: "awaiting_user" };
@@ -230,14 +264,45 @@ export async function runLoop(
       await journal.append(runId, "verification", { checks: v.checks, pass: v.pass, unproven: v.unproven });
 
       if (!v.pass && !verifyRetried) {
-        // ONE continuation with the specific ungrounded figures as feedback (post-data).
+        // ONE continuation with the specific failures as feedback (post-data). Both guards
+        // can fail at once, so build the feedback from whichever tripped.
         verifyRetried = true;
+        const feedback: string[] = [];
+        if (v.unproven.length) {
+          feedback.push(
+            `These figures in your narrative are not grounded in any tool result: ${v.unproven.join(", ")}. ` +
+            `Every ₹/%/ratio must come from a tool result — re-check via a tool or remove it.`,
+          );
+        }
+        if (v.cjk.length) {
+          feedback.push(
+            `You wrote non-English characters (${v.cjk.join(" ")}). The user reads ENGLISH ONLY. ` +
+            `Rewrite the narrative, observation, follow-ups and chart titles entirely in English. ` +
+            `Keep the same figures and analysis — only the language changes.`,
+          );
+        }
         messages.push(assistantTurn(turn));
         messages.push(toolResultsTurn(turn.toolUses, results));
-        messages.push({ role: "user", content: [{ text:
-          `These figures in your narrative are not grounded in any tool result: ${v.unproven.join(", ")}. ` +
-          `Every ₹/%/ratio must come from a tool result — re-check via a tool or remove it, then call final_answer again.` }] });
+        messages.push({ role: "user", content: [{ text: `${feedback.join(" ")} Then call final_answer again.` }] });
         continue;
+      }
+
+      // Language is a HARD gate, unlike the figure guard. An ungrounded figure can be
+      // salvaged (strip the number, keep the prose); Chinese prose cannot — stripping it
+      // leaves rubble, and shipping it is unacceptable. So if it survives the retry we fail
+      // the run honestly rather than show it.
+      if (v.cjk.length) {
+        await journal.append(runId, "run_failed", {
+          reason: "model kept answering in a non-English language after one correction",
+          sample: v.cjk.join(" "),
+        });
+        await journal.finish(runId, "failed", null);
+        recordAgentGap({
+          gapType: "non_english_output", runId, question: deps.question ?? "",
+          companyId: ctx.companyId, detail: `persisted after retry: ${v.cjk.join(" ")}`,
+          toolsUsed: [...toolsUsed], iterations: iter + 1, model: lastModel,
+        });
+        return { status: "failed" };
       }
 
       // accept: salvage any residual ungrounded figures (never emit a fabricated number),
@@ -314,12 +379,35 @@ function toolResultsTurn(
 }
 
 interface Check { name: string; ok: boolean }
-function verifyFinal(final: FinalAnswer, ctx: ToolContext): { pass: boolean; checks: Check[]; unproven: string[] } {
+
+/** Every model-authored, user-visible string in a final_answer. Anything added here is
+ *  automatically covered by the English guard below. */
+function userVisibleStrings(final: FinalAnswer): string[] {
+  const out: string[] = [];
+  if (typeof final.narrative === "string") out.push(final.narrative);
+  if (typeof final.observation === "string") out.push(final.observation);
+  if (Array.isArray(final.follow_ups)) out.push(...final.follow_ups.filter((s): s is string => typeof s === "string"));
+  if (Array.isArray(final.charts)) {
+    for (const ch of final.charts as Array<Record<string, unknown>>) {
+      if (typeof ch?.title === "string") out.push(ch.title);
+    }
+  }
+  return out;
+}
+
+function verifyFinal(
+  final: FinalAnswer,
+  ctx: ToolContext,
+): { pass: boolean; checks: Check[]; unproven: string[]; cjk: string[] } {
   // Deterministic figure guard (D1): every ₹/%/ratio/count in the narrative must trace
   // to a number the model saw in a tool result (ctx.pool). Ungrounded figures fail the
   // answer → one continuation, then salvage. Full guard is ON on every path.
   const narrative = typeof final.narrative === "string" ? final.narrative : "";
   const unproven = narrative.trim() ? validateFigures(narrative, ctx.pool, true) : [];
+  // English guard: both models in the chain are Chinese-origin and do occasionally emit
+  // Chinese prose. Checked across EVERY user-visible string, not just the narrative — a
+  // Chinese follow-up chip or chart title is just as wrong as a Chinese answer.
+  const cjk = [...new Set(userVisibleStrings(final).flatMap((s) => findCJK(s)))].slice(0, 12);
   // model output shapes are untrusted — coerce arrays defensively (a non-array `aspects`
   // must never crash the run).
   const aspects = Array.isArray(final.aspects) ? final.aspects : [];
@@ -327,8 +415,9 @@ function verifyFinal(final: FinalAnswer, ctx: ToolContext): { pass: boolean; che
     { name: "narrative_present", ok: narrative.trim().length > 0 },
     { name: "aspects_consistent", ok: aspects.every((a) => a?.answered || !Array.isArray(a?.figures) || a.figures.length === 0) },
     { name: "figures_grounded", ok: unproven.length === 0 },
+    { name: "english_only", ok: cjk.length === 0 },
   ];
-  return { pass: checks.every((c) => c.ok), checks, unproven };
+  return { pass: checks.every((c) => c.ok), checks, unproven, cjk };
 }
 
 async function forceFinish(runId: string, deps: LoopDeps, reason: string, usage?: UsageAcc): Promise<LoopOutcome> {
