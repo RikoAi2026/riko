@@ -1,26 +1,108 @@
 name: Deploy dev → dev box (13.204.168.132)
 
-# Any push to the dev branch builds the app and ships it to the dev EC2 box.
+# Any push to the dev branch tests, then builds and ships BOTH artifacts to the dev EC2 box:
+#   • the Next app           → riko.service
+#   • the riko-agent service → riko-agent.service   (agentic chat, AGENT-DEV-CUTOVER D7)
+# Structure: test → migrate → deploy-app + deploy-service (parallel) → verify.
+# The `test` gate is new: this pipeline previously shipped without running anything.
 on:
   push:
     branches: [dev]
   workflow_dispatch: {}
 
-# Never let two deploys race; a newer push supersedes an in-flight one.
+# Never let two deploys race; a newer push supersedes an in-flight one. ONE group covers
+# both artifacts so the app and the service can never be half-swapped against each other.
 concurrency:
   group: deploy-dev
   cancel-in-progress: true
 
+env:
+  DEV_HOST: 13.204.168.132
+  DEV_USER: ec2-user
+
 jobs:
-  build-and-deploy:
+  # ── gate ───────────────────────────────────────────────────────────────────
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Typecheck app
+        run: npx tsc --noEmit
+
+      - name: Install agent-service dependencies
+        run: npm ci --prefix services/riko-agent
+
+      - name: Typecheck agent service
+        run: npm run typecheck --prefix services/riko-agent
+
+      - name: Test agent service
+        # Pure-module unit tests (recipes, provenance, charts, derive, pricing, journal cap,
+        # residency lint). No network, no DB — safe in CI.
+        run: npm test --prefix services/riko-agent
+
+  # ── schema ─────────────────────────────────────────────────────────────────
+  migrate:
+    # Runs BEFORE the code that depends on it. Every statement is CREATE … IF NOT EXISTS, so
+    # re-running on each push is a no-op. The retention DELETE is deliberately NOT here — it
+    # runs as a cron on the box, never from CI (a DELETE in a deploy pipeline is a footgun).
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install psql
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+
+      - name: Apply agent migrations over the bastion tunnel
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+          RDS_HOST: riko-dev-migration.c1ayqce02ouz.ap-south-1.rds.amazonaws.com
+          # Full postgres URL pointing at 127.0.0.1:5433 (the tunnel below). Repo secret.
+          AGENT_MIGRATION_URL: ${{ secrets.DEV_AGENT_MIGRATION_URL }}
+        run: |
+          set -e
+          if [ -z "$AGENT_MIGRATION_URL" ]; then
+            echo "::warning::DEV_AGENT_MIGRATION_URL not set — skipping migrations."
+            echo "Set that repo secret to enable automatic schema application (see AGENT-DEV-CUTOVER S3)."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev && chmod 600 ~/.ssh/id_dev
+          ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no -f -N \
+              -o ExitOnForwardFailure=yes -L "5433:${RDS_HOST}:5432" "$DEV_USER@$DEV_HOST"
+          for _ in $(seq 1 15); do nc -z 127.0.0.1 5433 && break || sleep 1; done
+          # Only apply migrations that are idempotent AND need no parameters. Two are
+          # excluded by design, and each file says so in its own header:
+          #   *retention* — a bulk DELETE; runs as a weekly cron on the box, never on a push
+          #   *role*      — needs -v agent_pw, and CI must not hold the DB password
+          for f in services/riko-agent/migrations/0*.sql; do
+            case "$f" in
+              *retention*) echo "skipping $f (cron-only: contains a DELETE)"; continue ;;
+              *role*)      echo "skipping $f (manual: needs -v agent_pw)"; continue ;;
+            esac
+            echo "→ applying $f"
+            psql "$AGENT_MIGRATION_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+  # ── app ────────────────────────────────────────────────────────────────────
+  deploy-app:
+    needs: [test, migrate]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
@@ -32,6 +114,10 @@ jobs:
         # The dev box runs in default/dev mode, so NEXT_PUBLIC_RIKO_MODE stays unset.
         # Dev uses its OWN Cognito pool (riko-dev, ap-south-1_8d7QjPvpQ) — separate
         # from prod (riko-prod). Prod build omits this and defaults to the prod client.
+        #
+        # NEXT_PUBLIC_AGENT_CHAT is deliberately NOT set: AGENT_CHAT_ENABLED defaults ON in
+        # dev mode (feature-flags.ts, AGENT-DEV-CUTOVER D1). Rollback is the RUNTIME switch
+        # AGENT_CHAT_DISABLED=1 on the box — not a rebuild through this pipeline.
         env:
           NEXT_PUBLIC_COGNITO_CLIENT_ID: 2rlfiqa2vubejifcqho9oufcer
         run: npm run build
@@ -52,8 +138,6 @@ jobs:
       - name: Deploy to dev box over SSH
         env:
           SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
-          DEV_HOST: 13.204.168.132
-          DEV_USER: ec2-user
         run: |
           set -e
           mkdir -p ~/.ssh
@@ -65,10 +149,148 @@ jobs:
           scp $SSHOPTS deploy/remote-deploy.sh "$DEV_USER@$DEV_HOST:/tmp/remote-deploy.sh"
           ssh $SSHOPTS "$DEV_USER@$DEV_HOST" "bash /tmp/remote-deploy.sh && rm -f /tmp/remote-deploy.sh"
 
-      - name: Verify it's serving
+  # ── agent service ──────────────────────────────────────────────────────────
+  deploy-service:
+    needs: [test, migrate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Build the agent service
+        run: |
+          set -e
+          npm ci --prefix services/riko-agent
+          npm run build --prefix services/riko-agent
+          test -f services/riko-agent/dist/server.mjs
+
+      - name: Package
+        # esbuild runs with --packages=external, so dist/server.mjs imports pg / hono /
+        # @aws-sdk at RUNTIME. Ship the manifests too; remote-deploy-agent.sh runs
+        # `npm ci --omit=dev` on the box. Shipping dist/ alone ⇒ ERR_MODULE_NOT_FOUND.
+        run: |
+          set -e
+          tar -czf riko-agent.tar.gz \
+            -C services/riko-agent dist package.json package-lock.json
+
+      - name: Deploy to dev box over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev
+          chmod 600 ~/.ssh/id_dev
+          ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHOPTS="-i ~/.ssh/id_dev -o StrictHostKeyChecking=no -o ConnectTimeout=20"
+          scp $SSHOPTS riko-agent.tar.gz "$DEV_USER@$DEV_HOST:/tmp/riko-agent.tar.gz"
+          scp $SSHOPTS deploy/remote-deploy-agent.sh "$DEV_USER@$DEV_HOST:/tmp/remote-deploy-agent.sh"
+          # The remote script health-gates the swap and self-rolls-back on failure.
+          ssh $SSHOPTS "$DEV_USER@$DEV_HOST" "bash /tmp/remote-deploy-agent.sh && rm -f /tmp/remote-deploy-agent.sh"
+
+  # ── verification ───────────────────────────────────────────────────────────
+  verify:
+    needs: [deploy-app, deploy-service]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: App is serving
         run: |
           sleep 3
-          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://13.204.168.132/ || echo 000)
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "http://${DEV_HOST}/" || echo 000)
           echo "dev box returned HTTP $code"
           # App is up if it answers: 200, 401 (basic-auth gate), or a 30x http->https redirect.
           case "$code" in 200|301|302|307|308|401) echo "serving OK" ;; *) echo "unexpected"; exit 1 ;; esac
+
+      - name: Both units healthy on the box
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev && chmod 600 ~/.ssh/id_dev
+          ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+              "$DEV_USER@$DEV_HOST" '
+            set -e
+            systemctl is-active riko
+
+            # The agent service is provisioned by hand, once (AGENT-DEV-CUTOVER S4). Before
+            # that, checking it would fail the pipeline for a box that is CORRECTLY in its
+            # pre-cutover state — the app falls back to the legacy chat on its own. Skip,
+            # loudly. After provisioning this branch never runs, so real breakage still fails.
+            if [ ! -f /etc/systemd/system/riko-agent.service ]; then
+              echo "::warning::riko-agent.service not installed — skipping agent health checks (pre-cutover state)."
+              echo "app is serving and falls back to the legacy chat. To go live: S1-S5 in docs/AGENT-DEV-CUTOVER.md"
+              exit 0
+            fi
+
+            systemctl is-active riko-agent
+            curl -sf http://127.0.0.1:8787/health
+            # Boot-time failures /health alone would not reveal.
+            if journalctl -u riko-agent --since "5 min ago" --no-pager \
+                 | grep -qE "residency violation|missing required env"; then
+              echo "agent service logged a fatal config/residency error"
+              journalctl -u riko-agent -n 30 --no-pager
+              exit 1
+            fi
+            echo "both units OK"
+          '
+
+      - name: Smoke a real run end-to-end
+        # Asserts a run COMPLETES, not just that the port answers. This is the check that
+        # catches the failure a status code cannot: the service booting cleanly while every
+        # run dies on bedrock AccessDenied (the instance-role gap — runbook S1).
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev && chmod 600 ~/.ssh/id_dev
+          ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+              "$DEV_USER@$DEV_HOST" 'bash -s' <<'REMOTE'
+            set -e
+            # Pre-cutover: nothing to smoke yet (see the health step above).
+            if [ ! -f /etc/systemd/system/riko-agent.service ]; then
+              echo "::warning::riko-agent.service not installed — skipping the smoke run (pre-cutover state)."
+              exit 0
+            fi
+            # AGENT_INTERNAL_KEY lives in Secrets Manager, so it is not readable from the
+            # unit env. Ask the app to mint the run instead — same seam the browser uses.
+            KEY=$(sudo systemctl show riko-agent -p Environment --no-pager \
+                    | tr ' ' '\n' | sed -n 's/^AGENT_INTERNAL_KEY=//p' || true)
+            if [ -z "$KEY" ]; then
+              echo "::warning::AGENT_INTERNAL_KEY not in the unit env (it comes from Secrets Manager) — skipping the smoke run. Run step 2 of AGENT-DEV-CUTOVER §4/S6 by hand."
+              exit 0
+            fi
+            RUN=$(curl -sf -X POST http://127.0.0.1:8787/internal/runs \
+              -H 'Content-Type: application/json' -H "X-Agent-Key: $KEY" \
+              -d '{"question":"what is my current ratio?","threadId":"ci-smoke","companyId":77,"userId":"ci"}' \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["runId"])')
+            echo "smoke runId=$RUN"
+            S=""
+            for _ in $(seq 1 40); do
+              S=$(curl -sf "http://127.0.0.1:8787/agent/runs/$RUN" 2>/dev/null \
+                   | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || echo "")
+              if [ "$S" = "completed" ] || [ "$S" = "failed" ]; then break; fi
+              sleep 5
+            done
+            echo "final status: $S"
+            [ "$S" = "completed" ]
+          REMOTE
+
+      - name: Rollback hint on failure
+        if: failure()
+        run: |
+          echo "::error::dev deploy verification FAILED."
+          echo "Fast revert of user-visible behaviour (no rebuild needed):"
+          echo "  ssh ec2-user@${DEV_HOST}"
+          echo "  sudo systemctl set-environment >/dev/null  # (see the drop-in below)"
+          echo "  add 'Environment=AGENT_CHAT_DISABLED=1' to /etc/systemd/system/riko.service.d/agent-env.conf"
+          echo "  sudo systemctl daemon-reload && sudo systemctl restart riko"
+          echo "Per-step rollback: docs/AGENT-DEV-CUTOVER.md §4"

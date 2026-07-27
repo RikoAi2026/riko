@@ -1,0 +1,180 @@
+/* The run journal: append-only events + run rows in Postgres (schema `agent`), plus an
+   in-process pub/sub so live events reach connected SSE clients. The journal is the
+   ONLY run state — a resume or SSE reconnect replays from it (§6, §13.2).
+
+   Single-process model for P1: the loop and SSE share one Node process, so an
+   EventEmitter bridges appends to subscribers. Multi-process (P5) would swap this for
+   LISTEN/NOTIFY; the persisted events are the source of truth either way. */
+
+import { EventEmitter } from "node:events";
+import type pg from "pg";
+import type { AgentEvent, EventType, RunStatus } from "./events";
+
+export interface RunRow {
+  id: string;
+  thread_id: string;
+  company_id: number;
+  user_id: string;
+  question: string;
+  status: RunStatus;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  final: unknown;
+}
+
+export interface CreateRunInput {
+  threadId: string;
+  companyId: number;
+  userId: string;
+  question: string;
+}
+
+const bus = new EventEmitter();
+bus.setMaxListeners(0);
+const liveTopic = (runId: string) => `run:${runId}`;
+
+/* ── durable-payload cap (AGENT-DEV-CUTOVER C5) ─────────────────────────────
+   Measured on dev-RDS 2026-07-25: agent.events was 43 MB over 328 runs (~131 KB/run) with
+   `tool_result` accounting for 88% of the bytes and one payload at 3.4 MB — unbounded,
+   because we stringified whole result sets forever. At 1k runs/day that is ~48 GB/year on
+   the SAME instance as the Tally mirror.
+
+   We cap the DURABLE copy only: live SSE subscribers still receive the full payload, so
+   nothing changes on screen during a run.
+
+   MAX_DETAIL_ROWS deliberately equals the 200-row slice in agent-chat-card's `toTable()`,
+   which is what the full-table panel and PDF export actually render. So a REPLAYED run
+   (mid-run SSE reconnect) renders identically to a live one — the rows we drop were never
+   displayed. ⚠️ If that slice changes, change this together with it or replay silently
+   starts losing visible rows. */
+const MAX_DETAIL_ROWS = 200;
+const MAX_PAYLOAD_BYTES = 256 * 1024;
+
+/** Shrink one event payload for storage. Pure + exported for unit tests. */
+export function capPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  let out = payload;
+
+  const detail = payload.detail;
+  if (Array.isArray(detail) && detail.length > MAX_DETAIL_ROWS) {
+    out = {
+      ...payload,
+      detail: detail.slice(0, MAX_DETAIL_ROWS),
+      detail_row_count: detail.length,
+      detail_truncated: true,
+    };
+  }
+
+  // Backstop for anything still oversized (a few very wide rows, or a big non-`detail`
+  // field). Drop the bulky part rather than the event: the timeline summary is what makes
+  // a run explainable, and losing the event entirely would break seq-based replay.
+  if (JSON.stringify(out).length > MAX_PAYLOAD_BYTES) {
+    const { detail: _dropped, ...rest } = out;
+    out = { ...rest, detail: [], detail_row_count: Array.isArray(detail) ? detail.length : undefined, detail_truncated: true, detail_dropped_oversize: true };
+  }
+  return out;
+}
+
+export class Journal {
+  constructor(private pool: pg.Pool) {}
+
+  async createRun(input: CreateRunInput): Promise<string> {
+    const res = await this.pool.query(
+      `insert into agent.runs (thread_id, company_id, user_id, question)
+       values ($1,$2,$3,$4) returning id`,
+      [input.threadId, input.companyId, input.userId, input.question],
+    );
+    return res.rows[0].id as string;
+  }
+
+  async getRun(runId: string): Promise<RunRow | null> {
+    const res = await this.pool.query(`select * from agent.runs where id = $1`, [runId]);
+    return (res.rows[0] as RunRow) ?? null;
+  }
+
+  /** Next seq for a run (authoritative from the DB — safe across a restart/resume). */
+  private async nextSeq(runId: string): Promise<number> {
+    const res = await this.pool.query(
+      `select coalesce(max(seq), -1) + 1 as n from agent.events where run_id = $1`,
+      [runId],
+    );
+    return res.rows[0].n as number;
+  }
+
+  /** Append one event; persists then publishes to live subscribers. Returns its seq. */
+  async append(runId: string, type: EventType, payload: Record<string, unknown>): Promise<number> {
+    const seq = await this.nextSeq(runId);
+    const res = await this.pool.query(
+      `insert into agent.events (run_id, seq, type, payload)
+       values ($1,$2,$3,$4) returning ts`,
+      // Stored copy is capped (see capPayload); the live event below carries the full payload.
+      [runId, seq, type, JSON.stringify(capPayload(payload))],
+    );
+    const evt: AgentEvent = { seq, ts: String(res.rows[0].ts), type, payload };
+    bus.emit(liveTopic(runId), evt);
+    return seq;
+  }
+
+  /** Persisted events with seq > afterSeq (replay). */
+  async eventsSince(runId: string, afterSeq: number): Promise<AgentEvent[]> {
+    const res = await this.pool.query(
+      `select seq, ts, type, payload from agent.events
+       where run_id = $1 and seq > $2 order by seq asc`,
+      [runId, afterSeq],
+    );
+    return res.rows.map((r) => ({
+      seq: r.seq as number,
+      ts: String(r.ts),
+      type: r.type as EventType,
+      payload: r.payload as Record<string, unknown>,
+    }));
+  }
+
+  async setStatus(runId: string, status: RunStatus): Promise<void> {
+    await this.pool.query(`update agent.runs set status = $2 where id = $1`, [runId, status]);
+  }
+
+  async setModel(runId: string, model: string): Promise<void> {
+    await this.pool.query(`update agent.runs set model = $2 where id = $1`, [runId, model]);
+  }
+
+  async addUsage(runId: string, inTok: number, outTok: number, costUsd: number): Promise<void> {
+    await this.pool.query(
+      `update agent.runs set input_tokens = input_tokens + $2,
+         output_tokens = output_tokens + $3, cost_usd = cost_usd + $4 where id = $1`,
+      [runId, inTok, outTok, costUsd],
+    );
+  }
+
+  async finish(runId: string, status: RunStatus, final: unknown): Promise<void> {
+    await this.pool.query(
+      `update agent.runs set status = $2, final = $3, finished_at = now() where id = $1`,
+      [runId, status, final == null ? null : JSON.stringify(final)],
+    );
+  }
+
+  /** Boot reconciliation: a run left 'running'/'awaiting_user' by a CRASHED process is
+   *  orphaned (its in-memory loop is gone). Mark each failed + emit run_failed so a
+   *  reconnecting SSE client terminates cleanly instead of hanging forever. Safe for the
+   *  single-process model (on boot there are no live runs); a multi-process deployment
+   *  (P6+/Fargate) must scope this by an instance/heartbeat marker, not blanket-fail. */
+  async reconcileOrphans(): Promise<number> {
+    const res = await this.pool.query(
+      `select id from agent.runs where status in ('running','awaiting_user')`,
+    );
+    for (const row of res.rows) {
+      const runId = row.id as string;
+      await this.append(runId, "run_failed", { reason: "service restarted — run was interrupted; please re-ask" });
+      await this.finish(runId, "failed", null);
+    }
+    return res.rows.length;
+  }
+
+  /** Subscribe to live events for a run. Returns an unsubscribe fn. */
+  subscribe(runId: string, fn: (evt: AgentEvent) => void): () => void {
+    const topic = liveTopic(runId);
+    bus.on(topic, fn);
+    return () => bus.off(topic, fn);
+  }
+}

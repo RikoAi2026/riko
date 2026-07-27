@@ -36,6 +36,8 @@ import {
 } from "@/components/ui/chat-entry-launch";
 import { ChatPostToTally } from "@/components/ui/chat-post-to-tally";
 import RikoBrainCard from "@/components/ui/riko-brain-card";
+import { AgentChatCard, type AgentCardResult } from "@/components/agent/agent-chat-card";
+import { AGENT_CHAT_ENABLED } from "@/lib/feature-flags";
 import { presignAndUpload, pollOcrStatus, type OcrStatus } from "@/lib/ocr-live";
 import { resolveLiveCompany } from "@/lib/founder-briefing-live";
 import { ocrToPurchaseEntry } from "@/lib/ocr-to-entry";
@@ -49,6 +51,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useCredits, CREDIT_COSTS, trackEngagementAction } from "@/lib/credits";
 import {
   Send,
+  Square,
   ChevronRight,
   ChevronDown,
   Wallet,
@@ -281,6 +284,8 @@ export type ChatMessage =
        *  generated from the prior live answer; render a confirmation. */
       exportConfirm?: { filename: string; format: "xlsx" | "docx"; title: string; previewHtml: string };
       brainResult?: BrainAnswer;
+      /** cached agentic-chat answer (when AGENT_CHAT_ENABLED) — parity with brainResult. */
+      agentResult?: AgentCardResult;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -2566,10 +2571,16 @@ function InputBar({
   onStageFile,
   onUnstageFile,
   placeholder = "Ask Riko anything...",
+  busy = false,
+  onStop,
 }: {
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
+  /** True while an agentic run is in flight — the Send button becomes a Stop button. */
+  busy?: boolean;
+  /** Stop the in-flight run (wired to the active AgentChatCard). */
+  onStop?: () => void;
   /** Send a file (PDF / CSV / Excel / image) with the currently-typed message.
    *  Parent kicks off the real upload flow (OCR for PDF/image; CSV path is the
    *  legacy mock for now). Called with the staged attachment + typed text. */
@@ -2648,6 +2659,7 @@ function InputBar({
   };
 
   const handleSendLocal = () => {
+    if (busy) return; // a run is in flight — the button is Stop, not Send
     if (attachments.length > 0 && onSendFile) {
       onSendFile(attachments, value);
       setAttachments([]);
@@ -2873,22 +2885,34 @@ function InputBar({
           className="flex-1 bg-transparent text-sm min-w-0 py-2"
           style={{ color: "var(--text-1)" }}
         />
-        <button
-          onClick={handleSendLocal}
-          disabled={!canSend}
-          className="rounded-lg cursor-pointer transition-opacity disabled:opacity-40 flex items-center justify-center"
-          style={{
-            background: canSend ? "var(--green)" : "var(--bg-hover)",
-            width: 40,
-            height: 40,
-          }}
-          aria-label="Send message"
-        >
-          <Send
-            size={16}
-            color={canSend ? "white" : "var(--text-4)"}
-          />
-        </button>
+        {busy ? (
+          <button
+            onClick={() => onStop?.()}
+            className="rounded-lg cursor-pointer transition-opacity flex items-center justify-center"
+            style={{ background: "var(--red)", width: 40, height: 40 }}
+            aria-label="Stop"
+            title="Stop"
+          >
+            <Square size={14} color="white" fill="white" />
+          </button>
+        ) : (
+          <button
+            onClick={handleSendLocal}
+            disabled={!canSend}
+            className="rounded-lg cursor-pointer transition-opacity disabled:opacity-40 flex items-center justify-center"
+            style={{
+              background: canSend ? "var(--green)" : "var(--bg-hover)",
+              width: 40,
+              height: 40,
+            }}
+            aria-label="Send message"
+          >
+            <Send
+              size={16}
+              color={canSend ? "white" : "var(--text-4)"}
+            />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -3296,6 +3320,17 @@ export function ChatScreen({
 }: ChatScreenProps = {}) {
   const { current: COMPANY } = useCompany();
   const { role: rbacRole } = useRbac();
+  // Agentic-run busy state (AGENT_CHAT): while a run is in flight the chat input's Send
+  // button becomes a Stop button. The active AgentChatCard registers its stop handler
+  // here via onBusyChange; the InputBar reads agentBusy + calls agentStopRef.
+  const [agentBusy, setAgentBusy] = useState(false);
+  const agentStopRef = useRef<(() => void) | null>(null);
+  // Runtime rollback (AGENT-DEV-CUTOVER D2). AGENT_CHAT_ENABLED is baked into the bundle at
+  // build time, so it can't turn the agent off without a redeploy. When the server reports
+  // the kill switch (AGENT_CHAT_DISABLED=1 → 503 {code:"disabled"}), we latch it here and
+  // every riko-brain message — this one included — re-renders with the legacy RikoBrainCard.
+  // Costs one wasted round-trip per session, paid only during an actual rollback.
+  const [agentDisabled, setAgentDisabled] = useState(false);
   // Chat opens on the empty state (greeting + example-query prompts).
   // The proactive working-capital nudge is rendered INSIDE that empty
   // state (see below) rather than seeded as a message — so the banking
@@ -4280,6 +4315,8 @@ export function ChatScreen({
           onSendFile={handleSendFile}
           onStageFile={stageFileForOcr}
           onUnstageFile={unstageFile}
+          busy={agentBusy}
+          onStop={() => agentStopRef.current?.()}
         />
       </motion.div>
       </div>
@@ -4456,9 +4493,41 @@ export function ChatScreen({
               // re-renders it instead of re-running the brain.
               if (m.intent === "riko-brain" && m.brainQuestion) {
                 const q = m.brainQuestion;
-                // Compute session attachments from THIS render's messages array
-                // (bypasses the module cache race — see extractSessionAttachmentsFromMessages).
+                // Session attachments from THIS render's messages array (bypasses the
+                // module cache race — see extractSessionAttachmentsFromMessages). Both the
+                // agent path and the legacy path need them.
                 const sessionAttachments = extractSessionAttachmentsFromMessages(messages);
+                // NEW agentic chat path (flag on) — themed AgentChatCard over the
+                // riko-agent service; reuses this same canvas. Legacy path unchanged
+                // when the flag is off (default), so merges stay behavior-neutral.
+                if (AGENT_CHAT_ENABLED && !agentDisabled) {
+                  return (
+                    <RikoMsg key={m.id}>
+                      <AgentChatCard
+                        question={q}
+                        initialResult={m.agentResult ?? null}
+                        sessionAttachments={sessionAttachments}
+                        onResult={(result) => {
+                          setMessages((prev) =>
+                            prev.map((msg) => (msg.id === m.id ? { ...msg, agentResult: result } : msg)),
+                          );
+                        }}
+                        onBusyChange={(busy, stop) => {
+                          agentStopRef.current = stop;
+                          setAgentBusy(busy);
+                        }}
+                        onDisabled={() => {
+                          // Server-side kill switch. Clear the busy/stop state the card
+                          // registered, then latch: this message re-renders below as a
+                          // RikoBrainCard, which runs the legacy brain and answers normally.
+                          agentStopRef.current = null;
+                          setAgentBusy(false);
+                          setAgentDisabled(true);
+                        }}
+                      />
+                    </RikoMsg>
+                  );
+                }
                 return (
                   <RikoMsg key={m.id}>
                     <RikoBrainCard
@@ -4565,6 +4634,8 @@ export function ChatScreen({
             onSendFile={handleSendFile}
             onStageFile={stageFileForOcr}
             onUnstageFile={unstageFile}
+            busy={agentBusy}
+            onStop={() => agentStopRef.current?.()}
             />
         </div>
       </div>

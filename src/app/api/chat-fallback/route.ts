@@ -26,9 +26,12 @@ export const dynamic = "force-dynamic";
 
 const FALLBACK_URL =
   process.env.RIKO_FALLBACK_API_URL?.trim() || "http://3.6.36.123/chattest/api/chat";
-const FALLBACK_TOKEN =
-  process.env.RIKO_FALLBACK_API_TOKEN?.trim() ||
-  "tally_68d5ed29064d5359cf7513d23b6511b74f4e7ab85984dc87";
+
+/* NO hardcoded default (AGENT-DEV-CUTOVER C7/D4). A live bearer token used to sit here as a
+   fallback literal, which means it is in git history — it must be ROTATED upstream, not just
+   deleted from source. With it unset we return a clean 503 rather than sending a stale
+   bearer that would 401 anyway. Provision via RIKO_FALLBACK_API_TOKEN (Secrets Manager). */
+const FALLBACK_TOKEN = process.env.RIKO_FALLBACK_API_TOKEN?.trim() || "";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   let body: { question?: unknown; company?: unknown };
@@ -42,6 +45,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const company = body.company == null ? "" : String(body.company);
   if (!question) {
     return NextResponse.json({ error: "question is required" }, { status: 400 });
+  }
+
+  // Unconfigured → say so plainly. The caller already treats a non-200 as "no fallback
+  // answer", so this degrades exactly like an upstream outage rather than 401-ing.
+  if (!FALLBACK_TOKEN) {
+    return NextResponse.json(
+      { error: "fallback not configured (RIKO_FALLBACK_API_TOKEN unset)" },
+      { status: 503 },
+    );
   }
 
   // Give the upstream a generous window (its own model call is slow) but never
