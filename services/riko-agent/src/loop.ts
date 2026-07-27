@@ -13,8 +13,9 @@ import { chainFor, type RegistryConfig } from "./registry";
 import { validateFigures, salvageProse } from "./provenance";
 import { bindCharts, type ChartSpec } from "./charts";
 import { costFor } from "./pricing";
+import { formatDerived } from "./derive";
 import { recordAgentGap } from "./telemetry";
-import { findCJK, stripCJK } from "./language";
+import { containsCJK, findCJK, stripCJK } from "./language";
 
 export interface LoopBudgets {
   maxIters: number;
@@ -22,9 +23,18 @@ export interface LoopBudgets {
   maxTokensPerCall: number;
 }
 
+/* Raised 12 → 18 on 2026-07-27, but ONLY alongside the fixes that removed the waste it was
+   masking. The "cash runway" run that prompted this burned its 12 iterations on: 6 redundant
+   expense probes at different date windows, 2 repeats of an impossible `divide`-by-constant
+   (now the `per_month` op), and a mislabelled derive that had to be redone. Raising the cap
+   FIRST would have been actively harmful — it would have let that run finish and present
+   "annual cash burn ₹19.2 Cr" (actually expenses PLUS sales) as a confident answer instead of
+   an obviously broken partial. Budget is the last lever, not the first.
+   wallClockMs rises with it so the extra iterations are actually usable; a compound run was
+   already taking ~30s of the 90s. */
 export const DEFAULT_BUDGETS: LoopBudgets = {
-  maxIters: 12,
-  wallClockMs: 90_000,
+  maxIters: 18,
+  wallClockMs: 150_000,
   maxTokensPerCall: 2048,
 };
 
@@ -181,9 +191,14 @@ export async function runLoop(
     // the line, emit nothing (the trail just has no headline for this step).
     if (intent.trim()) {
       const raw = intent.trim();
-      const clean = stripCJK(raw);
+      // Decide on CJK PRESENCE, not on `stripCJK(raw) !== raw`. stripCJK also collapses
+      // internal whitespace, and the models routinely emit double spaces — so comparing the
+      // strings reported a language violation for every such line, with an empty character
+      // list. Caught in CloudWatch on 2026-07-27: 3 phantom non_english_output records.
+      const hadCJK = containsCJK(raw);
+      const clean = hadCJK ? stripCJK(raw) : raw;
       if (clean) await journal.append(runId, "step_intent", { text: clean });
-      if (clean !== raw) {
+      if (hadCJK) {
         recordAgentGap({
           gapType: "non_english_output", runId, question: deps.question ?? "",
           companyId: ctx.companyId, detail: `step_intent scrubbed: ${findCJK(raw).join(" ")}`,
@@ -424,8 +439,18 @@ async function forceFinish(runId: string, deps: LoopDeps, reason: string, usage?
   const cells = deps.ctx.cells.all();
   const stopped = reason === "stopped by user";
   const lead = stopped ? "Stopped early — here's what I'd gathered so far" : `I gathered partial results but couldn't fully complete the analysis (${reason})`;
+  /* Present each cell the way the rest of the product does: formatted by unit, and — for a
+     derived cell — with the arithmetic that produced it. The old version interpolated the RAW
+     value, which is how a user came to be shown "Monthly burn rate: 178.33669637051355": a
+     dimensionless ratio, at float precision, with a rupees-per-month name. Showing the
+     formula makes a mislabelled derive self-evident instead of authoritative. */
+  const fmt = (c: (typeof cells)[number]): string => {
+    const { display } = formatDerived(c.value, c.unit);
+    const formula = typeof c.source?.formula === "string" ? c.source.formula : "";
+    return formula ? `${c.label}: ${display} (${formula})` : `${c.label}: ${display}`;
+  };
   const narrative = cells.length
-    ? `${lead}: ` + cells.map((c) => `${c.label}: ${c.value}`).join("; ") + "."
+    ? `${lead}: ` + cells.map(fmt).join("; ") + "."
     : stopped ? "Stopped before I could gather anything — ask again when ready." : `I wasn't able to complete this request (${reason}).`;
   await deps.journal.append(runId, "answer_delta", { markdown: narrative });
   await deps.journal.append(runId, "run_completed", {

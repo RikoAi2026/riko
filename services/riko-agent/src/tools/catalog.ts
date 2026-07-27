@@ -30,7 +30,8 @@ export const DERIVE_SPEC: ToolSpec = {
   name: "derive",
   description:
     "Do last-mile arithmetic DETERMINISTICALLY over numbers you have ALREADY fetched. You give the operation and the `cell` ids of the inputs — the arithmetic runs in code and returns a NEW cell you can then cite. You NEVER type the resulting number yourself, and every operand MUST be a cell id (from a compute_metric result or a previous derive) — you cannot pass a raw number. Use this for figures that aren't a named metric: EBITDA/EBIT/PBT (subtract), custom ratios (divide), a margin or share (percent_of), growth vs a prior period (pct_change), an average like avg debtors (average), or a collection/payment period (days_period). Chain calls for multi-step formulas (EBITDA → subtract depreciation → EBIT). Constants (×100 for %, 365 for day-counts, ÷count for averages) are built in — do not supply them.\n" +
-    "• add: a+b+…  • subtract: a−b−… (ordered)  • multiply: a×b×…  • divide: a÷b  • percent_of: a as % of b  • pct_change: operands=[old,new] → % change  • average: mean  • min/max  • days_period: 365÷turnover.",
+    "• add: a+b+…  • subtract: a−b−… (ordered)  • multiply: a×b×…  • divide: a÷b  • percent_of: a as % of b  • pct_change: operands=[old,new] → % change  • average: mean  • min/max  • days_period: 365÷turnover  • per_month: an ANNUAL figure ÷ 12 (one operand) — use this for a monthly run-rate or burn rate; do NOT try to divide by 12 with 'divide', which needs two cells.\n" +
+    "The `label` you give MUST describe the operation you chose. 'net of'/'less'/'minus' means op='subtract' — labelling an 'add' that way is rejected. Every result comes back with a `formula` showing the arithmetic actually performed: read it, and if it isn't what you meant, redo the call correctly rather than explaining around it.",
   inputSchema: {
     json: {
       type: "object",

@@ -49,6 +49,17 @@ export interface Cell {
   source: { tool?: CoreToolName; args: Record<string, unknown>; note: string };
 }
 
+/** The resolved period, handed to `reduce` for rate metrics that divide by elapsed time.
+ *  `days` is inclusive of both endpoints; `months` is days ÷ 30.4375 (365.25/12) so a
+ *  part-month window yields a fractional month rather than being rounded to 1 — a 15-day
+ *  window must not report half the true monthly burn. */
+export interface ReducePeriod {
+  from: string;
+  to: string;
+  days: number;
+  months: number;
+}
+
 /** The computed output of a recipe. */
 export interface Canonical {
   metric: string;
@@ -58,6 +69,17 @@ export interface Canonical {
   terms: Record<string, Cell>;
   additive: boolean;
   defaultAgg: "sum" | "max" | "none";
+  /**
+   * Set when the metric is UNDEFINED for this data, with the plain-English reason.
+   * `value` is then meaningless and MUST NOT be shown, cited, or charted.
+   *
+   * Why this exists: `safeDiv` returns 0 for a zero denominator, and for several metrics 0
+   * is not "no answer" — it is a confident WRONG answer with the opposite meaning. A company
+   * with no current liabilities would report `current_ratio = 0` (severe distress) when the
+   * truth is ideal liquidity; a company accumulating cash would report `cash_runway = 0`
+   * months, i.e. broke today. Returning a number was never safe for these.
+   */
+  notComputable?: string;
 }
 
 export interface MetricRecipe {
@@ -76,9 +98,33 @@ export interface MetricRecipe {
    *  ebitda = gross_profit − operating_expenses stay declarative one-liners instead of
    *  re-expanding to primitives. Cycles are rejected at eval time. */
   refs?: Record<string, string>;
-  /** PURE deterministic combine over the resolved term + ref values (keyed by name). */
-  reduce: (t: Record<string, number>) => number;
+  /** PURE deterministic combine over the resolved term + ref values (keyed by name).
+   *  The optional 2nd arg carries the resolved PERIOD — needed only by rate metrics that must
+   *  normalise a period total (e.g. a monthly burn = Δcash ÷ months). Existing recipes ignore
+   *  it, so `(t) => …` stays valid. */
+  reduce: (t: Record<string, number>, period?: ReducePeriod) => number;
+  /**
+   * OPTIONAL guard, evaluated BEFORE `reduce`: return a plain-English reason when the metric
+   * is undefined for these inputs, else null. Any recipe whose `reduce` divides should have
+   * one — otherwise a zero denominator silently yields 0, which for a ratio or a runway reads
+   * as the OPPOSITE of the truth (see Canonical.notComputable).
+   *
+   * The reason is written for the end user, not the developer: it is surfaced verbatim.
+   */
+  notComputable?: (t: Record<string, number>) => string | null;
   /** declared column semantics — read by the figure binder AND the chart engine
    *  (a ratio/percent is never summed or charted as currency). */
   output: { unit: Unit; additive: boolean; defaultAgg: "sum" | "max" | "none" };
+  /**
+   * RATE metrics only: the shortest window over which this metric is meaningful, in days.
+   * If the caller resolves a shorter one the executor WIDENS it to a full year before
+   * evaluating, and the widened window is reported back.
+   *
+   * Why: a burn rate is Δbalance ÷ elapsed time, so it is nonsense over a degenerate window.
+   * The model naturally calls a balance-flavoured metric with only `as_of`, which
+   * resolvePeriod turns into from === to — a ONE-DAY window. That produced "monthly net cash
+   * burn = ₹0" for a tenant whose cash actually grew ten-fold, and the model then reported
+   * the cash as "essentially unchanged". Point-in-time metrics leave this unset.
+   */
+  minWindowDays?: number;
 }

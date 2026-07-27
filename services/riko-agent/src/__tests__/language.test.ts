@@ -66,6 +66,29 @@ describe("findCJK", () => {
   });
 });
 
+describe("regression: stripCJK is NOT a CJK detector", () => {
+  /* Found live in CloudWatch 2026-07-27. loop.ts gated its non_english_output telemetry on
+     `stripCJK(raw) !== raw`, but stripCJK also collapses whitespace — so every step_intent
+     containing a double space (which the models emit constantly) logged a phantom language
+     violation with an empty character list. The gate must test CJK presence. */
+  const doubleSpaced = "Checking your net sales.  I will fetch that now.";
+
+  it("changes a CJK-free string that merely has double spaces", () => {
+    expect(stripCJK(doubleSpaced)).not.toBe(doubleSpaced);
+  });
+
+  it("...but that string contains no CJK, so the telemetry gate must not fire", () => {
+    expect(containsCJK(doubleSpaced)).toBe(false);
+    expect(findCJK(doubleSpaced)).toEqual([]);
+  });
+
+  it("containsCJK and a non-empty findCJK agree on real Chinese", () => {
+    const s = "Checking 检查 the ledger";
+    expect(containsCJK(s)).toBe(true);
+    expect(findCJK(s).length).toBeGreaterThan(0);
+  });
+});
+
 describe("stripCJK (live trail only)", () => {
   it("removes CJK and tidies the gap it leaves", () => {
     expect(stripCJK("Checking 检查 the ledger")).toBe("Checking the ledger");

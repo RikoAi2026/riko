@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeDerive, formatDerived, DeriveError, DERIVE_OPS } from "../derive";
+import { computeDerive, formatDerived, deriveFormula, labelContradictsOp, DeriveError, DERIVE_OPS } from "../derive";
 
 describe("derive — deterministic last-mile arithmetic", () => {
   it("add / subtract / multiply (ordered, n-ary)", () => {
@@ -76,6 +76,77 @@ describe("derive — deterministic last-mile arithmetic", () => {
     expect(DERIVE_OPS).toEqual([
       "add", "subtract", "multiply", "divide", "percent_of",
       "pct_change", "average", "min", "max", "days_period",
+      // per_month added 2026-07-27 — the model had no legal way to express "annual ÷ 12"
+      // and burned its iteration budget retrying an impossible single-operand divide.
+      "per_month",
     ]);
+  });
+});
+
+/* ── label integrity (regression: the live "cash runway" wrong answer, 2026-07-27) ──
+   A real run on dev produced two confidently-wrong figures purely through mislabelling.
+   The figure guard could not catch them: the numbers came from a tool result, so they were
+   "grounded" — only the names lied. These pin both defences. */
+describe("derive label integrity", () => {
+  it("describes what was actually computed", () => {
+    expect(deriveFormula("add", ["Operating Expenses", "Net Sales"]))
+      .toBe("Operating Expenses + Net Sales");
+    expect(deriveFormula("divide", ["Operating Expenses", "Cash & Bank Position"]))
+      .toBe("Operating Expenses ÷ Cash & Bank Position");
+    expect(deriveFormula("subtract", ["Total Income", "Total Expenses"]))
+      .toBe("Total Income − Total Expenses");
+    expect(deriveFormula("average", ["Opening Debtors", "Closing Debtors"]))
+      .toBe("average of Opening Debtors, Closing Debtors");
+    expect(deriveFormula("days_period", ["Debtor Turnover"])).toBe("365 ÷ Debtor Turnover");
+  });
+
+  it("REJECTS the exact mislabel seen live: 'net of sales' computed with add", () => {
+    const msg = labelContradictsOp("add", "Annual cash burn (expenses net of sales)");
+    expect(msg).toBeTruthy();
+    expect(msg).toMatch(/subtract/);
+  });
+
+  it("rejects other subtractive wording on an additive op", () => {
+    for (const l of ["Revenue less discounts", "Profit excluding tax", "Sales minus returns",
+                     "Income after deducting expenses"]) {
+      expect(labelContradictsOp("add", l), l).toBeTruthy();
+    }
+  });
+
+  it("rejects additive wording on subtract", () => {
+    expect(labelContradictsOp("subtract", "Total operating cost")).toBeTruthy();
+    expect(labelContradictsOp("subtract", "Combined expenses")).toBeTruthy();
+  });
+
+  it("does NOT fire on consistent labels — a false rejection costs an iteration", () => {
+    expect(labelContradictsOp("subtract", "EBITDA (gross profit less operating expenses)")).toBeNull();
+    expect(labelContradictsOp("add", "Total current assets")).toBeNull();
+    expect(labelContradictsOp("divide", "Current ratio")).toBeNull();
+    expect(labelContradictsOp("divide", "Monthly burn rate")).toBeNull(); // lexically fine; the
+    // formula string is what exposes this one — "Operating Expenses ÷ Cash & Bank Position"
+    expect(labelContradictsOp("percent_of", "Gross margin %")).toBeNull();
+    expect(labelContradictsOp("add", undefined)).toBeNull();
+    expect(labelContradictsOp("add", "   ")).toBeNull();
+  });
+});
+
+describe("per_month op", () => {
+  it("divides an annual figure by 12 and keeps the unit", () => {
+    const r = computeDerive("per_month", [1_200_000], ["currency"]);
+    expect(r.value).toBe(100_000);
+    expect(r.unit).toBe("currency");   // ₹/yr → ₹/mo, still rupees
+  });
+  it("takes exactly one operand", () => {
+    expect(() => computeDerive("per_month", [1, 2], ["currency"])).toThrow(DeriveError);
+    expect(() => computeDerive("per_month", [], [])).toThrow(DeriveError);
+  });
+  it("reproduces the burn rate the failed run could not compute", () => {
+    // expenses 9,98,22,194.91 − sales 9,25,20,750.64 = 73,01,444.27 annual net burn
+    const net = computeDerive("subtract", [99822194.91, 92520750.64], ["currency", "currency"]);
+    const monthly = computeDerive("per_month", [net.value], [net.unit]);
+    expect(Math.round(monthly.value)).toBe(608454);          // ₹6.08 L / month
+    // runway = cash ÷ monthly burn
+    const runway = computeDerive("divide", [559740.07, monthly.value], ["currency", "currency"]);
+    expect(runway.value).toBeCloseTo(0.92, 2);                // ~0.9 months
   });
 });

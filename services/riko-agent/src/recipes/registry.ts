@@ -30,6 +30,16 @@ const EQUITY_GROUPS = ["Capital Account", "Reserves & Surplus", "Profit & Loss A
  *  layer decides how to disclose "not computable"; the reducer stays total + pure. */
 const safeDiv = (n: number, d: number): number => (d === 0 ? 0 : n / d);
 
+/* safeDiv returns 0 for a zero denominator, and for a RATIO 0 is not "no answer" — it reads
+   as the worst possible answer. A tenant with no current liabilities would be told their
+   current ratio is 0 (severe distress) when it is actually unconstrained. So every
+   divide-based recipe declares notComputable; this builds the user-facing reason. */
+const noDenom = (what: string): string =>
+  `not applicable — there are no ${what} to divide by, so this ratio is undefined (not zero)`;
+
+/** Rupees, Indian grouping — for quantifying a notComputable reason (user-facing prose). */
+const inr = (v: number): string => `₹${Math.round(v).toLocaleString("en-IN")}`;
+
 /* ── reusable term specs ─────────────────────────────────────────── */
 const T = {
   income: {
@@ -139,6 +149,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description: "Net profit as a percentage of net sales. A rate — never summed or charted as currency.",
     terms: { income: T.income, expenses: T.expenses, sales: T.netSales },
     reduce: (t) => 100 * safeDiv(t.income - t.expenses, t.sales),
+    notComputable: (t) => (t.sales === 0 ? noDenom("sales in this period") : null),
     output: { unit: "percent", additive: false, defaultAgg: "none" },
   },
   {
@@ -164,6 +175,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
       sales: T.netSales, purchases: T.purchases, openStock: T.openStock, closeStock: T.closeStock,
     },
     reduce: (t) => 100 * safeDiv(t.sales - (t.purchases + t.openStock - t.closeStock), t.sales),
+    notComputable: (t) => (t.sales === 0 ? noDenom("sales in this period") : null),
     output: { unit: "percent", additive: false, defaultAgg: "none" },
   },
 
@@ -187,6 +199,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description: "Short-term solvency: current assets ÷ current liabilities, as of a date. A ratio — never summed.",
     terms: { ca: T.ca, cl: T.cl },
     reduce: (t) => safeDiv(t.ca, t.cl),
+    notComputable: (t) => (t.cl === 0 ? noDenom("current liabilities") : null),
     output: { unit: "ratio", additive: false, defaultAgg: "none" },
   },
   {
@@ -194,6 +207,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description: "Stricter solvency excluding inventory: (current assets − closing stock) ÷ current liabilities. A ratio — never summed.",
     terms: { ca: T.ca, cl: T.cl, stock: T.stockAsOf },
     reduce: (t) => safeDiv(t.ca - t.stock, t.cl),
+    notComputable: (t) => (t.cl === 0 ? noDenom("current liabilities") : null),
     output: { unit: "ratio", additive: false, defaultAgg: "none" },
   },
   {
@@ -235,6 +249,70 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: { stock: T.stockAsOf },
     reduce: (t) => t.stock,
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
+  },
+  {
+    /* Cash-based burn — NOT accrual (expenses − income).
+       Runway is a cash question: how long until the bank account is empty. Measuring the
+       actual movement in cash is (a) what the founder can verify against a bank statement,
+       (b) immune to the accrual traps that make an expense-based "burn" misleading — non-cash
+       depreciation, unbilled revenue, working-capital swings — and (c) decisive here, because
+       depreciation cannot be isolated in this chart of accounts, so any expense-based burn is
+       contaminated with non-cash costs and overstates the rate.
+       HONESTY NOTE (carried in the description, so the model discloses it): Δcash includes
+       FINANCING inflows — a loan or capital infusion flatters this. Hence "net cash burn",
+       never "operating burn". Negative value = cash GREW over the period. */
+    name: "monthly_net_burn", label: "Monthly Net Cash Burn", family: "liquidity",
+    description:
+      "Average monthly NET CASH burn over the period: (cash at period start − cash at period end) ÷ months elapsed. " +
+      "Positive = burning cash; NEGATIVE = cash grew, i.e. not burning. Measures ALL cash movement, so it includes " +
+      "loans/capital raised — describe it as net cash burn, not operating burn. Over a short window one large " +
+      "collection or payment can dominate; prefer a full financial year.",
+    terms: {
+      openCash: {
+        tool: "get_nature", fixedArgs: { nature: "Assets", grain: "primary_group" },
+        window: "period_open", extract: cashBankClosing,
+      },
+      closeCash: {
+        tool: "get_nature", fixedArgs: { nature: "Assets", grain: "primary_group" },
+        window: "point_in_time", extract: cashBankClosing,
+      },
+    },
+    // months comes from the resolved period (fractional for a part-month window).
+    reduce: (t, p) => (t.openCash - t.closeCash) / (p?.months ?? 12),
+    // A burn rate needs a real window; called with only as_of it would measure ONE DAY.
+    minWindowDays: 28,
+    output: { unit: "currency", additive: false, defaultAgg: "none" },
+  },
+  {
+    /* Runway in DAYS, not months: there is no "months" unit, and for a short runway days is
+       the more actionable framing ("28 days" beats "0.9 months").
+       The notComputable guard is the whole point of this recipe. Without it, safeDiv returns 0
+       when burn <= 0 — telling a company that is ACCUMULATING cash that it has zero days of
+       runway, i.e. exactly the opposite of the truth. */
+    name: "cash_runway", label: "Cash Runway", family: "liquidity",
+    description:
+      "How long current cash lasts at the recent net cash burn rate, in DAYS (cash ÷ monthly net burn × 30.44). " +
+      "Undefined when the business is not burning cash — in that case state that plainly instead of quoting a number.",
+    terms: {},
+    refs: { cash: "cash_position", burn: "monthly_net_burn" },
+    reduce: (t) => safeDiv(t.cash, t.burn) * 30.4375,
+    /* "grew" and "unchanged" get DIFFERENT wording, and the growth case carries its
+       magnitude. The first version said only "cash did not fall over this period", which
+       covered both — and the model duly paraphrased a ten-fold cash increase as "opening and
+       closing cash were equal… remained stable". The reason is surfaced verbatim and is what
+       the model paraphrases from, so it has to state the direction and the size itself. */
+    notComputable: (t) =>
+      t.burn < 0
+        ? `not applicable — cash did not fall over this period, it GREW by about ${inr(-t.burn)} per month, so there is no burn rate to run out of`
+        : t.burn === 0
+          ? "not applicable — cash was exactly unchanged over this period, so there is no burn rate to run out of"
+          : t.cash <= 0
+            ? "not applicable — there is no cash balance left to run down"
+            : null,
+    // Refs are evaluated against the SAME period, so the widening must happen here too —
+    // otherwise cash_runway(as_of=…) would hand monthly_net_burn a one-day window.
+    minWindowDays: 28,
+    output: { unit: "days", additive: false, defaultAgg: "none" },
   },
   {
     name: "cash_position", label: "Cash & Bank Position", family: "liquidity",
@@ -324,6 +402,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {},
     refs: { debt: "total_debt", eq: "shareholders_funds" },
     reduce: (t) => safeDiv(t.debt, t.eq),
+    notComputable: (t) => (t.eq === 0 ? noDenom("shareholders\u2019 funds") : null),
     output: { unit: "ratio", additive: false, defaultAgg: "none" },
   },
 ];

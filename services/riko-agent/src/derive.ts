@@ -22,7 +22,15 @@ export type DeriveOp =
   | "average"      // mean of operands     (2+)
   | "min"          // smallest             (2+)
   | "max"          // largest              (2+)
-  | "days_period"; // 365 ÷ turnover → days(1)   collection/payment period
+  | "days_period"   // 365 ÷ turnover → days(1)   collection/payment period
+  /* per_month — an annual/full-year figure ÷ 12 (1 operand).
+     ADDED 2026-07-27 to close a real dead end: asked for cash runway, the model needed
+     "annual expenses ÷ 12" and had no legal way to express it — operands must be cells, so
+     it cannot divide by a constant. It tried op='divide' with a single operand TWICE, got an
+     arity error both times, and exhausted its iteration budget. Baking 12 in is the same
+     pattern as days_period baking in 365: a structural constant, not a model-supplied
+     number, so the anti-fabrication rule is intact. */
+  | "per_month";   // annual ÷ 12         (1)
 
 export interface DeriveResult { value: number; unit: Unit }
 
@@ -31,7 +39,7 @@ const ARITY: Record<DeriveOp, [number, number]> = {
   add: [2, Infinity], subtract: [2, Infinity], multiply: [2, Infinity],
   divide: [2, 2], percent_of: [2, 2], pct_change: [2, 2],
   average: [2, Infinity], min: [2, Infinity], max: [2, Infinity],
-  days_period: [1, 1],
+  days_period: [1, 1], per_month: [1, 1],
 };
 
 export const DERIVE_OPS = Object.keys(ARITY) as DeriveOp[];
@@ -79,9 +87,78 @@ export function computeDerive(op: DeriveOp, operands: number[], units: Unit[] = 
     case "min": value = Math.min(...operands); break;
     case "max": value = Math.max(...operands); break;
     case "days_period": value = div(365, operands[0]); break;
+    // ÷12: an annual figure expressed per month. Unit is unchanged (₹/yr → ₹/mo).
+    case "per_month": value = operands[0] / 12; break;
     default: throw new DeriveError(`unknown op '${op}'`);
   }
   return { value, unit: resultUnit(op, units) };
+}
+
+/* ── label integrity (added 2026-07-27 after a live wrong answer) ──────────────
+   The model supplies a prose `label` for every derive, and it used to be trusted verbatim —
+   it became the cell name, the figures-strip entry and the derivation trace. Nothing
+   reconciled it with the OPERATION, so a real "cash runway" run produced:
+
+     derive(op=add,    operands=[Operating Expenses, Net Sales])
+       labelled "Annual cash burn (expenses NET OF sales)"  → ₹19.2 Cr
+       (the honest net is ₹73.0 L — 26× smaller, and the op was addition, not subtraction)
+
+     derive(op=divide, operands=[Operating Expenses, Cash & Bank])
+       labelled "Monthly burn rate"                         → 178.34
+       (a dimensionless ratio presented as a rupee-per-month burn)
+
+   The figure guard could not catch either: the numbers DID come from a tool result, so they
+   were "grounded". Only the naming was false — which is the part a CFO reads. Two defences:
+     1. deriveFormula() — a mechanical description of what was actually computed, ALWAYS
+        attached to the cell, so a mislabel is visible in the answer and the trace.
+     2. labelContradictsOp() — rejects the clearest lexical contradictions outright, so the
+        model must restate its intent instead of shipping a plausible-sounding wrong figure.
+   Deliberately conservative: it only fires on unambiguous wording, because a false rejection
+   burns an iteration. `deriveFormula` is the safety net for everything subtler.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+const OP_JOIN: Record<DeriveOp, string> = {
+  add: " + ", subtract: " − ", multiply: " × ", divide: " ÷ ",
+  percent_of: " as % of ", pct_change: " → % change vs ",
+  average: ", ", min: ", ", max: ", ", days_period: "", per_month: "",
+};
+
+/** A mechanical description of the arithmetic performed, from the operand labels. */
+export function deriveFormula(op: DeriveOp, operandLabels: string[]): string {
+  const parts = operandLabels.map((l) => l.trim()).filter(Boolean);
+  if (!parts.length) return op;
+  switch (op) {
+    case "average": return `average of ${parts.join(", ")}`;
+    case "min": return `minimum of ${parts.join(", ")}`;
+    case "max": return `maximum of ${parts.join(", ")}`;
+    case "days_period": return `365 ÷ ${parts[0]}`;
+    case "per_month": return `${parts[0]} ÷ 12 (per month)`;
+    default: return parts.join(OP_JOIN[op]);
+  }
+}
+
+/** Wording that asserts a DIFFERENCE — incompatible with add/multiply. */
+const SUBTRACTIVE = /\b(net of|net off|netted|less|minus|excluding|ex-|after deducting|deducted|reduced by|surplus over|shortfall)\b/i;
+/** Wording that asserts a TOTAL — incompatible with subtract. */
+const ADDITIVE = /\b(total|sum|combined|aggregate|altogether|plus|including)\b/i;
+
+/**
+ * Does the model's prose label contradict the operation? Returns a corrective message for
+ * the model, or null when consistent. Only unambiguous cases fire.
+ */
+export function labelContradictsOp(op: DeriveOp, label: string | undefined): string | null {
+  if (!label) return null;
+  const l = label.trim();
+  if (!l) return null;
+  if ((op === "add" || op === "multiply") && SUBTRACTIVE.test(l)) {
+    return `label "${l}" describes a subtraction ("net of"/"less"/"excluding"), but op is '${op}'. ` +
+      `Use op='subtract' with the operands in the order [larger, amount_to_deduct], or relabel to match what you are actually computing.`;
+  }
+  if (op === "subtract" && ADDITIVE.test(l) && !SUBTRACTIVE.test(l)) {
+    return `label "${l}" describes a total ("total"/"sum"/"combined"), but op is 'subtract'. ` +
+      `Use op='add' to total the operands, or relabel to describe the difference you are computing.`;
+  }
+  return null;
 }
 
 /** Round + format a derived value by unit (mirrors digest.roundByUnit so the guard's

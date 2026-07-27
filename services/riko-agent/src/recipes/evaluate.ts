@@ -4,7 +4,7 @@
    with zero network. */
 
 import type { CoreToolName, PrimitiveRow } from "../tools/types";
-import type { Canonical, Cell, MetricRecipe, TermWindow } from "./types";
+import type { Canonical, Cell, MetricRecipe, ReducePeriod, TermWindow } from "./types";
 import { recipeByName } from "./registry";
 
 /** Resolve a recipe name → recipe. Injectable so tests can stub without the full registry. */
@@ -33,6 +33,45 @@ export function dayBefore(iso: string): string {
   const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(dt.getUTCDate()).padStart(2, "0");
   return `${dt.getUTCFullYear()}-${mm}-${dd}`;
+}
+
+const MS_PER_DAY = 86_400_000;
+/** Average days per month (365.25 ÷ 12) — a structural constant, like 365 in days_period. */
+export const DAYS_PER_MONTH = 30.4375;
+
+/** Inclusive day count between two 'YYYY-MM-DD' dates. Pure (fixed instants, no "now"). */
+export function daysInclusive(from: string, to: string): number {
+  const [y1, m1, d1] = from.split("-").map(Number);
+  const [y2, m2, d2] = to.split("-").map(Number);
+  const diff = (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / MS_PER_DAY;
+  return Math.max(1, Math.round(diff) + 1); // inclusive; never 0 (would divide by zero)
+}
+
+/** 'YYYY-MM-DD' minus n days. Pure. */
+export function daysBefore(iso: string, n: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d) - n * MS_PER_DAY);
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${mm}-${dd}`;
+}
+
+/** A rate metric over too short a window is meaningless (a one-day "monthly burn" is ₹0).
+ *  Widen to a trailing full year — the standard basis for a burn/runway figure — and let the
+ *  caller report the window it actually used. Returns the period unchanged when it is fine. */
+export function widenForRate(
+  period: PeriodContext,
+  minWindowDays: number | undefined,
+): { period: PeriodContext; widened: boolean } {
+  if (!minWindowDays) return { period, widened: false };
+  if (daysInclusive(period.from, period.to) >= minWindowDays) return { period, widened: false };
+  return { period: { from: daysBefore(period.to, 364), to: period.to }, widened: true };
+}
+
+/** The period handed to `reduce` for rate metrics. */
+export function reducePeriod(period: PeriodContext): ReducePeriod {
+  const days = daysInclusive(period.from, period.to);
+  return { from: period.from, to: period.to, days, months: days / DAYS_PER_MONTH };
 }
 
 /** Resolve a term's period params from its window + the question's period. */
@@ -106,12 +145,19 @@ export async function evaluateRecipe(
     cells[name] = cell;
   }
 
+  // Guard BEFORE reduce: for a divide-based metric a zero denominator makes `reduce` return
+  // 0, which is not "no answer" but an inverted one. When the guard fires we still return the
+  // reduced value (so the trace is complete) but flag it — callers must not display it.
+  const rp = reducePeriod(period);
+  const reason = recipe.notComputable?.(values) ?? null;
+
   return {
     metric: recipe.name,
-    value: recipe.reduce(values),
+    value: recipe.reduce(values, rp),
     unit: recipe.output.unit,
     terms: cells,
     additive: recipe.output.additive,
     defaultAgg: recipe.output.defaultAgg,
+    ...(reason ? { notComputable: reason } : {}),
   };
 }

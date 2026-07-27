@@ -11,11 +11,11 @@ import type { TableRegistry } from "../tables";
 import type { ProvenancePools } from "../provenance";
 import { harvestRaw, harvestByUnit } from "../provenance";
 import type { RunTool, PeriodContext } from "../recipes/evaluate";
-import { evaluateRecipe } from "../recipes/evaluate";
+import { evaluateRecipe, widenForRate } from "../recipes/evaluate";
 import { recipeByName } from "../recipes/registry";
 import { digestMetric, digestRows } from "../digest";
 import { CORE_TOOL_NAME_SET } from "./catalog";
-import { computeDerive, formatDerived, DeriveError, type DeriveOp } from "../derive";
+import { computeDerive, formatDerived, deriveFormula, labelContradictsOp, DeriveError, type DeriveOp } from "../derive";
 
 export interface FinalAnswerFigure { cell?: string; statement?: string }
 export interface FinalAnswerAspect { part: string; answered: boolean; figures?: FinalAnswerFigure[] }
@@ -83,8 +83,38 @@ export async function executeTool(
           isError: true,
         };
       }
-      const period = resolvePeriod(input, ctx.today);
+      // A rate metric (burn) needs a real window. The model naturally passes only as_of for a
+      // balance-flavoured metric, which resolves to from === to — a one-day window that makes
+      // any rate ~0. Widen to a trailing year and say so, rather than answering nonsense.
+      const asked = resolvePeriod(input, ctx.today);
+      const { period, widened } = widenForRate(asked, recipe.minWindowDays);
       const canonical = await evaluateRecipe(recipe, period, ctx.runTool);
+
+      /* The metric is undefined for this data (e.g. no current liabilities → no ratio; cash
+         grew → no runway). Return it as a NON-ERROR observation with the reason, and register
+         NOTHING: no cell, no harvest, no figure. That last part is the point — if the value
+         entered the guard pool the model could legitimately quote a number that means the
+         opposite of the truth, and the figure guard would wave it through. The term values
+         ARE harvested, so the model can still explain the inputs honestly. */
+      if (canonical.notComputable) {
+        for (const t of Object.values(canonical.terms)) harvestByUnit(ctx.pool, t.value, t.unit);
+        const terms = Object.entries(canonical.terms)
+          .map(([k, t]) => `${k}=${t.value}`).join(", ");
+        return {
+          model: {
+            metric: canonical.metric,
+            not_computable: canonical.notComputable,
+            inputs: Object.fromEntries(Object.entries(canonical.terms).map(([k, t]) => [k, t.value])),
+            window: { from: period.from, to: period.to, ...(widened ? { widened_because: `a ${recipe.label} needs at least ${recipe.minWindowDays} days; you asked for ${asked.from}..${asked.to}` } : {}) },
+            guidance:
+              "Do NOT state a value for this metric. Tell the user plainly why it does not apply, using the reason and the inputs above, and add it to final_answer.uncovered. " +
+              "Describe the underlying movement ACCURATELY: if a balance rose or fell, say which and by roughly how much — never call it flat, stable or unchanged unless the reason says it was exactly unchanged.",
+          },
+          ui: `${recipe.label}: not applicable — ${canonical.notComputable}`,
+          detail: canonical,
+        };
+      }
+
       // register the metric value + its terms in the cell pool (provenance) and harvest
       // every value into the guard pool so the narrative may quote them.
       const cell = ctx.cells.add(canonical.value, canonical.unit, recipe.label, {
@@ -93,7 +123,10 @@ export async function executeTool(
       harvestByUnit(ctx.pool, canonical.value, canonical.unit);
       for (const t of Object.values(canonical.terms)) harvestByUnit(ctx.pool, t.value, t.unit);
       const d = digestMetric(canonical);
-      const model = { ...(d.model as object), cell: cell.id };
+      const model = {
+        ...(d.model as object), cell: cell.id,
+        ...(widened ? { window_used: { from: period.from, to: period.to }, window_note: `You asked as-of ${asked.to} only; a rate needs a window, so this is measured over ${period.from}..${period.to}. State that period in your answer.` } : {}),
+      };
       const display = (d.model as { display?: string }).display ?? String(canonical.value);
       return {
         model, ui: d.ui, detail: canonical,
@@ -115,20 +148,32 @@ export async function executeTool(
           : `derive: unknown cell id(s) ${missing.join(", ")}. Fetch the input(s) first (compute_metric), then derive over their cell ids.`;
         return { model: { error: msg }, ui: `derive: ${missing.length ? `unknown cell ${missing.join(",")}` : "no operands"}`, isError: true };
       }
+      // Reject a label that contradicts the operation BEFORE computing — a plausible-sounding
+      // wrong figure is worse than a tool error, because the guard cannot catch it (the number
+      // IS from a tool result; only its name lies). See derive.ts label-integrity note.
+      const contradiction = labelContradictsOp(op, label);
+      if (contradiction) {
+        return { model: { error: `derive: ${contradiction}` }, ui: `derive rejected: label/op mismatch`, isError: true };
+      }
       try {
         const cells = resolved.map((r) => r.cell!);
         const { value, unit } = computeDerive(op, cells.map((c) => c.value), cells.map((c) => c.unit));
         const { display } = formatDerived(value, unit);
+        // The mechanical description of what was ACTUALLY computed. Always carried, so a
+        // mislabel is visible to the reader and in "Why this answer" rather than hidden.
+        const formula = deriveFormula(op, cells.map((c) => c.label));
         // provenance: terms keyed by operand label so the figure portal renders the derivation.
         const terms = Object.fromEntries(cells.map((c) => [c.label, { value: c.value, unit: c.unit }]));
         const cell = ctx.cells.add(value, unit, label, {
-          op, inputs: cells.map((c) => c.id), terms, note: `derive:${op}`,
+          op, inputs: cells.map((c) => c.id), terms, formula, note: `derive:${op} = ${formula}`,
         });
         harvestByUnit(ctx.pool, value, unit);
         return {
-          model: { cell: cell.id, value: formatDerived(value, unit).value, display, unit, op, inputs: cells.map((c) => c.id) },
-          ui: `${label} = ${display}`,
-          detail: { op, label, unit, value, inputs: cells.map((c) => ({ id: c.id, label: c.label, value: c.value })) },
+          // `formula` goes back to the MODEL too, so it sees the arithmetic it just asked for
+          // and can self-correct on the next turn if that isn't what it meant.
+          model: { cell: cell.id, value: formatDerived(value, unit).value, display, unit, op, formula, inputs: cells.map((c) => c.id) },
+          ui: `${label} = ${display} (${formula})`,
+          detail: { op, label, formula, unit, value, inputs: cells.map((c) => ({ id: c.id, label: c.label, value: c.value })) },
           figures: [{ label, value, unit, display }],
         };
       } catch (e) {
