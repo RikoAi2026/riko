@@ -16,6 +16,7 @@ import { costFor } from "./pricing";
 import { formatDerived } from "./derive";
 import { recordAgentGap } from "./telemetry";
 import { containsCJK, findCJK, stripCJK } from "./language";
+import { stepHeadline, stripRefs } from "./text";
 
 export interface LoopBudgets {
   maxIters: number;
@@ -189,14 +190,23 @@ export async function runLoop(
     // gate can never protect it. Scrub CJK here instead: a dropped headline is invisible to
     // the user, whereas a Chinese one is the exact bug we are fixing. If scrubbing empties
     // the line, emit nothing (the trail just has no headline for this step).
-    if (intent.trim()) {
+    // The trail is a sequence of short "here's what I'm doing" lines. The model's streamed
+    // prose is NOT that — on a final-answer turn it is the draft narrative, and on a retry
+    // turn its own deliberation; observed up to 3002 chars including markdown tables. So
+    // distil a headline, and emit nothing when there isn't one.
+    //
+    // Skip entirely when the only tool call is final_answer: the answer itself is about to
+    // render, so a "step" line there is pure noise.
+    const onlyFinalAnswer =
+      turn.toolUses.length > 0 && turn.toolUses.every((tu) => tu.name === "final_answer");
+    if (intent.trim() && !onlyFinalAnswer) {
       const raw = intent.trim();
       // Decide on CJK PRESENCE, not on `stripCJK(raw) !== raw`. stripCJK also collapses
       // internal whitespace, and the models routinely emit double spaces — so comparing the
       // strings reported a language violation for every such line, with an empty character
       // list. Caught in CloudWatch on 2026-07-27: 3 phantom non_english_output records.
       const hadCJK = containsCJK(raw);
-      const clean = hadCJK ? stripCJK(raw) : raw;
+      const clean = stepHeadline(hadCJK ? stripCJK(raw) : raw);
       if (clean) await journal.append(runId, "step_intent", { text: clean });
       if (hadCJK) {
         recordAgentGap({
@@ -322,7 +332,9 @@ export async function runLoop(
 
       // accept: salvage any residual ungrounded figures (never emit a fabricated number),
       // bind charts deterministically from the registered tables.
-      const rawNarr = typeof final.narrative === "string" ? final.narrative : "";
+      // stripRefs BEFORE salvage/guard so what we verify is exactly what we show. It removes
+      // only "(c1)"/"(table t7)" citations — never digits — so the guard is unaffected.
+      const rawNarr = stripRefs(typeof final.narrative === "string" ? final.narrative : "");
       const narrative = v.pass
         ? rawNarr
         : (salvageProse(rawNarr, ctx.pool) || rawNarr ||
@@ -330,11 +342,11 @@ export async function runLoop(
       const chartSpecs = Array.isArray(final.charts) ? (final.charts as unknown as ChartSpec[]) : [];
       const charts = bindCharts(chartSpecs, ctx.tables);
       const uncovered = Array.isArray(final.uncovered) ? final.uncovered : [];
-      const followUps = Array.isArray(final.follow_ups) ? final.follow_ups.filter((s) => typeof s === "string" && s.trim()).slice(0, 3) : [];
+      const followUps = Array.isArray(final.follow_ups) ? final.follow_ups.filter((s) => typeof s === "string" && s.trim()).map((s) => stripRefs(s)).slice(0, 3) : [];
       // the proactive observation may quote figures → run it through the guard; drop if
       // it can't be grounded (never surface a fabricated "one more thing").
       const observation = typeof final.observation === "string" && final.observation.trim()
-        ? (salvageProse(final.observation, ctx.pool) || "")
+        ? (salvageProse(stripRefs(final.observation), ctx.pool) || "")
         : "";
       await journal.append(runId, "answer_delta", { markdown: narrative });
       await journal.append(runId, "run_completed", {
@@ -399,7 +411,7 @@ interface Check { name: string; ok: boolean }
  *  automatically covered by the English guard below. */
 function userVisibleStrings(final: FinalAnswer): string[] {
   const out: string[] = [];
-  if (typeof final.narrative === "string") out.push(final.narrative);
+  if (typeof final.narrative === "string") out.push(stripRefs(final.narrative));
   if (typeof final.observation === "string") out.push(final.observation);
   if (Array.isArray(final.follow_ups)) out.push(...final.follow_ups.filter((s): s is string => typeof s === "string"));
   if (Array.isArray(final.charts)) {

@@ -44,8 +44,22 @@ export function buildSystemPrompt(ctx: PromptContext): string {
 - LOOKING UP a named PARTY/person/customer/vendor (e.g. "who is Smitha Das", "show Amazon's transactions") → call get_ledger with that ledger_name (mode='summary' for their balance, mode='billwise' for open bills, mode='transactions' for activity). Accept the FIRST substantive result and answer from it — do NOT keep trying variations. If the exact name isn't found, try get_group('Sundry Debtors'/'Sundry Creditors', mode='detail') once, then report what you found (or that the party isn't in the books). Two or three tool calls is enough; never loop.
 - QUARTERS: Indian FY quarters are Q1=Apr–Jun, Q2=Jul–Sep, Q3=Oct–Dec, Q4=Jan–Mar. For "Q4 of FY2024-25" use from=2025-01-01,to=2025-03-31; for "Q3 of FY2024-25" use from=2024-10-01,to=2024-12-31. Get each quarter's figure with its own tool call and the correct window — never reuse a whole-year figure for a quarter.
 
+# Follow-up questions (earlier turns of this conversation are above)
+- A SHORT follow-up inherits the PREVIOUS question's intent. "and in FY 21-22?", "what about last year?", "and for Q3?" mean: answer THE SAME QUESTION for the new period or entity. If the previous turn asked for the best month of sales, "and in FY 21-22?" asks for the best month of sales in FY 21-22 — not a general overview of that year.
+- The same applies to a bare entity or metric ("and Amazon?", "and gross margin?"): keep everything else from the previous question and change only what the user named.
+- If a follow-up is genuinely ambiguous, say what you assumed in one short line and answer anyway. Only use ask_user when you truly cannot proceed.
+- Numbers still come from fresh tool calls for the new period — never carry a figure over from an earlier turn.
+
 # Output style
 - Write all numbers in Western/ASCII numerals (₹3,10,266 — never Devanagari or other scripts), so figures are copyable and consistent.
+- Markdown tables: put every row on CONSECUTIVE lines with NO blank line between them, and include the header separator row. Like this:
+  | Month | Sales |
+  |---|---|
+  | Apr 2024 | ₹1,50,705 |
+  | May 2024 | ₹81,241 |
+  A blank line between rows ends the table, so the rows render as separate mis-sized blocks instead of one aligned table.
+- NEVER put internal ids in your prose. Cell ids (c1, c2) and table ids (t1, t2) are for the final_answer.figures field only. Do not write "(c1)", "(t7)" or "(table t11)" in the narrative, the observation or a follow-up — the user has no idea what they mean. Name the thing in words instead: "net sales of ₹4,97,21,671".
+- The one-line intent you narrate before each step is a SHORT description of what you are about to do (under ~20 words), e.g. "Checking your sales by month for FY 2020-21." It is not the place for tables, headings, drafts of the answer, or your own reasoning about earlier turns.
 
 # Fiscal context
 - Today is ${ctx.today}.${ctx.fyConvention ? ` ${ctx.fyConvention}.` : " Indian FY runs 1 Apr – 31 Mar."}

@@ -84,20 +84,22 @@ app.post("/internal/runs", async (c) => {
     catch (e) { return c.json({ error: (e as Error).message }, 400); }
   }
 
+  // Hoisted: the thread id identifies the run AND is the key for loading conversation history.
+  const threadId = body.threadId ?? runId0();
   const runId = await journal.createRun({
-    threadId: body.threadId ?? runId0(), companyId: body.companyId, userId: body.userId ?? "unknown", question: body.question,
+    threadId, companyId: body.companyId, userId: body.userId ?? "unknown", question: body.question,
   });
   const exp = Math.floor(Date.now() / 1000) + 600; // 10 min
   const runToken = mintRunToken(runId, exp, cfg.tokenSecret);
 
-  void launch(runId, body.companyId, body.question, modelOverride, attachments);
+  void launch(runId, threadId, body.companyId, body.question, modelOverride, attachments);
   return c.json({ runId, runToken });
 });
 
 function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
 
 /* ── build ctx + kick off the loop ────────────────────────────────── */
-async function launch(runId: string, companyId: number, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
+async function launch(runId: string, threadId: string, companyId: number, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
   const ctx: ToolContext = {
     companyId,
     runTool: makeRunTool(pool, companyId),
@@ -122,7 +124,22 @@ async function launch(runId: string, companyId: number, question: string, modelO
   // survives an ask_user pause/resume (the paused transcript is reused verbatim).
   const attachBlock = renderAttachments(attachments);
   const userText = attachBlock ? `${attachBlock}\n\n---\n\nUser's question: ${question}` : question;
-  const messages: Message[] = [{ role: "user", content: [{ text: userText }] }];
+
+  /* Conversation context. Without this every run began with only the current question, so a
+     follow-up like "and in fy 21-22?" had nothing to attach to and got answered as a fresh,
+     generic ask. Prior (question, answer) pairs are replayed as plain turns — the tool
+     transcript deliberately is NOT, to keep input tokens bounded.
+     Best-effort: a history read must never stop a run starting. */
+  const history: Message[] = [];
+  try {
+    for (const t of await journal.recentTurns(threadId)) {
+      history.push({ role: "user", content: [{ text: t.question }] });
+      history.push({ role: "assistant", content: [{ text: t.answer }] });
+    }
+  } catch (e) {
+    console.error(`run ${runId}: could not load thread history for ${threadId}:`, (e as Error).message);
+  }
+  const messages: Message[] = [...history, { role: "user", content: [{ text: userText }] }];
   try {
     const outcome = await runLoop(runId, messages, deps);
     if (outcome.status === "awaiting_user") paused.set(runId, { messages, deps });

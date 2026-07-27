@@ -507,6 +507,9 @@ function stripInternalRefs(md: string): string {
     // "(tool result: t4)" / "tool result t2" — internal table-id refs, incl. nested wrappers
     .replace(/[([【]?\s*tool\s+results?\s*:?\s*t\d+\s*[)\]】]?/gi, "")
     .replace(/\s*[[(【]\s*[ct]\d+(?:\s*,\s*[ct]\d+)*\s*[\])】]/gi, "") // (c1) [c1, c2] 【c3】
+    // "(table t11)" / "(cell c4)" — MUST run before the bare-token rule below, which would
+    // otherwise strip only the id and leave the literal "(table)" on screen.
+    .replace(/\s*[[(【]\s*(?:table|cell|ref)\s*[ct]?\d*\s*[\])】]/gi, "")
     .replace(/\s*[†*]?\b[ct]\d+\b/g, "")                          // bare c1 / †c1
     .replace(/[ \t]{2,}/g, " ")                                  // collapse doubled spaces
     .replace(/\s+([.,;:)])/g, "$1")                              // tidy space-before-punct
@@ -523,6 +526,14 @@ function Markdown({ text, figures, onFig }: { text: string; figures: Figure[]; o
   const lines = stripInternalRefs(text).split("\n");
   const out: React.ReactNode[] = [];
   let i = 0;
+  /* Block keys are a monotonic counter, NOT the line index. The list branch advances `i` past
+     its own lines before pushing, so it used to take the NEXT block's index as its key — a
+     list immediately followed by a table gave <ul> and <table> the SAME key. React then
+     misreconciles siblings: the first paint looks right and a later re-render (streaming, or
+     the answer arriving) garbles or drops the table. That is the "renders the first time,
+     fails the second" report. A counter cannot collide. */
+  let key = 0;
+  const nextKey = () => `b${key++}`;
   const withFigs = (s: string, key: string) => {
     const nodes: React.ReactNode[] = [];
     s.split(FIG_TOKEN).forEach((part, k) => {
@@ -538,19 +549,35 @@ function Markdown({ text, figures, onFig }: { text: string; figures: Figure[]; o
   while (i < lines.length) {
     const l = lines[i];
     if (/^\s*$/.test(l)) { i++; continue; }
-    if (/^#{1,4}\s/.test(l)) { const lvl = l.match(/^#+/)![0].length; out.push(<div key={i} className="font-semibold mt-2.5 mb-1" style={{ fontSize: lvl <= 2 ? 14 : 13 }}>{inline(l.replace(/^#+\s/, ""), `h${i}`)}</div>); i++; continue; }
-    if (/^\s*---+\s*$/.test(l)) { out.push(<hr key={i} className="my-2" style={{ border: 0, borderTop: "1px solid var(--border)" }} />); i++; continue; }
+    if (/^#{1,4}\s/.test(l)) { const lvl = l.match(/^#+/)![0].length; out.push(<div key={nextKey()} className="font-semibold mt-2.5 mb-1" style={{ fontSize: lvl <= 2 ? 14 : 13 }}>{inline(l.replace(/^#+\s/, ""), `h${i}`)}</div>); i++; continue; }
+    if (/^\s*---+\s*$/.test(l)) { out.push(<hr key={nextKey()} className="my-2" style={{ border: 0, borderTop: "1px solid var(--border)" }} />); i++; continue; }
     if (/^\s*\|.*\|\s*$/.test(l)) {
       // Parse the table; capture the separator row's alignment markers, then drop it.
       const startKey = i;
       const rows: string[][] = [];
       const isSep = (x: string) => /^:?-+:?$/.test(x);
       let markers: string[] = [];
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
-        const c = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((x) => x.trim());
-        if (c.every(isSep)) markers = c.map((x) => (x.startsWith(":") && x.endsWith(":") ? "center" : x.endsWith(":") ? "right" : x.startsWith(":") ? "left" : "auto"));
-        else rows.push(c);
-        i++;
+      const isRowLine = (x: string | undefined) => x !== undefined && /^\s*\|.*\|\s*$/.test(x);
+      while (i < lines.length) {
+        if (isRowLine(lines[i])) {
+          const c = lines[i].trim().replace(/^\||\|$/g, "").split("|").map((x) => x.trim());
+          if (c.every(isSep)) markers = c.map((x) => (x.startsWith(":") && x.endsWith(":") ? "center" : x.endsWith(":") ? "right" : x.startsWith(":") ? "left" : "auto"));
+          else rows.push(c);
+          i++;
+          continue;
+        }
+        /* Tolerate blank line(s) BETWEEN rows. The models routinely emit tables as
+           "| row |\n\n| row |\n\n| row |", which is not strictly valid markdown. Stopping at
+           the first blank line turned one table into a STACK of one-row tables, each sizing
+           its columns to its own content — so nothing lined up. That is the "unaligned table"
+           report; 306 of 440 tables in the journal were hitting it. Only skip the blanks when
+           the next non-blank line is itself a row, so a table still ends where it should. */
+        if (/^\s*$/.test(lines[i])) {
+          let j = i;
+          while (j < lines.length && /^\s*$/.test(lines[j])) j++;
+          if (isRowLine(lines[j])) { i = j; continue; }
+        }
+        break;
       }
       const header = rows[0] ?? [];
       const data = rows.slice(1);
@@ -567,7 +594,7 @@ function Markdown({ text, figures, onFig }: { text: string; figures: Figure[]; o
       const alignCls = (ci: number) => (colAlign[ci] === "right" ? "text-right tabular-nums" : colAlign[ci] === "center" ? "text-center" : "text-left");
       // Wide comparison tables scroll horizontally rather than squishing (#2, Option 1).
       out.push(
-        <div key={startKey} className="my-1.5 overflow-x-auto" style={{ maxWidth: "100%" }}>
+        <div key={nextKey()} className="my-1.5 overflow-x-auto" style={{ maxWidth: "100%" }}>
           <table className="text-[12.5px]" style={{ borderCollapse: "collapse", minWidth: "100%" }}>
             <tbody>{rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => ri === 0
               ? <th key={ci} className={`py-1 px-2.5 font-semibold whitespace-nowrap ${alignCls(ci)}`} style={{ borderBottom: "1px solid var(--border)" }}>{inline(c, `t${startKey}-${ri}-${ci}`)}</th>
@@ -577,8 +604,8 @@ function Markdown({ text, figures, onFig }: { text: string; figures: Figure[]; o
       );
       continue;
     }
-    if (/^\s*[-*]\s/.test(l)) { const lis: string[] = []; while (i < lines.length && /^\s*[-*]\s/.test(lines[i])) { lis.push(lines[i].replace(/^\s*[-*]\s/, "")); i++; } out.push(<ul key={i} className="my-1 pl-4 list-disc">{lis.map((li, k) => <li key={k}>{inline(li, `li${i}-${k}`)}</li>)}</ul>); continue; }
-    out.push(<p key={i} className="my-1.5 leading-relaxed">{inline(l, `p${i}`)}</p>); i++;
+    if (/^\s*[-*]\s/.test(l)) { const lis: string[] = []; while (i < lines.length && /^\s*[-*]\s/.test(lines[i])) { lis.push(lines[i].replace(/^\s*[-*]\s/, "")); i++; } out.push(<ul key={nextKey()} className="my-1 pl-4 list-disc">{lis.map((li, k) => <li key={k}>{inline(li, `li${i}-${k}`)}</li>)}</ul>); continue; }
+    out.push(<p key={nextKey()} className="my-1.5 leading-relaxed">{inline(l, `p${i}`)}</p>); i++;
   }
   return <>{out}</>;
 }

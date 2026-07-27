@@ -88,6 +88,42 @@ export class Journal {
     return res.rows[0].id as string;
   }
 
+  /**
+   * The previous completed turns of a thread, oldest-first — so a new run can be seeded with
+   * conversation context and short follow-ups resolve.
+   *
+   * WHY: every run used to start with ONLY the current question. `thread_id` was recorded and
+   * never read, so "and in fy 21-22?" arrived with no idea that the previous turn asked for the
+   * BEST MONTH of sales — and the model reasonably answered with a generic overview.
+   *
+   * Deliberately (question, answer) pairs only — NOT the tool transcript. Input tokens already
+   * run 20–35k per run; replaying prior tool results would multiply that for little gain, since
+   * the answer already contains the figures. Narratives are truncated for the same reason.
+   */
+  async recentTurns(
+    threadId: string,
+    limit = 4,
+    maxNarrativeChars = 1200,
+  ): Promise<Array<{ question: string; answer: string }>> {
+    const res = await this.pool.query(
+      `select question, final->>'narrative' as narrative
+         from agent.runs
+        where thread_id = $1 and status = 'completed'
+          and coalesce(final->>'narrative', '') <> ''
+        order by started_at desc
+        limit $2`,
+      [threadId, limit],
+    );
+    return (res.rows as Array<{ question: string; narrative: string }>)
+      .reverse() // oldest-first, so the transcript reads in order
+      .map((r) => ({
+        question: r.question,
+        answer: r.narrative.length > maxNarrativeChars
+          ? `${r.narrative.slice(0, maxNarrativeChars)}…`
+          : r.narrative,
+      }));
+  }
+
   async getRun(runId: string): Promise<RunRow | null> {
     const res = await this.pool.query(`select * from agent.runs where id = $1`, [runId]);
     return (res.rows[0] as RunRow) ?? null;
