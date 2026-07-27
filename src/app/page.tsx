@@ -31,6 +31,7 @@ import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pa
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
 import { FinancingLeadModal } from "@/components/banking/financing-lead-modal";
 import { ToastHost } from "@/components/ui/toast-host";
+import { ChallengeClaimWatcher } from "@/components/ui/challenge-claim-watcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 // Language toggle hidden for now (see header below). Restore with the render.
 // import { LanguageToggle } from "@/components/language-toggle";
@@ -394,6 +395,10 @@ export default function Home() {
       {/* Global toast host — renders every `riko:toast` event (save to
           Drive, post to Tally, skill edits, …). */}
       <ToastHost />
+
+      {/* Global challenge-complete watcher — pops the "claim your reward"
+          modal the instant an engagement challenge completes, on any screen. */}
+      <ChallengeClaimWatcher />
     </div>
   );
 }

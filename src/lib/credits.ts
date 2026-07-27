@@ -85,7 +85,6 @@ export const ENGAGEMENT_BONUSES: EngagementBonus[] = [
   { actionKey: "connect_tally", name: "Connect Tally", description: "Connect your Tally ERP system", creditsReward: 20, actionType: "one_time", targetCount: 1, icon: "Link" },
   { actionKey: "enable_whatsapp", name: "Enable WhatsApp", description: "Enable WhatsApp notifications", creditsReward: 10, actionType: "one_time", targetCount: 1, icon: "Phone" },
   { actionKey: "export_first_report", name: "Export First Report", description: "Export your first financial report", creditsReward: 5, actionType: "one_time", targetCount: 1, icon: "Download" },
-  { actionKey: "view_wrapped", name: "View Wrapped Summary", description: "View your yearly wrapped summary", creditsReward: 5, actionType: "one_time", targetCount: 1, icon: "Gift" },
   { actionKey: "daily_5_chats", name: "Daily Chats", description: "Have 5 AI conversations in a day", creditsReward: 2, actionType: "daily", targetCount: 5, icon: "MessageCircle" },
   { actionKey: "daily_dashboard_visit", name: "Daily Dashboard", description: "Visit your dashboard", creditsReward: 1, actionType: "daily", targetCount: 1, icon: "LayoutDashboard" },
   { actionKey: "weekly_power_user", name: "Power User", description: "Use Riko 5 days in a week", creditsReward: 10, actionType: "weekly", targetCount: 5, icon: "Zap" },
@@ -642,6 +641,12 @@ export async function trackEngagementAction(actionKey: string, oncePerDay = fals
     // recordProgress counts the recurring daily/weekly ones.
     markEngaged(uid, actionKey);
     recordProgress(uid, actionKey, today);
+    // Signal the global challenge-complete watcher to re-check immediately, so
+    // the "claim your reward" popup fires the instant a challenge completes —
+    // on any screen, not just Credits.
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("riko:engagement-tracked", { detail: { actionKey } }));
+    }
     // Client-side once-per-day throttle. The server-success gate below never
     // fires (RPC is down), so set it here — otherwise weekly/daily-visit actions
     // would re-run every call. (Weekly counts distinct days and is idempotent, so
