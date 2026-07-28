@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sidebar, type TabId } from "@/components/layout/sidebar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { MoreDrawer } from "@/components/layout/more-drawer";
@@ -31,6 +31,7 @@ import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pa
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
 import { FinancingLeadModal } from "@/components/banking/financing-lead-modal";
 import { ToastHost } from "@/components/ui/toast-host";
+import { ChallengeClaimWatcher } from "@/components/ui/challenge-claim-watcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 // Language toggle hidden for now (see header below). Restore with the render.
 // import { LanguageToggle } from "@/components/language-toggle";
@@ -131,6 +132,42 @@ export default function Home() {
     window.addEventListener("riko:navigate", handler as EventListener);
     return () => window.removeEventListener("riko:navigate", handler as EventListener);
   }, []);
+
+  /* Deep link: an email / notification CTA can point at /?tab=<tabId> to land
+     the user on a screen (e.g. the weekly "turn on Auto-Reminders" nudge links
+     to /?tab=outstanding). Two effects because the user who clicks an email
+     link is usually LOGGED OUT: we must not lose the target while they sign in.
+
+     (1) Capture the target once on mount (before auth resolves) into a ref, and
+         strip the param immediately so it's one-shot — a later refresh won't
+         re-pin the tab. */
+  const deepLinkTabRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get("tab");
+    if (!target) return;
+    deepLinkTabRef.current = target;
+    params.delete("tab");
+    const qs = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash,
+    );
+  }, []);
+  /* (2) Apply the captured target once the user is authenticated. Depends on
+     user + role so it runs in the same commit as (and just after) the role-home
+     effect above — the deep-linked tab therefore wins over the role default at
+     sign-in. Cleared after applying so it lands exactly once. */
+  useEffect(() => {
+    if (!user) return;
+    const target = deepLinkTabRef.current;
+    if (!target) return;
+    deepLinkTabRef.current = null;
+    if (isTabVisible(target)) setTab(target as TabId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, role]);
 
   /* riko:ask-riko — any screen can fire this with a question string;
      we push it into chat and switch tabs. Mirrors askRiko() but works
@@ -394,6 +431,10 @@ export default function Home() {
       {/* Global toast host — renders every `riko:toast` event (save to
           Drive, post to Tally, skill edits, …). */}
       <ToastHost />
+
+      {/* Global challenge-complete watcher — pops the "claim your reward"
+          modal the instant an engagement challenge completes, on any screen. */}
+      <ChallengeClaimWatcher />
     </div>
   );
 }

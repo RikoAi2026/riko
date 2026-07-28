@@ -103,8 +103,35 @@ export function CreditsScreen() {
     }
   };
   const switchPlan = async (p: PlanType, name: string) => {
-    await credits.setPlan(p);
-    toast(`Plan changes go live with card payments — ${name} coming soon.`);
+    // Trial is free — no payment needed.
+    if (p === "trial") {
+      await credits.setPlan(p);
+      toast(`Switched to ${name}.`);
+      return;
+    }
+    if (!user?.id) {
+      toast("Please sign in to change your plan.");
+      return;
+    }
+    // Paid plan → the SAME Razorpay checkout the credit packs use. The plan id
+    // ("yearly") is accepted by the pack order/verify endpoints (server-side
+    // catalog), so this opens the Razorpay test portal exactly like a pack.
+    const res = await startPayment({ planId: p, userId: user.id, email: user.email });
+    switch (res.status) {
+      case "success":
+        toast(`You're on ${name} now${res.creditsAdded ? ` — ${res.creditsAdded} credits added` : ""}.`);
+        void credits.refresh();
+        break;
+      case "pending":
+        toast("Payment pending — we'll switch your plan once it's confirmed.");
+        break;
+      case "cancelled":
+        toast("Payment cancelled.");
+        break;
+      case "failed":
+        toast(res.error);
+        break;
+    }
   };
   const claim = async (bonusId: string | null, name: string, reward: number, actionKey: string) => {
     const r = await credits.claimBonus(bonusId, actionKey, reward);

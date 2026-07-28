@@ -51,6 +51,11 @@ interface SharedStatement {
   party_name?: string;
   company_id?: number;
   type?: "receivable" | "payable";
+  /** Net outstanding for the party, computed server-side the SAME way the
+   *  Outstanding page does (get_calculated_group_ledgers.calculated_balance) —
+   *  nets out receipts/on-account credits. Preferred for the headline total
+   *  when present; otherwise the client derives it from ledger_entries. */
+  total_outstanding?: number | null;
   bills?: SharedBill[];
   ledger_entries?: SharedLedgerEntry[];
   balance_info?: SharedBalance | null;
@@ -118,13 +123,34 @@ export default function SharedStatementPage() {
 
   const bills = data?.bills ?? [];
   const billsSum = bills.reduce((s, b) => s + Number(b.outstanding_amount ?? 0), 0);
-  // Some parties carry a real running balance but no bill-wise breakup (an
-  // aggregated ledger — the same "bill-level detail unavailable" case the
-  // app shows elsewhere). Bill-summing alone would show ₹0 / "settled" for
-  // them even though they owe money, so fall back to the ledger's own
-  // closing balance whenever there are no bill rows to sum.
+
+  // NET outstanding — the SAME basis as the Outstanding page (net ledger
+  // balance), derived from the party's ledger entries the RPC already returns:
+  //   opening (signed by Dr/Cr) + Σdebit − Σcredit.
+  // This nets out receipts / on-account credits, unlike summing gross per-bill
+  // amounts (which over-states — e.g. Buy More: ₹16,97,186 vs the real
+  // ₹5,72,377). The stored closing_balance is unreliable here (often 0), so we
+  // compute the running balance ourselves.
+  const ledgerEntries = data?.ledger_entries ?? [];
+  const ledgerFlow = ledgerEntries.reduce(
+    (s, e) => s + (Number(e.debit ?? 0) - Number(e.credit ?? 0)),
+    0,
+  );
+  const opening = Number(data?.balance_info?.opening_balance ?? 0);
+  const openingSigned = data?.balance_info?.opening_balance_type === "Cr" ? -opening : opening;
+  const ledgerNet = Math.abs(openingSigned + ledgerFlow);
+
+  // Prefer the server-computed net (get_shared_party_bills.total_outstanding,
+  // once that RPC is updated); otherwise derive it from the ledger entries
+  // above. Bill-sum / stored closing balance are last-resort fallbacks.
   const totalOutstanding =
-    bills.length > 0 ? billsSum : Math.abs(Number(data?.balance_info?.closing_balance ?? 0));
+    data?.total_outstanding != null
+      ? Math.abs(Number(data.total_outstanding))
+      : ledgerEntries.length > 0
+        ? ledgerNet
+        : bills.length > 0
+          ? billsSum
+          : Math.abs(Number(data?.balance_info?.closing_balance ?? 0));
   const noBillWiseData = bills.length === 0 && totalOutstanding > 0;
   const oldest = bills.reduce((m, b) => Math.max(m, Number(b.days_overdue ?? 0)), 0);
   const noun = data?.type === "payable" ? "payable" : "receivable";

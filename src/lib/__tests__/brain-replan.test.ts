@@ -89,7 +89,10 @@ describe("E2 — isPlannerPunt (planner-punt trigger)", () => {
     expect(isPlannerPunt(plan({ tools: [], conceptual: true }), "how do I register for GST?")).toBe(false);
   });
 
-  it("is NOT a punt on a matched known-gap (declining is correct, don't escalate)", () => {
+  it("is NOT a punt on a liquidity-ratio ask (no matching tool noun; don't escalate)", () => {
+    // "current ratio" carries none of BUSINESS_DATA_RE's financial nouns, so it
+    // reads as non-business here and never triggers a nova-pro re-plan. (The old
+    // KNOWN_GAPS short-circuit that used to force this has been removed.)
     expect(isPlannerPunt(plan({ tools: [] }), "what is my current ratio?")).toBe(false);
   });
 
