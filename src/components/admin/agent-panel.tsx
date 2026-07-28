@@ -18,14 +18,16 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Wrench, Coins, SlidersHorizontal, FileText, RefreshCw, History, AlertTriangle, Check, X, Activity } from "lucide-react";
+import { Bot, Wrench, Coins, SlidersHorizontal, FileText, RefreshCw, History, AlertTriangle, Check, X, Activity, Calculator, FileBarChart } from "lucide-react";
 import { AgentRuns } from "@/components/admin/agent-runs";
+import { AgentGuide } from "@/components/admin/agent-guides";
+import { AgentRecipes } from "@/components/admin/agent-recipes";
 import { getValidIdToken } from "@/lib/auth-context";
 
 /* "runs" is a read-only VIEW, not a registry kind — it shares the sub-tab strip because
    seeing what the agent did and changing what made it do that belong side by side. */
 type Kind = "prompt" | "tool" | "pricing" | "config";
-type View = Kind | "runs";
+type View = Kind | "runs" | "recipe" | "report";
 
 interface Item {
   kind: Kind;
@@ -45,6 +47,8 @@ const KINDS: { id: View; label: string; icon: typeof Bot; blurb: string }[] = [
   { id: "prompt", label: "System prompt", icon: FileText, blurb: "The agent's persona and rules. {{today}} / {{fiscalLine}} / {{booksLine}} are filled in per run." },
   { id: "pricing", label: "Model pricing", icon: Coins, blurb: "USD per 1M tokens, ap-south-1 on-demand. A stale rate makes the cost line silently wrong." },
   { id: "config", label: "Tunables", icon: SlidersHorizontal, blurb: "Loop budgets and caps. Bounds are enforced on save." },
+  { id: "recipe", label: "Recipes", icon: Calculator, blurb: "The deterministic metric catalogue — what each figure is actually made of. Editable, but every change must compute against real data before it can be saved." },
+  { id: "report", label: "Reports", icon: FileBarChart, blurb: "Structured statements composed from recipes and primitives. Not built yet." },
 ];
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -88,7 +92,7 @@ export function AgentPanel() {
   // Nested async IIFE, matching tools-panel: the state updates happen inside the closure
   // rather than synchronously in the effect body (react-hooks/set-state-in-effect).
   useEffect(() => {
-    if (kind === "runs") return;   // read-only view, not a registry kind
+    if (kind === "runs" || kind === "recipe" || kind === "report") return; // not registry kinds
     void (async () => { await load(kind as Kind); })();
   }, [kind, load]);
 
@@ -141,7 +145,7 @@ export function AgentPanel() {
       const d = await r.json();
       if (!r.ok || d?.ok === false) throw new Error(d?.error ?? `HTTP ${r.status}`);
       // The Apply-now button is not rendered on the read-only Runs view, so this is a Kind.
-      if (kind !== "runs") await load(kind);
+      if (kind !== "runs" && kind !== "recipe" && kind !== "report") await load(kind);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -171,12 +175,14 @@ export function AgentPanel() {
             Edit the agent&apos;s steering, prompt, pricing and limits. Changes apply to new runs — no redeploy.
           </p>
         </div>
+        {kind !== "runs" && kind !== "recipe" && kind !== "report" && (
         <button onClick={applyNow} disabled={saving}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] whitespace-nowrap"
           style={{ border: "1px solid var(--border)", color: "var(--text-2)", opacity: saving ? 0.6 : 1 }}
           title="Force the service to re-read the registry now instead of waiting for its refresh">
           <RefreshCw size={13} /> Apply now
         </button>
+        )}
       </div>
 
       {/* A registry that stopped refreshing is the exact failure this design exists to avoid,
@@ -205,10 +211,22 @@ export function AgentPanel() {
 
       <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
         {active.blurb}
-        {kind !== "runs" && meta.generatedAt && <> · last change <span style={{ color: "var(--text-3)" }}>{meta.generatedAt.slice(0, 19).replace("T", " ")}</span></>}
+        {kind !== "runs" && kind !== "recipe" && kind !== "report" && meta.generatedAt && <> · last change <span style={{ color: "var(--text-3)" }}>{meta.generatedAt.slice(0, 19).replace("T", " ")}</span></>}
       </p>
 
-      {kind === "runs" ? <AgentRuns /> : loading ? (
+      {/* Guidance sits ABOVE the editor, not behind a help link — the warning has to be in
+          front of the person who is about to change what a CFO-facing model says. */}
+      {kind !== "runs" && <AgentGuide kind={kind} />}
+
+      {kind === "runs" ? <AgentRuns /> : kind === "recipe" ? <AgentRecipes /> : kind === "report" ? (
+        <div className="rounded-lg p-6 text-center" style={{ border: "1px dashed var(--border)" }}>
+          <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Reports aren&apos;t built yet.</p>
+          <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
+            A report will compose recipes and primitives into a structured statement, rendered in
+            the chat side panel. The guide above describes what will apply when it lands.
+          </p>
+        </div>
+      ) : loading ? (
         <div className="py-10 text-center text-[13px]" style={{ color: "var(--text-4)" }}>Loading…</div>
       ) : items.length === 0 ? (
         <div className="rounded-lg p-6 text-center" style={{ border: "1px dashed var(--border)" }}>

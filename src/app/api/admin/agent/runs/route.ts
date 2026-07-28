@@ -13,7 +13,9 @@
    GET               → recent runs + headline counts
    GET ?id=<runId>   → one run's full trajectory (events in order)
    GET ?filter=…     → all | attention | failed | partial | uncovered | costly
-   ═══════════════════════════════════════════════════════════════ */
+
+   Recipes have their own route (/api/admin/agent/recipes) now that they are editable — two paths
+   to the same data is how one of them ends up stale. */
 
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAdmin } from "@/lib/server/bedrock-kb";

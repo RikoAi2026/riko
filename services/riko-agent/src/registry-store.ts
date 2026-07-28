@@ -22,8 +22,10 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import type pg from "pg";
+import type { MetricRecipe } from "./recipes/types";
+import { validateRecipe } from "./recipes/validate";
 
-export type RegistryKind = "prompt" | "tool" | "pricing" | "config";
+export type RegistryKind = "prompt" | "tool" | "pricing" | "config" | "recipe";
 
 export interface RegistryRow {
   kind: RegistryKind;
@@ -46,9 +48,9 @@ export interface RegistrySnapshot {
   stale: string | null;
 }
 
-const KINDS: RegistryKind[] = ["prompt", "tool", "pricing", "config"];
+const KINDS: RegistryKind[] = ["prompt", "tool", "pricing", "config", "recipe"];
 const empty = (): RegistrySnapshot["by"] =>
-  ({ prompt: {}, tool: {}, pricing: {}, config: {} });
+  ({ prompt: {}, tool: {}, pricing: {}, config: {}, recipe: {} });
 
 export interface SeedItem {
   kind: RegistryKind;
@@ -188,6 +190,46 @@ export class RegistryStore {
     return res.rows[0] as RegistryRow;
   }
 
+  /**
+   * Write an item whether or not it already exists, and make it ACTIVE.
+   *
+   * This exists because the update/insert split could not express the real flow. `update()`
+   * requires a row and `insert()` requires none, but the caller decides which by looking at the
+   * SNAPSHOT — and the snapshot holds active rows only. So a DEACTIVATED row (a recipe reverted to
+   * code) looked absent, the caller chose insert, and Postgres raised a bare unique violation:
+   * revert a recipe, edit it, get an opaque 500.
+   *
+   * Reactivating is also the correct reading of intent — saving a recipe means "make this live".
+   * Returns the action taken so the audit trail says `create` vs `update` truthfully.
+   */
+  async upsert(
+    kind: RegistryKind,
+    key: string,
+    value: Record<string, unknown>,
+    actor: string,
+    notes?: string,
+  ): Promise<"create" | "update"> {
+    const prev = await this.pool.query(
+      `select value, is_active from agent.registry where kind=$1 and key=$2`, [kind, key]);
+    const existed = Boolean(prev.rowCount);
+    await this.pool.query(
+      `insert into agent.registry (kind, key, value, notes, updated_by, is_active)
+       values ($1,$2,$3,$4,$5,true)
+       on conflict (kind, key) do update
+         set value = excluded.value, notes = excluded.notes,
+             updated_by = excluded.updated_by, is_active = true`,
+      [kind, key, JSON.stringify(value), notes ?? null, actor],
+    );
+    const action = existed ? "update" : "create";
+    await this.pool.query(
+      `insert into agent.registry_audit (kind, key, action, before, after, actor)
+       values ($1,$2,$3,$4,$5,$6)`,
+      [kind, key, action, existed ? prev.rows[0].value : null, JSON.stringify(value), actor],
+    );
+    await this.reload();
+    return action;
+  }
+
   async setActive(kind: RegistryKind, key: string, active: boolean, actor: string): Promise<void> {
     await this.pool.query(`update agent.registry set is_active=$3, updated_by=$4 where kind=$1 and key=$2`,
       [kind, key, active, actor]);
@@ -197,10 +239,156 @@ export class RegistryStore {
     await this.reload();
   }
 
-  async auditFor(kind: RegistryKind, key: string, limit = 20): Promise<unknown[]> {
+  /**
+   * Change history for one item.
+   *
+   * `validate` rows are excluded by default. A single "validate all recipes" run writes 28 of
+   * them, so including them here would push the actual EDITS — the thing this history exists to
+   * answer — off the end of the list within one validation pass.
+   */
+  async auditFor(kind: RegistryKind, key: string, limit = 20, includeValidations = false): Promise<unknown[]> {
     const res = await this.pool.query(
       `select action, before, after, actor, created_at from agent.registry_audit
-        where kind=$1 and key=$2 order by created_at desc limit $3`, [kind, key, limit]);
+        where kind=$1 and key=$2 ${includeValidations ? "" : "and action <> 'validate'"}
+        order by created_at desc limit $3`, [kind, key, limit]);
     return res.rows;
   }
+
+  /* ── validation evidence ───────────────────────────────────────────────────
+     A recipe decides what a figure MEANS, and no automated check can confirm it means the right
+     thing — only a person comparing it to Tally for a real company can. So that act is RECORDED
+     rather than remembered: which company, which period, what value they saw, who, and when.
+
+     Without this, "has anyone checked this recipe against prod books?" is unanswerable, and the
+     honest answer drifts from "yes, months ago, on a different company id" to "we assume so". */
+
+  /** Record one validation pass. One row per recipe, so the evidence is per-recipe, not per-run. */
+  async recordValidations(
+    results: Array<{ name: string; value?: number; notComputable?: string; unit: string; invariantViolations: string[] }>,
+    context: { companyId: number; from: string; to: string; env?: string },
+    actor: string,
+  ): Promise<number> {
+    if (!results.length) return 0;
+    // One multi-row INSERT rather than 28 round trips — and a partial write would leave some
+    // recipes looking validated and others not, which is worse than not recording at all.
+    const params: unknown[] = [];
+    const tuples = results.map((r, i) => {
+      const b = i * 3;
+      params.push(
+        r.name,
+        JSON.stringify({
+          companyId: context.companyId,
+          period: { from: context.from, to: context.to },
+          env: context.env ?? null,
+          value: r.value ?? null,
+          notComputable: r.notComputable ?? null,
+          unit: r.unit,
+          invariantViolations: r.invariantViolations,
+          clean: r.invariantViolations.length === 0,
+        }),
+        actor,
+      );
+      return `('recipe', $${b + 1}, 'validate', $${b + 2}::jsonb, $${b + 3}, now())`;
+    });
+    await this.pool.query(
+      `insert into agent.registry_audit (kind, key, action, after, actor, created_at)
+       values ${tuples.join(", ")}`,
+      params,
+    );
+    return results.length;
+  }
+
+  /** Latest validation per recipe — drives the "never validated here" badge. */
+  async lastValidated(): Promise<Record<string, { actor: string | null; at: string; after: Record<string, unknown> }>> {
+    const res = await this.pool.query(
+      `select distinct on (key) key, actor, created_at, after
+         from agent.registry_audit
+        where kind = 'recipe' and action = 'validate'
+        order by key, created_at desc`,
+    );
+    const out: Record<string, { actor: string | null; at: string; after: Record<string, unknown> }> = {};
+    for (const r of res.rows as Array<{ key: string; actor: string | null; created_at: string; after: Record<string, unknown> }>) {
+      out[r.key] = { actor: r.actor, at: String(r.created_at), after: r.after ?? {} };
+    }
+    return out;
+  }
+}
+
+/* ── recipes ───────────────────────────────────────────────────────────────────
+   Registry recipes are the ONE kind that is executable rather than descriptive, so they get
+   stricter treatment: every row is validated on load, and a bad one is FATAL rather than
+   skipped. Skipping would mean the model silently loses a metric — it would then improvise the
+   arithmetic with `derive`, which is exactly the failure mode the recipe layer exists to
+   prevent (a plausible wrong number, not an error).
+
+   SHADOWING IS LOGGED LOUDLY. golden-synthetic.test.ts pins the CODE recipes, so when a registry row
+   overrides one, CI keeps passing while production computes something else. That divergence must
+   never be invisible: it is logged at boot and badged in the admin UI. */
+
+export interface RecipeLoad {
+  /** name → recipe, ready to evaluate. */
+  byName: Map<string, MetricRecipe>;
+  /** Registry rows that DIFFER from the code recipe of the same name. Only these are a real
+   *  divergence — the golden snapshot no longer covers them. */
+  shadowed: string[];
+  /** Registry rows identical to code (the seed, untouched). Not a divergence. */
+  seeded: string[];
+  /** names that exist only in the registry. */
+  added: string[];
+}
+
+/* jsonb reorders object keys on the way through Postgres, so a naive JSON.stringify comparison
+   would report every seeded row as "changed". Canonicalise by sorting keys recursively — then a
+   difference means someone actually edited the recipe. */
+function canonical(v: unknown): string {
+  const walk = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(walk);
+    if (x && typeof x === "object") {
+      return Object.fromEntries(Object.keys(x as object).sort().map((k) => [k, walk((x as Record<string, unknown>)[k])]));
+    }
+    return x;
+  };
+  return JSON.stringify(walk(v));
+}
+
+export function loadRecipes(
+  snap: RegistrySnapshot,
+  codeRecipes: MetricRecipe[],
+): RecipeLoad {
+  const codeNames = new Set(codeRecipes.map((r) => r.name));
+  const rows = Object.entries(snap.by.recipe);
+  // Validate against the union of names so a registry recipe may `ref` another registry recipe.
+  const allNames = new Set<string>([...codeNames, ...rows.map(([k]) => k)]);
+
+  const codeByName = new Map(codeRecipes.map((r) => [r.name, r]));
+  const byName = new Map<string, MetricRecipe>(codeByName);
+  const shadowed: string[] = [];
+  const seeded: string[] = [];
+  const added: string[] = [];
+  const failures: string[] = [];
+
+  for (const [name, value] of rows) {
+    const errs = validateRecipe(value, allNames);
+    if (errs.length) {
+      failures.push(`  recipe '${name}': ${errs.join("; ")}`);
+      continue;
+    }
+    if ((value as { name?: string }).name !== name) {
+      failures.push(`  recipe '${name}': value.name is '${String((value as { name?: string }).name)}' — the key and the recipe name must match`);
+      continue;
+    }
+    byName.set(name, value as unknown as MetricRecipe);
+    const code = codeByName.get(name);
+    if (!code) added.push(name);
+    else if (canonical(code) === canonical(value)) seeded.push(name);
+    else shadowed.push(name);   // genuinely edited — the golden snapshot no longer covers it
+  }
+
+  if (failures.length) {
+    throw new Error(
+      `agent.registry holds ${failures.length} invalid recipe(s); refusing to start rather than ` +
+        `run without them (the model would improvise the arithmetic instead):\n${failures.join("\n")}`,
+    );
+  }
+  return { byName, shadowed, seeded, added };
 }

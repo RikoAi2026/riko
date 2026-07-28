@@ -44,16 +44,11 @@ export function normalizeFigure(numStr: string, suffix?: string): number {
   }
 }
 
-/** Harvest every typed numeric token out of trusted text (what the model saw — tool
- *  digests, canonicals) into the pools. Permissive: these are all real tool-derived
- *  numbers, so over-collecting is safe; strictness lives in the matchers. */
-export function harvestInto(pools: ProvenancePools, text: string): void {
-  for (const m of text.matchAll(FIG_RE)) pools.cur.push(normalizeFigure(m[1], m[2]));
-  for (const m of text.matchAll(PCT_RE)) pools.pct.push(Number(m[1]));
-  for (const m of text.matchAll(COUNT_RE)) pools.cnt.push(Number(m[1].replace(/,/g, "")));
-  for (const m of text.matchAll(RATIO_RE)) pools.rat.push(Number(m[1]));
-  for (const m of text.matchAll(COLON_RATIO_RE)) pools.rat.push(Number(m[1]));
-}
+/* NOTE: the legacy brain's text-harvesting equivalent (`harvestInto` in src/lib/riko-brain.ts)
+   has no counterpart here on purpose. The agent never harvests from PROSE — every figure it may
+   state must come from a typed tool result via harvestRaw/harvestByUnit, which is what makes the
+   figure guard meaningful. Harvesting the model's own text back into the pool would let it prove
+   its own invented numbers. */
 
 /** Harvest raw numbers (from JSON tool payloads) into cur + rat directly — a tool digest
  *  is JSON like {"closing":572376.72}, whose numbers aren't ₹-prefixed. We seed cur (any

@@ -146,19 +146,29 @@ export const ALL_TOOL_SPECS: ToolSpec[] = [
  * An unknown tool name in the override map is ignored, and a blank description falls through
  * to the shipped text — an admin cannot accidentally strip a tool of its steering.
  */
-export function buildToolConfig(descriptions?: Record<string, string>) {
+export function buildToolConfig(descriptions?: Record<string, string>, metricNames?: string[]) {
+  // A registry-added recipe is unusable unless it appears in compute_metric's enum.
+  const metrics = metricNames?.length ? metricNames : recipeNames();
   return {
     tools: ALL_TOOL_SPECS.map((t) => {
       const override = descriptions?.[t.name];
+      const schema = t.name === "compute_metric" ? withMetricEnum(t.inputSchema, metrics) : t.inputSchema;
       return {
         toolSpec: {
           name: t.name,
           description: typeof override === "string" && override.trim() ? override : t.description,
-          inputSchema: t.inputSchema,
+          inputSchema: schema,
         },
       };
     }),
   };
+}
+
+/** Swap compute_metric's `name` enum for the live metric list (code + registry). */
+function withMetricEnum(schema: ToolSpec["inputSchema"], metrics: string[]): ToolSpec["inputSchema"] {
+  const j = schema.json as { properties?: Record<string, Record<string, unknown>> };
+  if (!j?.properties?.name) return schema;
+  return { json: { ...j, properties: { ...j.properties, name: { ...j.properties.name, enum: metrics } } } } as ToolSpec["inputSchema"];
 }
 
 export const CORE_TOOL_NAME_SET = new Set(CORE_TOOL_SPECS.map((t) => t.name));

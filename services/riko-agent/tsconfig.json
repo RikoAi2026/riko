@@ -12,5 +12,8 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts"]
+  // eval/ is included deliberately: it is tracked, it calls the same endpoints as the browser,
+  // and while it sat outside `include` nothing typechecked it — so an API change could rot the
+  // harness silently and it would only surface the next time someone tried to run an eval.
+  "include": ["src/**/*.ts", "eval/**/*.ts"]
 }

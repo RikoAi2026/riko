@@ -10,6 +10,7 @@ import { CORE_TOOL_SPECS } from "./tools/primitives";
 import { COMPUTE_METRIC_SPEC, DERIVE_SPEC, SEARCH_KNOWLEDGE_SPEC, ASK_USER_SPEC, FINAL_ANSWER_SPEC } from "./tools/catalog";
 import { PRICING } from "./pricing";
 import { DEFAULT_BUDGETS } from "./loop";
+import { METRIC_RECIPES } from "./recipes/registry";
 import type { SeedItem } from "./registry-store";
 
 /** Loop/runtime tunables an operator may legitimately want to change without a release.
@@ -62,6 +63,18 @@ export function buildSeed(systemPromptTemplate: string): SeedItem[] {
       kind: "pricing", key: modelId,
       value: { input: rate.input, output: rate.output, region: "ap-south-1", verified_at: "2026-07-20" },
       notes: "USD per 1M tokens, ap-south-1 on-demand. Re-check when AWS changes prices — a stale rate is silent.",
+    });
+  }
+
+  // ── metric recipes ───────────────────────────────────────────────────────
+  // Fully declarative since 2026-07-28, so each one serialises as-is. Seeding them means the
+  // DB is the single place a recipe is read from, and the code copy becomes the starting point
+  // rather than a parallel source of truth.
+  for (const r of METRIC_RECIPES) {
+    items.push({
+      kind: "recipe", key: r.name,
+      value: r as unknown as Record<string, unknown>,
+      notes: "Seeded from code. Edits are validated AND computed against real data before saving.",
     });
   }
 

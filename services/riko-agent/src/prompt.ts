@@ -16,8 +16,6 @@ export interface PromptContext {
    Placeholders are {{double-brace}} rather than JS interpolation, because the text has to
    survive a round-trip through the database and an admin's edit box. The two fiscal lines
    carry conditional logic, so they are resolved in code and injected whole. */
-export const PROMPT_PLACEHOLDERS = ["{{today}}", "{{fiscalLine}}", "{{booksLine}}"] as const;
-
 export const SYSTEM_PROMPT_TEMPLATE = `You are Riko, a CFO-grade financial analyst for an Indian SMB. You answer questions about the business's own books (synced from Tally) with grounded, accurate, insightful analysis.
 
 # Language — absolute

@@ -55,6 +55,8 @@ export interface LoopDeps {
   toolDescriptions?: Record<string, string>;
   /** Registry-sourced per-1M model rates. Omitted → the code table in pricing.ts. */
   rates?: Record<string, { input: number; output: number }>;
+  /** Live metric names (code + registry) for compute_metric's enum. Omitted → code list. */
+  metricNames?: string[];
 }
 
 /** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
@@ -125,7 +127,7 @@ async function callChain(
       try {
         const turn = await streamConverse(
           deps.client,
-          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(deps.toolDescriptions), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
+          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(deps.toolDescriptions, deps.metricNames), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
           onText,
         );
         return { turn, modelId };

@@ -1,0 +1,96 @@
+/* RegistryStore write path, over a fake pool.
+
+   These pin two bugs that were found by actually driving the admin flow against dev, not by
+   reading the code — both of which the admin console hits on an ordinary sequence of clicks.
+
+   1. UPSERT MUST REACTIVATE. `update()` needed an existing row and `insert()` needed none, and
+      the caller chose between them by looking at the registry SNAPSHOT — which holds ACTIVE rows
+      only. So a recipe reverted to code (row deactivated, not deleted) looked absent, the insert
+      path ran, and Postgres raised a bare unique violation: revert a recipe, edit it, HTTP 500.
+
+   2. THE AUDIT ACTION MUST BE TRUTHFUL. Reactivating an existing row is an `update`, not a
+      `create`; a `create` row for a key that already had history would make the audit log lie
+      about the one thing it exists to record.
+
+   A fake pool is the right level here: the bug was in which statement got issued, and asserting
+   on the issued SQL catches it without a database. */
+
+import { describe, it, expect } from "vitest";
+import { RegistryStore } from "../registry-store";
+
+interface Call { sql: string; params: unknown[] }
+
+/** Minimal pg.Pool stand-in: records every statement, answers selects from `rows`. */
+function fakePool(existing: { value: unknown; is_active: boolean } | null) {
+  const calls: Call[] = [];
+  const pool = {
+    query: async (sql: string, params: unknown[] = []) => {
+      calls.push({ sql, params });
+      const s = sql.trim().toLowerCase();
+      // the pre-read inside upsert()
+      if (s.startsWith("select value, is_active")) {
+        return { rows: existing ? [existing] : [], rowCount: existing ? 1 : 0 };
+      }
+      // reload()
+      if (s.startsWith("select kind, key, value")) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  return { pool: pool as unknown as import("pg").Pool, calls };
+}
+
+const RECIPE = { name: "current_ratio", label: "Current Ratio" };
+
+describe("RegistryStore.upsert", () => {
+  it("reactivates a deactivated row instead of colliding on the unique key", async () => {
+    // The exact state after "revert to code": the row still exists, but inactive.
+    const { pool, calls } = fakePool({ value: { name: "current_ratio" }, is_active: false });
+    const store = new RegistryStore(pool);
+
+    const action = await store.upsert("recipe", "current_ratio", RECIPE, "admin@riko");
+
+    const write = calls.find((c) => c.sql.trim().toLowerCase().startsWith("insert into agent.registry ("));
+    expect(write, "an insert into agent.registry must be issued").toBeTruthy();
+    // Both halves matter: ON CONFLICT prevents the 500, is_active=true makes the save take effect.
+    expect(write!.sql).toContain("on conflict (kind, key) do update");
+    expect(write!.sql).toContain("is_active = true");
+    // ...and the row must be ACTIVE on the insert path too, not just on conflict.
+    expect(write!.sql).toMatch(/values\s*\(\$1,\$2,\$3,\$4,\$5,true\)/);
+    expect(action).toBe("update");
+  });
+
+  it("records `update` for a row that already existed — the audit log must not claim a create", async () => {
+    const { pool, calls } = fakePool({ value: { name: "current_ratio" }, is_active: false });
+    const store = new RegistryStore(pool);
+    await store.upsert("recipe", "current_ratio", RECIPE, "admin@riko");
+
+    const audit = calls.find((c) => c.sql.includes("agent.registry_audit"));
+    expect(audit).toBeTruthy();
+    expect(audit!.params[2]).toBe("update");
+    // `before` must carry the prior value, or a revert cannot be reconstructed from the log.
+    expect(audit!.params[3]).toEqual({ name: "current_ratio" });
+    expect(audit!.params[5]).toBe("admin@riko");
+  });
+
+  it("records `create` — with no `before` — for a genuinely new row", async () => {
+    const { pool, calls } = fakePool(null);
+    const store = new RegistryStore(pool);
+
+    const action = await store.upsert("recipe", "brand_new", RECIPE, "admin@riko");
+
+    expect(action).toBe("create");
+    const audit = calls.find((c) => c.sql.includes("agent.registry_audit"));
+    expect(audit!.params[2]).toBe("create");
+    expect(audit!.params[3]).toBeNull();
+  });
+
+  it("reloads the snapshot after writing, so the next read is not stale", async () => {
+    const { pool, calls } = fakePool(null);
+    const store = new RegistryStore(pool);
+    await store.upsert("recipe", "brand_new", RECIPE, "admin@riko");
+
+    const reloadIdx = calls.findIndex((c) => c.sql.trim().toLowerCase().startsWith("select kind, key, value"));
+    const writeIdx = calls.findIndex((c) => c.sql.trim().toLowerCase().startsWith("insert into agent.registry ("));
+    expect(reloadIdx).toBeGreaterThan(writeIdx);
+  });
+});
