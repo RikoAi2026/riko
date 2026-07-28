@@ -67,7 +67,9 @@ const ChartRenderer = dynamic(
     ),
   },
 );
-import { useLiveCompany } from "@/lib/live-data";
+import { useLiveCompany, useLiveCompanyName } from "@/lib/live-data";
+import { useAuth } from "@/lib/auth-context";
+import { useAutoReminderNudgeDispatch } from "@/lib/auto-reminder-nudge-dispatch";
 import { useAutoReminderEnabled, usePartyEnrollmentMap, isPartyAutoReminderOn } from "@/lib/use-auto-reminder";
 import { useLiveReminderEnabledSet } from "@/lib/reminders-live";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
@@ -1108,6 +1110,21 @@ export default function OutstandingsScreen() {
   // mock data so user edits survive a refresh.
   const [followUpTarget, setFollowUpTarget] = useState<string | null>(null);
   const [followUpMap, setFollowUp] = usePartyFollowUpMap();
+  // Weekly "turn on Auto-Reminders" nudge to operators who HAVEN'T enabled the
+  // feature. Client-triggered send (send-batch → MSG91); fires at most once per
+  // 7 days while the app is open when auto-reminders are off and there are
+  // outstanding receivables. CTA deep-links to the Outstanding tab
+  // (?tab=outstanding, handled in app/page.tsx). Inert in mock mode (liveCid 0).
+  // See auto-reminder-nudge-dispatch.ts.
+  const liveCompanyName = useLiveCompanyName();
+  const { user } = useAuth();
+  useAutoReminderNudgeDispatch({
+    companyId: liveCid,
+    companyName: liveCompanyName,
+    userEmail: user?.email,
+    autoReminderEnabled: remindersOn,
+    receivables: RECEIVABLES,
+  });
   // Manual per-party priority override (dropdown in the receivables Priority
   // column); falls back to the aging-derived priorityFromDays when unset.
   const [priorityMap, setPriority] = usePartyPriorityMap();
