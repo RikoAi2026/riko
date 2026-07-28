@@ -785,3 +785,72 @@ export function useReportsData(window?: ReportsWindow | null): ReportsData {
     salesMonths,
   };
 }
+
+/* ── Expense tree (Reports → Expense) ────────────────────────────────
+   get_expense_tree (riko-aws-migration migration 017) returns Direct/
+   Indirect Expenses ledger rows shaped like Tally's own P&L explode:
+   primary → top_group (the immediate child group of the primary; NULL
+   when the ledger sits directly on the primary) → ledger, with windowed
+   period activity SUM(ABS(debit)-ABS(credit)). Tally-verified to the
+   paisa on co 77 across three windows (see the migration header).
+   Positive = expense, negative = net recovery (e.g. a Bad Debts
+   write-back), matching Tally's P&L signs. */
+
+export interface ExpenseTreeLedger {
+  name: string;
+  amount: number;
+  txns: number;
+}
+export interface ExpenseTreeGroup {
+  /** Tally's P&L line — the immediate child group of the primary; null = ledgers directly on the primary. */
+  name: string | null;
+  total: number;
+  ledgers: ExpenseTreeLedger[];
+}
+export interface ExpenseTreeSide {
+  total: number;
+  ledgerCount: number;
+  groups: ExpenseTreeGroup[];
+}
+export interface ExpenseTreeData {
+  direct: ExpenseTreeSide;
+  indirect: ExpenseTreeSide;
+}
+
+export async function fetchExpenseTree(
+  cid: number,
+  from: string | null,
+  to: string | null,
+): Promise<ExpenseTreeData> {
+  const rows = await rpc<Record<string, unknown>>("get_expense_tree", {
+    p_company_id: cid,
+    p_from: from ?? null,
+    p_to: to ?? null,
+  });
+  const side = (primary: string): ExpenseTreeSide => {
+    const mine = rows.filter((r) => String(r.primary_group ?? "") === primary);
+    const byGroup = new Map<string, ExpenseTreeGroup>();
+    for (const r of mine) {
+      const key = r.top_group == null ? "" : String(r.top_group);
+      let g = byGroup.get(key);
+      if (!g) {
+        g = { name: key === "" ? null : key, total: 0, ledgers: [] };
+        byGroup.set(key, g);
+      }
+      const amount = num(r.amount);
+      g.total += amount;
+      g.ledgers.push({ name: String(r.ledger_name ?? ""), amount, txns: num(r.txn_count) });
+    }
+    const groups = [...byGroup.values()];
+    // Tally's P&L order: named subgroups A→Z (the "1./2./3." prefixes sort
+    // naturally), ledgers directly on the primary last.
+    groups.sort((a, b) => (a.name === null ? 1 : b.name === null ? -1 : a.name.localeCompare(b.name)));
+    for (const g of groups) g.ledgers.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+    return {
+      total: groups.reduce((s, g) => s + g.total, 0),
+      ledgerCount: mine.length,
+      groups,
+    };
+  };
+  return { direct: side("Direct Expenses"), indirect: side("Indirect Expenses") };
+}
