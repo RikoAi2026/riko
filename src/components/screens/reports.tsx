@@ -765,37 +765,78 @@ function ExpenseLive({ rep, cid }: { rep: ReportsData; cid: number }) {
       <div className="space-y-5">
         {sides.map(({ label, side }) => (
           <div key={label}>
-            <div className="flex items-center justify-between pb-1.5 mb-1 border-b" style={{ borderColor: "var(--border)" }}>
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-500">{label}</p>
+            <div className="flex items-center justify-between px-3 py-2 rounded-t-lg" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderBottom: "none" }}>
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-600">{label}</p>
               <p className="text-sm font-bold text-gray-900 font-mono">{cmoney(side.total)}</p>
             </div>
-            {side.groups.length === 0 ? (
-              <p className="text-[12px] text-gray-400 py-1.5">No ledger activity in this window.</p>
-            ) : (
-              side.groups.map((g) => (
-                <div key={g.name ?? "__direct__"} className="py-1">
-                  <div className="flex items-center justify-between py-1 rounded px-1.5" style={{ background: "var(--bg-secondary)" }}>
-                    <p className="text-[12px] font-bold text-gray-700">{groupLabel(g, label)}</p>
-                    <p className="text-[12px] font-bold text-gray-900 font-mono">{cmoney(g.total)}</p>
-                  </div>
-                  {g.ledgers.map((l) => (
-                    <div key={l.name} className="flex items-center justify-between py-0.5 pl-4 pr-1.5">
-                      <p className="text-[12px] text-gray-600 truncate" title={`${l.txns} transactions`}>{l.name}</p>
-                      <p className="text-[12px] font-mono flex-shrink-0" style={{ color: l.amount < 0 ? "#16a34a" : "var(--text-2, #374151)" }}>
-                        {cmoney(l.amount)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ))
-            )}
+            <div className="rounded-b-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+              {side.groups.length === 0 ? (
+                <p className="text-[12px] text-gray-400 px-3 py-2.5">No ledger activity in this window.</p>
+              ) : (
+                side.groups.map((g, i) => (
+                  <ExpenseGroupRow key={g.name ?? "__direct__"} group={g} label={groupLabel(g, label)} first={i === 0} />
+                ))
+              )}
+            </div>
           </div>
         ))}
         <p className="text-[11px] text-gray-400">
-          Grouped exactly as Tally&apos;s P&L: each heading is the group directly under the primary; negative amounts are net recoveries (e.g. write-backs).
+          Grouped exactly as Tally&apos;s P&L: each heading is the group directly under the primary — tap it to see its ledgers. Negative amounts are net recoveries (e.g. write-backs).
         </p>
       </div>
     </ReportView>
+  );
+}
+
+/* One collapsible group of the Expense tree: header row (chevron + name +
+   ledger count + subtotal) that slides its ledger list open on tap. */
+function ExpenseGroupRow({ group, label, first }: { group: ExpenseTreeGroup; label: string; first: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={first ? undefined : { borderTop: "1px solid var(--border)" }}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors hover:bg-gray-50 text-left"
+        style={{ background: open ? "var(--bg-secondary)" : "transparent" }}
+      >
+        <ChevronRight
+          size={14}
+          className="flex-shrink-0 text-gray-400 transition-transform duration-200"
+          style={{ transform: open ? "rotate(90deg)" : "none" }}
+        />
+        <p className="flex-1 min-w-0 text-[12.5px] font-semibold text-gray-800 truncate">{label}</p>
+        <span className="flex-shrink-0 text-[11px] px-1.5 py-0.5 rounded-full text-gray-500 bg-gray-100">
+          {group.ledgers.length} ledger{group.ledgers.length === 1 ? "" : "s"}
+        </span>
+        <p className="flex-shrink-0 text-[12.5px] font-bold text-gray-900 font-mono">{cmoney(group.total)}</p>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18, ease: "easeInOut" }}
+            className="overflow-hidden"
+          >
+            <div className="py-1" style={{ borderTop: "1px solid var(--border)" }}>
+              {group.ledgers.map((l) => (
+                <div key={l.name} className="flex items-baseline justify-between gap-3 pl-9 pr-3 py-1">
+                  <p className="min-w-0 flex-1 text-[12px] text-gray-600 truncate">
+                    {l.name}
+                    <span className="text-gray-400"> · {l.txns} txn{l.txns === 1 ? "" : "s"}</span>
+                  </p>
+                  <p className="flex-shrink-0 text-[12px] font-mono" style={{ color: l.amount < 0 ? "#16a34a" : "#374151" }}>
+                    {cmoney(l.amount)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
