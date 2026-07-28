@@ -13,7 +13,6 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { NextRequest, NextResponse } from "next/server";
-import { RIKO_MODE } from "@/lib/feature-flags";
 
 export const dynamic = "force-dynamic";
 
@@ -22,16 +21,6 @@ const INTERNAL_KEY = process.env.AGENT_INTERNAL_KEY;
 const PUBLIC_BASE = process.env.AGENT_PUBLIC_BASE ?? ""; // browser → service (nginx /agent in prod)
 const API_BASE = process.env.RIKO_API_BASE;              // backend gateway (membership source of truth)
 const DEV_USER = process.env.RIKO_DEV_USER_ID;
-
-/* Local-workstation escape hatch for company resolution (AGENT-DEV-CUTOVER D5).
-   BOTH conditions must hold, and both are false on every deployed box:
-     • RIKO_MODE must be "dev"          → never true on the client build;
-     • AGENT_ALLOW_UNVERIFIED_COMPANY=1 → deliberately absent from every drop-in.
-   Without this, a laptop with no RIKO_API_BASE cannot use the agent chat at all, because
-   userCompanies() returns null there and null now means "backend down" → 503. This is the
-   ONLY path that may serve a company the backend did not vouch for. */
-const ALLOW_UNVERIFIED_COMPANY =
-  RIKO_MODE === "dev" && process.env.AGENT_ALLOW_UNVERIFIED_COMPANY === "1";
 
 /** Decode the signed-in user from the Cognito id token (custom header x-riko-token, the
  *  app's transport past nginx basic-auth) — mirrors resolvePlatformAdmin. */
@@ -112,17 +101,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // completely different things and they were previously collapsed into that same fallback:
   //   null → we could not REACH the backend  → 503, retryable, tell them to try again
   //   []   → the user genuinely has NO books → 409, terminal, tell them to sync Tally
+  //
+  // There is no dev escape hatch either (removed 2026-07-28): it was the one path that could
+  // serve a company the backend had not vouched for, and a mis-configured workstation getting
+  // an honest 503 is better than one quietly reading someone else's books.
   const companies = await userCompanies(req);
   let companyId: number;
   if (companies && companies.length) {
     const hint = Number(body.companyId);
     companyId = companies.some((c) => c.id === hint) ? hint : companies[0].id;
-  } else if (ALLOW_UNVERIFIED_COMPANY) {
-    // Escape hatch for a workstation with no RIKO_API_BASE (userCompanies() returns null
-    // there, indistinguishable from a backend outage). TWO explicit conditions, both false
-    // in every deployed configuration — see ALLOW_UNVERIFIED_COMPANY below.
-    const hint = Number(body.companyId);
-    companyId = Number.isFinite(hint) && hint > 0 ? hint : Number(process.env.AGENT_DEV_COMPANY_ID ?? 77);
   } else if (companies === null) {
     return NextResponse.json(
       { error: "cannot verify company access", code: "backend_unavailable" },
