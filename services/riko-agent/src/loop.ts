@@ -51,12 +51,16 @@ export interface LoopDeps {
   /** The user's question — carried purely so gap telemetry can report WHAT fell short (C4).
    *  Optional so the eval harness and tests can omit it. */
   question?: string;
+  /** Registry-sourced tool steering (agent.registry kind='tool'). Omitted → shipped text. */
+  toolDescriptions?: Record<string, string>;
+  /** Registry-sourced per-1M model rates. Omitted → the code table in pricing.ts. */
+  rates?: Record<string, { input: number; output: number }>;
 }
 
 /** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
 interface UsageAcc {
   byModel: Map<string, { inTok: number; outTok: number; cost: number }>;
-  add(model: string, inTok: number, outTok: number): void;
+  add(model: string, inTok: number, outTok: number, rate?: { input: number; output: number }): void;
   total(): { inputTokens: number; outputTokens: number; costUsd: number };
   summary(): { model: string; inputTokens: number; outputTokens: number; costUsd: number }[];
 }
@@ -64,9 +68,9 @@ function newUsage(): UsageAcc {
   const byModel = new Map<string, { inTok: number; outTok: number; cost: number }>();
   return {
     byModel,
-    add(model, inTok, outTok) {
+    add(model, inTok, outTok, rate) {
       const e = byModel.get(model) ?? { inTok: 0, outTok: 0, cost: 0 };
-      e.inTok += inTok; e.outTok += outTok; e.cost += costFor(model, inTok, outTok);
+      e.inTok += inTok; e.outTok += outTok; e.cost += costFor(model, inTok, outTok, rate);
       byModel.set(model, e);
     },
     total() {
@@ -121,7 +125,7 @@ async function callChain(
       try {
         const turn = await streamConverse(
           deps.client,
-          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
+          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(deps.toolDescriptions), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
           onText,
         );
         return { turn, modelId };
@@ -181,9 +185,11 @@ export async function runLoop(
     }
 
     lastModel = modelId;
+    // Registry rate wins over the code table so a price change needs no redeploy.
+    const rate = deps.rates?.[modelId];
     if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }
-    usage.add(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
-    const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
+    usage.add(modelId, turn.usage.inputTokens, turn.usage.outputTokens, rate);
+    const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens, rate);
     await journal.addUsage(runId, turn.usage.inputTokens, turn.usage.outputTokens, turnCost);
 
     // The reasoning trail is shown LIVE, long before final_answer exists — so the verify

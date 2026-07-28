@@ -22,7 +22,9 @@ export function rateFor(modelId: string): Rate {
 }
 
 /** Pure cost (USD) for a turn's token usage on a specific model. */
-export function costFor(modelId: string, inputTokens: number, outputTokens: number): number {
-  const r = rateFor(modelId);
+/** `rate` (from agent.registry) wins over the code table when supplied — so an AWS price
+ *  change is an admin edit, not a release. Still pure: the caller resolves the registry. */
+export function costFor(modelId: string, inputTokens: number, outputTokens: number, rate?: Rate): number {
+  const r = rate ?? rateFor(modelId);
   return (inputTokens / 1e6) * r.input + (outputTokens / 1e6) * r.output;
 }

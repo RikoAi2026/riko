@@ -20,8 +20,10 @@ import { TableRegistry } from "./tables";
 import { emptyPools } from "./provenance";
 import { makeBedrock } from "./bedrock";
 import { makeKbClient } from "./kb";
-import { runLoop, type LoopDeps } from "./loop";
-import { buildSystemPrompt } from "./prompt";
+import { runLoop, DEFAULT_BUDGETS, type LoopDeps } from "./loop";
+import { buildSystemPrompt, SYSTEM_PROMPT_TEMPLATE } from "./prompt";
+import { RegistryStore, type RegistryKind } from "./registry-store";
+import { buildSeed } from "./registry-seed";
 import { mintRunToken, verifyRunToken } from "./token";
 import { sanitizeAttachments, renderAttachments, type AttachmentInput } from "./attachments";
 import type { Message } from "@aws-sdk/client-bedrock-runtime";
@@ -42,6 +44,21 @@ const journal = new Journal(pool);
 const bedrock = makeBedrock(cfg.region);
 const kb = makeKbClient({ knowledgeBaseId: cfg.kbId, region: cfg.region });
 const today = () => new Date().toISOString().slice(0, 10);
+
+/* The registry: DB-backed prompt / tool steering / pricing / tunables, editable from the
+   admin console with no redeploy. Seeded from code on first boot, authoritative thereafter.
+   A failure here is FATAL BY DESIGN — booting with code defaults while looking healthy is
+   exactly the silent-stale-baseline failure that cost prod weeks (see registry-store.ts). */
+const registry = new RegistryStore(pool);
+try {
+  const snap = await registry.init(buildSeed(SYSTEM_PROMPT_TEMPLATE));
+  const n = Object.values(snap.by).reduce((a, m) => a + Object.keys(m).length, 0);
+  console.log(`[registry] loaded ${n} item(s), generatedAt=${snap.generatedAt}`);
+} catch (e) {
+  console.error("[registry] FATAL: could not load agent.registry —", (e as Error).message);
+  console.error("Refusing to start rather than serve stale/default content. Run migration 005.");
+  process.exit(1);
+}
 
 // paused runs (ask_user) keep their transcript in-process for resume (P1; journal-based
 // resume across restart is a P5 item).
@@ -65,7 +82,12 @@ app.use(
   }),
 );
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.get("/health", (c) => {
+  // `stale` is surfaced, never hidden — a registry that silently stopped refreshing is the
+  // failure mode this whole design exists to avoid.
+  const s = registry.snapshot();
+  return c.json({ ok: true, registry: { generatedAt: s.generatedAt, stale: s.stale } });
+});
 
 /* ── app→service: create a run (loopback only, shared-key) ─────────── */
 app.post("/internal/runs", async (c) => {
@@ -98,6 +120,64 @@ app.post("/internal/runs", async (c) => {
 
 function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
 
+/* ── admin registry (loopback only, shared key) ──────────────────────────────
+   The Next app is DB-free, so the admin console reaches the registry through here.
+   Same X-Agent-Key gate as run creation; the ADMIN identity is established by the Next
+   route (requireAdmin) and passed as `actor` for the audit trail. */
+const KINDS = new Set(["prompt", "tool", "pricing", "config"]);
+const isKind = (k: string): k is RegistryKind => KINDS.has(k);
+
+app.get("/internal/registry", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const kind = c.req.query("kind");
+  if (kind && !isKind(kind)) return c.json({ error: `unknown kind '${kind}'` }, 400);
+  const snap = registry.snapshot();
+  return c.json({
+    items: await registry.list(kind as RegistryKind | undefined),
+    generatedAt: snap.generatedAt,
+    stale: snap.stale,
+  });
+});
+
+app.get("/internal/registry/audit", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const kind = c.req.query("kind"); const key = c.req.query("key");
+  if (!kind || !isKind(kind) || !key) return c.json({ error: "kind and key required" }, 400);
+  return c.json({ audit: await registry.auditFor(kind, key) });
+});
+
+app.post("/internal/registry", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ kind: string; key: string; value?: Record<string, unknown>; active?: boolean; actor?: string; notes?: string }>();
+  if (!b?.kind || !isKind(b.kind) || !b.key) return c.json({ error: "kind and key required" }, 400);
+  const actor = b.actor ?? "unknown-admin";
+  try {
+    if (typeof b.active === "boolean") {
+      await registry.setActive(b.kind, b.key, b.active, actor);
+    } else if (b.value && typeof b.value === "object") {
+      await registry.update(b.kind, b.key, b.value, actor, b.notes);
+    } else {
+      return c.json({ error: "supply either `value` (update) or `active` (toggle)" }, 400);
+    }
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 400);
+  }
+  const snap = registry.snapshot();
+  return c.json({ ok: true, generatedAt: snap.generatedAt });
+});
+
+/** Force a reload now ("apply changes"). Throws to the admin on failure — deliberately not
+ *  fail-silent, so a broken registry is visible instead of quietly ignored. */
+app.post("/internal/registry/reload", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  try {
+    const snap = await registry.refreshNow();
+    return c.json({ ok: true, generatedAt: snap.generatedAt });
+  } catch (e) {
+    return c.json({ ok: false, error: (e as Error).message }, 500);
+  }
+});
+
 /* ── build ctx + kick off the loop ────────────────────────────────── */
 async function launch(runId: string, threadId: string, companyId: number, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
   const ctx: ToolContext = {
@@ -109,9 +189,32 @@ async function launch(runId: string, threadId: string, companyId: number, questi
     today: today(),
     searchKnowledge: (query: string) => kb.search(query),
   };
+  // Pick up admin edits without a restart (TTL-bounded); a refresh failure keeps the last
+  // good snapshot and marks it stale rather than killing the run.
+  await registry.maybeRefresh();
+  const snap = registry.snapshot();
+  const toolDescriptions = Object.fromEntries(
+    Object.entries(snap.by.tool).map(([k, v]) => [k, String(v.description ?? "")]),
+  );
+  const rates = Object.fromEntries(
+    Object.entries(snap.by.pricing)
+      .map(([k, v]) => [k, { input: Number(v.input), output: Number(v.output) }])
+      .filter(([, r]) => Number.isFinite((r as { input: number }).input)),
+  ) as Record<string, { input: number; output: number }>;
+
   const deps: LoopDeps = {
     client: bedrock, journal, ctx, cfg: cfg.registry, modelOverride,
-    system: buildSystemPrompt({ today: today(), booksThrough: cfg.booksThrough }),
+    system: buildSystemPrompt(
+      { today: today(), booksThrough: cfg.booksThrough },
+      registry.text("prompt", "system", "text", SYSTEM_PROMPT_TEMPLATE),
+    ),
+    budgets: {
+      maxIters: registry.num("max_iters", DEFAULT_BUDGETS.maxIters),
+      wallClockMs: registry.num("wall_clock_ms", DEFAULT_BUDGETS.wallClockMs),
+      maxTokensPerCall: registry.num("max_tokens_per_call", DEFAULT_BUDGETS.maxTokensPerCall),
+    },
+    toolDescriptions,
+    rates,
     shouldStop: () => aborts.has(runId),
     question, // carried for gap telemetry only (C4)
   };
@@ -132,7 +235,7 @@ async function launch(runId: string, threadId: string, companyId: number, questi
      Best-effort: a history read must never stop a run starting. */
   const history: Message[] = [];
   try {
-    for (const t of await journal.recentTurns(threadId)) {
+    for (const t of await journal.recentTurns(threadId, registry.num("history_turns", 4))) {
       history.push({ role: "user", content: [{ text: t.question }] });
       history.push({ role: "assistant", content: [{ text: t.answer }] });
     }
