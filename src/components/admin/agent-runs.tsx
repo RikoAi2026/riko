@@ -55,6 +55,9 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 const inr = (n: number) => `$${n.toFixed(n < 0.01 ? 4 : 3)}`;
 
+/** Runs fetched per request. A short page is how we detect the end of a filter. */
+const PAGE = 60;
+
 export function AgentRuns() {
   const [filter, setFilter] = useState("attention");
   const [runs, setRuns] = useState<RunRow[]>([]);
@@ -64,22 +67,34 @@ export function AgentRuns() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [trace, setTrace] = useState<TraceEvent[] | null>(null);
   const [q, setQ] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [exhausted, setExhausted] = useState(false);
 
-  const load = useCallback(async (f: string) => {
+  /* One page at a time, on demand. The list used to fetch a flat 60 with no offset while the
+     header displayed the TOTAL run count — so on a busy box an admin looking for yesterday's run
+     saw "1,240 runs", a list of 60, and no way to tell whether the rest were filtered out or
+     simply not fetched. A cap is fine; a silent one is not. */
+  const load = useCallback(async (f: string, offset = 0) => {
     const headers = await authHeaders();          // await before any setState (effect rule)
-    setLoading(true); setError("");
+    if (offset === 0) setLoading(true); else setLoadingMore(true);
+    setError("");
     try {
-      const r = await fetch(`/api/admin/agent/runs?filter=${f}&limit=60`, { cache: "no-store", headers });
+      const r = await fetch(`/api/admin/agent/runs?filter=${f}&limit=${PAGE}&offset=${offset}`, { cache: "no-store", headers });
       const d = await r.json();
       if (!r.ok) throw new Error(d?.error ?? `HTTP ${r.status}`);
-      setRuns(d.runs ?? []);
+      const page: RunRow[] = d.runs ?? [];
+      setRuns((prev) => (offset === 0 ? page : [...prev, ...page]));
       setStats(d.stats ?? null);
+      // A short page means we reached the end of this filter — the only reliable signal, since
+      // `stats.total` counts ALL runs and does not tell us how many match the current filter.
+      setExhausted(page.length < PAGE);
     } catch (e) {
-      setError((e as Error).message); setRuns([]);
-    } finally { setLoading(false); }
+      setError((e as Error).message);
+      if (offset === 0) setRuns([]);
+    } finally { setLoading(false); setLoadingMore(false); }
   }, []);
 
-  useEffect(() => { void (async () => { await load(filter); })(); }, [filter, load]);
+  useEffect(() => { void (async () => { setExhausted(false); await load(filter, 0); })(); }, [filter, load]);
 
   const openTrace = async (id: string) => {
     if (openId === id) { setOpenId(null); setTrace(null); return; }
@@ -196,6 +211,25 @@ export function AgentRuns() {
               </div>
             );
           })}
+
+          {/* Say what is on screen versus what exists, then let them go further back. Without
+              this line the header's total and the list length silently disagree. */}
+          <div className="pt-1 flex items-center justify-center gap-3 flex-wrap">
+            <span className="text-[11.5px]" style={{ color: "var(--text-4)" }}>
+              showing {shown.length}
+              {q.trim() && ` of ${runs.length} fetched`}
+              {stats && ` · ${stats.total} runs in the journal`}
+              {exhausted && runs.length > 0 && " · end of this filter"}
+              {q.trim() && " · search filters only what has been fetched"}
+            </span>
+            {!exhausted && (
+              <button onClick={() => void load(filter, runs.length)} disabled={loadingMore}
+                className="text-[11.5px] px-2 py-1 rounded-md"
+                style={{ border: "1px solid var(--border)", color: "var(--text-2)", opacity: loadingMore ? 0.6 : 1 }}>
+                {loadingMore ? "Loading…" : `Load ${PAGE} more`}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

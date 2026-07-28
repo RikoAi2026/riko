@@ -219,11 +219,35 @@ export function AgentPanel() {
       {kind !== "runs" && <AgentGuide kind={kind} />}
 
       {kind === "runs" ? <AgentRuns /> : kind === "recipe" ? <AgentRecipes /> : kind === "report" ? (
-        <div className="rounded-lg p-6 text-center" style={{ border: "1px dashed var(--border)" }}>
-          <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Reports aren&apos;t built yet.</p>
-          <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
-            A report will compose recipes and primitives into a structured statement, rendered in
-            the chat side panel. The guide above describes what will apply when it lands.
+        /* Deliberately an empty state, not a disabled editor. There is nothing in agent.registry
+           to manage yet: reports need the service-side IR, builder and tool to exist before a
+           registry of them means anything. Saying so — and saying what lands first — is more use
+           to an admin than a greyed-out form that implies the feature is one toggle away. */
+        <div className="rounded-lg p-6" style={{ border: "1px dashed var(--border)" }}>
+          <p className="text-[13px] text-center" style={{ color: "var(--text-3)" }}>Reports aren&apos;t built yet.</p>
+          <p className="text-[12px] mt-1 text-center" style={{ color: "var(--text-4)" }}>
+            Today the agent can only emit an ad-hoc row dump; a Tally-grade statement has no
+            representation. The design is settled (<code>docs/REPORTS-ARCHITECTURE.md</code>): one
+            typed <code>ReportModel</code>, one <code>build_report</code> tool, one renderer — so
+            adding a report later is one file, not a UI project.
+          </p>
+          <div className="mt-3 mx-auto text-[11.5px]" style={{ color: "var(--text-4)", maxWidth: 460 }}>
+            {[
+              ["1", "ReportModel IR + renderer; existing tables retrofitted onto it", "no backend"],
+              ["2", "reports registry + build_report tool; Ledger Account as reference", "service"],
+              ["3", "P&L, Balance Sheet, Ageing, GST — one builder each", "service"],
+              ["4", "CSV / print export, columnar ledger, report picker", "mixed"],
+            ].map(([n, what, where]) => (
+              <div key={n} className="flex gap-2 py-0.5">
+                <span style={{ color: "var(--text-3)", minWidth: 14 }}>{n}.</span>
+                <span className="flex-1">{what}</span>
+                <span style={{ color: "var(--text-4)", opacity: 0.7 }}>{where}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11.5px] mt-3 text-center" style={{ color: "var(--text-4)" }}>
+            This tab becomes useful at stage 2 — that is when there are report specs to manage
+            without a redeploy, exactly as recipes are managed now.
           </p>
         </div>
       ) : loading ? (

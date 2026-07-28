@@ -438,9 +438,10 @@ app.post("/internal/recipes/validate", async (c) => {
 app.get("/internal/runs/recent", async (c) => {
   if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
   const limit = Number(c.req.query("limit") ?? 50);
+  const offset = Number(c.req.query("offset") ?? 0);
   const filter = c.req.query("filter") ?? "all";
   const [runs, stats] = await Promise.all([
-    journal.recentRuns({ limit, filter }),
+    journal.recentRuns({ limit, filter, offset }),
     journal.runStats(),
   ]);
   return c.json({ runs, stats });

@@ -13,6 +13,7 @@
    GET               → recent runs + headline counts
    GET ?id=<runId>   → one run's full trajectory (events in order)
    GET ?filter=…     → all | attention | failed | partial | uncovered | costly
+   GET ?offset=N     → page further back; the list is capped per request, and the UI says so
 
    Recipes have their own route (/api/admin/agent/recipes) now that they are editable — two paths
    to the same data is how one of them ends up stale. */
@@ -39,7 +40,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const id = sp.get("id");
   const path = id
     ? `/internal/runs/${encodeURIComponent(id)}/trace`
-    : `/internal/runs/recent?limit=${encodeURIComponent(sp.get("limit") ?? "50")}&filter=${encodeURIComponent(sp.get("filter") ?? "all")}`;
+    : `/internal/runs/recent?limit=${encodeURIComponent(sp.get("limit") ?? "50")}` +
+      `&offset=${encodeURIComponent(sp.get("offset") ?? "0")}` +
+      `&filter=${encodeURIComponent(sp.get("filter") ?? "all")}`;
 
   try {
     const res = await fetch(`${INTERNAL_URL}${path}`, {

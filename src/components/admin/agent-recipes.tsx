@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, Check, ChevronDown, ChevronRight, Copy, FlaskConical,
-  Loader2, Pencil, Plus, RotateCcw, Save, ShieldCheck, X,
+  History, Loader2, Pencil, Plus, RotateCcw, Save, ShieldCheck, X,
 } from "lucide-react";
 import { getValidIdToken } from "@/lib/auth-context";
 
@@ -44,6 +44,14 @@ interface Recipe {
   revertable: boolean;
   /** Evidence that a person checked this recipe against real books here. null = never. */
   lastValidated: { actor: string | null; at: string; after: Record<string, unknown> } | null;
+}
+
+interface AuditRow {
+  action: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  actor: string | null;
+  created_at: string;
 }
 
 interface ValidateResult {
@@ -157,6 +165,7 @@ export function AgentRecipes() {
   const [vouchedFor, setVouchedFor] = useState<string | null>(null);
   const [busy, setBusy] = useState<"" | "preview" | "save" | "revert" | "validate">("");
   const [report, setReport] = useState<ValidateReport | null>(null);
+  const [history, setHistory] = useState<{ name: string; rows: AuditRow[] } | null>(null);
 
   const load = useCallback(async () => {
     const headers = await authHeaders();
@@ -257,6 +266,27 @@ export function AgentRecipes() {
     } catch (e) {
       setError((e as Error).message);
     } finally { setBusy(""); }
+  };
+
+  /**
+   * Change history for one recipe.
+   *
+   * Every other registry kind already had this; recipes — the one kind where a change silently
+   * alters a customer-facing FIGURE rather than some steering prose — did not. The service filters
+   * `validate` rows out of this view, so a validation pass over 28 recipes cannot flush the edits.
+   */
+  const loadHistory = async (name: string) => {
+    if (history?.name === name) { setHistory(null); return; }   // toggle closed
+    setError("");
+    try {
+      const r = await fetch(`/api/admin/agent/registry?audit=1&kind=recipe&key=${encodeURIComponent(name)}`,
+        { cache: "no-store", headers: await authHeaders() });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d?.error ?? `HTTP ${r.status}`);
+      setHistory({ name, rows: (d.audit ?? []) as AuditRow[] });
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   /**
@@ -465,6 +495,11 @@ export function AgentRecipes() {
                                 title="Start a NEW recipe from this one — the safe way to add a variant">
                                 <Copy size={12} /> Clone
                               </button>
+                              <button onClick={() => void loadHistory(r.name)} className="text-[11.5px] px-2 py-1 rounded-md flex items-center gap-1"
+                                style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}
+                                title="Who changed this recipe, when, and what the arithmetic was before">
+                                <History size={12} /> History
+                              </button>
                               {r.revertable && r.source !== "code" && (
                                 <button onClick={() => void revert(r)} disabled={busy !== ""} className="text-[11.5px] px-2 py-1 rounded-md flex items-center gap-1"
                                   style={{ border: "1px solid var(--border)", color: "var(--text-3)" }}>
@@ -473,6 +508,8 @@ export function AgentRecipes() {
                               )}
                             </div>
                           )}
+
+                          {history?.name === r.name && <RecipeHistory rows={history.rows} />}
 
                           {isEditing && (
                             <Editor
@@ -745,6 +782,61 @@ function ValidateReportView({ report }: { report: ValidateReport }) {
           </table>
         </div>
       </details>
+    </div>
+  );
+}
+
+/* Change history for one recipe.
+   Shows the ARITHMETIC before and after, not a raw JSON blob — "was `(ca ÷ cl)`, now `(cl ÷ ca)`"
+   is the sentence that makes an inverted-operand mistake obvious at a glance, and a JSON diff of
+   two nested expression trees is not. */
+function RecipeHistory({ rows }: { rows: AuditRow[] }) {
+  if (!rows.length) {
+    return (
+      <p className="text-[11.5px] rounded-md p-2" style={{ color: "var(--text-4)", background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
+        No changes recorded — this recipe is as it shipped.
+      </p>
+    );
+  }
+  const ACTION_COLOUR: Record<string, string> = {
+    update: "var(--amber, #d97706)", create: "var(--blue, #2563eb)",
+    deactivate: "var(--red)", activate: "var(--green)", seed: "var(--text-4)",
+  };
+  return (
+    <div className="rounded-md p-2 space-y-1.5" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
+      {rows.map((h, i) => {
+        const before = h.before?.reduce as unknown;
+        const after = h.after?.reduce as unknown;
+        const arithmeticChanged = before !== undefined && after !== undefined && formula(before) !== formula(after);
+        return (
+          <div key={i} className="text-[11.5px]" style={{ borderTop: i ? "1px solid var(--border)" : undefined, paddingTop: i ? 6 : 0 }}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-semibold" style={{ color: ACTION_COLOUR[h.action] ?? "var(--text-2)" }}>{h.action}</span>
+              <span style={{ color: "var(--text-3)" }}>{h.actor ?? "unknown"}</span>
+              <span style={{ color: "var(--text-4)" }}>{String(h.created_at).slice(0, 19).replace("T", " ")}</span>
+              {arithmeticChanged && (
+                <span className="text-[10.5px] px-1.5 rounded-full"
+                  title="The formula itself changed — this is the kind of edit that alters a customer-facing figure"
+                  style={{ background: "color-mix(in srgb, var(--red) 14%, transparent)", color: "var(--red)" }}>
+                  arithmetic changed
+                </span>
+              )}
+            </div>
+            {arithmeticChanged && (
+              <p className="font-mono mt-0.5" style={{ color: "var(--text-2)" }}>
+                <span style={{ color: "var(--text-4)", textDecoration: "line-through" }}>{formula(before)}</span>
+                {"  →  "}
+                <span style={{ color: "var(--text-1)" }}>{formula(after)}</span>
+              </p>
+            )}
+            {!arithmeticChanged && h.action === "update" && (
+              <p className="mt-0.5" style={{ color: "var(--text-4)" }}>
+                Metadata only — the formula is unchanged.
+              </p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

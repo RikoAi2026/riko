@@ -133,8 +133,11 @@ export class Journal {
      (older/odd model output), and jsonb_array_length() on a scalar raises — a plain
      `jsonb_typeof(...) = 'array'` in a WHERE clause does NOT reliably short-circuit, it just
      errors the whole query. Normalising through a CASE to a real array always works. */
-  async recentRuns(opts: { limit?: number; filter?: string } = {}): Promise<unknown[]> {
+  async recentRuns(opts: { limit?: number; filter?: string; offset?: number } = {}): Promise<unknown[]> {
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+    // Keyset paging would be nicer, but started_at is not unique and the admin list is small and
+    // newest-first; OFFSET is honest here and keeps the filter clauses untouched.
+    const offset = Math.max(opts.offset ?? 0, 0);
     const uncovered = `case when jsonb_typeof(final->'uncovered')='array' then final->'uncovered' else '[]'::jsonb end`;
     const partial = `(final->>'narrative' ilike '%couldn''t fully complete%' or final->>'narrative' ilike '%Stopped early%')`;
     const where: Record<string, string> = {
@@ -157,8 +160,8 @@ export class Journal {
          from agent.runs
         where ${clause}
         order by started_at desc
-        limit $1`,
-      [limit],
+        limit $1 offset $2`,
+      [limit, offset],
     );
     return res.rows;
   }
