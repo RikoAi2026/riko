@@ -18,10 +18,14 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Wrench, Coins, SlidersHorizontal, FileText, RefreshCw, History, AlertTriangle, Check, X } from "lucide-react";
+import { Bot, Wrench, Coins, SlidersHorizontal, FileText, RefreshCw, History, AlertTriangle, Check, X, Activity } from "lucide-react";
+import { AgentRuns } from "@/components/admin/agent-runs";
 import { getValidIdToken } from "@/lib/auth-context";
 
+/* "runs" is a read-only VIEW, not a registry kind — it shares the sub-tab strip because
+   seeing what the agent did and changing what made it do that belong side by side. */
 type Kind = "prompt" | "tool" | "pricing" | "config";
+type View = Kind | "runs";
 
 interface Item {
   kind: Kind;
@@ -35,7 +39,8 @@ interface Item {
 }
 interface AuditRow { action: string; before: unknown; after: unknown; actor: string | null; created_at: string }
 
-const KINDS: { id: Kind; label: string; icon: typeof Bot; blurb: string }[] = [
+const KINDS: { id: View; label: string; icon: typeof Bot; blurb: string }[] = [
+  { id: "runs", label: "Runs", icon: Activity, blurb: "What the agent actually did. Start here when something looks wrong — the trajectory shows every tool call and verdict." },
   { id: "tool", label: "Tool steering", icon: Wrench, blurb: "What the model is told about each tool. The highest-leverage text here." },
   { id: "prompt", label: "System prompt", icon: FileText, blurb: "The agent's persona and rules. {{today}} / {{fiscalLine}} / {{booksLine}} are filled in per run." },
   { id: "pricing", label: "Model pricing", icon: Coins, blurb: "USD per 1M tokens, ap-south-1 on-demand. A stale rate makes the cost line silently wrong." },
@@ -50,7 +55,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 export function AgentPanel() {
-  const [kind, setKind] = useState<Kind>("tool");
+  const [kind, setKind] = useState<View>("runs");
   const [items, setItems] = useState<Item[]>([]);
   const [meta, setMeta] = useState<{ generatedAt?: string; stale?: string | null }>({});
   const [loading, setLoading] = useState(true);
@@ -83,7 +88,8 @@ export function AgentPanel() {
   // Nested async IIFE, matching tools-panel: the state updates happen inside the closure
   // rather than synchronously in the effect body (react-hooks/set-state-in-effect).
   useEffect(() => {
-    void (async () => { await load(kind); })();
+    if (kind === "runs") return;   // read-only view, not a registry kind
+    void (async () => { await load(kind as Kind); })();
   }, [kind, load]);
 
   /** The single editable string (or number) per kind. */
@@ -120,7 +126,7 @@ export function AgentPanel() {
       const d = await r.json();
       if (!r.ok) throw new Error(d?.error ?? `HTTP ${r.status}`);
       setEditing(null);
-      await load(kind);
+      await load(it.kind);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -134,7 +140,8 @@ export function AgentPanel() {
       const r = await fetch("/api/admin/agent/registry", { method: "POST", headers: await authHeaders(), body: JSON.stringify({ reload: true }) });
       const d = await r.json();
       if (!r.ok || d?.ok === false) throw new Error(d?.error ?? `HTTP ${r.status}`);
-      await load(kind);
+      // The Apply-now button is not rendered on the read-only Runs view, so this is a Kind.
+      if (kind !== "runs") await load(kind);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -198,10 +205,10 @@ export function AgentPanel() {
 
       <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
         {active.blurb}
-        {meta.generatedAt && <> · last change <span style={{ color: "var(--text-3)" }}>{meta.generatedAt.slice(0, 19).replace("T", " ")}</span></>}
+        {kind !== "runs" && meta.generatedAt && <> · last change <span style={{ color: "var(--text-3)" }}>{meta.generatedAt.slice(0, 19).replace("T", " ")}</span></>}
       </p>
 
-      {loading ? (
+      {kind === "runs" ? <AgentRuns /> : loading ? (
         <div className="py-10 text-center text-[13px]" style={{ color: "var(--text-4)" }}>Loading…</div>
       ) : items.length === 0 ? (
         <div className="rounded-lg p-6 text-center" style={{ border: "1px dashed var(--border)" }}>

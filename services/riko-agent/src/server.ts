@@ -166,6 +166,27 @@ app.post("/internal/registry", async (c) => {
   return c.json({ ok: true, generatedAt: snap.generatedAt });
 });
 
+/* ── admin: run inspection (loopback only, shared key) ───────────────────────
+   Read-only. Powers /admin → Agent → Runs. Payloads contain real customer financial data,
+   so this sits behind the same internal key and the Next route's platform-admin gate. */
+app.get("/internal/runs/recent", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const limit = Number(c.req.query("limit") ?? 50);
+  const filter = c.req.query("filter") ?? "all";
+  const [runs, stats] = await Promise.all([
+    journal.recentRuns({ limit, filter }),
+    journal.runStats(),
+  ]);
+  return c.json({ runs, stats });
+});
+
+app.get("/internal/runs/:id/trace", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const { run, events } = await journal.runTrace(c.req.param("id"));
+  if (!run) return c.json({ error: "run not found" }, 404);
+  return c.json({ run, events });
+});
+
 /** Force a reload now ("apply changes"). Throws to the admin on failure — deliberately not
  *  fail-silent, so a broken registry is visible instead of quietly ignored. */
 app.post("/internal/registry/reload", async (c) => {
