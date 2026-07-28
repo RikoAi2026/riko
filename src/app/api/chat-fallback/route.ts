@@ -14,21 +14,41 @@
    Runs in every mode (dev and live). The brain hands the standalone
    question here whenever the planner can't map it to any tool.
 
-   Config (all optional — the defaults are the values the teammate shared,
-   so the fallback works with zero setup on dev/local):
+   Config:
      RIKO_FALLBACK_API_URL    upstream endpoint
      RIKO_FALLBACK_API_TOKEN  bearer token
+
+   ⚠️ URL and TOKEN are a MATCHED PAIR — each upstream rejects the other's key
+   with 401 (verified 2026-07-28). There are two upstreams on the same box, and
+   they read DIFFERENT databases:
+     /chattest/api/chat  + tally_…      → the DEV/test database
+     /chatprod/api/chat  + tallyprod_…  → the PROD database
+   The URL therefore defaults PER MODE (below), because a single default cannot
+   be right for both boxes: the previous /chattest-for-everyone default meant an
+   unconfigured CLIENT box answered live customers out of the dev database —
+   which, for a real prod company id, confidently reported "your books are
+   empty". The token has no default at all, so a misconfigured box fails closed
+   (503) and the brain falls back to its own honest decline.
    ═══════════════════════════════════════════════════════════════ */
 
 import { NextRequest, NextResponse } from "next/server";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 export const dynamic = "force-dynamic";
 
+/* Per-mode default so neither box can read the other's database (see above).
+   RIKO_FALLBACK_API_URL overrides either way. */
 const FALLBACK_URL =
-  process.env.RIKO_FALLBACK_API_URL?.trim() || "http://3.6.36.123/chattest/api/chat";
-const FALLBACK_TOKEN =
-  process.env.RIKO_FALLBACK_API_TOKEN?.trim() ||
-  "tally_68d5ed29064d5359cf7513d23b6511b74f4e7ab85984dc87";
+  process.env.RIKO_FALLBACK_API_URL?.trim() ||
+  (IS_CLIENT_MODE
+    ? "http://3.6.36.123/chatprod/api/chat"    // client box → PROD data
+    : "http://3.6.36.123/chattest/api/chat");  // dev / local → test data
+
+/* NO hardcoded default (AGENT-DEV-CUTOVER C7/D4). A live bearer token used to sit here as a
+   fallback literal, which means it is in git history — it must be ROTATED upstream, not just
+   deleted from source. With it unset we return a clean 503 rather than sending a stale
+   bearer that would 401 anyway. Provision via RIKO_FALLBACK_API_TOKEN (Secrets Manager). */
+const FALLBACK_TOKEN = process.env.RIKO_FALLBACK_API_TOKEN?.trim() || "";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   let body: { question?: unknown; company?: unknown };
@@ -42,6 +62,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const company = body.company == null ? "" : String(body.company);
   if (!question) {
     return NextResponse.json({ error: "question is required" }, { status: 400 });
+  }
+
+  // Unconfigured → say so plainly. The caller already treats a non-200 as "no fallback
+  // answer", so this degrades exactly like an upstream outage rather than 401-ing.
+  // The token must match FALLBACK_URL's upstream, or that upstream 401s.
+  if (!FALLBACK_TOKEN) {
+    return NextResponse.json(
+      { error: "fallback not configured (RIKO_FALLBACK_API_TOKEN unset)" },
+      { status: 503 },
+    );
   }
 
   // Give the upstream a generous window (its own model call is slow) but never

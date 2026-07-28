@@ -3,12 +3,11 @@
 /* ═══════════════════════════════════════════════════════════════
    Create Entry — manual master/voucher creation, saved to Riko's books.
 
-   Four tabs: Voucher · Ledger · Groups · Stocks. The Voucher tab is live:
-   it drafts a balanced Dr/Cr voucher against REAL company ledgers and
-   saves it through the gateway's create_voucher RPC into the same tables
-   the Tally sync writes (voucher + voucher_ledger_entries), flagged
-   pushed_to_tally = false until the connector pushes it into Tally.
-   Ledger / Groups / Stocks creation are placeholders for now.
+   Three tabs: Voucher · Ledger · Stocks (group creation is deliberately
+   NOT exposed to users). Every creator writes sync-shape rows (negative
+   tally_id, created_via_app = true, pushed_to_tally = false) so the
+   connector can push them into Tally on its next sync; each form shows a
+   paginated list of the records created here with their push status.
 
    Dropdowns are live data, keyed to the selected company:
    - Voucher Type ← get_distinct_voucher_types
@@ -19,7 +18,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
   BookOpen,
-  FolderTree,
   Package,
   Plus,
   Trash2,
@@ -38,6 +36,9 @@ import {
   createVoucher,
   createLedger,
   createStockItem,
+  listAppCreatedRecords,
+  listPendingBills,
+  type PendingBill,
   type LedgerOption,
   type StockItemOption,
   type CreateVoucherResult,
@@ -46,16 +47,17 @@ import {
   type UnitOption,
   type CreateLedgerResult,
   type CreateStockItemResult,
+  type AppRecordType,
+  type AppCreatedRecord,
 } from "@/lib/create-entry-live";
 
 /* ── Tabs ───────────────────────────────────────────────────── */
 
-type CreateTab = "voucher" | "ledger" | "groups" | "stocks";
+type CreateTab = "voucher" | "ledger" | "stocks";
 
 const TABS: { key: CreateTab; label: string; icon: LucideIcon }[] = [
   { key: "voucher", label: "Voucher", icon: FileText },
   { key: "ledger", label: "Ledger", icon: BookOpen },
-  { key: "groups", label: "Groups", icon: FolderTree },
   { key: "stocks", label: "Stocks", icon: Package },
 ];
 
@@ -82,6 +84,9 @@ function fmtINR(v: number): string {
 interface LineDraft {
   key: number;
   ledgerId: string; // ledger tally_id as string ("" = unset)
+  /* A line is either a debit or a credit, never both — the UI renders this as
+     two columns (Debit | Credit) but only the active side holds the value. */
+  side: "debit" | "credit";
   amount: string;
   /* true while the amount is the auto-calculated GST (Duties & Taxes ledger
      + stock items with a GST rate); a manual edit clears it. */
@@ -89,9 +94,10 @@ interface LineDraft {
 }
 
 let lineKey = 1;
-const newLine = (): LineDraft => ({
+const newLine = (side: LineDraft["side"]): LineDraft => ({
   key: lineKey++,
   ledgerId: "",
+  side,
   amount: "",
   autoGst: false,
 });
@@ -137,10 +143,24 @@ const normGroup = (g: string | null | undefined) => (g ?? "").trim().toLowerCase
 const SALES_PARTY_GROUPS = new Set(["sundry debtors", "sundry creditors"]);
 const SALES_LEDGER_GROUP = "sales accounts";
 
-/* With Dr/Cr removed from the UI, the party ledger auto-balances the voucher:
-   it takes the grand total on one side, everything else goes on the other.
-   Which side the party sits on follows Tally's convention per voucher type. */
+/* Ledger lines carry their own Dr/Cr; the party ledger is not typed, it
+   auto-balances the voucher by taking whatever is needed on the short side.
+   This set is Tally's convention for which side the party sits on per voucher
+   type, and it seeds the default side of a new ledger line (the opposite one). */
 const PARTY_DEBIT_TYPES = new Set(["sales", "debit note", "payment"]);
+
+/* Pure-accounting voucher types never carry inventory in Tally — the Stock
+   items block is hidden (and any drafted stock lines dropped) for these. */
+const NO_STOCK_TYPES = new Set(["receipt", "payment", "contra", "journal"]);
+
+/* Against Reference (bill-wise), like Tally: Receipt/Journal settle the
+   party's pending SALES bills (receivables); Payment settles pending
+   PURCHASE bills (payables). */
+const AGST_REF_TYPES: Record<string, "receivable" | "payable"> = {
+  receipt: "receivable",
+  journal: "receivable",
+  payment: "payable",
+};
 
 export function CreateEntryScreen() {
   const [activeTab, setActiveTab] = useState<CreateTab>("voucher");
@@ -153,7 +173,7 @@ export function CreateEntryScreen() {
           Create Entry
         </h1>
         <p className="text-[13px] mt-0.5" style={{ color: "var(--text-3)" }}>
-          Create vouchers, ledgers, groups and stock items — saved in Riko now, pushed to
+          Create vouchers, ledgers and stock items — saved in Riko now, pushed to
           Tally on the next sync.
         </p>
       </div>
@@ -186,30 +206,7 @@ export function CreateEntryScreen() {
 
       {activeTab === "voucher" && <VoucherForm />}
       {activeTab === "ledger" && <LedgerForm />}
-      {activeTab === "groups" && (
-        <ComingSoon icon={FolderTree} noun="Group" what="ledger groups" />
-      )}
       {activeTab === "stocks" && <StockItemForm />}
-    </div>
-  );
-}
-
-/* ── Placeholder tabs ───────────────────────────────────────── */
-
-function ComingSoon({ icon: Icon, noun, what }: { icon: LucideIcon; noun: string; what: string }) {
-  return (
-    <div
-      className="rounded-xl p-8 flex flex-col items-center text-center gap-2"
-      style={{ background: "var(--bg-surface)", border: "1px dashed var(--border)" }}
-    >
-      <Icon size={28} style={{ color: "var(--text-4)" }} />
-      <div className="text-sm font-bold" style={{ color: "var(--text-2)" }}>
-        {noun} creation is coming soon
-      </div>
-      <p className="text-[12px] max-w-sm" style={{ color: "var(--text-4)" }}>
-        Creating {what} from Riko lands here next. The Voucher tab is live today — new
-        vouchers are saved to your books and queued for push to Tally.
-      </p>
     </div>
   );
 }
@@ -454,7 +451,7 @@ function VoucherForm() {
   );
 
   /* Form state. Party is a header field (Tally's "Party A/c name"); ledger
-     lines default to two Dr/Cr rows, add/remove for the rest. Stock lines
+     lines start as one Dr/Cr row, add/remove for the rest. Stock lines
      start empty. */
   const [voucherType, setVoucherType] = useState("");
   const [date, setDate] = useState(today());
@@ -463,14 +460,21 @@ function VoucherForm() {
   const [partyId, setPartyId] = useState("");
   const [salesLedgerId, setSalesLedgerId] = useState("");
   const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([newLine(), newLine()]);
+  const [lines, setLines] = useState<LineDraft[]>([newLine("debit")]);
   const [stocks, setStocks] = useState<StockDraft[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateVoucherResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
 
   const isSales = voucherType.trim().toLowerCase() === "sales";
+
+  /* Which side Tally puts the party on for this voucher type, and therefore
+     the side a fresh ledger line defaults to (the opposite one — that is where
+     the nominal/bank leg sits). Any line can be moved to the other column. */
+  const partyDebits = PARTY_DEBIT_TYPES.has(voucherType.trim().toLowerCase());
+  const defaultLineSide: LineDraft["side"] = partyDebits ? "credit" : "debit";
 
   /* Party options: a Sales voucher's party is a Sundry Debtor/Creditor;
      every other type offers all ledgers. */
@@ -508,7 +512,7 @@ function VoucherForm() {
     setPartyId("");
     setSalesLedgerId("");
     setNarration("");
-    setLines([newLine(), newLine()]);
+    setLines([newLine("debit")]);
     setStocks([]);
     setError(null);
     setSaved(null);
@@ -525,8 +529,77 @@ function VoucherForm() {
     if (partyId && !partyItems.some((it) => it.id === partyId)) setPartyId("");
   }, [isSales, partyId, partyItems]);
 
+  /* Receipt/Payment/Contra/Journal are pure-accounting vouchers — no
+     inventory in Tally. Hide the Stock items block and drop any drafted
+     stock lines when switching to one of them. */
+  const noStock = NO_STOCK_TYPES.has(voucherType.trim().toLowerCase());
+  useEffect(() => {
+    if (noStock) setStocks([]);
+  }, [noStock]);
+
+  /* ── Against Reference (bill-wise) ──────────────────────────────────
+     For Receipt/Journal (receivables) and Payment (payables): once a party
+     is picked, load their pending bills and let the user allocate this
+     voucher's amount against them (Agst Ref). Unallocated remainder is
+     saved as On Account, exactly like Tally. */
+  const agstKind = AGST_REF_TYPES[voucherType.trim().toLowerCase()] ?? null;
+  const partyName = useMemo(
+    () => ledgers.find((l) => String(l.ledger_tally_id) === partyId)?.ledger_name ?? null,
+    [ledgers, partyId],
+  );
+  const [pendingBills, setPendingBills] = useState<PendingBill[] | null>(null);
+  const [billsLoading, setBillsLoading] = useState(false);
+  /* Receipt/Journal: user TYPES an amount per bill. Payment: user only TICKS
+     which purchase bills this payment settles — the amounts come from the
+     ledger lines (see selectedAllocs below), so nothing is typed. */
+  const [billAllocs, setBillAllocs] = useState<Record<string, string>>({});
+  const [billSel, setBillSel] = useState<Record<string, boolean>>({});
+  const agstSelectMode = agstKind === "payable";
+
+  useEffect(() => {
+    setBillAllocs({});
+    setBillSel({});
+    setPendingBills(null);
+    if (!cid || !agstKind || !partyName) return;
+    let mounted = true;
+    setBillsLoading(true);
+    listPendingBills(cid, partyName, agstKind)
+      .then((rows) => {
+        if (!mounted) return;
+        setPendingBills(rows);
+        setBillsLoading(false);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setPendingBills([]);
+        setBillsLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [cid, agstKind, partyName]);
+
+  const allocOf = (name: string) => {
+    const n = parseFloat(billAllocs[name] ?? "");
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  };
+  const allocTotal = Object.keys(billAllocs).reduce((s, k) => s + allocOf(k), 0);
+
   const updateLine = (key: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  /* Two columns, one value: typing in the Debit box moves the line to the debit
+     side (emptying Credit) and vice versa. Clearing the column the line is NOT
+     on is a no-op — otherwise backspacing in the empty box would wipe the
+     amount held by the other one. */
+  const setLineSide = (key: number, side: LineDraft["side"], raw: string) =>
+    setLines((ls) =>
+      ls.map((l) => {
+        if (l.key !== key) return l;
+        if (raw.trim() === "" && l.side !== side) return l;
+        return { ...l, side, amount: raw, autoGst: false };
+      }),
+    );
   const updateStock = (key: number, patch: Partial<StockDraft>) =>
     setStocks((ss) => ss.map((s) => (s.key === key ? { ...s, ...patch } : s)));
 
@@ -572,18 +645,73 @@ function VoucherForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stockGstTotal]);
 
-  /* No Dr/Cr on the lines any more — every ledger line's amount adds into
-     the voucher total. On a Sales voucher the stock total flows in through
-     the selected Sales ledger; the party ledger balances the whole voucher. */
-  const linesTotal = lines.reduce((s, l) => s + amountOf(l), 0);
-  const salesAmt = isSales && salesLedgerId !== "" ? Math.round(stockTotal * 100) / 100 : 0;
-  const grandTotal = Math.round((linesTotal + salesAmt) * 100) / 100;
+  /* Each ledger line carries its own Dr/Cr. On a Sales voucher the stock total
+     flows in through the selected Sales ledger, which sits opposite the party.
+     The party ledger is never typed: it takes whatever balances the voucher, on
+     whichever side is short. So the voucher total is the larger of the two
+     sides — after the party line is added, both sides equal it. */
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const linesDr = lines.reduce((s, l) => s + (l.side === "debit" ? amountOf(l) : 0), 0);
+  const linesCr = lines.reduce((s, l) => s + (l.side === "credit" ? amountOf(l) : 0), 0);
+  const salesAmt = isSales && salesLedgerId !== "" ? round2(stockTotal) : 0;
+  const drTotal = round2(linesDr + (partyDebits ? 0 : salesAmt));
+  const crTotal = round2(linesCr + (partyDebits ? salesAmt : 0));
+  const partyAmt = round2(Math.abs(drTotal - crTotal));
+  const partyIsDebit = drTotal < crTotal;
+  const grandTotal = Math.max(drTotal, crTotal);
+  /* Dr already equals Cr, so the party line would be ₹0 and the voucher would
+     save with no party leg (and nothing for bill allocations to attach to). */
+  const partyHasNothingToBalance = grandTotal > 0 && partyAmt <= 0.005;
+
+  /* Payment (select mode): the allocation amounts are DERIVED from the ledger
+     lines — the party's balancing amount is applied to the ticked bills
+     oldest-first, each taking at most its outstanding. Whatever is left over is
+     saved On Account by create_voucher. Nothing to type, and it can never
+     over-allocate. Receipt/Journal keep the typed per-bill amounts.
+
+     Note this settles against partyAmt, NOT the voucher total: bills hang off
+     the party's ledger entry, and once lines can sit on either side the two
+     diverge (e.g. Bank Dr 5,000 with Discount Cr 500 → party carries 4,500). */
+  const outstandingOf = (b: PendingBill) => {
+    const n = Number(b.outstanding_amount ?? 0);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  };
+  const selectedAllocs = useMemo(() => {
+    if (!agstSelectMode || !pendingBills) return [] as { name: string; amount: number }[];
+    let left = partyAmt;
+    const out: { name: string; amount: number }[] = [];
+    for (const b of pendingBills) {
+      if (!billSel[b.bill_name]) continue;
+      if (left <= 0.005) break;
+      const amt = Math.round(Math.min(outstandingOf(b), left) * 100) / 100;
+      if (amt > 0.005) {
+        out.push({ name: b.bill_name, amount: amt });
+        left = Math.round((left - amt) * 100) / 100;
+      }
+    }
+    return out;
+  }, [agstSelectMode, pendingBills, billSel, partyAmt]);
+  const selectedAllocMap = useMemo(
+    () => new Map(selectedAllocs.map((a) => [a.name, a.amount])),
+    [selectedAllocs],
+  );
+  /* The allocations actually saved, and their total, for whichever mode. */
+  const effectiveAllocs = agstSelectMode
+    ? selectedAllocs
+    : Object.keys(billAllocs)
+        .filter((name) => allocOf(name) > 0)
+        .map((name) => ({ name, amount: allocOf(name) }));
+  const allocatedTotal = agstSelectMode
+    ? Math.round(selectedAllocs.reduce((s, a) => s + a.amount, 0) * 100) / 100
+    : allocTotal;
 
   // Untouched rows are ignored; a started row must be fully filled.
   const lineStarted = (l: LineDraft) => l.ledgerId !== "" || l.amount.trim() !== "";
   const linesValid = lines.every((l) => !lineStarted(l) || (l.ledgerId !== "" && amountOf(l) > 0));
   // Every started stock row must be fully filled (item + qty). Zero rows is fine.
   const stocksValid = stocks.every((s) => s.stockId !== "" && numOr0(s.qty) > 0);
+  // Select mode derives amounts from partyAmt, so it can't over-allocate.
+  const overAllocated = !agstSelectMode && allocTotal - partyAmt > 0.005;
   const canSubmit =
     cid > 0 &&
     !saving &&
@@ -593,6 +721,8 @@ function VoucherForm() {
     linesValid &&
     stocksValid &&
     grandTotal > 0 &&
+    !partyHasNothingToBalance &&
+    !overAllocated &&
     !(isSales && stockTotal > 0 && salesLedgerId === "");
 
   const submit = async () => {
@@ -600,22 +730,24 @@ function VoucherForm() {
     setSaving(true);
     setError(null);
     setSaved(null);
-    // Build balanced Dr/Cr rows for create_voucher: party takes the grand
-    // total on its conventional side, the Sales ledger carries the stock
-    // total, and each ledger line goes opposite the party.
-    const partyDebits = PARTY_DEBIT_TYPES.has(voucherType.trim().toLowerCase());
+    // Build balanced Dr/Cr rows for create_voucher: each ledger line goes on
+    // its own side, the Sales ledger carries the stock total opposite the
+    // party, and the party takes the remainder on whichever side is short.
     const asSides = (amt: number, debit: boolean) => ({
       debit: debit ? amt : 0,
       credit: debit ? 0 : amt,
     });
     const voucherLines = [
-      { ledger_tally_id: Number(partyId), ...asSides(grandTotal, partyDebits) },
+      { ledger_tally_id: Number(partyId), ...asSides(partyAmt, partyIsDebit) },
       ...(salesAmt > 0
         ? [{ ledger_tally_id: Number(salesLedgerId), ...asSides(salesAmt, !partyDebits) }]
         : []),
       ...lines
         .filter((l) => l.ledgerId !== "" && amountOf(l) > 0)
-        .map((l) => ({ ledger_tally_id: Number(l.ledgerId), ...asSides(amountOf(l), !partyDebits) })),
+        .map((l) => ({
+          ledger_tally_id: Number(l.ledgerId),
+          ...asSides(amountOf(l), l.side === "debit"),
+        })),
     ];
     try {
       const result = await createVoucher({
@@ -628,6 +760,7 @@ function VoucherForm() {
           quantity: numOr0(s.qty),
           rate: numOr0(s.rate),
         })),
+        billAllocations: effectiveAllocs,
         invoiceNumber: voucherNo,
         partyLedgerTallyId: partyId ? Number(partyId) : null,
         reference,
@@ -635,6 +768,7 @@ function VoucherForm() {
         enteredBy: user?.email,
       });
       setSaved(result);
+      setSavedTick((t) => t + 1);
       window.dispatchEvent(
         new CustomEvent("riko:toast", {
           detail: `${result.voucher_type} voucher saved · ${fmtINR(result.total_amount)}`,
@@ -646,8 +780,9 @@ function VoucherForm() {
       setPartyId("");
       setSalesLedgerId("");
       setNarration("");
-      setLines([newLine(), newLine()]);
+      setLines([newLine(defaultLineSide)]);
       setStocks([]);
+      setBillAllocs({});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save voucher");
     } finally {
@@ -814,7 +949,148 @@ function VoucherForm() {
         </div>
       </div>
 
-      {/* Stock items (inventory) — before the ledger lines, optional */}
+      {/* Against Reference (bill-wise) — Receipt/Journal settle pending SALES
+          bills, Payment settles pending PURCHASE bills, like Tally. */}
+      {agstKind && partyId !== "" && (
+        <div
+          className="rounded-xl p-4 md:p-5 space-y-3"
+          style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+        >
+          <div>
+            <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+              Against Reference{" "}
+              <span className="font-normal" style={{ color: "var(--text-4)" }}>
+                (pending {agstKind === "receivable" ? "sales" : "purchase"} bills)
+              </span>
+            </div>
+            <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+              {agstSelectMode
+                ? `Tick the bills this payment settles — the amounts come from the ledger lines
+                   (applied oldest-first), and any remainder is saved On Account.`
+                : `Allocate this voucher against ${partyName}'s open bills — the unallocated
+                   remainder is saved On Account.`}{" "}
+              Only bills dated on or before the voucher date settle in Tally.
+            </div>
+          </div>
+
+          {billsLoading ? (
+            <div className="flex items-center gap-2 text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+              <Loader2 size={13} className="animate-spin" /> Loading pending bills…
+            </div>
+          ) : !pendingBills || pendingBills.length === 0 ? (
+            <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+              No pending {agstKind === "receivable" ? "sales" : "purchase"} bills for {partyName}.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {/* Column labels */}
+              <div
+                className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+                style={{ color: "var(--text-4)" }}
+              >
+                {agstSelectMode && <div className="w-[18px] flex-shrink-0" aria-hidden="true" />}
+                <div className="flex-1 min-w-0">Bill</div>
+                <div className="w-[104px] flex-shrink-0 text-right">Outstanding</div>
+                <div className="w-[120px] flex-shrink-0 text-right">
+                  {agstSelectMode ? "Settling" : "Allocate"}
+                </div>
+              </div>
+              {pendingBills.map((b) => {
+                const out = Number(b.outstanding_amount ?? 0);
+                const overdue = Number(b.days_overdue ?? 0);
+                const ticked = billSel[b.bill_name] === true;
+                const settling = selectedAllocMap.get(b.bill_name) ?? 0;
+                return (
+                  <div key={b.bill_name} className="flex items-center gap-2">
+                    {agstSelectMode && (
+                      <input
+                        type="checkbox"
+                        checked={ticked}
+                        onChange={(e) =>
+                          setBillSel((m) => ({ ...m, [b.bill_name]: e.target.checked }))
+                        }
+                        className="w-[18px] h-[18px] flex-shrink-0 cursor-pointer"
+                        style={{ accentColor: "var(--green)" }}
+                        aria-label={`Settle bill ${b.bill_name}`}
+                      />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                        {b.bill_name}
+                      </div>
+                      <div className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                        {[
+                          b.invoice_date ? String(b.invoice_date).slice(0, 10) : null,
+                          b.due_date ? `due ${String(b.due_date).slice(0, 10)}` : null,
+                          overdue > 0 ? `${overdue}d overdue` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </div>
+                    <span
+                      className="w-[104px] flex-shrink-0 text-right text-[13px] tabular-nums"
+                      style={{ color: "var(--text-2)" }}
+                    >
+                      {fmtINR(out)}
+                    </span>
+                    {agstSelectMode ? (
+                      /* derived from the ledger lines — read-only */
+                      <span
+                        className="w-[120px] flex-shrink-0 text-right text-[13px] font-semibold tabular-nums"
+                        style={{ color: settling > 0 ? "var(--green)" : "var(--text-4)" }}
+                      >
+                        {ticked ? (settling > 0 ? fmtINR(settling) : "—") : ""}
+                      </span>
+                    ) : (
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        inputMode="decimal"
+                        value={billAllocs[b.bill_name] ?? ""}
+                        onChange={(e) =>
+                          setBillAllocs((m) => ({ ...m, [b.bill_name]: e.target.value }))
+                        }
+                        placeholder="0.00"
+                        className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                        style={fieldStyle}
+                        aria-label={`Allocate against bill ${b.bill_name}`}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+              <div
+                className="flex items-center justify-between pt-2 text-[12px]"
+                style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+              >
+                <span className="tabular-nums">
+                  Allocated{" "}
+                  <span className="font-bold" style={{ color: "var(--text-2)" }}>
+                    {fmtINR(allocatedTotal)}
+                  </span>
+                  {partyAmt > 0 && allocatedTotal < partyAmt - 0.005 && (
+                    <span> · On Account {fmtINR(partyAmt - allocatedTotal)}</span>
+                  )}
+                  {agstSelectMode && partyAmt <= 0 && (
+                    <span> · enter the amount in the ledger lines below</span>
+                  )}
+                </span>
+                {overAllocated && (
+                  <span className="font-bold" style={{ color: "var(--red)" }}>
+                    Exceeds the party amount ({fmtINR(partyAmt)})
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Stock items (inventory) — before the ledger lines, optional. Hidden
+          entirely for pure-accounting types (Receipt/Payment/Contra/Journal). */}
+      {!noStock && (
       <div
         className="rounded-xl p-4 md:p-5 space-y-3"
         style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
@@ -948,6 +1224,7 @@ function VoucherForm() {
           </div>
         )}
       </div>
+      )}
 
       {/* Ledger lines — two Dr/Cr rows by default; add/remove the rest */}
       <div
@@ -960,11 +1237,12 @@ function VoucherForm() {
               Ledger lines
             </div>
             <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
-              Amounts add into the voucher total — the party ledger balances it automatically.
+              Enter each line under Debit or Credit — the party ledger balances the voucher
+              automatically.
             </div>
           </div>
           <button
-            onClick={() => setLines((ls) => [...ls, newLine()])}
+            onClick={() => setLines((ls) => [...ls, newLine(defaultLineSide)])}
             className="flex items-center gap-1 text-[12px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer transition-opacity hover:opacity-90"
             style={{
               background: "color-mix(in srgb, var(--green) 12%, transparent)",
@@ -978,6 +1256,17 @@ function VoucherForm() {
         </div>
 
         <div className="space-y-2">
+          {/* Column labels — widths mirror the row's fixed-width fields so
+              Debit / Credit sit exactly above their inputs. */}
+          <div
+            className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide"
+            style={{ color: "var(--text-4)" }}
+          >
+            <div className="flex-1 min-w-0">Particulars</div>
+            <div className="w-[104px] flex-shrink-0 text-right">Debit</div>
+            <div className="w-[104px] flex-shrink-0 text-right">Credit</div>
+            <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+          </div>
           {lines.map((l) => {
             const led = ledgerOf(l.ledgerId);
             const halfRate = led ? gstFactorFor(led.ledger_name) === 0.5 : false;
@@ -1012,12 +1301,24 @@ function VoucherForm() {
                     min="0"
                     step="0.01"
                     inputMode="decimal"
-                    value={l.amount}
-                    onChange={(e) => updateLine(l.key, { amount: e.target.value, autoGst: false })}
+                    value={l.side === "debit" ? l.amount : ""}
+                    onChange={(e) => setLineSide(l.key, "debit", e.target.value)}
                     placeholder="0.00"
-                    className={`${baseFieldCls} w-[120px] flex-shrink-0 text-right tabular-nums`}
+                    className={`${baseFieldCls} w-[104px] flex-shrink-0 text-right tabular-nums`}
                     style={fieldStyle}
-                    aria-label="Amount"
+                    aria-label="Debit"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={l.side === "credit" ? l.amount : ""}
+                    onChange={(e) => setLineSide(l.key, "credit", e.target.value)}
+                    placeholder="0.00"
+                    className={`${baseFieldCls} w-[104px] flex-shrink-0 text-right tabular-nums`}
+                    style={fieldStyle}
+                    aria-label="Credit"
                   />
                   <button
                     onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
@@ -1041,29 +1342,61 @@ function VoucherForm() {
           })}
         </div>
 
-        {/* Voucher total: ledger lines + (on Sales) the stock total via the
-            Sales ledger. The party ledger takes this total on the other side. */}
-        <div
-          className="flex items-center justify-between pt-3 text-[13px]"
-          style={{ borderTop: "1px solid var(--border)" }}
-        >
-          <div className="flex items-center gap-4 tabular-nums" style={{ color: "var(--text-3)" }}>
-            <span>
-              Ledgers <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(linesTotal)}</span>
-            </span>
-            {salesAmt > 0 && (
-              <span>
-                Stock (Sales ledger){" "}
-                <span className="font-bold" style={{ color: "var(--text-2)" }}>{fmtINR(salesAmt)}</span>
+        {/* Dr / Cr totals of what has been typed, then the party leg that
+            balances them, then the voucher total. Column widths mirror a row so
+            the Debit and Credit sums line up under their inputs. */}
+        <div className="space-y-1.5 pt-3" style={{ borderTop: "1px solid var(--border)" }}>
+          {salesAmt > 0 && (
+            <div className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-3)" }}>
+              <div className="flex-1 min-w-0 text-right">Stock via Sales ledger</div>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyDebits ? "" : fmtINR(salesAmt)}
               </span>
-            )}
-          </div>
-          <span className="tabular-nums" style={{ color: "var(--text-2)" }}>
-            Total{" "}
-            <span className="font-bold text-[14px]" style={{ color: "var(--text-1)" }}>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyDebits ? fmtINR(salesAmt) : ""}
+              </span>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
+          )}
+          {partyAmt > 0 && (
+            <div className="flex items-center gap-2 text-[12px]" style={{ color: "var(--text-3)" }}>
+              <div className="flex-1 min-w-0 text-right">
+                {partyName ?? "Party"} <span style={{ color: "var(--text-4)" }}>(auto-balance)</span>
+              </div>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyIsDebit ? fmtINR(partyAmt) : ""}
+              </span>
+              <span className="w-[104px] flex-shrink-0 text-right tabular-nums">
+                {partyIsDebit ? "" : fmtINR(partyAmt)}
+              </span>
+              <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+            </div>
+          )}
+          <div
+            className="flex items-center gap-2 pt-1.5 text-[13px]"
+            style={{ borderTop: "1px solid var(--border)", color: "var(--text-2)" }}
+          >
+            <div className="flex-1 min-w-0 text-right font-semibold">Total</div>
+            <span
+              className="w-[104px] flex-shrink-0 text-right font-bold tabular-nums"
+              style={{ color: "var(--text-1)" }}
+            >
               {fmtINR(grandTotal)}
             </span>
-          </span>
+            <span
+              className="w-[104px] flex-shrink-0 text-right font-bold tabular-nums"
+              style={{ color: "var(--text-1)" }}
+            >
+              {fmtINR(grandTotal)}
+            </span>
+            <div className="w-[30px] flex-shrink-0" aria-hidden="true" />
+          </div>
+          {partyHasNothingToBalance && (
+            <div className="text-[11px] pt-1" style={{ color: "var(--yellow)" }}>
+              Debits already equal credits, so the party ledger has nothing to carry. Move or clear a
+              line so the party takes the voucher amount.
+            </div>
+          )}
         </div>
       </div>
 
@@ -1100,6 +1433,8 @@ function VoucherForm() {
           {saving ? "Saving…" : "Create voucher"}
         </button>
       </div>
+
+      <AppCreatedList type="voucher" noun="vouchers" refreshKey={savedTick} />
     </div>
   );
 }
@@ -1165,12 +1500,181 @@ function SelectCompanyNote() {
   );
 }
 
+/* ── App-created records list ───────────────────────────────────
+   Paginated list under each creation form: ONLY records created through
+   the app (created_via_app), never synced-from-Tally rows, each with its
+   push status. refreshKey bumps after every successful save. */
+
+const LIST_PAGE_SIZE = 10;
+
+function AppCreatedList({
+  type,
+  noun,
+  refreshKey,
+}: {
+  type: AppRecordType;
+  noun: string; // plural, e.g. "vouchers"
+  refreshKey: number;
+}) {
+  const cid = useLiveCompany();
+  const [page, setPage] = useState(0);
+  const [rows, setRows] = useState<AppCreatedRecord[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /* Back to page 1 when the company changes or a new record is saved. */
+  useEffect(() => {
+    setPage(0);
+  }, [cid, refreshKey]);
+
+  useEffect(() => {
+    if (!cid) return;
+    let mounted = true;
+    setLoading(true);
+    setError(null);
+    listAppCreatedRecords(cid, type, LIST_PAGE_SIZE, page * LIST_PAGE_SIZE)
+      .then((r) => {
+        if (!mounted) return;
+        setRows(r);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setError(e instanceof Error ? e.message : "Failed to load records");
+        setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [cid, type, page, refreshKey]);
+
+  const total = rows && rows.length > 0 ? Number(rows[0].total_count) : 0;
+  const from = page * LIST_PAGE_SIZE + 1;
+  const to = page * LIST_PAGE_SIZE + (rows?.length ?? 0);
+  const lastPage = total > 0 ? Math.ceil(total / LIST_PAGE_SIZE) - 1 : 0;
+
+  const fmtWhen = (iso: string | null) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime())
+      ? ""
+      : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  };
+
+  return (
+    <div
+      className="rounded-xl p-4 md:p-5 space-y-3"
+      style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+    >
+      <div>
+        <div className="text-[13px] font-bold" style={{ color: "var(--text-1)" }}>
+          Created in Riko — {noun}
+        </div>
+        <div className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+          Only {noun} created here (not synced from Tally), with their push status.
+        </div>
+      </div>
+
+      {error ? (
+        <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--red)" }}>
+          {error}
+        </div>
+      ) : loading && !rows ? (
+        <div className="flex items-center gap-2 text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+          <Loader2 size={13} className="animate-spin" /> Loading…
+        </div>
+      ) : !rows || rows.length === 0 ? (
+        <div className="text-[12px] px-1 py-1.5" style={{ color: "var(--text-4)" }}>
+          Nothing created here yet — {noun} you create above will appear in this list.
+        </div>
+      ) : (
+        <div className="space-y-1.5" style={{ opacity: loading ? 0.6 : 1 }}>
+          {rows.map((r) => {
+            const amt = r.amount != null ? Number(r.amount) : null;
+            return (
+              <div
+                key={r.record_id}
+                className="flex items-center gap-3 px-3 py-2 rounded-lg"
+                style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="text-[13px] font-semibold truncate" style={{ color: "var(--text-1)" }}>
+                    {r.title}
+                  </div>
+                  <div className="text-[11px] truncate" style={{ color: "var(--text-4)" }}>
+                    {[r.subtitle, r.created_by, fmtWhen(r.created_at)].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+                {amt != null && amt !== 0 && (
+                  <span
+                    className="text-[13px] tabular-nums flex-shrink-0"
+                    style={{ color: "var(--text-2)" }}
+                  >
+                    {fmtINR(amt)}
+                  </span>
+                )}
+                <span
+                  className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-full flex-shrink-0"
+                  style={
+                    r.pushed_to_tally
+                      ? {
+                          background: "color-mix(in srgb, var(--green) 12%, transparent)",
+                          color: "var(--green)",
+                        }
+                      : {
+                          background: "color-mix(in srgb, var(--yellow) 12%, transparent)",
+                          color: "var(--yellow)",
+                        }
+                  }
+                >
+                  {r.pushed_to_tally ? <CheckCircle2 size={11} /> : <CloudUpload size={11} />}
+                  {r.pushed_to_tally ? "Pushed to Tally" : "Pending push"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {total > LIST_PAGE_SIZE && (
+        <div
+          className="flex items-center justify-between pt-2 text-[12px]"
+          style={{ borderTop: "1px solid var(--border)", color: "var(--text-3)" }}
+        >
+          <span>
+            Showing {from}–{to} of {total}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || loading}
+              className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={fieldStyle}
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+              disabled={page >= lastPage || loading}
+              className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={fieldStyle}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── Ledger tab — new ledger master, mapped to the ledger table ──── */
 
 const GST_REG_TYPES = ["Regular", "Composition", "Consumer", "Unregistered", "Overseas"];
 
 function LedgerForm() {
   const cid = useLiveCompany();
+  const { user } = useAuth();
 
   /* "Under" dropdown ← the company's ledger_groups. */
   const groupsQ = useRpc<LedgerGroupOption>(
@@ -1211,6 +1715,7 @@ function LedgerForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateLedgerResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
 
   const clearForm = () => {
     setName("");
@@ -1275,8 +1780,10 @@ function LedgerForm() {
         gstin,
         gstRegistrationType: gstRegType,
         creditLimit: numOrNull(creditLimit),
+        createdBy: user?.email,
       });
       setSaved(result);
+      setSavedTick((t) => t + 1);
       window.dispatchEvent(
         new CustomEvent("riko:toast", { detail: `Ledger "${result.ledger_name}" saved` }),
       );
@@ -1509,6 +2016,8 @@ function LedgerForm() {
       </div>
 
       <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="ledger" />
+
+      <AppCreatedList type="ledger" noun="ledgers" refreshKey={savedTick} />
     </div>
   );
 }
@@ -1517,6 +2026,7 @@ function LedgerForm() {
 
 function StockItemForm() {
   const cid = useLiveCompany();
+  const { user } = useAuth();
 
   const groupsQ = useRpc<StockGroupOption>(
     "get_company_stock_groups",
@@ -1551,6 +2061,7 @@ function StockItemForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<CreateStockItemResult | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
 
   const clearForm = () => {
     setName("");
@@ -1608,8 +2119,10 @@ function StockItemForm() {
         openingRate: numOrNull(rate),
         description,
         partNo,
+        createdBy: user?.email,
       });
       setSaved(result);
+      setSavedTick((t) => t + 1);
       window.dispatchEvent(
         new CustomEvent("riko:toast", { detail: `Stock item "${result.name}" saved` }),
       );
@@ -1813,6 +2326,8 @@ function StockItemForm() {
       </div>
 
       <MasterSubmitRow saving={saving} canSubmit={canSubmit} onSubmit={submit} noun="stock item" />
+
+      <AppCreatedList type="stock_item" noun="stock items" refreshKey={savedTick} />
     </div>
   );
 }

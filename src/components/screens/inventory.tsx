@@ -265,7 +265,7 @@ export function InventoryScreen() {
             </div>
 
             {/* Item table — every column from get_stock_items_paginated;
-                Reorder + Status columns from get_inventory_forecasting_data. */}
+                Status column from get_inventory_forecasting_data. */}
             {filtered.length === 0 ? (
               <StateCard
                 icon={<Info size={14} style={{ color: "var(--text-3)" }} />}
@@ -285,10 +285,10 @@ export function InventoryScreen() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr style={{ background: "var(--bg-surface)" }}>
-                        {["Product", "HSN", "Unit", "Qty", "Avg buy rate", "Value", "Reorder pt", "Status"].map((h) => (
+                        {["Product", "HSN", "Unit", "Qty", "Avg buy rate", "Value", "Status"].map((h) => (
                           <th
                             key={h}
-                            className={`px-3 py-2.5 font-semibold ${["Qty", "Avg buy rate", "Value", "Reorder pt"].includes(h) ? "text-right" : h === "Status" ? "text-center" : "text-left"}`}
+                            className={`px-3 py-2.5 font-semibold ${["Qty", "Avg buy rate", "Value"].includes(h) ? "text-right" : h === "Status" ? "text-center" : "text-left"}`}
                             style={{ color: "var(--text-4)", borderBottom: "1px solid var(--border)" }}
                           >
                             {h}
@@ -341,9 +341,6 @@ export function InventoryScreen() {
                             </td>
                             <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: "var(--text-1)" }}>
                               {item.value !== 0 ? fmtAmt(item.value) : "—"}
-                            </td>
-                            <td className="px-3 py-2.5 text-right tabular-nums" style={{ color: "var(--text-3)" }}>
-                              {item.reorderPoint && item.reorderPoint > 0 ? item.reorderPoint.toLocaleString("en-IN") : "—"}
                             </td>
                             <td className="px-3 py-2.5 text-center">
                               <Pill color={st.color}>{st.label}</Pill>
@@ -402,12 +399,6 @@ export function InventoryScreen() {
                             <p style={{ color: "var(--text-4)" }}>Value</p>
                             <p className="font-semibold" style={{ color: "var(--text-1)" }}>
                               {item.value !== 0 ? fmtAmt(item.value) : "—"}
-                            </p>
-                          </div>
-                          <div>
-                            <p style={{ color: "var(--text-4)" }}>Reorder pt</p>
-                            <p className="font-semibold" style={{ color: "var(--text-3)" }}>
-                              {item.reorderPoint && item.reorderPoint > 0 ? item.reorderPoint : "—"}
                             </p>
                           </div>
                         </div>

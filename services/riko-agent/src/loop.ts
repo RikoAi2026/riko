@@ -1,0 +1,481 @@
+/* The agent loop (AGENTIC-CHAT-ARCHITECTURE §13.4): iterate — narrate intent → call
+   tool(s) → observe digests → repeat — until final_answer, a budget breach, or an
+   ask_user pause. Tool errors are observations, not exceptions. Every step is journaled
+   and streamed. Deterministic control flow; the model decides only the next tool. */
+
+import type { Message } from "@aws-sdk/client-bedrock-runtime";
+import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
+import { streamConverse, type ToolUse } from "./bedrock";
+import type { Journal } from "./journal";
+import { buildToolConfig } from "./tools/catalog";
+import { executeTool, type ToolContext, type FinalAnswer } from "./tools/execute";
+import { chainFor, type RegistryConfig } from "./registry";
+import { validateFigures, salvageProse } from "./provenance";
+import { bindCharts, type ChartSpec } from "./charts";
+import { costFor } from "./pricing";
+import { formatDerived } from "./derive";
+import { recordAgentGap } from "./telemetry";
+import { containsCJK, findCJK, stripCJK } from "./language";
+import { stepHeadline, stripRefs } from "./text";
+
+export interface LoopBudgets {
+  maxIters: number;
+  wallClockMs: number;
+  maxTokensPerCall: number;
+}
+
+/* Raised 12 → 18 on 2026-07-27, but ONLY alongside the fixes that removed the waste it was
+   masking. The "cash runway" run that prompted this burned its 12 iterations on: 6 redundant
+   expense probes at different date windows, 2 repeats of an impossible `divide`-by-constant
+   (now the `per_month` op), and a mislabelled derive that had to be redone. Raising the cap
+   FIRST would have been actively harmful — it would have let that run finish and present
+   "annual cash burn ₹19.2 Cr" (actually expenses PLUS sales) as a confident answer instead of
+   an obviously broken partial. Budget is the last lever, not the first.
+   wallClockMs rises with it so the extra iterations are actually usable; a compound run was
+   already taking ~30s of the 90s. */
+export const DEFAULT_BUDGETS: LoopBudgets = {
+  maxIters: 18,
+  wallClockMs: 150_000,
+  maxTokensPerCall: 2048,
+};
+
+export interface LoopDeps {
+  client: BedrockRuntimeClient;
+  journal: Journal;
+  ctx: ToolContext;
+  cfg: RegistryConfig;
+  system: string;
+  budgets?: LoopBudgets;
+  modelOverride?: string; // eval/bake-off: pin one residency-safe model (else registry chain)
+  shouldStop?: () => boolean; // user-initiated stop (server sets a per-run abort flag)
+  /** The user's question — carried purely so gap telemetry can report WHAT fell short (C4).
+   *  Optional so the eval harness and tests can omit it. */
+  question?: string;
+}
+
+/** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
+interface UsageAcc {
+  byModel: Map<string, { inTok: number; outTok: number; cost: number }>;
+  add(model: string, inTok: number, outTok: number): void;
+  total(): { inputTokens: number; outputTokens: number; costUsd: number };
+  summary(): { model: string; inputTokens: number; outputTokens: number; costUsd: number }[];
+}
+function newUsage(): UsageAcc {
+  const byModel = new Map<string, { inTok: number; outTok: number; cost: number }>();
+  return {
+    byModel,
+    add(model, inTok, outTok) {
+      const e = byModel.get(model) ?? { inTok: 0, outTok: 0, cost: 0 };
+      e.inTok += inTok; e.outTok += outTok; e.cost += costFor(model, inTok, outTok);
+      byModel.set(model, e);
+    },
+    total() {
+      let inputTokens = 0, outputTokens = 0, costUsd = 0;
+      for (const e of byModel.values()) { inputTokens += e.inTok; outputTokens += e.outTok; costUsd += e.cost; }
+      return { inputTokens, outputTokens, costUsd };
+    },
+    summary() {
+      return [...byModel.entries()].map(([model, e]) => ({ model, inputTokens: e.inTok, outputTokens: e.outTok, costUsd: e.cost }));
+    },
+  };
+}
+
+const CORE_LABEL: Record<string, string> = {}; // reserved for nicer labels later
+
+function labelFor(tu: ToolUse): string {
+  const a = tu.input ?? {};
+  if (tu.name === "compute_metric") return `metric: ${a.name ?? "?"}`;
+  if (tu.name === "get_nature") return `get_nature ${a.nature ?? ""} (${a.grain ?? ""})`.trim();
+  if (tu.name === "get_group") return `get_group ${a.group_name ?? ""}`.trim();
+  if (tu.name === "ask_user") return "clarification";
+  if (tu.name === "final_answer") return "final answer";
+  return tu.name;
+}
+
+/** A transient Bedrock/network error worth retrying (vs a hard error → try next model).
+ *  Covers the Bedrock throttle/capacity/timeout family + common socket resets. Pure. */
+export function isRetriable(errName: string, errMsg = ""): boolean {
+  const s = `${errName} ${errMsg}`;
+  return /Throttl|TooManyRequests|ServiceUnavailable|InternalServer|ModelTimeout|ModelNotReady|ModelError|Timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EPIPE|socket hang up|network/i.test(s);
+}
+
+const MAX_ATTEMPTS = 4;
+/** Exponential backoff with full jitter (ms): base 400 · 2^attempt, ±jitter, capped 8s. */
+function backoffMs(attempt: number): number {
+  const base = Math.min(400 * 2 ** attempt, 8000);
+  return base / 2 + Math.floor(Math.random() * (base / 2)); // full jitter
+}
+
+/** Try the model chain with retry/backoff on transient errors. A per-run
+ *  `modelOverride` (eval/bake-off) pins a single residency-safe model instead of the
+ *  registry's orchestrator chain. */
+async function callChain(
+  deps: LoopDeps,
+  messages: Message[],
+  onText: (d: string) => void,
+): Promise<{ turn: Awaited<ReturnType<typeof streamConverse>>; modelId: string }> {
+  const chain = deps.modelOverride ? [deps.modelOverride] : chainFor("orchestrator", deps.cfg);
+  let lastErr: unknown;
+  for (const modelId of chain) {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      try {
+        const turn = await streamConverse(
+          deps.client,
+          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
+          onText,
+        );
+        return { turn, modelId };
+      } catch (e) {
+        lastErr = e;
+        const err = e as { name?: string; message?: string };
+        if (!isRetriable(err.name ?? "", err.message ?? "")) break; // hard error → next model
+        if (attempt < MAX_ATTEMPTS - 1) await new Promise((r) => setTimeout(r, backoffMs(attempt)));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("all models failed");
+}
+
+
+export interface LoopOutcome {
+  status: "completed" | "awaiting_user" | "failed";
+  final?: FinalAnswer;
+}
+
+/** Run the loop for one run. Resumable: pass the reconstructed transcript to continue. */
+export async function runLoop(
+  runId: string,
+  messages: Message[],
+  deps: LoopDeps,
+): Promise<LoopOutcome> {
+  const budgets = deps.budgets ?? DEFAULT_BUDGETS;
+  const { journal, ctx } = deps;
+  const start = Date.now();
+  let modelRecorded = false;
+  let verifyRetried = false;
+  const usage = newUsage();
+  // Which tools the loop actually reached for — reported with any gap so a shortfall can be
+  // read against what it tried, not just what it failed to say (C4).
+  const toolsUsed = new Set<string>();
+  let lastModel = "";
+
+  for (let iter = 0; iter < budgets.maxIters; iter++) {
+    if (deps.shouldStop?.()) return forceFinish(runId, deps, "stopped by user", usage);
+    if (Date.now() - start > budgets.wallClockMs) {
+      return forceFinish(runId, deps, "time budget reached", usage);
+    }
+
+    let intent = "";
+    let turn, modelId: string;
+    try {
+      ({ turn, modelId } = await callChain(deps, messages, (d) => { intent += d; }));
+    } catch (e) {
+      await journal.append(runId, "run_failed", { reason: (e as Error).message });
+      await journal.finish(runId, "failed", null);
+      recordAgentGap({
+        gapType: "run_failed", runId, question: deps.question ?? "",
+        companyId: ctx.companyId, detail: (e as Error).message,
+        toolsUsed: [...toolsUsed], iterations: iter, model: lastModel,
+      });
+      return { status: "failed" };
+    }
+
+    lastModel = modelId;
+    if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }
+    usage.add(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
+    const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
+    await journal.addUsage(runId, turn.usage.inputTokens, turn.usage.outputTokens, turnCost);
+
+    // The reasoning trail is shown LIVE, long before final_answer exists — so the verify
+    // gate can never protect it. Scrub CJK here instead: a dropped headline is invisible to
+    // the user, whereas a Chinese one is the exact bug we are fixing. If scrubbing empties
+    // the line, emit nothing (the trail just has no headline for this step).
+    // The trail is a sequence of short "here's what I'm doing" lines. The model's streamed
+    // prose is NOT that — on a final-answer turn it is the draft narrative, and on a retry
+    // turn its own deliberation; observed up to 3002 chars including markdown tables. So
+    // distil a headline, and emit nothing when there isn't one.
+    //
+    // Skip entirely when the only tool call is final_answer: the answer itself is about to
+    // render, so a "step" line there is pure noise.
+    const onlyFinalAnswer =
+      turn.toolUses.length > 0 && turn.toolUses.every((tu) => tu.name === "final_answer");
+    if (intent.trim() && !onlyFinalAnswer) {
+      const raw = intent.trim();
+      // Decide on CJK PRESENCE, not on `stripCJK(raw) !== raw`. stripCJK also collapses
+      // internal whitespace, and the models routinely emit double spaces — so comparing the
+      // strings reported a language violation for every such line, with an empty character
+      // list. Caught in CloudWatch on 2026-07-27: 3 phantom non_english_output records.
+      const hadCJK = containsCJK(raw);
+      const clean = stepHeadline(hadCJK ? stripCJK(raw) : raw);
+      if (clean) await journal.append(runId, "step_intent", { text: clean });
+      if (hadCJK) {
+        recordAgentGap({
+          gapType: "non_english_output", runId, question: deps.question ?? "",
+          companyId: ctx.companyId, detail: `step_intent scrubbed: ${findCJK(raw).join(" ")}`,
+          toolsUsed: [...toolsUsed], iterations: iter, model: modelId,
+        });
+      }
+    }
+
+    if (turn.stopReason !== "tool_use" || turn.toolUses.length === 0) {
+      // model answered in prose without finishing properly — nudge once, else wrap up.
+      if (iter < budgets.maxIters - 1) {
+        messages.push({ role: "assistant", content: [{ text: turn.text || "(no output)" }] });
+        messages.push({ role: "user", content: [{ text: "Please finish by calling final_answer, citing cell ids for every figure." }] });
+        continue;
+      }
+      return forceFinish(runId, deps, "did not call final_answer", usage);
+    }
+
+    // execute all tool calls in this turn concurrently
+    for (const tu of turn.toolUses) {
+      toolsUsed.add(tu.name);
+      await journal.append(runId, "tool_call", { tool: tu.name, label: labelFor(tu), args: tu.input });
+    }
+    const results = await Promise.all(turn.toolUses.map((tu) => executeTool(tu.name, tu.input, ctx)));
+
+    for (let i = 0; i < results.length; i++) {
+      const seq = await journal.append(runId, "tool_result", {
+        tool: turn.toolUses[i].name, summary: results[i].ui, detail: results[i].detail ?? null,
+      });
+      // rows_ref = this event's seq (the full table lives in the event payload)
+      (results[i] as { rowsRef?: number }).rowsRef = seq;
+      // live numbers: emit a figure event per materialized figure (compute_metric etc.)
+      for (const f of results[i].figures ?? []) {
+        await journal.append(runId, "figure", f as unknown as Record<string, unknown>);
+      }
+      // dedicated KB event (§6) so the "Why this answer" trace shows what was retrieved
+      if (turn.toolUses[i].name === "search_knowledge") {
+        const detail = results[i].detail as { query?: string; hits?: Array<{ title?: string }> } | undefined;
+        await journal.append(runId, "kb_retrieval", {
+          query: detail?.query ?? turn.toolUses[i].input.query ?? "",
+          doc_titles: (detail?.hits ?? []).map((h) => h.title ?? "source"),
+        });
+      }
+    }
+
+    // ask_user → pause
+    const askIdx = results.findIndex((r) => r.ask);
+    if (askIdx >= 0) {
+      const ask = results[askIdx].ask!;
+      // A clarification is shown to the user and PAUSES the run, so there is no later gate
+      // that could catch it. If it came back in Chinese, don't ask it — drop the pause and
+      // push the model to continue in English instead of stranding the user on a question
+      // they cannot read.
+      const askCjk = findCJK(`${ask.question} ${(ask.options ?? []).join(" ")}`);
+      if (askCjk.length) {
+        recordAgentGap({
+          gapType: "non_english_output", runId, question: deps.question ?? "",
+          companyId: ctx.companyId, detail: `ask_user in non-English: ${askCjk.join(" ")}`,
+          toolsUsed: [...toolsUsed], iterations: iter + 1, model: lastModel,
+        });
+        messages.push(assistantTurn(turn));
+        messages.push(toolResultsTurn(turn.toolUses, results));
+        messages.push({ role: "user", content: [{ text:
+          `Your clarifying question was not in English. The user reads ENGLISH ONLY. ` +
+          `Either ask it again in English, or proceed with your best assumption and state it in the answer.` }] });
+        continue;
+      }
+      await journal.append(runId, "clarification", { question: ask.question, options: ask.options ?? null });
+      await journal.setStatus(runId, "awaiting_user");
+      return { status: "awaiting_user" };
+    }
+
+    // final_answer → verify + accept
+    const finalIdx = results.findIndex((r) => r.final);
+    if (finalIdx >= 0) {
+      const final = results[finalIdx].final!;
+      const v = verifyFinal(final, ctx);
+      await journal.append(runId, "verification", { checks: v.checks, pass: v.pass, unproven: v.unproven });
+
+      if (!v.pass && !verifyRetried) {
+        // ONE continuation with the specific failures as feedback (post-data). Both guards
+        // can fail at once, so build the feedback from whichever tripped.
+        verifyRetried = true;
+        const feedback: string[] = [];
+        if (v.unproven.length) {
+          feedback.push(
+            `These figures in your narrative are not grounded in any tool result: ${v.unproven.join(", ")}. ` +
+            `Every ₹/%/ratio must come from a tool result — re-check via a tool or remove it.`,
+          );
+        }
+        if (v.cjk.length) {
+          feedback.push(
+            `You wrote non-English characters (${v.cjk.join(" ")}). The user reads ENGLISH ONLY. ` +
+            `Rewrite the narrative, observation, follow-ups and chart titles entirely in English. ` +
+            `Keep the same figures and analysis — only the language changes.`,
+          );
+        }
+        messages.push(assistantTurn(turn));
+        messages.push(toolResultsTurn(turn.toolUses, results));
+        messages.push({ role: "user", content: [{ text: `${feedback.join(" ")} Then call final_answer again.` }] });
+        continue;
+      }
+
+      // Language is a HARD gate, unlike the figure guard. An ungrounded figure can be
+      // salvaged (strip the number, keep the prose); Chinese prose cannot — stripping it
+      // leaves rubble, and shipping it is unacceptable. So if it survives the retry we fail
+      // the run honestly rather than show it.
+      if (v.cjk.length) {
+        await journal.append(runId, "run_failed", {
+          reason: "model kept answering in a non-English language after one correction",
+          sample: v.cjk.join(" "),
+        });
+        await journal.finish(runId, "failed", null);
+        recordAgentGap({
+          gapType: "non_english_output", runId, question: deps.question ?? "",
+          companyId: ctx.companyId, detail: `persisted after retry: ${v.cjk.join(" ")}`,
+          toolsUsed: [...toolsUsed], iterations: iter + 1, model: lastModel,
+        });
+        return { status: "failed" };
+      }
+
+      // accept: salvage any residual ungrounded figures (never emit a fabricated number),
+      // bind charts deterministically from the registered tables.
+      // stripRefs BEFORE salvage/guard so what we verify is exactly what we show. It removes
+      // only "(c1)"/"(table t7)" citations — never digits — so the guard is unaffected.
+      const rawNarr = stripRefs(typeof final.narrative === "string" ? final.narrative : "");
+      const narrative = v.pass
+        ? rawNarr
+        : (salvageProse(rawNarr, ctx.pool) || rawNarr ||
+           "I could not produce a fully grounded answer for this question from the available data.");
+      const chartSpecs = Array.isArray(final.charts) ? (final.charts as unknown as ChartSpec[]) : [];
+      const charts = bindCharts(chartSpecs, ctx.tables);
+      const uncovered = Array.isArray(final.uncovered) ? final.uncovered : [];
+      const followUps = Array.isArray(final.follow_ups) ? final.follow_ups.filter((s) => typeof s === "string" && s.trim()).map((s) => stripRefs(s)).slice(0, 3) : [];
+      // the proactive observation may quote figures → run it through the guard; drop if
+      // it can't be grounded (never surface a fabricated "one more thing").
+      const observation = typeof final.observation === "string" && final.observation.trim()
+        ? (salvageProse(stripRefs(final.observation), ctx.pool) || "")
+        : "";
+      await journal.append(runId, "answer_delta", { markdown: narrative });
+      await journal.append(runId, "run_completed", {
+        figures: ctx.cells.all(), charts, uncovered, observation, follow_ups: followUps,
+        guarded: !v.pass ? v.unproven : [],
+        usage: { ...usage.total(), byModel: usage.summary() },
+      });
+      await journal.finish(runId, "completed", { ...final, narrative, charts, observation, follow_ups: followUps });
+
+      // Shortfall telemetry (C4). A run can complete AND still have fallen short — these are
+      // the two ways that happens, and both are roadmap signal:
+      const gapBase = {
+        runId, question: deps.question ?? "", companyId: ctx.companyId,
+        toolsUsed: [...toolsUsed], iterations: iter + 1, model: lastModel,
+      };
+      if (uncovered.length) {
+        // the model itself declared aspects it could not cover → a capability request
+        recordAgentGap({ ...gapBase, gapType: "uncovered_aspect", detail: uncovered.join(" | ") });
+      }
+      if (!v.pass) {
+        // the guard stripped ungrounded figures. Most important signal here: the model
+        // TRIED to state a number it could not source, so something is missing or unclear.
+        recordAgentGap({ ...gapBase, gapType: "figure_guard_stripped", detail: v.unproven.join(", ") });
+      }
+      return { status: "completed", final };
+    }
+
+    // normal turn: append assistant + toolResults, iterate
+    messages.push(assistantTurn(turn));
+    messages.push(toolResultsTurn(turn.toolUses, results));
+  }
+
+  return forceFinish(runId, deps, "iteration budget reached", usage);
+}
+
+/* ── helpers ─────────────────────────────────────────────────────── */
+
+function assistantTurn(turn: Awaited<ReturnType<typeof streamConverse>>): Message {
+  const content: unknown[] = [];
+  if (turn.text.trim()) content.push({ text: turn.text });
+  for (const tu of turn.toolUses) content.push({ toolUse: { toolUseId: tu.toolUseId, name: tu.name, input: tu.input } });
+  return { role: "assistant", content: content as Message["content"] };
+}
+
+function toolResultsTurn(
+  toolUses: ToolUse[],
+  results: Awaited<ReturnType<typeof executeTool>>[],
+): Message {
+  const content = toolUses.map((tu, i) => ({
+    toolResult: {
+      toolUseId: tu.toolUseId,
+      content: [{ json: results[i].model }],
+      status: results[i].isError ? "error" : "success",
+    },
+  }));
+  return { role: "user", content: content as Message["content"] };
+}
+
+interface Check { name: string; ok: boolean }
+
+/** Every model-authored, user-visible string in a final_answer. Anything added here is
+ *  automatically covered by the English guard below. */
+function userVisibleStrings(final: FinalAnswer): string[] {
+  const out: string[] = [];
+  if (typeof final.narrative === "string") out.push(stripRefs(final.narrative));
+  if (typeof final.observation === "string") out.push(final.observation);
+  if (Array.isArray(final.follow_ups)) out.push(...final.follow_ups.filter((s): s is string => typeof s === "string"));
+  if (Array.isArray(final.charts)) {
+    for (const ch of final.charts as Array<Record<string, unknown>>) {
+      if (typeof ch?.title === "string") out.push(ch.title);
+    }
+  }
+  return out;
+}
+
+function verifyFinal(
+  final: FinalAnswer,
+  ctx: ToolContext,
+): { pass: boolean; checks: Check[]; unproven: string[]; cjk: string[] } {
+  // Deterministic figure guard (D1): every ₹/%/ratio/count in the narrative must trace
+  // to a number the model saw in a tool result (ctx.pool). Ungrounded figures fail the
+  // answer → one continuation, then salvage. Full guard is ON on every path.
+  const narrative = typeof final.narrative === "string" ? final.narrative : "";
+  const unproven = narrative.trim() ? validateFigures(narrative, ctx.pool, true) : [];
+  // English guard: both models in the chain are Chinese-origin and do occasionally emit
+  // Chinese prose. Checked across EVERY user-visible string, not just the narrative — a
+  // Chinese follow-up chip or chart title is just as wrong as a Chinese answer.
+  const cjk = [...new Set(userVisibleStrings(final).flatMap((s) => findCJK(s)))].slice(0, 12);
+  // model output shapes are untrusted — coerce arrays defensively (a non-array `aspects`
+  // must never crash the run).
+  const aspects = Array.isArray(final.aspects) ? final.aspects : [];
+  const checks: Check[] = [
+    { name: "narrative_present", ok: narrative.trim().length > 0 },
+    { name: "aspects_consistent", ok: aspects.every((a) => a?.answered || !Array.isArray(a?.figures) || a.figures.length === 0) },
+    { name: "figures_grounded", ok: unproven.length === 0 },
+    { name: "english_only", ok: cjk.length === 0 },
+  ];
+  return { pass: checks.every((c) => c.ok), checks, unproven, cjk };
+}
+
+async function forceFinish(runId: string, deps: LoopDeps, reason: string, usage?: UsageAcc): Promise<LoopOutcome> {
+  const cells = deps.ctx.cells.all();
+  const stopped = reason === "stopped by user";
+  const lead = stopped ? "Stopped early — here's what I'd gathered so far" : `I gathered partial results but couldn't fully complete the analysis (${reason})`;
+  /* Present each cell the way the rest of the product does: formatted by unit, and — for a
+     derived cell — with the arithmetic that produced it. The old version interpolated the RAW
+     value, which is how a user came to be shown "Monthly burn rate: 178.33669637051355": a
+     dimensionless ratio, at float precision, with a rupees-per-month name. Showing the
+     formula makes a mislabelled derive self-evident instead of authoritative. */
+  const fmt = (c: (typeof cells)[number]): string => {
+    const { display } = formatDerived(c.value, c.unit);
+    const formula = typeof c.source?.formula === "string" ? c.source.formula : "";
+    return formula ? `${c.label}: ${display} (${formula})` : `${c.label}: ${display}`;
+  };
+  const narrative = cells.length
+    ? `${lead}: ` + cells.map(fmt).join("; ") + "."
+    : stopped ? "Stopped before I could gather anything — ask again when ready." : `I wasn't able to complete this request (${reason}).`;
+  await deps.journal.append(runId, "answer_delta", { markdown: narrative });
+  await deps.journal.append(runId, "run_completed", {
+    figures: cells, charts: [], uncovered: [`Incomplete: ${reason}`],
+    observation: "", follow_ups: [],
+    usage: usage ? { ...usage.total(), byModel: usage.summary() } : undefined,
+  });
+  await deps.journal.finish(runId, "completed", { narrative, uncovered: [`Incomplete: ${reason}`] });
+  // An honest partial is still a shortfall. "stopped by user" is usually a latency
+  // complaint, so it gets its own type rather than being lumped in with budget breaches.
+  recordAgentGap({
+    gapType: stopped ? "stopped_early" : "incomplete_run",
+    runId, question: deps.question ?? "", companyId: deps.ctx.companyId, detail: reason,
+  });
+  return { status: "completed" };
+}

@@ -58,17 +58,52 @@ export interface StockLineInput {
   rate: number;
 }
 
+/** One "Against Reference" allocation against a party's pending bill. */
+export interface BillAllocationInput {
+  name: string; // the bill's reference name (bill_name from the billwise RPCs)
+  amount: number;
+}
+
 export interface CreateVoucherInput {
   companyId: number;
   voucherType: string;
   invoiceDate: string; // yyyy-mm-dd
   lines: VoucherLineInput[];
   stockLines?: StockLineInput[];
+  billAllocations?: BillAllocationInput[];
   invoiceNumber?: string;
   partyLedgerTallyId?: number | null;
   reference?: string;
   narration?: string;
   enteredBy?: string;
+}
+
+/* ── Pending bills (Against Reference sources) ──────────────────────
+   Receipt/Journal allocate against the party's pending SALES bills
+   (receivables); Payment against pending PURCHASE bills (payables). */
+
+export interface PendingBill {
+  party_name: string;
+  bill_name: string;
+  invoice_number: string | null;
+  invoice_date: string | null;
+  bill_amount: number | string | null;
+  adjusted_amount: number | string | null;
+  outstanding_amount: number | string | null;
+  due_date: string | null;
+  days_overdue: number | string | null;
+}
+
+export async function listPendingBills(
+  companyId: number,
+  partyName: string,
+  kind: "receivable" | "payable",
+): Promise<PendingBill[]> {
+  const fn =
+    kind === "receivable"
+      ? "get_billwise_receivables_for_party"
+      : "get_billwise_payables_for_party";
+  return rpc<PendingBill>(fn, { p_company_id: companyId, p_party_name: partyName });
 }
 
 export interface CreateVoucherResult {
@@ -130,6 +165,7 @@ export interface CreateLedgerInput {
   gstin?: string;
   gstRegistrationType?: string;
   creditLimit?: number | null;
+  createdBy?: string;
 }
 
 export interface CreateLedgerResult {
@@ -163,6 +199,7 @@ export async function createLedger(input: CreateLedgerInput): Promise<CreateLedg
     p_gstin: input.gstin?.trim() || null,
     p_gst_registration_type: input.gstRegistrationType?.trim() || null,
     p_credit_limit: input.creditLimit ?? null,
+    p_created_by: input.createdBy?.trim() || null,
   });
   const result = rows[0];
   if (!result || typeof result.ledger_id !== "number") {
@@ -184,6 +221,7 @@ export interface CreateStockItemInput {
   openingRate?: number | null;
   description?: string;
   partNo?: string;
+  createdBy?: string;
 }
 
 export interface CreateStockItemResult {
@@ -216,12 +254,47 @@ export async function createStockItem(
     p_opening_rate: input.openingRate ?? null,
     p_description: input.description?.trim() || null,
     p_part_no: input.partNo?.trim() || null,
+    p_created_by: input.createdBy?.trim() || null,
   });
   const result = rows[0];
   if (!result || typeof result.stock_item_id !== "number") {
     throw new Error("create_stock_item returned no result");
   }
   return result;
+}
+
+/* ── App-created records list (shown under each creation form) ──────
+   get_app_created_records returns ONLY rows the app created
+   (created_via_app = true) with their Tally push status — synced-from-Tally
+   records never appear here. Paginated via p_limit/p_offset; every row
+   carries the same total_count for the pager. */
+
+export type AppRecordType = "voucher" | "ledger" | "stock_item";
+
+export interface AppCreatedRecord {
+  record_id: number;
+  tally_id: number;
+  title: string;
+  subtitle: string | null;
+  amount: number | string | null;
+  created_at: string | null;
+  created_by: string | null;
+  pushed_to_tally: boolean;
+  total_count: number | string;
+}
+
+export async function listAppCreatedRecords(
+  companyId: number,
+  type: AppRecordType,
+  limit: number,
+  offset: number,
+): Promise<AppCreatedRecord[]> {
+  return rpc<AppCreatedRecord>("get_app_created_records", {
+    p_company_id: companyId,
+    p_record_type: type,
+    p_limit: limit,
+    p_offset: offset,
+  });
 }
 
 /** Insert the voucher. Throws with the gateway/SQL validation message on
@@ -254,6 +327,10 @@ export async function createVoucher(input: CreateVoucherInput): Promise<CreateVo
         rate: s.rate,
       })),
     ),
+    p_bill_allocations:
+      input.billAllocations && input.billAllocations.length > 0
+        ? JSON.stringify(input.billAllocations.map((b) => ({ name: b.name, amount: b.amount })))
+        : null,
   });
   const result = rows[0];
   if (!result || typeof result.voucher_id !== "number") {

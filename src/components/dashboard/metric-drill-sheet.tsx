@@ -334,14 +334,23 @@ async function buildOverview(
   const txns = (title: string, source: Source) => () => onPush({ kind: "txns", title, source });
 
   if (metric === "revenue" || metric === "gross_margin") {
-    const [months, parties, pnlRows, cnTotal] = await Promise.all([
+    const [months, parties, pnlRows, cnTotal, salesTotalRows] = await Promise.all([
       fetchMonthlySales(cid, from, to),
       fetchPartyWiseSales(cid, 12),
       rpc<Record<string, unknown>>("get_profit_and_loss_statement", { start_date: from, end_date: to, p_company_id: cid }).catch(() => []),
       fetchVoucherTypeTotal(cid, "Credit Note", from, to).catch(() => 0),
+      rpc<{ total_sales: number | string }>("get_sales_total", {
+        p_company_id: cid, p_start_date: from ?? null, p_end_date: to ?? null,
+      }).catch(() => []),
     ]);
     const pnl = pnlRows[0];
-    const revenue = months.reduce((s, m) => s + m.amount, 0) || num(pnl?.total_revenue);
+    // Headline from get_sales_total — ONE server-side SUM over the window.
+    // Summing the monthly rows client-side drifts by a few rupees (each month
+    // is independently rounded); fall back to that sum only if the RPC fails.
+    const revenue =
+      num(salesTotalRows[0]?.total_sales) ||
+      months.reduce((s, m) => s + m.amount, 0) ||
+      num(pnl?.total_revenue);
     const sections: Section[] = [];
     if (metric === "gross_margin" && pnl) {
       sections.push({

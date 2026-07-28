@@ -19,7 +19,7 @@ import {
   Info,
 } from "lucide-react";
 import { formatINR } from "@/lib/data";
-import { useReportsModule, useReportsData, computePeriodWindow, DEFAULT_PERIOD, type PeriodKey, type ReportGroup, type ReportHeader, type ReportsData } from "@/lib/reports-live";
+import { useReportsModule, useReportsData, computePeriodWindow, DEFAULT_PERIOD, fetchExpenseTree, type ExpenseTreeData, type ExpenseTreeGroup, type PeriodKey, type ReportGroup, type ReportHeader, type ReportsData } from "@/lib/reports-live";
 import { useOutstandingData } from "@/lib/outstanding-live";
 import { useInventoryData } from "@/lib/inventory-live";
 import { useCompany } from "@/lib/company-context";
@@ -499,7 +499,7 @@ function ReportToolbar({ doc }: { doc: ReportDoc }) {
   return <ExportMenu doc={doc} />;
 }
 
-function ReportView({ doc, rep, children }: { doc: ReportDoc; rep: ReportsData; children?: ReactNode }) {
+function ReportView({ doc, rep, children, hideSections }: { doc: ReportDoc; rep: ReportsData; children?: ReactNode; hideSections?: boolean }) {
   return (
     <div className="space-y-5">
       <LivePreviewHeader rep={rep} title={doc.title} pointInTime={POINT_IN_TIME.has(doc.id)} />
@@ -515,7 +515,9 @@ function ReportView({ doc, rep, children }: { doc: ReportDoc; rep: ReportsData; 
         </div>
       )}
       {children}
-      {doc.sections.map((s) => (
+      {/* doc.sections stay in the ReportDoc for CSV/PDF export even when the
+          on-screen body renders the same data its own way (hideSections). */}
+      {!hideSections && doc.sections.map((s) => (
         <div key={s.name}>
           <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">{s.name}</p>
           <div className="overflow-x-auto">
@@ -708,48 +710,135 @@ function DailyCashLive({ rep }: { rep: ReportsData }) {
   );
 }
 
-function SalesProfitLive({ rep }: { rep: ReportsData }) {
+/* Expense — Direct + Indirect Expenses as Tally's P&L explode: each primary's
+   immediate child groups (Tally's own P&L lines) with their ledgers, windowed
+   by the section's date filter via get_expense_tree (Tally-verified, see
+   riko-aws-migration migration 017). Positive = expense, negative = recovery. */
+function ExpenseLive({ rep, cid }: { rep: ReportsData; cid: number }) {
   const company = useCompany().current?.name ?? "Your company";
-  const p = rep.pnl;
-  if (!p) return <NaPanel title="P&L not available" reason="The profit-and-loss function returned no rows for this window." />;
-  const months = rep.salesMonths.slice(-12);
-  const maxRev = Math.max(...months.map((m) => m.revenue), 1);
-  const topExp = rep.expenseLedgers.slice(0, 10);
-  const doc = mkDoc("sales_profit", "Sales, Expense & Profit", rep, company, [
-    { label: "Revenue", value: cmoney(p.revenue) },
-    { label: "Gross profit", value: `${cmoney(p.grossProfit)} · ${pct(p.grossMarginPct)}` },
-    { label: "Indirect expenses", value: cmoney(p.indirectExpenses) },
-    { label: "Net result", value: `${cmoney(p.netProfit)} · ${pct(p.netMarginPct)}` },
-  ], [
-    {
-      name: "P&L bridge",
-      columns: ["Line", "Amount"],
-      rows: [
-        ["Revenue", cmoney(p.revenue)],
-        ["Less: COGS", cmoney(-p.cogs)],
-        ["Gross profit", cmoney(p.grossProfit)],
-        ["Less: Indirect expenses", cmoney(-p.indirectExpenses)],
-        ["Net result", cmoney(p.netProfit)],
-      ],
-    },
-    { name: "Monthly revenue & net", columns: ["Month", "Revenue", "Net"], rows: months.map((m) => [monthLabel(m.label), cmoney(m.revenue), cmoney(m.net)]) },
-    { name: "Top expense heads", columns: ["Ledger", "Amount"], rows: topExp.map((e) => [e.ledger_name, cmoney(e.total_amount)]) },
-  ]);
+  /* The result is keyed to its request (company + window); when either
+     changes, the stale result simply stops matching — no synchronous
+     state reset inside the effect. */
+  const reqKey = `${cid}|${rep.windowFrom ?? ""}|${rep.windowTo ?? ""}`;
+  const [res, setRes] = useState<{ key: string; tree?: ExpenseTreeData; err?: string } | null>(null);
+  useEffect(() => {
+    if (!cid) return;
+    let alive = true;
+    fetchExpenseTree(cid, rep.windowFrom, rep.windowTo)
+      .then((t) => { if (alive) setRes({ key: reqKey, tree: t }); })
+      .catch((e) => { if (alive) setRes({ key: reqKey, err: e instanceof Error ? e.message : "get_expense_tree failed" }); });
+    return () => { alive = false; };
+  }, [cid, rep.windowFrom, rep.windowTo, reqKey]);
+
+  const current = res?.key === reqKey ? res : null;
+  if (current?.err) return <NaPanel title="Expenses not available" reason={current.err} />;
+  const tree = current?.tree;
+  if (!tree) return <LoadingPreview />;
+
+  const sides = [
+    { label: "Direct Expenses", side: tree.direct },
+    { label: "Indirect Expenses", side: tree.indirect },
+  ];
+  const total = tree.direct.total + tree.indirect.total;
+  const ledgers = tree.direct.ledgerCount + tree.indirect.ledgerCount;
+  if (ledgers === 0) {
+    return <NaPanel title="No expenses in this window" reason="Neither Direct Expenses nor Indirect Expenses has any ledger activity in the selected period." />;
+  }
+
+  const groupLabel = (g: ExpenseTreeGroup, primary: string) =>
+    g.name ?? `(directly under ${primary})`;
+  const doc = mkDoc("sales_profit", "Expense", rep, company, [
+    { label: "Total expenses", value: cmoney(total) },
+    { label: "Direct expenses", value: cmoney(tree.direct.total) },
+    { label: "Indirect expenses", value: cmoney(tree.indirect.total) },
+    { label: "Expense ledgers", value: String(ledgers) },
+  ], sides.map(({ label, side }) => ({
+    name: label,
+    columns: ["Group", "Ledger", "Amount"],
+    rows: side.groups.flatMap((g) => [
+      [groupLabel(g, label), "", cmoney(g.total)],
+      ...g.ledgers.map((l) => ["", l.name, cmoney(l.amount)] as (string | number)[]),
+    ]),
+    note: side.groups.length === 0 ? "No ledger activity in this window." : undefined,
+  })));
+
   return (
-    <ReportView doc={doc} rep={rep}>
-      {months.length > 0 && (
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Monthly revenue (last {months.length}) · bar colour = net +/−</p>
-          <div className="flex items-end gap-1 h-24">
-            {months.map((m) => (
-              <div key={m.label} className="flex-1 flex flex-col items-center justify-end" title={`${monthLabel(m.label)}: rev ${cmoney(m.revenue)} · net ${cmoney(m.net)}`}>
-                <div className="w-full rounded-t" style={{ height: `${Math.max(2, (m.revenue / maxRev) * 100)}%`, background: m.net >= 0 ? "#22c55e" : "#ef4444" }} />
-              </div>
-            ))}
+    <ReportView doc={doc} rep={rep} hideSections>
+      <div className="space-y-5">
+        {sides.map(({ label, side }) => (
+          <div key={label}>
+            <div className="flex items-center justify-between px-3 py-2 rounded-t-lg" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderBottom: "none" }}>
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-600">{label}</p>
+              <p className="text-sm font-bold text-gray-900 font-mono">{cmoney(side.total)}</p>
+            </div>
+            <div className="rounded-b-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+              {side.groups.length === 0 ? (
+                <p className="text-[12px] text-gray-400 px-3 py-2.5">No ledger activity in this window.</p>
+              ) : (
+                side.groups.map((g, i) => (
+                  <ExpenseGroupRow key={g.name ?? "__direct__"} group={g} label={groupLabel(g, label)} first={i === 0} />
+                ))
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        ))}
+        <p className="text-[11px] text-gray-400">
+          Grouped exactly as Tally&apos;s P&L: each heading is the group directly under the primary — tap it to see its ledgers. Negative amounts are net recoveries (e.g. write-backs).
+        </p>
+      </div>
     </ReportView>
+  );
+}
+
+/* One collapsible group of the Expense tree: header row (chevron + name +
+   ledger count + subtotal) that slides its ledger list open on tap. */
+function ExpenseGroupRow({ group, label, first }: { group: ExpenseTreeGroup; label: string; first: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={first ? undefined : { borderTop: "1px solid var(--border)" }}>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors hover:bg-gray-50 text-left"
+        style={{ background: open ? "var(--bg-secondary)" : "transparent" }}
+      >
+        <ChevronRight
+          size={14}
+          className="flex-shrink-0 text-gray-400 transition-transform duration-200"
+          style={{ transform: open ? "rotate(90deg)" : "none" }}
+        />
+        <p className="flex-1 min-w-0 text-[12.5px] font-semibold text-gray-800 truncate">{label}</p>
+        <span className="flex-shrink-0 text-[11px] px-1.5 py-0.5 rounded-full text-gray-500 bg-gray-100">
+          {group.ledgers.length} ledger{group.ledgers.length === 1 ? "" : "s"}
+        </span>
+        <p className="flex-shrink-0 text-[12.5px] font-bold text-gray-900 font-mono">{cmoney(group.total)}</p>
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18, ease: "easeInOut" }}
+            className="overflow-hidden"
+          >
+            <div className="py-1" style={{ borderTop: "1px solid var(--border)" }}>
+              {group.ledgers.map((l) => (
+                <div key={l.name} className="flex items-baseline justify-between gap-3 pl-9 pr-3 py-1">
+                  <p className="min-w-0 flex-1 text-[12px] text-gray-600 truncate">
+                    {l.name}
+                    <span className="text-gray-400"> · {l.txns} txn{l.txns === 1 ? "" : "s"}</span>
+                  </p>
+                  <p className="flex-shrink-0 text-[12px] font-mono" style={{ color: l.amount < 0 ? "#16a34a" : "#374151" }}>
+                    {cmoney(l.amount)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -812,7 +901,7 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
   { id: "profit_and_loss", name: "Profit & Loss", kind: "statement", status: "live" },
   { id: "balance_sheet", name: "Balance Sheet", kind: "statement", status: "live" },
   { id: "ledger", name: "Ledger Report", kind: "rich", status: "live" },
-  { id: "sales_profit", name: "Sales/Expense & Profit", kind: "rich", status: "live" },
+  { id: "sales_profit", name: "Expense", kind: "rich", status: "live" },
   { id: "stock", name: "Stock & Slow-Moving", kind: "rich", status: "live" },
 ];
 
@@ -842,7 +931,7 @@ function renderMoreReport(id: string, rep: ReportsData, ctx: { cid: number; comp
     case "payables": return <PayablesAgeingLive rep={rep} />;
     case "daily_cash": return <DailyCashLive rep={rep} />;
     case "pnl": return <PnLLive rep={rep} />;
-    case "sales_profit": return <SalesProfitLive rep={rep} />;
+    case "sales_profit": return <ExpenseLive rep={rep} cid={ctx.cid} />;
     case "stock": return <StockLive rep={rep} />;
     case "bank":
       return <ComingSoonPanel title="Bank Balances — coming soon" reason="Per-bank closing balances need gateway access that isn't enabled on this client yet. No mock numbers are shown until the bank-ledger function is connected." />;

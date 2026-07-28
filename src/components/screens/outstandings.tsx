@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MessageCircle,
@@ -66,10 +67,13 @@ const ChartRenderer = dynamic(
     ),
   },
 );
-import { useLiveCompany } from "@/lib/live-data";
+import { useLiveCompany, useLiveCompanyName } from "@/lib/live-data";
+import { useAuth } from "@/lib/auth-context";
+import { useAutoReminderNudgeDispatch } from "@/lib/auto-reminder-nudge-dispatch";
 import { useAutoReminderEnabled, usePartyEnrollmentMap, isPartyAutoReminderOn } from "@/lib/use-auto-reminder";
 import { useLiveReminderEnabledSet } from "@/lib/reminders-live";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
+import { usePartyPriorityMap, PRIORITY_OPTIONS, type Priority } from "@/lib/use-party-priority";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
@@ -836,6 +840,133 @@ const PRIORITY_BY_BUCKET = ["P3", "P2", "P1", "P0"] as const;
 const priorityFromDays = (days: number): "P0" | "P1" | "P2" | "P3" =>
   PRIORITY_BY_BUCKET[agingBucketIndex(days)];
 
+/* Editable priority — a custom pill-styled dropdown so the operator can override
+   the aging-derived default per party (persisted via usePartyPriorityMap). The
+   trigger is a fixed-width colored pill (so the column aligns across rows); the
+   menu is portaled to <body> and fixed-positioned so it never clips inside the
+   table's scroll container. Stops click propagation so interacting never toggles
+   the row's selection checkbox. */
+const PRIORITY_LABEL: Record<Priority, string> = {
+  P0: "P0 · Critical",
+  P1: "P1 · High",
+  P2: "P2 · Medium",
+  P3: "P3 · Low",
+};
+
+function PriorityDropdown({
+  value,
+  onChange,
+}: {
+  value: Priority;
+  onChange: (p: Priority) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const color = priorityColor[value];
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onScrollResize = () => setOpen(false);
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScrollResize, true);
+    window.addEventListener("resize", onScrollResize);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScrollResize, true);
+      window.removeEventListener("resize", onScrollResize);
+    };
+  }, [open]);
+
+  const toggle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!open && btnRef.current) {
+      const r = btnRef.current.getBoundingClientRect();
+      setPos({ top: r.bottom + 4, left: r.right - 152, width: 152 });
+    }
+    setOpen((o) => !o);
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={toggle}
+        className="inline-flex items-center justify-between gap-1 rounded-full cursor-pointer text-[12px] font-bold uppercase tracking-wider"
+        style={{
+          width: 58,
+          padding: "2px 8px",
+          color,
+          background: `color-mix(in srgb, ${color} 14%, transparent)`,
+          border: `1px solid color-mix(in srgb, ${color} 30%, transparent)`,
+        }}
+        title="Set the collection priority for this party"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        {value}
+        <ChevronDown size={12} style={{ opacity: 0.8 }} />
+      </button>
+      {open && pos && createPortal(
+        <div
+          ref={menuRef}
+          role="listbox"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: "fixed",
+            top: pos.top,
+            left: Math.max(8, pos.left),
+            width: pos.width,
+            zIndex: 1000,
+            background: "var(--bg-surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 10,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+            padding: 4,
+          }}
+        >
+          {PRIORITY_OPTIONS.map((p) => {
+            const c = priorityColor[p];
+            const active = p === value;
+            return (
+              <button
+                key={p}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onClick={(e) => { e.stopPropagation(); onChange(p); setOpen(false); }}
+                className="flex items-center gap-2 w-full text-left rounded-md px-2 py-1.5 cursor-pointer text-[12px]"
+                style={{ background: active ? "var(--bg-hover)" : "transparent", color: "var(--text-2)" }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = active ? "var(--bg-hover)" : "transparent")}
+              >
+                <span
+                  className="inline-flex items-center justify-center rounded-full text-[12px] font-bold"
+                  style={{ minWidth: 26, padding: "1px 6px", color: c, background: `color-mix(in srgb, ${c} 15%, transparent)` }}
+                >
+                  {p}
+                </span>
+                <span style={{ color: "var(--text-3)" }}>{PRIORITY_LABEL[p].split(" · ")[1]}</span>
+              </button>
+            );
+          })}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
 export default function OutstandingsScreen() {
   // Live AR/AP rows + derived stats (RDS via the rpc proxy) with mock
   // fallback. Locals shadow the old module-scope const names so every
@@ -979,6 +1110,24 @@ export default function OutstandingsScreen() {
   // mock data so user edits survive a refresh.
   const [followUpTarget, setFollowUpTarget] = useState<string | null>(null);
   const [followUpMap, setFollowUp] = usePartyFollowUpMap();
+  // Weekly "turn on Auto-Reminders" nudge to operators who HAVEN'T enabled the
+  // feature. Client-triggered send (send-batch → MSG91); fires at most once per
+  // 7 days while the app is open when auto-reminders are off and there are
+  // outstanding receivables. CTA deep-links to the Outstanding tab
+  // (?tab=outstanding, handled in app/page.tsx). Inert in mock mode (liveCid 0).
+  // See auto-reminder-nudge-dispatch.ts.
+  const liveCompanyName = useLiveCompanyName();
+  const { user } = useAuth();
+  useAutoReminderNudgeDispatch({
+    companyId: liveCid,
+    companyName: liveCompanyName,
+    userEmail: user?.email,
+    autoReminderEnabled: remindersOn,
+    receivables: RECEIVABLES,
+  });
+  // Manual per-party priority override (dropdown in the receivables Priority
+  // column); falls back to the aging-derived priorityFromDays when unset.
+  const [priorityMap, setPriority] = usePartyPriorityMap();
 
   // Bulk ledger picker — Biz Analyst-style flat-list multi-select.
   // Opens from the AutoReminderHero "Pick parties" sub-action when
@@ -1496,7 +1645,7 @@ export default function OutstandingsScreen() {
                           <th className="py-2.5 px-3 text-right font-medium">Total</th>
                         </>
                       )}
-                      <th className="py-2.5 px-3 text-center font-medium">Priority</th>
+                      <th className="py-2.5 px-3 text-center font-medium w-[92px]">Priority</th>
                       <th className="py-2.5 px-3 text-center font-medium">Action</th>
                     </tr>
                   </thead>
@@ -1740,9 +1889,10 @@ export default function OutstandingsScreen() {
                         )}
 
                         <td className={`${DENSITY_PY[density]} px-3 text-center`}>
-                          <Pill color={priorityColor[priorityFromDays(r.days)]}>
-                            {priorityFromDays(r.days)}
-                          </Pill>
+                          <PriorityDropdown
+                            value={priorityMap[r.name] ?? priorityFromDays(r.days)}
+                            onChange={(p) => setPriority(r.name, p)}
+                          />
                         </td>
 
                         <td className={`${DENSITY_PY[density]} px-3 text-center`}>
@@ -1989,7 +2139,10 @@ export default function OutstandingsScreen() {
                         >
                           {r.name}
                         </button>
-                        <Pill color={priorityColor[priorityFromDays(r.days)]}>{priorityFromDays(r.days)}</Pill>
+                        <PriorityDropdown
+                          value={priorityMap[r.name] ?? priorityFromDays(r.days)}
+                          onChange={(p) => setPriority(r.name, p)}
+                        />
                       </div>
 
                       {/* Row 2: Total Due (prominent) + no-contact warning */}

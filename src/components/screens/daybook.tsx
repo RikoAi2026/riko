@@ -1704,22 +1704,22 @@ export function VoucherInvoice({
                   <thead>
                     <tr style={{ background: "var(--bg-secondary)" }}>
                       <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>Name of Item</th>
-                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>HSN/SAC</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Quantity</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Rate</th>
-                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)" }}>per</th>
-                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)" }}>Amount</th>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>HSN/SAC</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>Quantity</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>Rate</th>
+                      <th className="px-2 py-1.5 text-left font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>per</th>
+                      <th className="px-2 py-1.5 text-right font-semibold" style={{ color: "var(--text-4)", borderLeft: b }}>Amount</th>
                     </tr>
                   </thead>
                   <tbody>
                     {items.items.map((it, i) => (
                       <tr key={`${it.stock_item_name}-${i}`} style={{ borderTop: b }}>
                         <td className="px-2 py-1.5 font-medium">{it.stock_item_name}</td>
-                        <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-3)" }}>{it.hsn_code || "—"}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{it.billed_qty.toLocaleString("en-IN")}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(it.rate)}</td>
-                        <td className="px-2 py-1.5" style={{ color: "var(--text-3)" }}>{it.unit_name || ""}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{money2(it.line_amount)}</td>
+                        <td className="px-2 py-1.5 tabular-nums" style={{ color: "var(--text-3)", borderLeft: b }}>{it.hsn_code || "—"}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{it.billed_qty.toLocaleString("en-IN")}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{money2(it.rate)}</td>
+                        <td className="px-2 py-1.5" style={{ color: "var(--text-3)", borderLeft: b }}>{it.unit_name || ""}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" style={{ borderLeft: b }}>{money2(it.line_amount)}</td>
                       </tr>
                     ))}
                     <tr style={{ borderTop: b }}>
@@ -1740,9 +1740,9 @@ export function VoucherInvoice({
                     )}
                     <tr style={{ borderTop: b, background: "var(--bg-secondary)" }}>
                       <td className="px-2 py-1.5 font-bold" colSpan={2}>Total</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums font-semibold" style={{ color: "var(--text-3)" }}>{items.items.reduce((s, it) => s + it.billed_qty, 0).toLocaleString("en-IN")}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-semibold" style={{ color: "var(--text-3)", borderLeft: b }}>{items.items.reduce((s, it) => s + it.billed_qty, 0).toLocaleString("en-IN")}</td>
                       <td colSpan={2} />
-                      <td className="px-2 py-1.5 text-right tabular-nums font-bold">{money2(v.amount)}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums font-bold" style={{ borderLeft: b }}>{money2(v.amount)}</td>
                     </tr>
                   </tbody>
                 </table>

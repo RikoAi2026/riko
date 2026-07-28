@@ -25,26 +25,6 @@ interface MemorySection {
   items: string[];
 }
 
-/** Illustrative fallback — only shown when live mode is OFF (Vercel). */
-const MOCK_MEMORY: MemorySection[] = [
-  {
-    label: "Profile",
-    items: ["Your books · FY 2024-25", "Revenue, margin and runway from your books"],
-  },
-  {
-    label: "Knows your books",
-    items: [
-      "Parties, top buyers and concentration",
-      "Bank / CC-OD limits and drawing power",
-      "SKUs across godowns · ledger + HSN mappings",
-    ],
-  },
-  {
-    label: "Prefers",
-    items: ["Hinglish nudges · WhatsApp reminders", "Amounts in lakhs / crores"],
-  },
-];
-
 function fmtCr(n: number): string {
   const s = n < 0 ? "−" : "";
   const a = Math.abs(n);
@@ -97,12 +77,28 @@ function MemoryBody({ companyShort, companyFy }: { companyShort: string; company
   const dash = useDashboardData();
   const inv = useInventoryData();
 
-  // Live mode OFF → the labelled illustrative card (unchanged demo behaviour).
+  // Live mode still resolving → brief loading state (no fabricated memory).
+  if (live === null) {
+    return (
+      <div className="flex items-center gap-2 py-3">
+        <span
+          className="inline-block w-3 h-3 rounded-full border-2 border-t-transparent animate-spin"
+          style={{ borderColor: "var(--green)", borderTopColor: "transparent" }}
+        />
+        <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
+          Checking your live books…
+        </span>
+      </div>
+    );
+  }
+  // Live mode OFF → no fabricated memory; invite connecting real books.
   if (!live) {
     return (
       <SectionList
-        sections={MOCK_MEMORY}
-        footer="Illustrative · learned from your consented Tally + GST, local to this demo."
+        sections={[
+          { label: "Prefers", items: ["Hinglish nudges · WhatsApp reminders", "Amounts in lakhs / crores"] },
+        ]}
+        footer="Connect your Tally + GST books and Riko will show what it knows about your business here."
       />
     );
   }

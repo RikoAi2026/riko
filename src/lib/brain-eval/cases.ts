@@ -214,7 +214,7 @@ export const GOLDEN_CASES: GoldenCase[] = [
     note: "Greeting plans no tools — the tool-less invariant must not fabricate a data pull.",
   },
 
-  /* ── Known-gap decline (compute, not definition) ── */
+  /* ── Capability-gap decline (compute, not definition) ── */
   {
     id: "known-gap-current-ratio",
     question: "what is my current ratio?",
@@ -222,7 +222,7 @@ export const GOLDEN_CASES: GoldenCase[] = [
     outcome: "honest-decline",
     expectTools: [],
     expectUncovered: ["current ratio"],
-    note: "Liquidity ratio not wired (KNOWN_GAP) → honest decline, never a close-enough tool. Distinct from the definitional case.",
+    note: "Liquidity ratios have no chat tool (needs a balance-sheet CA/CL split), so the planner returns tools:[] — must be an honest decline, never a close-enough tool or a fabricated ratio. Distinct from the definitional case.",
   },
 
   /* ── Action / procedure (hand-off disabled f822fd6 → answer with data) ── */
