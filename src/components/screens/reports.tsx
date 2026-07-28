@@ -499,7 +499,7 @@ function ReportToolbar({ doc }: { doc: ReportDoc }) {
   return <ExportMenu doc={doc} />;
 }
 
-function ReportView({ doc, rep, children }: { doc: ReportDoc; rep: ReportsData; children?: ReactNode }) {
+function ReportView({ doc, rep, children, hideSections }: { doc: ReportDoc; rep: ReportsData; children?: ReactNode; hideSections?: boolean }) {
   return (
     <div className="space-y-5">
       <LivePreviewHeader rep={rep} title={doc.title} pointInTime={POINT_IN_TIME.has(doc.id)} />
@@ -515,7 +515,9 @@ function ReportView({ doc, rep, children }: { doc: ReportDoc; rep: ReportsData; 
         </div>
       )}
       {children}
-      {doc.sections.map((s) => (
+      {/* doc.sections stay in the ReportDoc for CSV/PDF export even when the
+          on-screen body renders the same data its own way (hideSections). */}
+      {!hideSections && doc.sections.map((s) => (
         <div key={s.name}>
           <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">{s.name}</p>
           <div className="overflow-x-auto">
@@ -761,7 +763,7 @@ function ExpenseLive({ rep, cid }: { rep: ReportsData; cid: number }) {
   })));
 
   return (
-    <ReportView doc={doc} rep={rep}>
+    <ReportView doc={doc} rep={rep} hideSections>
       <div className="space-y-5">
         {sides.map(({ label, side }) => (
           <div key={label}>
