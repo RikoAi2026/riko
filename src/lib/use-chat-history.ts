@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import type { ChatMessage } from "@/components/screens/chat";
 import { resetBrainConversation } from "@/lib/riko-brain";
+import * as api from "@/lib/chat-history-api";
 
 export interface Conversation {
   id: string;
@@ -27,6 +28,10 @@ export interface Conversation {
   pinned?: boolean;
   /** Manual rename — auto-derive won't overwrite it. */
   pinnedTitle?: string;
+  /** Known from the server but not (yet) opened on this device, so `messages` is empty and
+   *  gets filled by openConversationMessages(). Distinguishes "no messages here" from
+   *  "an empty conversation", which the sidebar must not treat the same way. */
+  remote?: boolean;
 }
 
 const DAY = 86_400_000;
@@ -148,7 +153,10 @@ export function setActiveUser(userId: string | null): void {
   // Persist only when we actually stripped legacy seed IDs from an existing
   // stored blob — don't touch new users' localStorage on first sign-in.
   if (loaded !== null && purged.length !== loaded.length) persist();
-  _activeId = null; // reset the "active chat" cursor across user swaps
+  /* Clear the STORED pointer too, not just the in-memory one. Leaving ACTIVE_KEY behind meant
+     the next account's first load restored another user's active-thread id — harmless-looking,
+     but it is a cross-account pointer and it now names a server-side thread. */
+  setActiveId(null);
   notify();
 }
 
@@ -307,6 +315,17 @@ export function extractSessionAttachmentsFromMessages(
 }
 
 export function newConversationId(): string {
+  /* A thread id is now a PRIMARY KEY in agent.threads and the join key to agent.runs, so it
+     has to be unique across devices and tabs. The old `conv-<seq>-<Date.now()>` was neither:
+     `_seq` resets on every page load, so two tabs opened in the same millisecond produced the
+     same id. randomUUID is the whole fix. */
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    /* fall through to the legacy shape below */
+  }
   _seq += 1;
   let stamp = 0;
   try {
@@ -381,6 +400,9 @@ export function deleteConversation(id: string): void {
   _conversations = _conversations.filter((c) => c.id !== id);
   persist();
   notify();
+  // Optimistic: the row is already gone from the UI. A failed server delete would resurface
+  // it on the next hydrate, which is the honest outcome — better than pretending.
+  void api.deleteThread(id, _activeCompanyId).catch(() => {});
 }
 
 export function renameConversation(id: string, title: string): void {
@@ -390,6 +412,7 @@ export function renameConversation(id: string, title: string): void {
     c.pinnedTitle = c.title; // manual title — auto-derive won't overwrite
     persist();
     notify();
+    void api.patchThread(id, { title: c.title }, _activeCompanyId).catch(() => {});
   }
 }
 
@@ -399,7 +422,229 @@ export function togglePin(id: string): void {
     c.pinned = !c.pinned;
     persist();
     notify();
+    void api.patchThread(id, { pinned: c.pinned }, _activeCompanyId).catch(() => {});
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Server-backed history (CHAT-HISTORY-PERSISTENCE-PLAN §6)
+
+   The store above stays the UI's source of truth for the CURRENT render — that is what makes
+   a tab-switch instant and keeps the components unchanged. What changes is where its contents
+   come from: the server, page by page.
+
+   MERGE RULE during dual-write: a locally-known conversation WINS over the server's summary
+   of it. Local is a superset right now — it also holds turns the agent didn't produce (legacy
+   brain answers, procedure launches, OCR uploads), which the service never wrote. The server
+   contributes what local structurally cannot: threads from another device, and everything
+   once localStorage is deleted (phase 4). Neither side is authoritative alone until then.
+   ═══════════════════════════════════════════════════════════════ */
+
+/** Active company id (live company, not the mock shortName). History is scoped per company —
+ *  plan decision 1 — so this is part of the identity of "which history". */
+let _activeCompanyId: number | null = null;
+let _nextCursor: string | null = null;
+let _loading = false;
+let _search = "";
+/** Set once a server page has landed, so the UI can tell "still loading" from "nothing". */
+let _hydrated = false;
+
+export interface HistoryPaging {
+  loading: boolean;
+  hasMore: boolean;
+  hydrated: boolean;
+  search: string;
+}
+
+export function getHistoryPaging(): HistoryPaging {
+  return { loading: _loading, hasMore: _nextCursor !== null, hydrated: _hydrated, search: _search };
+}
+
+export function useHistoryPaging(): HistoryPaging {
+  const [, setTick] = useState(0);
+  useEffect(() => subscribeToHistory(() => setTick((t) => t + 1)), []);
+  return getHistoryPaging();
+}
+
+const toMs = (iso: string): number => {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : 0;
+};
+
+/** Fold one page of server summaries into the store. Local rows keep their messages and only
+ *  take the server's title/pin/last_active; unknown rows arrive as `remote` shells whose
+ *  messages load on open. */
+function mergeServerPage(threads: api.ThreadSummary[], company: string): void {
+  for (const t of threads) {
+    const existing = _conversations.find((c) => c.id === t.id);
+    if (existing) {
+      existing.title = existing.pinnedTitle ?? t.title ?? existing.title;
+      existing.pinned = t.pinned;
+      existing.lastActive = Math.max(existing.lastActive, toMs(t.last_active));
+      continue;
+    }
+    _conversations.push({
+      id: t.id,
+      title: t.title || "New chat",
+      company,
+      messages: [],
+      createdAt: toMs(t.created_at),
+      lastActive: toMs(t.last_active),
+      pinned: t.pinned,
+      remote: true,
+    });
+  }
+}
+
+/** Scope the store to a company and (re)load page 1. Call on sign-in and on company switch. */
+export async function setActiveCompany(companyId: number | null, company = ""): Promise<void> {
+  if (companyId === _activeCompanyId && _hydrated) return;
+  _activeCompanyId = companyId;
+  /* Drop remote-only rows from the previous company. Local rows are left alone: they are this
+     browser's own history and the dual-write localStorage blob is not company-partitioned, so
+     discarding them would lose chats. Their company field is what the sidebar filters on. */
+  _conversations = _conversations.filter((c) => !c.remote);
+  _nextCursor = null;
+  _hydrated = false;
+  notify();
+  await hydrateHistory(company);
+}
+
+/** Load page 1 (20 threads) for the active company. Never throws: with no server thread store
+ *  the chat must keep working exactly as it does today. */
+export async function hydrateHistory(company = ""): Promise<void> {
+  if (_loading) return;
+  _loading = true;
+  notify();
+  try {
+    const page = await api.listThreads({
+      companyId: _activeCompanyId,
+      limit: PAGE_SIZE,
+      q: _search || null,
+    });
+    mergeServerPage(page.threads, company);
+    _nextCursor = page.nextCursor;
+    _hydrated = true;
+  } catch {
+    // not_configured / backend_unavailable / signed out → stay on local history.
+    _hydrated = true;
+  } finally {
+    _loading = false;
+    notify();
+  }
+}
+
+/** "Load more" — the next 20, appended. */
+export async function loadMoreConversations(company = ""): Promise<void> {
+  if (_loading || !_nextCursor) return;
+  _loading = true;
+  notify();
+  try {
+    const page = await api.listThreads({
+      companyId: _activeCompanyId,
+      limit: PAGE_SIZE,
+      cursor: _nextCursor,
+      q: _search || null,
+    });
+    mergeServerPage(page.threads, company);
+    _nextCursor = page.nextCursor;
+  } catch {
+    _nextCursor = null; // don't spin on a broken cursor
+  } finally {
+    _loading = false;
+    notify();
+  }
+}
+
+/** Server-side title search (plan decision 5). The old client-side filter could only see the
+ *  threads already loaded, so with pagination it silently missed older matches. Resets to
+ *  page 1 for the new query. */
+export async function setHistorySearch(q: string, company = ""): Promise<void> {
+  const next = q.trim();
+  if (next === _search) return;
+  _search = next;
+  _nextCursor = null;
+  /* Remote shells are results of the PREVIOUS query — drop them so a narrowing search can't
+     leave stale rows on screen. Local rows stay and are filtered client-side by the panel. */
+  _conversations = _conversations.filter((c) => !c.remote);
+  notify();
+  await hydrateHistory(company);
+}
+
+export const PAGE_SIZE = 20;
+
+/**
+ * The messages for a conversation, fetching from the server when this device doesn't have
+ * them. Returns [] if there is nothing to show.
+ *
+ * Local first, deliberately: during dual-write the local copy is the superset (§ merge rule).
+ * The server path is what makes another device — or a browser after localStorage removal —
+ * able to reopen a thread at all, and it is where charts and tables come back from.
+ */
+export async function openConversationMessages(id: string): Promise<ChatMessage[]> {
+  const local = _conversations.find((c) => c.id === id);
+  if (local && local.messages.length > 0) return local.messages;
+
+  try {
+    const res = await api.fetchTurns(id, { companyId: _activeCompanyId, limit: TURN_PAGE });
+    const messages = turnsToMessages(res.turns);
+    if (local) {
+      local.messages = messages;
+      local.remote = false;
+      local.title = local.pinnedTitle ?? res.thread.title ?? local.title;
+    }
+    notify();
+    return messages;
+  } catch {
+    return local?.messages ?? [];
+  }
+}
+
+export const TURN_PAGE = 30;
+
+/**
+ * Stored turns → the ChatMessage list the chat renders.
+ *
+ * Turns arrive newest-first (that is what makes "load earlier" just another page), so they are
+ * reversed here. Each assistant turn is rehydrated into `agentResult`, which is exactly the
+ * prop the card already accepts — so charts and tables render from the snapshot and, crucially,
+ * the card does NOT start a new run (§10 Tier D: never re-bill to redisplay).
+ */
+export function turnsToMessages(turns: api.StoredTurn[]): ChatMessage[] {
+  const ordered = [...turns].sort((a, b) => a.seq - b.seq);
+  const out: ChatMessage[] = [];
+  let lastQuestion = "";
+
+  for (const t of ordered) {
+    if (t.role === "user") {
+      const text = api.userTurnText(t.payload);
+      lastQuestion = text;
+      const files = api.userTurnAttachments(t.payload);
+      out.push({
+        id: `s-u-${t.seq}`,
+        role: "user",
+        text,
+        intent: "riko-brain",
+        ...(files.length ? { attachments: files.map((f) => ({ fileName: f.fileName, kind: "bill" as const })) } : {}),
+      } as ChatMessage);
+      continue;
+    }
+
+    const rehydrated = api.rehydrateAnswer(t.payload, lastQuestion);
+    if (!rehydrated) continue;
+    out.push({
+      id: `s-a-${t.seq}`,
+      role: "assistant",
+      intent: "riko-brain",
+      brainQuestion: lastQuestion,
+      // Shapes match AgentCardResult; the cast keeps this module free of a chat.tsx import
+      // cycle (chat.tsx already imports this file).
+      agentResult: rehydrated as unknown as NonNullable<
+        Extract<ChatMessage, { role: "assistant" }>["agentResult"]
+      >,
+    } as ChatMessage);
+  }
+  return out;
 }
 
 /** Wipe all conversations from the store (and localStorage). */

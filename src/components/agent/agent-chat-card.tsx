@@ -42,7 +42,7 @@ interface ToolStep { kind: "tool"; label: string; summary?: string }
 interface IntentStep { kind: "intent"; text: string }
 interface KbStep { kind: "kb"; titles: string[] }
 type TimelineItem = ToolStep | IntentStep | KbStep;
-type Status = "starting" | "running" | "awaiting_user" | "done" | "failed";
+type Status = "starting" | "running" | "awaiting_user" | "done" | "failed" | "historical";
 
 /* Why a run could not start. The API distinguishes these deliberately (AGENT-DEV-CUTOVER
    D5/C3) because they need different words and different user actions:
@@ -95,10 +95,16 @@ function toAttachmentInput(a: SessionAttachmentSummary) {
   };
 }
 
-export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
+export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled, historical = false }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** True when restoring a past turn: never auto-dispatch a billed run (§10 Tier D). */ historical?: boolean; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
    *  message with the legacy RikoBrainCard instead — the user sees a normal answer, not an
    *  error (AGENT-DEV-CUTOVER D2). */ onDisabled?: () => void }) {
-  const [status, setStatus] = useState<Status>(initialResult ? "done" : "starting");
+  /* Set when this card renders a turn restored from history rather than one the user just
+     sent. Gates the auto-start above and switches the empty state from "starting…" to an
+     explicit Retry. */
+  const [retrying, setRetrying] = useState(false);
+  const [status, setStatus] = useState<Status>(
+    initialResult ? "done" : historical ? "historical" : "starting",
+  );
   const [items, setItems] = useState<TimelineItem[]>(initialResult?.steps ?? []);
   const [numbers, setNumbers] = useState<NumFig[]>([]);
   const [answer, setAnswer] = useState(initialResult?.answer ?? "");
@@ -125,6 +131,13 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
 
   useEffect(() => {
     if (initialResult) { if (detailRef.current) publishBrainResult(detailRef.current); return; }
+    /* HARD RULE (CHAT-HISTORY-PERSISTENCE-PLAN §10 Tier D): rendering history must never
+       dispatch a run. This card used to start one whenever `initialResult` was absent, which
+       meant reopening a chat whose cached answer had been lost silently spent real money and
+       could show a DIFFERENT answer than the user originally saw. `historical` marks a message
+       restored from history rather than just sent, and such a card waits for an explicit
+       Retry — the user decides to spend it. */
+    if (historical && !retrying) return;
     if (startedRef.current) return;
     startedRef.current = true;
     let es: EventSource | null = null;
@@ -186,7 +199,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
     })();
     return () => { es?.close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [retrying]);
 
   // Lift the run's busy state + Stop handler to the parent so the chat input box can
   // show a Stop button in place of Send while a run is in flight (#3). Clear on
@@ -230,6 +243,34 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
      (page.tsx renders DashboardEmpty instead of <Chat>), so `no_company` here means the
      narrower case: onboarded, but no company the backend will vouch for — e.g. membership
      revoked mid-session. Hence guidance, not a full onboarding flow. */
+  /* A turn restored from history that has no stored answer: the run was interrupted (a deploy,
+     a closed tab before the service finished, or a pre-persistence message). Show that plainly
+     and let the user choose to re-ask. The alternative — starting a run automatically — is the
+     cost leak this replaces: silent spend, and possibly a different answer than they saw. */
+  if (status === "historical") {
+    return (
+      <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>
+        <div className="flex items-start gap-2">
+          <AlertTriangle size={15} style={{ color: "var(--text-3)", marginTop: 1 }} />
+          <div className="min-w-0">
+            <div style={{ color: "var(--text-1)" }}>This answer wasn&apos;t saved.</div>
+            <div className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
+              The run was interrupted before it finished, so there&apos;s nothing to show here.
+              Your question is still above — re-ask it whenever you like.
+            </div>
+            <button
+              onClick={() => { setStatus("starting"); setRetrying(true); }}
+              className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+              style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}
+            >
+              <ArrowRight size={13} /> Ask again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (startFailure) {
     return (
       <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>

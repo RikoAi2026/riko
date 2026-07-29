@@ -29,6 +29,8 @@ import {
   setActiveId,
   saveConversation,
   extractSessionAttachmentsFromMessages,
+  openConversationMessages,
+  setActiveCompany,
 } from "@/lib/use-chat-history";
 import {
   ChatEntryLaunch,
@@ -46,7 +48,7 @@ import { useRbac } from "@/lib/rbac-context";
 import BrainResultPanel from "@/components/ui/brain-result-panel";
 import { BRAIN_RESULT_EVENT, BRAIN_OPEN_PANEL_EVENT, getLastBrainResult, publishBrainResult, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
-import { useLiveMode, useLiveCompanyName } from "@/lib/live-data";
+import { useLiveMode, useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
 import { useCredits, CREDIT_COSTS, trackEngagementAction } from "@/lib/credits";
 import {
@@ -286,6 +288,10 @@ export type ChatMessage =
       brainResult?: BrainAnswer;
       /** cached agentic-chat answer (when AGENT_CHAT_ENABLED) — parity with brainResult. */
       agentResult?: AgentCardResult;
+      /** Restored from history (server turns or the local store) rather than produced by a
+       *  send in THIS session. The agent card refuses to auto-dispatch a billed run for such
+       *  a message — see CHAT-HISTORY-PERSISTENCE-PLAN §10 Tier D. */
+      restored?: boolean;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -3343,7 +3349,9 @@ export function ChatScreen({
   );
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     const id = getActiveId();
-    return id ? getConversation(id)?.messages ?? [] : [];
+    const restored = id ? getConversation(id)?.messages ?? [] : [];
+    // Same reason as markRestored below: a message rehydrated on mount must not auto-dispatch.
+    return restored.map((m) => (m.role === "assistant" ? { ...m, restored: true } : m));
   });
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
@@ -3376,6 +3384,8 @@ export function ChatScreen({
   // The selected live company's real name (undefined in mock mode) — so a
   // procedure/job names the SAME company as the header, not the mock default.
   const liveCompanyName = useLiveCompanyName();
+  // Company id (not the display name) — the key server-side history is scoped by.
+  const liveCompanyId = useLiveCompany();
   // Credit wallet, keyed to the signed-in account (old-app parity).
   // Every AI question spends 1 AI_CHAT credit; at zero the send is
   // blocked and the user is bounced to the Credits page to top up.
@@ -3988,13 +3998,25 @@ export function ChatScreen({
     setThinkingStartedAt(null);
   };
 
+  /* Tag every message as restored, so an assistant turn whose stored answer is missing renders
+     an explicit "ask again" instead of quietly starting a new, billed run (§10 Tier D). */
+  const markRestored = (msgs: ChatMessage[]): ChatMessage[] =>
+    msgs.map((m) => (m.role === "assistant" ? { ...m, restored: true } : m));
+
   const loadConversation = (id: string) => {
-    const c = getConversation(id);
-    if (!c) return;
     setActiveConvoId(id);
-    setMessages(c.messages);
     setInput("");
     setThinkingStartedAt(null);
+    /* Local first, then the server. A thread this device has never opened (another browser, or
+       any browser once localStorage is gone) has no local messages — openConversationMessages
+       fetches its turns and rehydrates them, charts and tables included. Awaited via .then so
+       switching threads still feels instant when we already have them. */
+    const local = getConversation(id);
+    setMessages(markRestored(local?.messages ?? []));
+    void openConversationMessages(id).then((msgs) => {
+      // Ignore a late response for a thread the user has already navigated away from.
+      if (msgs.length && getActiveId() === id) setMessages(markRestored(msgs));
+    });
   };
 
   // Keep the store's "active conversation" pointer in sync (survives a
@@ -4002,6 +4024,13 @@ export function ChatScreen({
   useEffect(() => {
     setActiveId(activeConvoId);
   }, [activeConvoId]);
+
+  /* Load this company's history from the server (page 1 = 20 threads) on mount and whenever
+     the company changes. History is scoped per company, so a switch is a different history —
+     not a filter over the same one. */
+  useEffect(() => {
+    void setActiveCompany(liveCompanyId || null, COMPANY.shortName);
+  }, [liveCompanyId, COMPANY.shortName]);
   useEffect(() => {
     saveConversation(activeConvoId, COMPANY.shortName, messages);
   }, [activeConvoId, messages, COMPANY.shortName]);
@@ -4175,6 +4204,7 @@ export function ChatScreen({
       onSelect={loadConversation}
       onNew={handleNewChat}
       collapsed={historyCollapsed}
+      company={COMPANY.shortName}
       onToggleCollapsed={() => setHistoryCollapsed((v) => !v)}
       mobileOpen={mobileHistoryOpen}
       onCloseMobile={() => setMobileHistoryOpen(false)}
@@ -4506,6 +4536,7 @@ export function ChatScreen({
                       <AgentChatCard
                         question={q}
                         initialResult={m.agentResult ?? null}
+                        historical={m.restored === true}
                         sessionAttachments={sessionAttachments}
                         onResult={(result) => {
                           setMessages((prev) =>
