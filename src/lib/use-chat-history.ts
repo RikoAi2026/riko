@@ -373,6 +373,14 @@ export function saveConversation(
   messages: ChatMessage[],
 ): void {
   if (messages.length === 0) return;
+  /* Never store the synthesized live-run placeholder (§ reattach). It is a stand-in for an
+     answer the service is still writing, so persisting it would leave a permanent "this answer
+     wasn't saved" bubble that then WINS the local-vs-server merge on length — hiding the real
+     answer once the run completes. */
+  messages = messages.filter(
+    (m) => !(m.role === "assistant" && (m as { liveRun?: boolean }).liveRun && !m.agentResult),
+  );
+  if (messages.length === 0) return;
   let stamp = 0;
   try {
     stamp = Date.now();
@@ -746,22 +754,29 @@ export async function importLocalHistory(userId: string, company = ""): Promise<
  * The server path is what makes another device — or a browser after localStorage removal —
  * able to reopen a thread at all, and it is where charts and tables come back from.
  */
-export async function openConversationMessages(id: string): Promise<ChatMessage[]> {
+export async function openConversationMessages(
+  id: string,
+): Promise<{ messages: ChatMessage[]; openRun: api.OpenRun | null }> {
   const local = _conversations.find((c) => c.id === id);
-  if (local && local.messages.length > 0) return local.messages;
 
+  /* Always ask the server, even when this device has the messages: it is the only way to learn
+     that a run is STILL IN FLIGHT in this thread (started on another tab/device, or before a
+     reload). Local messages are used immediately by the caller; this call refines them. */
   try {
     const res = await api.fetchTurns(id, { companyId: _activeCompanyId, limit: TURN_PAGE });
-    const messages = turnsToMessages(res.turns);
+    const fromServer = turnsToMessages(res.turns);
+    // Local wins when it has more (the dual-write superset — see the merge rule above).
+    const messages =
+      local && local.messages.length >= fromServer.length ? local.messages : fromServer;
     if (local) {
       local.messages = messages;
       local.remote = false;
       local.title = local.pinnedTitle ?? res.thread.title ?? local.title;
     }
     notify();
-    return messages;
+    return { messages, openRun: res.openRun };
   } catch {
-    return local?.messages ?? [];
+    return { messages: local?.messages ?? [], openRun: null };
   }
 }
 

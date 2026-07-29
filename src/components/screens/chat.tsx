@@ -33,6 +33,7 @@ import {
   setActiveCompany,
   syncNonAgentTurns,
 } from "@/lib/use-chat-history";
+import type { OpenRun } from "@/lib/chat-history-api";
 import {
   ChatEntryLaunch,
   type ChatVoucherSpec,
@@ -293,6 +294,9 @@ export type ChatMessage =
        *  send in THIS session. The agent card refuses to auto-dispatch a billed run for such
        *  a message — see CHAT-HISTORY-PERSISTENCE-PLAN §10 Tier D. */
       restored?: boolean;
+      /** Synthesized for a run that is STILL RUNNING in a reopened thread: the card rejoins
+       *  the existing SSE stream rather than dispatching a new run. */
+      liveRun?: boolean;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -3354,6 +3358,9 @@ export function ChatScreen({
     // Same reason as markRestored below: a message rehydrated on mount must not auto-dispatch.
     return restored.map((m) => (m.role === "assistant" ? { ...m, restored: true } : m));
   });
+  /* The in-flight run of the thread we just opened, if any — handed to the synthesized live
+     assistant bubble so it rejoins the stream instead of starting a second run. */
+  const [reattach, setReattach] = useState<OpenRun | null>(null);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -4014,9 +4021,26 @@ export function ChatScreen({
        switching threads still feels instant when we already have them. */
     const local = getConversation(id);
     setMessages(markRestored(local?.messages ?? []));
-    void openConversationMessages(id).then((msgs) => {
+    void openConversationMessages(id).then(({ messages: msgs, openRun }) => {
       // Ignore a late response for a thread the user has already navigated away from.
-      if (msgs.length && getActiveId() === id) setMessages(markRestored(msgs));
+      if (getActiveId() !== id) return;
+      const restored = markRestored(msgs);
+      /* A run is still in flight in this thread (a reload mid-answer, or another tab). The
+         service writes the user turn at run start but the assistant turn only at the end, so
+         there is no answer bubble to attach to yet — synthesize the live one and let the card
+         rejoin the stream. Without this the user would see their question with nothing under
+         it, and "ask again" would bill the same question twice. */
+      if (openRun && restored.length && restored[restored.length - 1].role === "user") {
+        const last = restored[restored.length - 1] as Extract<ChatMessage, { role: "user" }>;
+        setReattach(openRun);
+        setMessages([
+          ...restored,
+          { id: "s-live", role: "assistant", intent: "riko-brain", brainQuestion: last.text, liveRun: true },
+        ]);
+        return;
+      }
+      setReattach(null);
+      if (restored.length) setMessages(restored);
     });
   };
 
@@ -4547,6 +4571,7 @@ export function ChatScreen({
                         question={q}
                         initialResult={m.agentResult ?? null}
                         historical={m.restored === true}
+                        reattach={m.liveRun ? reattach : null}
                         sessionAttachments={sessionAttachments}
                         onResult={(result) => {
                           setMessages((prev) =>
