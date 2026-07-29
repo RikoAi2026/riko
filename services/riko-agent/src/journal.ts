@@ -22,6 +22,9 @@ export interface RunRow {
   output_tokens: number;
   cost_usd: number;
   final: unknown;
+  /** Selected by `select *` in getRun; used to stamp a turn's server-measured duration. */
+  started_at?: string;
+  finished_at?: string | null;
 }
 
 export interface CreateRunInput {
@@ -195,16 +198,20 @@ export class Journal {
    *  reconnecting SSE client terminates cleanly instead of hanging forever. Safe for the
    *  single-process model (on boot there are no live runs); a multi-process deployment
    *  (P6+/Fargate) must scope this by an instance/heartbeat marker, not blanket-fail. */
-  async reconcileOrphans(): Promise<number> {
+  async reconcileOrphans(): Promise<string[]> {
     const res = await this.pool.query(
       `select id from agent.runs where status in ('running','awaiting_user')`,
     );
+    const ids: string[] = [];
     for (const row of res.rows) {
       const runId = row.id as string;
       await this.append(runId, "run_failed", { reason: "service restarted — run was interrupted; please re-ask" });
       await this.finish(runId, "failed", null);
+      ids.push(runId);
     }
-    return res.rows.length;
+    // Returns the ids, not a count, so the caller can record an `interrupted` turn for each.
+    // Without that, a thread keeps a question with no answer under it forever.
+    return ids;
   }
 
   /** Subscribe to live events for a run. Returns an unsubscribe fn. */

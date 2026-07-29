@@ -20,6 +20,9 @@ import {
 } from "lucide-react";
 import {
   useConversations,
+  useHistoryPaging,
+  loadMoreConversations,
+  setHistorySearch,
   groupByRecency,
   relativeTime,
   deleteConversation,
@@ -35,6 +38,10 @@ interface Props {
   onToggleCollapsed: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  /** Active company shortName. History is scoped per company: a thread's
+   *  answers came from one set of books, so showing it under another company's header would
+   *  invite reading last year's figures as this company's. */
+  company?: string;
 }
 
 function ConvRow({
@@ -101,6 +108,7 @@ export function ChatHistoryPanel({
   onToggleCollapsed,
   mobileOpen,
   onCloseMobile,
+  company = "",
 }: Props) {
   const convos = useConversations();
   // Re-render every 60s so relative timestamps ("3h ago") and the recency
@@ -110,9 +118,22 @@ export function ChatHistoryPanel({
     const t = setInterval(() => setTick((n) => n + 1), 60_000);
     return () => clearInterval(t);
   }, []);
+  const paging = useHistoryPaging();
+
+  /* Search is SERVER-side now. The old client-side filter could only see
+     the conversations already in the store, so with 20-per-page pagination a query matching an
+     older chat returned "No chats match" until the user had clicked Load more enough times.
+     Debounced so typing doesn't fire a request per keystroke; the local filter below still
+     runs, because locally-known chats aren't all in the server's page yet during dual-write. */
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => void setHistorySearch(query, company), 250);
+    return () => clearTimeout(t);
+  }, [query, company]);
+
   const q = query.trim().toLowerCase();
-  const filtered = q ? convos.filter((c) => c.title.toLowerCase().includes(q)) : convos;
+  const scoped = company ? convos.filter((c) => !c.company || c.company === company) : convos;
+  const filtered = q ? scoped.filter((c) => c.title.toLowerCase().includes(q)) : scoped;
   const groups = groupByRecency(filtered);
 
   // Collapsed desktop rail — icons only.
@@ -198,7 +219,13 @@ export function ChatHistoryPanel({
       <div className="flex-1 overflow-y-auto px-2 pb-3">
         {groups.length === 0 && (
           <p className="px-2 py-3 text-[12px]" style={{ color: "var(--text-4)" }}>
-            No chats match.
+            {/* Three genuinely different states. Saying "No chats match" while the first page
+                is still in flight reads as data loss for a user who HAS history. */}
+            {!paging.hydrated && paging.loading
+              ? "Loading chats…"
+              : q
+                ? "No chats match."
+                : "No chats yet."}
           </p>
         )}
         {groups.map((g) => (
@@ -222,6 +249,19 @@ export function ChatHistoryPanel({
             ))}
           </div>
         ))}
+
+        {/* "Load more" — 20 at a time. Rendered only when the server says
+            another page exists, so it never appears for a user with a short history. */}
+        {paging.hasMore && (
+          <button
+            onClick={() => void loadMoreConversations(company)}
+            disabled={paging.loading}
+            className="w-full mt-1 px-2 py-2 rounded-lg text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-80 disabled:cursor-default"
+            style={{ color: "var(--text-3)", background: "var(--bg-hover)" }}
+          >
+            {paging.loading ? "Loading…" : "Load more"}
+          </button>
+        )}
       </div>
     </>
   );

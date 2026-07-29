@@ -42,7 +42,7 @@ interface ToolStep { kind: "tool"; label: string; summary?: string }
 interface IntentStep { kind: "intent"; text: string }
 interface KbStep { kind: "kb"; titles: string[] }
 type TimelineItem = ToolStep | IntentStep | KbStep;
-type Status = "starting" | "running" | "awaiting_user" | "done" | "failed";
+type Status = "starting" | "running" | "awaiting_user" | "done" | "failed" | "historical";
 
 /* Why a run could not start. The API distinguishes these deliberately (AGENT-DEV-CUTOVER
    D5/C3) because they need different words and different user actions:
@@ -95,10 +95,17 @@ function toAttachmentInput(a: SessionAttachmentSummary) {
   };
 }
 
-export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
+export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled, historical = false, reattach }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** True when restoring a past turn: never auto-dispatch a billed run. */ historical?: boolean; /** A run still in flight for this thread: rejoin its stream instead of starting a second,
+   *  separately billed one. Carries a FRESH token — the creation-time one expires in 10 min. */ reattach?: { runToken: string; eventsUrl: string; replyUrl: string; stopUrl: string } | null; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
    *  message with the legacy RikoBrainCard instead — the user sees a normal answer, not an
    *  error (AGENT-DEV-CUTOVER D2). */ onDisabled?: () => void }) {
-  const [status, setStatus] = useState<Status>(initialResult ? "done" : "starting");
+  /* Set when this card renders a turn restored from history rather than one the user just
+     sent. Gates the auto-start above and switches the empty state from "starting…" to an
+     explicit Retry. */
+  const [retrying, setRetrying] = useState(false);
+  const [status, setStatus] = useState<Status>(
+    initialResult ? "done" : reattach ? "running" : historical ? "historical" : "starting",
+  );
   const [items, setItems] = useState<TimelineItem[]>(initialResult?.steps ?? []);
   const [numbers, setNumbers] = useState<NumFig[]>([]);
   const [answer, setAnswer] = useState(initialResult?.answer ?? "");
@@ -125,11 +132,32 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
 
   useEffect(() => {
     if (initialResult) { if (detailRef.current) publishBrainResult(detailRef.current); return; }
+    /* HARD RULE: rendering history must never
+       dispatch a run. This card used to start one whenever `initialResult` was absent, which
+       meant reopening a chat whose cached answer had been lost silently spent real money and
+       could show a DIFFERENT answer than the user originally saw. `historical` marks a message
+       restored from history rather than just sent, and such a card waits for an explicit
+       Retry — the user decides to spend it. */
+    if (historical && !retrying && !reattach) return;
     if (startedRef.current) return;
     startedRef.current = true;
     let es: EventSource | null = null;
     (async () => {
       try {
+        /* REATTACH: a run for this thread is already in flight (started before a reload, or in
+           another tab). Skip run creation entirely and rejoin the existing stream — the SSE
+           endpoint replays from seq -1 by default, so the trail, figures and answer-so-far all
+           arrive and the card lands in whatever state the run has actually reached. Starting a
+           fresh run here instead would double-bill the same question. */
+        if (reattach) {
+          replyRef.current = `${reattach.replyUrl}?token=${encodeURIComponent(reattach.runToken)}`;
+          stopRef.current = `${reattach.stopUrl}?token=${encodeURIComponent(reattach.runToken)}`;
+          startAtRef.current = (typeof performance !== "undefined" ? performance.now() : 0);
+          setStatus("running");
+          es = new EventSource(`${reattach.eventsUrl}?token=${encodeURIComponent(reattach.runToken)}`);
+          wire(es);
+          return;
+        }
         // send the Cognito id token (x-riko-token, the app's transport past nginx) + the
         // active company as a hint; the route validates it against the user's membership.
         const idToken = await getValidIdToken().catch(() => null);
@@ -163,7 +191,15 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
         startAtRef.current = (typeof performance !== "undefined" ? performance.now() : 0);
         setStatus("running");
         es = new EventSource(`${eventsUrl}?token=${encodeURIComponent(runToken)}`);
-        const on = (t: string, fn: (d: any) => void) => es!.addEventListener(t, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch { /* ignore */ } });
+        wire(es);
+      } catch (e) { setError((e as Error).message); setStatus("failed"); }
+    })();
+    return () => { es?.close(); };
+
+    /* Every journal event → card state. Shared by the fresh-run and reattach paths, so a
+       rejoined run renders through exactly the same handlers as a live one. */
+    function wire(src: EventSource) {
+      const on = (t: string, fn: (d: any) => void) => src.addEventListener(t, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch { /* ignore */ } });
         on("step_intent", (d) => push({ kind: "intent", text: d.text }));
         // tool_call / tool_result carry raw fn names + figures — recorded into `items` for
         // the DEV-only "Why this answer" trace (debugging), but the live/collapsed Trail
@@ -182,11 +218,9 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
           finalize(figs, d, ms);
         });
         on("run_failed", (d) => { setError(friendlyFail(d.reason)); setStatus("failed"); es?.close(); });
-      } catch (e) { setError((e as Error).message); setStatus("failed"); }
-    })();
-    return () => { es?.close(); };
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [retrying]);
 
   // Lift the run's busy state + Stop handler to the parent so the chat input box can
   // show a Stop button in place of Send while a run is in flight (#3). Clear on
@@ -230,6 +264,34 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
      (page.tsx renders DashboardEmpty instead of <Chat>), so `no_company` here means the
      narrower case: onboarded, but no company the backend will vouch for — e.g. membership
      revoked mid-session. Hence guidance, not a full onboarding flow. */
+  /* A turn restored from history that has no stored answer: the run was interrupted (a deploy,
+     a closed tab before the service finished, or a pre-persistence message). Show that plainly
+     and let the user choose to re-ask. The alternative — starting a run automatically — is the
+     cost leak this replaces: silent spend, and possibly a different answer than they saw. */
+  if (status === "historical") {
+    return (
+      <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>
+        <div className="flex items-start gap-2">
+          <AlertTriangle size={15} style={{ color: "var(--text-3)", marginTop: 1 }} />
+          <div className="min-w-0">
+            <div style={{ color: "var(--text-1)" }}>This answer wasn&apos;t saved.</div>
+            <div className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
+              The run was interrupted before it finished, so there&apos;s nothing to show here.
+              Your question is still above — re-ask it whenever you like.
+            </div>
+            <button
+              onClick={() => { setStatus("starting"); setRetrying(true); }}
+              className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+              style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}
+            >
+              <ArrowRight size={13} /> Ask again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (startFailure) {
     return (
       <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>
