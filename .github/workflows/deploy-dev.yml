@@ -51,83 +51,96 @@ jobs:
 
   # ── schema ─────────────────────────────────────────────────────────────────
   migrate:
-    # Runs BEFORE the code that depends on it. Every statement is CREATE … IF NOT EXISTS, so
-    # re-running on each push is a no-op. The retention DELETE is deliberately NOT here — it
-    # runs as a cron on the box, never from CI (a DELETE in a deploy pipeline is a footgun).
+    # Runs BEFORE the code that depends on it: deploy-app and deploy-service both `needs` this,
+    # so a red migrate ships nothing — never half.
+    #
+    # WHAT CHANGED (and why the previous two versions were both wrong):
+    #
+    #   v1 skipped when DEV_AGENT_MIGRATION_URL was unset and `exit 0`-ed. It therefore went GREEN
+    #      having applied nothing, and deploy-service shipped anyway. That is how agent.threads /
+    #      agent.turns reached the dev box as live code with no tables behind it — silently,
+    #      because turn writes are best-effort by design.
+    #
+    #   v2 (the fix for v1) inferred intent from GIT: "did this push touch migrations?" → fail.
+    #      Fails closed, but it is a proxy. It cannot tell an APPLIED migration from an unapplied
+    #      one, so it failed on every migration change even when the schema was already correct,
+    #      and a re-run could not clear it (HEAD~1..HEAD of a merge commit still contains the file).
+    #      Every migration-touching merge therefore needed an unrelated follow-up push to deploy.
+    #
+    #   v3 (this) asks the DATABASE. agent.schema_migrations (007) records what was actually
+    #      applied; scripts/migrate.mjs status compares it against the repo and fails only when the
+    #      DB is genuinely behind — or when an already-applied file has been EDITED, which nothing
+    #      before could detect.
+    #
+    # NO NEW SECRETS. CI holds only DEV_SSH_KEY, which it already had. The check runs ON THE BOX,
+    # where the service's own instance role can read AGENT_DATABASE_URL from Secrets Manager — and
+    # that credential is agent_svc, which has SELECT on agent.* and no DDL. So the verify step
+    # cannot migrate anything even by accident. Applying DDL still requires the owner, by hand.
+    # This is deliberately NOT `DEV_AGENT_MIGRATION_URL`: that would put the owner DB password in
+    # GitHub, the thing this pipeline exists to avoid.
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with:
-          # Full history, NOT the default shallow depth-1 clone: the guard below diffs
-          # github.event.before..github.sha to decide whether this push touched migrations.
-          # On a shallow clone that diff errors, falls into its `|| echo ""` fallback, and the
-          # guard silently passes — which is the exact failure mode being fixed here.
-          fetch-depth: 0
 
-      - name: Install psql
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
-
-      - name: Apply agent migrations over the bastion tunnel
+      - name: Verify dev RDS schema matches the repo
         env:
           SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
-          RDS_HOST: riko-dev-migration.c1ayqce02ouz.ap-south-1.rds.amazonaws.com
-          # Full postgres URL pointing at 127.0.0.1:5433 (the tunnel below). Repo secret.
-          AGENT_MIGRATION_URL: ${{ secrets.DEV_AGENT_MIGRATION_URL }}
         run: |
-          set -e
-          if [ -z "$AGENT_MIGRATION_URL" ]; then
-            # DEV_AGENT_MIGRATION_URL is deliberately unset on this repo: it embeds the OWNER
-            # (postgres) password, and this pipeline's own stance is that CI must not hold it —
-            # see the *role* skip below. So migrations are applied BY HAND.
-            #
-            # The bug this guards: skipping used to `exit 0`, so `migrate` went GREEN having
-            # applied nothing, and `deploy-service` — which needs the schema — shipped anyway.
-            # That is exactly how 005/006 (agent.threads, agent.turns, client_id) reached the
-            # dev box as live code with no tables behind it: every turn write failed, silently,
-            # because those writes are best-effort by design.
-            #
-            # So: pass when this push does not touch migrations, FAIL when it does. The failure
-            # is the signal that a human step is outstanding, and it lands before deploy-service.
-            BASE="${{ github.event.before }}"
-            case "$BASE" in ""|0000000000000000000000000000000000000000) BASE="HEAD~1" ;; esac
-            CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" -- services/riko-agent/migrations/ 2>/dev/null || echo "")
-            if [ -z "$CHANGED" ]; then
-              echo "::notice::No migration files changed in this push — nothing to apply."
-              exit 0
-            fi
-            echo "::error::This push changes migrations, but CI cannot apply them (DEV_AGENT_MIGRATION_URL unset by design)."
-            echo "Changed:"; echo "$CHANGED" | sed 's/^/  /'
-            echo ""
-            echo "Apply them by hand BEFORE the service ships, from a checkout with .env.local:"
-            echo "  gv() { grep -E \"^\$1=\" .env.local | head -1 | cut -d= -f2-; }"
-            echo "  ssh -i \"\$(gv RIKO_DB_SSH_KEY)\" \"\$(gv RIKO_DB_BASTION)\" \\"
-            echo "    \"PGPASSWORD='\$(gv RIKO_DB_PASSWORD)' psql -h \$(gv RIKO_DB_HOST) -U \$(gv RIKO_DB_USER) -d \$(gv RIKO_DB_NAME) -v ON_ERROR_STOP=1\" < <migration.sql>"
-            echo ""
-            echo "Then re-run this workflow. To automate instead, set the DEV_AGENT_MIGRATION_URL"
-            echo "repo secret — but note that puts the owner DB password in CI, which is the"
-            echo "thing this pipeline deliberately avoids."
-            exit 1
-          fi
+          set -euo pipefail
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev && chmod 600 ~/.ssh/id_dev
           ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no -f -N \
-              -o ExitOnForwardFailure=yes -L "5433:${RDS_HOST}:5432" "$DEV_USER@$DEV_HOST"
-          for _ in $(seq 1 15); do nc -z 127.0.0.1 5433 && break || sleep 1; done
-          # Only apply migrations that are idempotent AND need no parameters. Two are
-          # excluded by design, and each file says so in its own header:
-          #   *retention* — a bulk DELETE; runs as a weekly cron on the box, never on a push
-          #   *role*      — needs -v agent_pw, and CI must not hold the DB password
-          for f in services/riko-agent/migrations/0*.sql; do
-            case "$f" in
-              *retention*) echo "skipping $f (cron-only: contains a DELETE)"; continue ;;
-              *role*)      echo "skipping $f (manual: needs -v agent_pw)"; continue ;;
-            esac
-            echo "→ applying $f"
-            psql "$AGENT_MIGRATION_URL" -v ON_ERROR_STOP=1 -f "$f"
-          done
+
+          # Ship the runner + the migration files, then read the ledger with the box's own
+          # service credential. Nothing is applied here — `status` is SELECT-only.
+          REMOTE=/tmp/schema-check.$GITHUB_RUN_ID
+          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no "$DEV_USER@$DEV_HOST" "mkdir -p $REMOTE"
+          tar czf - -C services/riko-agent migrations scripts package.json \
+            | ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no "$DEV_USER@$DEV_HOST" "tar xzf - -C $REMOTE"
+
+          set +e
+          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no "$DEV_USER@$DEV_HOST" bash -s <<REMOTE_EOF
+          set -uo pipefail
+          cd $REMOTE
+          # Reuse the pg the deployed service already has, rather than npm-installing on the box
+          # mid-deploy. Two details here were only found by running this against the real box:
+          #   • the path is /opt/riko/riko-agent, not /opt/riko-agent — so it is read from the
+          #     unit's own WorkingDirectory rather than hardcoded;
+          #   • NODE_PATH does NOT work — it is a CommonJS mechanism and migrate.mjs is ESM, so
+          #     the resolver ignores it entirely. A symlink does work, because ESM resolution
+          #     walks node_modules up the ancestor directories of the importing file.
+          WD=\$(sudo systemctl show -p WorkingDirectory --value riko-agent.service)
+          if [ ! -d "\$WD/node_modules/pg" ]; then
+            echo "::error::pg not found under \$WD/node_modules — cannot read the ledger"; exit 1
+          fi
+          ln -sfn "\$WD/node_modules" node_modules
+          ARN=\$(sudo systemctl show -p Environment riko-agent.service | tr ' ' '\n' | grep '^APP_SECRETS_ARN=' | cut -d= -f2-)
+          if [ -z "\$ARN" ]; then echo "::error::could not read APP_SECRETS_ARN from riko-agent.service"; exit 1; fi
+          export AGENT_DATABASE_URL=\$(aws secretsmanager get-secret-value --secret-id "\$ARN" --region ap-south-1 \
+            --query SecretString --output text | python3 -c 'import json,sys;print(json.load(sys.stdin)["AGENT_DATABASE_URL"])')
+          node scripts/migrate.mjs status
+          REMOTE_EOF
+          RC=$?
+          set -e
+
+          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no "$DEV_USER@$DEV_HOST" "rm -rf $REMOTE" || true
+
+          if [ "$RC" -ne 0 ]; then
+            echo "::error::dev RDS is behind the repo (or an applied migration was edited) — see the status output above."
+            echo ""
+            echo "Apply the outstanding files with the OWNER credential, from a checkout with .env.local:"
+            echo "  gv() { grep -E \"^\$1=\" .env.local | head -1 | cut -d= -f2-; }"
+            echo "  ssh -i \"\$(gv RIKO_DB_SSH_KEY)\" -N -L 5433:\$(gv RIKO_DB_HOST):5432 \"\$(gv RIKO_DB_BASTION)\" &"
+            echo "  AGENT_MIGRATION_URL=\"postgresql://\$(gv RIKO_DB_USER):\$(gv RIKO_DB_PASSWORD)@127.0.0.1:5433/\$(gv RIKO_DB_NAME)\" \\"
+            echo "    node services/riko-agent/scripts/migrate.mjs apply"
+            echo ""
+            echo "Then re-run this workflow. Unlike the previous git-diff guard, a re-run DOES clear"
+            echo "this one — it re-reads the ledger, so once the DB is current the job goes green."
+            exit 1
+          fi
+          echo "✓ dev RDS matches the repo — safe to ship the service"
 
   # ── app ────────────────────────────────────────────────────────────────────
   deploy-app:
