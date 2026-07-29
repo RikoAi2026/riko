@@ -239,6 +239,28 @@ app.get("/internal/recipes", async (c) => {
       revertable: Boolean(registry.snapshot().by.recipe[r.name]),
       lastValidated: validated[r.name] ?? null,
     })),
+    /* DEACTIVATED registry recipes, kept SEPARATE from `recipes` above.
+       They must never appear in the live set — `recipes` feeds compute_metric's enum, so anything
+       listed there becomes selectable by the model. But they must be VISIBLE, which the first
+       version of this endpoint got wrong: it listed `recipeLoad.byName`, which holds active rows
+       plus code recipes only, so deactivating a registry-ONLY recipe made it vanish from the admin
+       UI with no way to bring it back. Deactivate was a one-way door, and two recipes were already
+       stranded in dev before anyone noticed. */
+    inactive: (await registry.list("recipe"))
+      .filter((row) => !row.is_active)
+      .map((row) => ({
+        name: row.key,
+        label: String((row.value as { label?: unknown }).label ?? row.key),
+        family: String((row.value as { family?: unknown }).family ?? "—"),
+        unit: String(((row.value as { output?: { unit?: unknown } }).output ?? {}).unit ?? "—"),
+        // A name that also exists in code falls back to the code version when deactivated; a
+        // registry-only one is simply gone. The UI needs to say which, because they differ.
+        shadowsCode: codeByName.has(row.key),
+        updatedBy: row.updated_by,
+        updatedAt: row.updated_at,
+        notes: row.notes,
+        json: row.value,
+      })),
   });
 });
 
