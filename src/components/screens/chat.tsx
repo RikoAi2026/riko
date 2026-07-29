@@ -151,6 +151,9 @@ export type ChatMessage =
        *  over the singular `attachment` above. Renderers should prefer this if
        *  present. */
       attachments?: Array<{ fileName: string; kind: UploadKind }>;
+      /** Restored from history rather than sent in THIS session. Mirrors the assistant field
+       *  below; used to tell "the user opened an old chat" from "the user said something". */
+      restored?: boolean;
       /** Set when this user message is a procedure invocation
        *  ("run MIS for May"). The assistant's reply will render a
        *  ChatProcedureLaunch widget keyed by this spec. */
@@ -3353,11 +3356,16 @@ export function ChatScreen({
   const [activeConvoId, setActiveConvoId] = useState<string>(
     () => getActiveId() ?? newConversationId(),
   );
+  /* The thread that was active when this screen FIRST rendered (null for a fresh chat). Captured
+     in state — a lazy initializer runs exactly once — because the mount effect below needs this
+     value after other providers' effects have run, by which point the store's own pointer may
+     already have been re-scoped. */
+  const [restoredId] = useState<string | null>(() => getActiveId());
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const id = getActiveId();
+    const id = restoredId;
     const restored = id ? getConversation(id)?.messages ?? [] : [];
     // Same reason as markRestored below: a message rehydrated on mount must not auto-dispatch.
-    return restored.map((m) => (m.role === "assistant" ? { ...m, restored: true } : m));
+    return restored.map((m) => ({ ...m, restored: true }));
   });
   /* The in-flight run of the thread we just opened, if any — handed to the synthesized live
      assistant bubble so it rejoins the stream instead of starting a second run. */
@@ -4010,18 +4018,14 @@ export function ChatScreen({
   /* Tag every message as restored, so an assistant turn whose stored answer is missing renders
      an explicit "ask again" instead of quietly starting a new, billed run. */
   const markRestored = (msgs: ChatMessage[]): ChatMessage[] =>
-    msgs.map((m) => (m.role === "assistant" ? { ...m, restored: true } : m));
+    msgs.map((m) => ({ ...m, restored: true }));
 
-  const loadConversation = (id: string) => {
-    setActiveConvoId(id);
-    setInput("");
-    setThinkingStartedAt(null);
-    /* Local first, then the server. A thread this device has never opened (another browser, or
-       any browser once localStorage is gone) has no local messages — openConversationMessages
-       fetches its turns and rehydrates them, charts and tables included. Awaited via .then so
-       switching threads still feels instant when we already have them. */
-    const local = getConversation(id);
-    setMessages(markRestored(local?.messages ?? []));
+  /* Pull a thread's turns from the server and show them, reattaching to a run that is still in
+     flight. Shared by the sidebar's onSelect AND by mount — a full page RELOAD does not go
+     through loadConversation, so without calling this on mount an interrupted-looking run would
+     never be rejoined and the thread would show "this answer wasn't saved" even while the
+     service was still answering (and even after it had finished). */
+  const openThreadFromServer = (id: string) => {
     void openConversationMessages(id).then(({ messages: msgs, openRun }) => {
       // Ignore a late response for a thread the user has already navigated away from.
       if (getActiveId() !== id) return;
@@ -4044,6 +4048,33 @@ export function ChatScreen({
       if (restored.length) setMessages(restored);
     });
   };
+
+  const loadConversation = (id: string) => {
+    setActiveConvoId(id);
+    setInput("");
+    setThinkingStartedAt(null);
+    /* Local first, then the server. A thread this device has never opened (another browser, or
+       any browser once localStorage is gone) has no local messages — openConversationMessages
+       fetches its turns and rehydrates them, charts and tables included. Awaited via .then so
+       switching threads still feels instant when we already have them. */
+    const local = getConversation(id);
+    setMessages(markRestored(local?.messages ?? []));
+    openThreadFromServer(id);
+  };
+
+  /* On MOUNT (page load / tab return), do the same server open for whatever thread was active.
+     This is what makes a reload mid-answer rejoin the running answer instead of showing an
+     interrupted card. Runs once; loadConversation covers every later thread switch. */
+  const mountOpenedRef = useRef(false);
+  useEffect(() => {
+    if (mountOpenedRef.current) return;
+    mountOpenedRef.current = true;
+    /* Uses the id captured during the FIRST render, not a fresh getActiveId(). Effects run
+       after render and after other providers' effects, so the store's pointer may already have
+       been re-scoped by then — reading it again here made this silently no-op. */
+    if (restoredId) openThreadFromServer(restoredId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Keep the store's "active conversation" pointer in sync (survives a
   // tab-switch) and persist the thread on every turn (no-op while empty).

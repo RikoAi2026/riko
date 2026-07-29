@@ -147,6 +147,8 @@ let _seq = 0;
 export function setActiveUser(userId: string | null): void {
   const newKey = userId ? historyKey(userId) : null;
   if (newKey === _activeUserKey) return;
+  // Were we already scoped to somebody? If not, this is a first scoping (page load), not a swap.
+  const wasScoped = _activeUserKey !== null;
   _activeUserKey = newKey;
   _activeUserId = userId;
   if (userId) migrateLegacyOnce(userId);
@@ -156,10 +158,12 @@ export function setActiveUser(userId: string | null): void {
   // Persist only when we actually stripped legacy seed IDs from an existing
   // stored blob — don't touch new users' localStorage on first sign-in.
   if (loaded !== null && purged.length !== loaded.length) persist();
-  /* Clear the STORED pointer too, not just the in-memory one. Leaving ACTIVE_KEY behind meant
-     the next account's first load restored another user's active-thread id — harmless-looking,
-     but it is a cross-account pointer and it now names a server-side thread. */
-  setActiveId(null);
+  /* Clear the active-thread pointer ONLY on a real user change — a sign-out, or a swap to a
+     different account. `wasScoped` is what distinguishes that from the ordinary page-load path
+     (null → this user), where the pointer is exactly what we want to keep: it is how a reload
+     reopens the thread you were reading, and clearing it here silently broke reattaching to an
+     in-flight run. The leak this guards against is the cross-ACCOUNT one. */
+  if (wasScoped) setActiveId(null);
   notify();
 }
 
@@ -373,13 +377,21 @@ export function saveConversation(
   messages: ChatMessage[],
 ): void {
   if (messages.length === 0) return;
-  /* Never store the synthesized live-run placeholder (§ reattach). It is a stand-in for an
-     answer the service is still writing, so persisting it would leave a permanent "this answer
-     wasn't saved" bubble that then WINS the local-vs-server merge on length — hiding the real
-     answer once the run completes. */
-  messages = messages.filter(
-    (m) => !(m.role === "assistant" && (m as { liveRun?: boolean }).liveRun && !m.agentResult),
-  );
+  /* Never store an agent answer that hasn't landed yet — the synthesized live-run placeholder,
+     or the in-flight message of a run still streaming. Both are stand-ins for an answer the
+     SERVICE owns and is still writing.
+     Persisting either is actively harmful, not just wasteful: on reload it restores as a
+     result-less husk that renders "this answer wasn't saved", and because the husk keeps the
+     thread's local length equal to the server's it then WINS the local-vs-server merge —
+     so the real answer stays hidden even after the run has completed. */
+  messages = messages.filter((m) => {
+    if (m.role !== "assistant") return true;
+    const pending =
+      (m as { liveRun?: boolean }).liveRun ||
+      // an agent-routed message with no cached answer = the run is still in flight
+      (m.intent === "riko-brain" && !!m.brainQuestion && !m.brainResult);
+    return !(pending && !m.agentResult);
+  });
   if (messages.length === 0) return;
   let stamp = 0;
   try {
@@ -387,12 +399,19 @@ export function saveConversation(
   } catch {
     stamp = _now;
   }
+  /* Did anything NEW happen, or are we just re-saving a thread the user opened to read?
+     Every message of a restored thread is tagged `restored`, so an untagged one is something
+     this session produced. Opening an old chat must not touch `lastActive`: it would relabel
+     the row "just now" and jump it to the top of the sidebar, which reads as "this conversation
+     was active" when the user only looked at it. Only a real turn is activity. */
+  const isActivity = messages.some((m) => !(m as { restored?: boolean }).restored);
+
   const existing = _conversations.find((c) => c.id === id);
   const title = deriveTitle(messages);
   if (existing) {
     existing.messages = messages;
     existing.title = existing.pinnedTitle ?? title;
-    existing.lastActive = stamp;
+    if (isActivity) existing.lastActive = stamp;
   } else {
     _conversations.unshift({
       id,
