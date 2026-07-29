@@ -59,6 +59,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history, NOT the default shallow depth-1 clone: the guard below diffs
+          # github.event.before..github.sha to decide whether this push touched migrations.
+          # On a shallow clone that diff errors, falls into its `|| echo ""` fallback, and the
+          # guard silently passes — which is the exact failure mode being fixed here.
+          fetch-depth: 0
 
       - name: Install psql
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
@@ -72,9 +78,37 @@ jobs:
         run: |
           set -e
           if [ -z "$AGENT_MIGRATION_URL" ]; then
-            echo "::warning::DEV_AGENT_MIGRATION_URL not set — skipping migrations."
-            echo "Set that repo secret to enable automatic schema application (see AGENT-DEV-CUTOVER S3)."
-            exit 0
+            # DEV_AGENT_MIGRATION_URL is deliberately unset on this repo: it embeds the OWNER
+            # (postgres) password, and this pipeline's own stance is that CI must not hold it —
+            # see the *role* skip below. So migrations are applied BY HAND.
+            #
+            # The bug this guards: skipping used to `exit 0`, so `migrate` went GREEN having
+            # applied nothing, and `deploy-service` — which needs the schema — shipped anyway.
+            # That is exactly how 005/006 (agent.threads, agent.turns, client_id) reached the
+            # dev box as live code with no tables behind it: every turn write failed, silently,
+            # because those writes are best-effort by design.
+            #
+            # So: pass when this push does not touch migrations, FAIL when it does. The failure
+            # is the signal that a human step is outstanding, and it lands before deploy-service.
+            BASE="${{ github.event.before }}"
+            case "$BASE" in ""|0000000000000000000000000000000000000000) BASE="HEAD~1" ;; esac
+            CHANGED=$(git diff --name-only "$BASE" "${{ github.sha }}" -- services/riko-agent/migrations/ 2>/dev/null || echo "")
+            if [ -z "$CHANGED" ]; then
+              echo "::notice::No migration files changed in this push — nothing to apply."
+              exit 0
+            fi
+            echo "::error::This push changes migrations, but CI cannot apply them (DEV_AGENT_MIGRATION_URL unset by design)."
+            echo "Changed:"; echo "$CHANGED" | sed 's/^/  /'
+            echo ""
+            echo "Apply them by hand BEFORE the service ships, from a checkout with .env.local:"
+            echo "  gv() { grep -E \"^\$1=\" .env.local | head -1 | cut -d= -f2-; }"
+            echo "  ssh -i \"\$(gv RIKO_DB_SSH_KEY)\" \"\$(gv RIKO_DB_BASTION)\" \\"
+            echo "    \"PGPASSWORD='\$(gv RIKO_DB_PASSWORD)' psql -h \$(gv RIKO_DB_HOST) -U \$(gv RIKO_DB_USER) -d \$(gv RIKO_DB_NAME) -v ON_ERROR_STOP=1\" < <migration.sql>"
+            echo ""
+            echo "Then re-run this workflow. To automate instead, set the DEV_AGENT_MIGRATION_URL"
+            echo "repo secret — but note that puts the owner DB password in CI, which is the"
+            echo "thing this pipeline deliberately avoids."
+            exit 1
           fi
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev && chmod 600 ~/.ssh/id_dev
