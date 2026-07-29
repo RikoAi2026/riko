@@ -152,6 +152,9 @@ const SOURCE_STYLE: Record<Recipe["source"], { bg: string; fg: string; title: st
 export function AgentRecipes() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [inactive, setInactive] = useState<InactiveRecipe[]>([]);
+  /** Which deactivated recipe is expanded (read-only breakdown) or open in the editor. */
+  const [openInactive, setOpenInactive] = useState<string | null>(null);
+  const [inspecting, setInspecting] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -193,7 +196,7 @@ export function AgentRecipes() {
   useEffect(() => { void (async () => { await load(); })(); }, [load]);
 
   const closeEditor = () => {
-    setEditing(null); setDraft(""); setPreview(null); setVouchedFor(null); setError("");
+    setEditing(null); setDraft(""); setPreview(null); setVouchedFor(null); setError(""); setInspecting(null);
   };
 
   const startEdit = (r: Recipe) => {
@@ -208,6 +211,22 @@ export function AgentRecipes() {
     setEditing("__new__");
     setDraft(JSON.stringify(copy, null, 2));
     setPreview(null); setVouchedFor(null); setError(""); setNotice("");
+  };
+
+  /**
+   * Inspect a DEACTIVATED recipe in the editor.
+   *
+   * Same editor as an active one, deliberately: it is the only place that renders the formula,
+   * validates, and previews against real books. And because Save goes through `upsert`, which sets
+   * is_active = true, verifying a deactivated recipe and saving it IS the safe way to bring it
+   * back — you cannot reactivate it through this path without a successful preview first.
+   */
+  const startInspect = (r: InactiveRecipe) => {
+    setEditing(r.name);
+    setDraft(JSON.stringify(r.json, null, 2));
+    setPreview(null); setVouchedFor(null); setError(""); setNotice("");
+    setOpen(null);
+    setInspecting(r.name);
   };
 
   const startNew = () => {
@@ -270,7 +289,13 @@ export function AgentRecipes() {
       const { data } = await post({ recipe: parsed.recipe, ...evalArgs() });
       if (data.error) throw new Error(data.error);
       if (!data.ok) { setError((data.errors ?? ["save refused"]).join(" · ")); return; }
-      setNotice(`Saved ${data.name}. ${data.live} recipes live${data.overridden ? " — this one now overrides code" : ""}. Applies to new runs.`);
+      // Saving a DEACTIVATED recipe reactivates it (upsert sets is_active = true), which is a
+      // bigger change than an ordinary edit — say so rather than leaving it to be inferred.
+      setNotice(
+        inspecting === data.name
+          ? `Saved ${data.name} and brought it back live (${data.live} recipes). It passed a preview against company ${companyId}, so it is verified, not just enabled.`
+          : `Saved ${data.name}. ${data.live} recipes live${data.overridden ? " — this one now overrides code" : ""}. Applies to new runs.`,
+      );
       closeEditor();
       await load();
     } catch (e) {
@@ -572,9 +597,17 @@ export function AgentRecipes() {
                 deactivating is reversible — it used to remove a recipe from this tab entirely.
               </p>
               <div className="space-y-1">
-                {inactive.map((r) => (
-                  <div key={r.name} className="rounded-lg p-2.5 flex items-start gap-2 flex-wrap"
-                    style={{ border: "1px dashed var(--border)", background: "var(--bg-surface)", opacity: 0.85 }}>
+                {inactive.map((r) => {
+                  const isOpen = openInactive === r.name;
+                  const j = r.json as { description?: string; reduce?: unknown; terms?: Record<string, Term>; refs?: Record<string, string>; notComputable?: unknown[] };
+                  return (
+                  <div key={r.name} className="rounded-lg"
+                    style={{ border: "1px dashed var(--border)", background: "var(--bg-surface)" }}>
+                  <div className="p-2.5 flex items-start gap-2 flex-wrap">
+                    <button onClick={() => setOpenInactive(isOpen ? null : r.name)} className="mt-0.5" style={{ color: "var(--text-4)" }}
+                      title="Show the formula and terms">
+                      {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    </button>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <code className="text-[12.5px] font-semibold" style={{ color: "var(--text-2)" }}>{r.name}</code>
@@ -593,14 +626,75 @@ export function AgentRecipes() {
                         {r.notes ? ` · ${r.notes}` : ""}
                       </p>
                     </div>
+                    <button onClick={() => startInspect(r)}
+                      className="text-[11.5px] px-2 py-1 rounded-md flex items-center gap-1"
+                      style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}
+                      title="Open in the editor to read the formula and compute it against real books before making it live">
+                      <FlaskConical size={12} /> Inspect &amp; preview
+                    </button>
                     <button onClick={() => void reactivate(r.name)} disabled={busy !== ""}
                       className="text-[11.5px] px-2 py-1 rounded-md flex items-center gap-1"
-                      style={{ border: "1px solid var(--border)", color: "var(--text-2)", opacity: busy ? 0.6 : 1 }}
-                      title="Put this recipe back in the agent's metric list">
-                      <RotateCcw size={12} /> Reactivate
+                      style={{ border: "1px solid var(--border)", color: "var(--text-3)", opacity: busy ? 0.6 : 1 }}
+                      title="Put it back in the agent's metric list WITHOUT computing it first — prefer Inspect & preview">
+                      <RotateCcw size={12} /> Reactivate as-is
                     </button>
                   </div>
-                ))}
+
+                  {isOpen && (
+                    <div className="px-2.5 pb-2.5 space-y-2" style={{ marginLeft: 21 }}>
+                      {j.description && <p className="text-[11.5px]" style={{ color: "var(--text-3)" }}>{j.description}</p>}
+                      <p className="text-[11.5px] font-mono" style={{ color: "var(--text-2)" }}>= {formula(j.reduce)}</p>
+                      <div className="rounded-md p-2 text-[11.5px] font-mono" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
+                        {Object.entries(j.terms ?? {}).map(([k, t]) => (
+                          <div key={k} style={{ color: "var(--text-3)" }}>
+                            <span style={{ color: "var(--text-1)" }}>{k}</span>
+                            {" = "}{t.tool}({Object.entries(t.fixedArgs ?? {}).map(([a, v]) => `${a}: ${JSON.stringify(v)}`).join(", ")})
+                            {" → "}{extractLabel(t.extract ?? {})}
+                            <span style={{ color: "var(--text-4)" }}>{"  ["}{t.window}{"]"}</span>
+                          </div>
+                        ))}
+                        {Object.entries(j.refs ?? {}).map(([k, v]) => (
+                          <div key={k} style={{ color: "var(--text-3)" }}>
+                            <span style={{ color: "var(--text-1)" }}>{k}</span> = recipe <em>{v}</em>
+                            <span style={{ color: "var(--text-4)" }}>{"  [same period]"}</span>
+                          </div>
+                        ))}
+                        {!Object.keys(j.terms ?? {}).length && !Object.keys(j.refs ?? {}).length && (
+                          <span style={{ color: "var(--text-4)" }}>no terms or refs declared</span>
+                        )}
+                      </div>
+                      <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                        {Array.isArray(j.notComputable) && j.notComputable.length
+                          ? `${j.notComputable.length} guard rule(s) — declares when this metric is undefined rather than returning a misleading 0.`
+                          : "No guard rules declared."}
+                        {" Nothing has computed this against real books while it has been deactivated — use Inspect & preview before trusting it."}
+                      </p>
+                      <details>
+                        <summary className="text-[11px] cursor-pointer" style={{ color: "var(--text-4)" }}>Raw JSON</summary>
+                        <pre className="mt-1 rounded-md p-2 text-[11px] overflow-x-auto" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-2)" }}>
+{JSON.stringify(r.json, null, 2)}</pre>
+                      </details>
+                    </div>
+                  )}
+
+                  {inspecting === r.name && editing === r.name && (
+                    <div className="px-2.5 pb-2.5">
+                      <Editor
+                        title={`Inspecting ${r.name} — deactivated. A successful preview + Save brings it back live.`}
+                        draft={draft} setDraft={setDraft}
+                        companyId={companyId} setCompanyId={setCompanyId}
+                        from={from} setFrom={setFrom} to={to} setTo={setTo}
+                        parseErr={parsed.err && parsed.err !== "empty" ? parsed.err : ""}
+                        preview={preview} busy={busy} staleGate={staleGate}
+                        canSave={Boolean(parsed.recipe) && companyOk && vouchedFor === draft}
+                        companyOk={companyOk}
+                        onPreview={runPreview} onSave={save} onCancel={closeEditor}
+                      />
+                    </div>
+                  )}
+                  </div>
+                  );
+                })}
               </div>
             </div>
           )}
