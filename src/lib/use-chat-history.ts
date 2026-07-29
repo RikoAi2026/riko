@@ -135,6 +135,8 @@ try {
  * another account's chats before we've scoped. */
 let _conversations: Conversation[] = [];
 let _activeUserKey: string | null = null;
+/** The signed-in user id itself — the import is scoped per (browser, user). */
+let _activeUserId: string | null = null;
 let _activeId: string | null = loadActiveIdFromStorage(); // survives reload
 let _seq = 0;
 
@@ -146,6 +148,7 @@ export function setActiveUser(userId: string | null): void {
   const newKey = userId ? historyKey(userId) : null;
   if (newKey === _activeUserKey) return;
   _activeUserKey = newKey;
+  _activeUserId = userId;
   if (userId) migrateLegacyOnce(userId);
   const loaded = newKey ? loadFromKey(newKey) : null;
   const purged = (loaded ?? []).filter((c) => !LEGACY_SEED_IDS.has(c.id));
@@ -508,6 +511,10 @@ export async function setActiveCompany(companyId: number | null, company = ""): 
   _hydrated = false;
   notify();
   await hydrateHistory(company);
+  /* Import AFTER the first page: we need to know which threads the server already has before
+     deciding what to upload. Called here rather than inside hydrateHistory because the import
+     re-hydrates when it finishes, and that would recurse. */
+  if (_activeUserId) void importLocalHistory(_activeUserId, company);
 }
 
 /** Load page 1 (20 threads) for the active company. Never throws: with no server thread store
@@ -573,6 +580,164 @@ export async function setHistorySearch(q: string, company = ""): Promise<void> {
 
 export const PAGE_SIZE = 20;
 
+/* ── non-agent turns (plan §4.2) ───────────────────────────────────────────────
+   The service writes both turns of an AGENT exchange, so re-posting those from here would show
+   every agent answer twice. Everything else must be posted, because once localStorage is gone
+   an unpersisted turn is a turn that vanishes on reload: legacy RikoBrainCard answers whenever
+   the kill switch or `not_configured` falls back, procedure launches, voucher flows, OCR
+   uploads, and canned/mock intents. */
+
+/** Did the SERVICE write this message's turn? True for the agent card's assistant message and
+ *  for the user message that triggered it. Mirrors the render gate in chat.tsx. */
+function isAgentAuthored(m: ChatMessage, next: ChatMessage | undefined, agentActive: boolean): boolean {
+  const isAgentAssistant = (x: ChatMessage | undefined): boolean =>
+    !!x &&
+    x.role === "assistant" &&
+    x.intent === "riko-brain" &&
+    // `brainQuestion` is what actually routes a message to a card; without it the message
+    // renders as something else entirely.
+    !!(x as Extract<ChatMessage, { role: "assistant" }>).brainQuestion &&
+    agentActive;
+  if (m.role === "assistant") return isAgentAssistant(m);
+  // A user question is service-written exactly when the answer beneath it came from the agent.
+  return isAgentAssistant(next);
+}
+
+/** Threads whose non-agent turns are already posted, by client key, so a re-render doesn't
+ *  re-POST. The server dedupes too (006 client_id) — this just avoids the request. */
+const _pushed = new Map<string, Set<string>>();
+
+/**
+ * Post any non-agent turns of this conversation the server doesn't have yet.
+ *
+ * The client key is the turn's INDEX in the thread, not the message id: chat message ids come
+ * from a counter that resets every page load, so they repeat across loads and cannot identify a
+ * turn. Index is stable because turns are append-only.
+ *
+ * Best-effort and fire-and-forget: chat must not stall or fail because a transcript write did.
+ */
+export async function syncNonAgentTurns(
+  convoId: string,
+  messages: ChatMessage[],
+  agentActive: boolean,
+  title?: string,
+): Promise<void> {
+  if (!messages.length) return;
+  let seen = _pushed.get(convoId);
+  if (!seen) {
+    seen = new Set();
+    _pushed.set(convoId, seen);
+  }
+
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    // Restored turns are already in the store — that is where they came from.
+    if ((m as { restored?: boolean }).restored) continue;
+    if (isAgentAuthored(m, messages[i + 1], agentActive)) continue;
+
+    const clientId = `t${i}`;
+    if (seen.has(clientId)) continue;
+
+    const payload = api.buildMessagePayload(m as unknown as Record<string, unknown>);
+    if (!payload) {
+      seen.add(clientId); // nothing storable (a typing placeholder) — don't retry it
+      continue;
+    }
+    try {
+      await api.appendTurn(convoId, m.role === "assistant" ? "assistant" : "user", payload, {
+        title,
+        companyId: _activeCompanyId,
+        clientId,
+      });
+      seen.add(clientId);
+    } catch {
+      return; // server not ready — leave it unmarked and try again on the next turn
+    }
+  }
+}
+
+/* ── one-time import of this browser's existing history (plan phase 3) ─────────
+   Decision 6: import from the browser, NOT a backfill from agent.runs. The local blob is the
+   only place with full fidelity — it already holds the charts and tables — whereas rebuilding
+   from `final` would produce visibly thinner turns.
+
+   Idempotent twice over: a per-(browser, user) flag skips the work entirely on later loads,
+   and every turn insert is ON CONFLICT DO NOTHING server-side, so a half-finished import
+   resumes rather than duplicating. */
+
+const IMPORT_KEY = "riko_chat_imported_v1:";
+
+function importDone(userId: string): boolean {
+  try {
+    return window.localStorage.getItem(IMPORT_KEY + userId) === "1";
+  } catch {
+    return true; // no storage → nothing to import from anyway
+  }
+}
+
+function markImportDone(userId: string): void {
+  try {
+    window.localStorage.setItem(IMPORT_KEY + userId, "1");
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Upload conversations this browser has but the server doesn't.
+ *
+ * Only threads absent from the server are sent: a thread the service already wrote turns for
+ * must not have the local copy layered on top, or the transcript would show every agent
+ * exchange twice. Best-effort — a failed import leaves the flag unset so the next load retries,
+ * and local history keeps working regardless.
+ */
+export async function importLocalHistory(userId: string, company = ""): Promise<number> {
+  if (typeof window === "undefined" || !userId || importDone(userId)) return 0;
+
+  // Local-only: `remote` rows came FROM the server, and empty ones have nothing to send.
+  const candidates = _conversations.filter((c) => !c.remote && c.messages.length > 0);
+  if (!candidates.length) {
+    markImportDone(userId);
+    return 0;
+  }
+
+  let imported = 0;
+  for (const convo of candidates) {
+    try {
+      // Does the server already know this thread? Cheap per-thread check, and the only way to
+      // avoid double-writing a thread the service authored.
+      const existing = await api.fetchTurns(convo.id, { companyId: _activeCompanyId, limit: 1 });
+      if (existing.turns.length > 0) continue;
+    } catch (e) {
+      // 404 = unknown thread → import it. Anything else (503/409) → stop; the server isn't
+      // ready and we must not half-import with the flag set.
+      if (!(e instanceof api.HistoryUnavailable) || e.code !== "http_404") return imported;
+    }
+
+    for (const m of convo.messages) {
+      const payload = api.buildMessagePayload(m as unknown as Record<string, unknown>);
+      if (!payload) continue;
+      const role = (m as { role?: string }).role === "assistant" ? "assistant" : "user";
+      try {
+        await api.appendTurn(convo.id, role, payload, {
+          title: convo.pinnedTitle ?? convo.title,
+          companyId: _activeCompanyId,
+        });
+      } catch {
+        return imported; // leave the flag unset so the next load resumes
+      }
+    }
+    if (convo.pinned) {
+      await api.patchThread(convo.id, { pinned: true }, _activeCompanyId).catch(() => {});
+    }
+    imported += 1;
+  }
+
+  markImportDone(userId);
+  if (imported) await hydrateHistory(company); // pull the imported threads back as server rows
+  return imported;
+}
+
 /**
  * The messages for a conversation, fetching from the server when this device doesn't have
  * them. Returns [] if there is nothing to show.
@@ -616,6 +781,16 @@ export function turnsToMessages(turns: api.StoredTurn[]): ChatMessage[] {
   let lastQuestion = "";
 
   for (const t of ordered) {
+    /* A whole-message turn (non-agent, or imported local history) restores verbatim — the
+       client stored a ChatMessage, so there is nothing to rebuild. Checked first because such
+       a turn can be either role. */
+    const whole = api.messageFromPayload(t.payload);
+    if (whole) {
+      if (whole.role === "user" && typeof whole.text === "string") lastQuestion = whole.text;
+      out.push({ ...(whole as unknown as ChatMessage), id: `s-m-${t.seq}` } as ChatMessage);
+      continue;
+    }
+
     if (t.role === "user") {
       const text = api.userTurnText(t.payload);
       lastQuestion = text;

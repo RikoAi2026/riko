@@ -159,7 +159,7 @@ app.post("/internal/threads/:id/turns", async (c) => {
   const owner = internalOwner(c);
   if (!owner) return c.json({ error: "forbidden" }, 403);
   const threadId = c.req.param("id");
-  const body = await c.req.json<{ role?: string; payload?: TurnPayload; title?: string }>();
+  const body = await c.req.json<{ role?: string; payload?: TurnPayload; title?: string; clientId?: string }>();
   const role = body?.role === "assistant" ? "assistant" : body?.role === "user" ? "user" : null;
   if (!role || !body?.payload || typeof body.payload !== "object") {
     return c.json({ error: "bad request" }, 400);
@@ -168,7 +168,7 @@ app.post("/internal/threads/:id/turns", async (c) => {
   // returns false when the id belongs to someone else.
   const ok = await threads.upsertThread(threadId, owner, body.title);
   if (!ok) return c.json({ error: "not found" }, 404);
-  const seq = await threads.appendTurn(threadId, role, body.payload);
+  const seq = await threads.appendTurn(threadId, role, body.payload, null, body.clientId ?? null);
   return c.json({ seq });
 });
 

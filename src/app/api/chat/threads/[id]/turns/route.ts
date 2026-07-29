@@ -29,7 +29,7 @@ export async function POST(
   ctx: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   const { id } = await ctx.params;
-  let body: { role?: unknown; payload?: unknown; title?: unknown; companyId?: unknown };
+  let body: { role?: unknown; payload?: unknown; title?: unknown; companyId?: unknown; clientId?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -54,6 +54,8 @@ export async function POST(
       role,
       payload: body.payload,
       title: typeof body.title === "string" ? body.title : undefined,
+      // Per-message idempotency key (006) — a reload must not re-post the same turn.
+      clientId: typeof body.clientId === "string" ? body.clientId : undefined,
     },
   });
   if (!res) {

@@ -122,17 +122,36 @@ export class ThreadStore {
     role: "user" | "assistant",
     payload: TurnPayload,
     runId: string | null = null,
+    clientId: string | null = null,
   ): Promise<number | null> {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await this.pool.query(
-        `insert into agent.turns (thread_id, seq, run_id, role, payload)
-         select $1, coalesce(max(seq), -1) + 1, $2, $3, $4
-           from agent.turns where thread_id = $1
-         on conflict (thread_id, seq) do nothing
-         returning seq`,
-        [threadId, runId, role, JSON.stringify(payload)],
+    /* Client-authored turns carry a position key so a reload can't re-post them (006). Checked
+       up front for the common case; the partial unique index is the backstop that makes two
+       concurrent tabs safe, and its violation is success — the turn is stored either way. */
+    if (clientId) {
+      const seen = await this.pool.query(
+        `select seq from agent.turns where thread_id = $1 and client_id = $2 limit 1`,
+        [threadId, clientId],
       );
-      if (res.rowCount === 1) return res.rows[0].seq as number;
+      if (seen.rowCount === 1) return seen.rows[0].seq as number;
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await this.pool.query(
+          `insert into agent.turns (thread_id, seq, run_id, role, payload, client_id)
+           select $1, coalesce(max(seq), -1) + 1, $2::uuid, $3, $4::jsonb, $5
+             from agent.turns where thread_id = $1
+           on conflict (thread_id, seq) do nothing
+           returning seq`,
+          [threadId, runId, role, JSON.stringify(payload), clientId],
+        );
+        if (res.rowCount === 1) return res.rows[0].seq as number;
+      } catch (e) {
+        // 23505 = unique_violation on turns_thread_client_idx: another tab won the race and
+        // the turn IS persisted. Anything else is a real failure.
+        if ((e as { code?: string }).code === "23505") return null;
+        throw e;
+      }
     }
     return null;
   }

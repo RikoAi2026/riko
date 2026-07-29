@@ -31,6 +31,7 @@ import {
   extractSessionAttachmentsFromMessages,
   openConversationMessages,
   setActiveCompany,
+  syncNonAgentTurns,
 } from "@/lib/use-chat-history";
 import {
   ChatEntryLaunch,
@@ -4033,7 +4034,16 @@ export function ChatScreen({
   }, [liveCompanyId, COMPANY.shortName]);
   useEffect(() => {
     saveConversation(activeConvoId, COMPANY.shortName, messages);
-  }, [activeConvoId, messages, COMPANY.shortName]);
+    /* Turns the AGENT didn't produce are the client's to persist (§4.2) — the service only
+       writes agent exchanges. Skipped for agent turns so the transcript can't show an answer
+       twice. Fire-and-forget: a transcript write must never block the chat. */
+    void syncNonAgentTurns(
+      activeConvoId,
+      messages,
+      AGENT_CHAT_ENABLED && !agentDisabled,
+      COMPANY.shortName,
+    );
+  }, [activeConvoId, messages, COMPANY.shortName, agentDisabled]);
 
   // Current intent = last assistant message intent
   const currentIntent: Intent | null = useMemo(() => {

@@ -129,11 +129,17 @@ export async function appendTurn(
   threadId: string,
   role: "user" | "assistant",
   payload: Record<string, unknown>,
-  opts: { title?: string; companyId?: number | null } = {},
+  opts: { title?: string; companyId?: number | null; clientId?: string } = {},
 ): Promise<number | null> {
   const r = await call<{ seq: number | null }>(`/api/chat/threads/${encodeURIComponent(threadId)}/turns`, {
     method: "POST",
-    body: JSON.stringify({ role, payload, title: opts.title, companyId: opts.companyId ?? undefined }),
+    body: JSON.stringify({
+      role,
+      payload,
+      title: opts.title,
+      companyId: opts.companyId ?? undefined,
+      clientId: opts.clientId,
+    }),
   });
   return r.seq;
 }
@@ -257,6 +263,86 @@ export function rehydrateAnswer(payload: Record<string, unknown>, question: stri
     failureReason: p.failureReason,
     truncated: p.truncated,
   };
+}
+
+/* ── whole-message turns (non-agent + imported history) ─────────────────────
+   The service writes `user_question` / `agent_run` because that is what IT knows. Turns the
+   agent did not produce carry the ChatMessage itself, since only the client knows how to
+   build one (a procedure launch, an OCR card, a legacy brain answer). Same envelope, second
+   `kind`. */
+
+/** Fields that must never enter the permanent transcript, per §10 Tier C. */
+const MESSAGE_PAYLOAD_CAP = 480 * 1024; // under the route's 512 KB, leaving envelope room
+
+/**
+ * A ChatMessage → a storable turn payload.
+ *
+ * Strips what §10 Tier C excludes (OCR `rawText`, export preview HTML) and, if the result is
+ * still oversized, sheds the heavy render detail rather than losing the message. Returns null
+ * for a message that is pure in-flight UI and has nothing worth restoring.
+ */
+export function buildMessagePayload(m: Record<string, unknown>): Record<string, unknown> | null {
+  if (!m || typeof m !== "object" || !m.role) return null;
+  // A still-typing placeholder is not a turn.
+  if (m.typing === true) return null;
+
+  const msg: Record<string, unknown> = { ...m };
+  // In-flight/per-mount state — never restored, so never stored.
+  delete msg.typing;
+  delete msg.restored;
+
+  const stripRaw = (x: unknown): unknown => {
+    if (!x || typeof x !== "object") return x;
+    const o = { ...(x as Record<string, unknown>) };
+    delete o.rawText;
+    return o;
+  };
+  if (msg.ocrExtract) msg.ocrExtract = stripRaw(msg.ocrExtract);
+  if (Array.isArray(msg.ocrExtracts)) msg.ocrExtracts = msg.ocrExtracts.map(stripRaw);
+  if (msg.exportConfirm && typeof msg.exportConfirm === "object") {
+    // previewHtml is a whole rendered document and is regenerable from the answer.
+    const e = { ...(msg.exportConfirm as Record<string, unknown>) };
+    delete e.previewHtml;
+    msg.exportConfirm = e;
+  }
+
+  let payload: Record<string, unknown> = { v: SNAPSHOT_V, kind: "message", message: msg };
+  if (JSON.stringify(payload).length <= MESSAGE_PAYLOAD_CAP) return payload;
+
+  // Too big: drop the bulky render detail (tables first, then visuals) but keep the prose, so
+  // the turn still reads correctly even if its canvas can't be rebuilt.
+  for (const key of ["agentResult", "brainResult"] as const) {
+    const r = msg[key];
+    if (!r || typeof r !== "object") continue;
+    const res = { ...(r as Record<string, unknown>) };
+    const detail = res.detail && typeof res.detail === "object" ? { ...(res.detail as Record<string, unknown>) } : null;
+    if (detail) {
+      detail.tables = [];
+      res.detail = detail;
+    }
+    msg[key] = res;
+    payload = { v: SNAPSHOT_V, kind: "message", message: msg, truncated: true };
+    if (JSON.stringify(payload).length <= MESSAGE_PAYLOAD_CAP) return payload;
+    if (detail) {
+      detail.visuals = [];
+      res.detail = detail;
+      msg[key] = res;
+      payload = { v: SNAPSHOT_V, kind: "message", message: msg, truncated: true };
+      if (JSON.stringify(payload).length <= MESSAGE_PAYLOAD_CAP) return payload;
+    }
+  }
+  // Still oversized (a pathological single message) — skip it rather than 413 the whole import.
+  return null;
+}
+
+/** Mirrors SNAPSHOT_VERSION in services/riko-agent/src/snapshot.ts. */
+export const SNAPSHOT_V = 1;
+
+/** A stored whole-message turn → the ChatMessage to render. */
+export function messageFromPayload(payload: Record<string, unknown>): Record<string, unknown> | null {
+  if (payload?.kind !== "message") return null;
+  const m = payload.message;
+  return m && typeof m === "object" ? (m as Record<string, unknown>) : null;
 }
 
 /** The question text of a stored user turn (used as the assistant turn's `question`). */
