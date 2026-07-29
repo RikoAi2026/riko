@@ -54,6 +54,14 @@ interface AuditRow {
   created_at: string;
 }
 
+/** A deactivated registry recipe. Not live — listed so it can be brought back. */
+interface InactiveRecipe {
+  name: string; label: string; family: string; unit: string;
+  shadowsCode: boolean;
+  updatedBy: string | null; updatedAt: string; notes: string | null;
+  json: Record<string, unknown>;
+}
+
 interface ValidateResult {
   name: string; label: string; family: string; unit: string; source: string;
   value?: number; notComputable?: string; error?: string; terms: Record<string, number>;
@@ -143,6 +151,7 @@ const SOURCE_STYLE: Record<Recipe["source"], { bg: string; fg: string; title: st
 
 export function AgentRecipes() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [inactive, setInactive] = useState<InactiveRecipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -175,6 +184,7 @@ export function AgentRecipes() {
       const d = await r.json();
       if (!r.ok) throw new Error(d?.error ?? `HTTP ${r.status}`);
       setRecipes(d.recipes ?? []);
+      setInactive(d.inactive ?? []);
     } catch (e) {
       setError((e as Error).message);
     } finally { setLoading(false); }
@@ -318,8 +328,8 @@ export function AgentRecipes() {
    *  disappears from the model's metric list entirely. */
   const revert = async (r: Recipe) => {
     const msg = r.source === "registry"
-      ? `Deactivate "${r.name}"? It exists only here, so the agent will lose this metric entirely.`
-      : `Revert "${r.name}" to the shipped code version? Your edit is deactivated (kept in the audit log).`;
+      ? `Deactivate "${r.name}"? It exists only here, so the agent loses this metric entirely until you reactivate it. It will move to the "Deactivated" list at the bottom of this tab.`
+      : `Revert "${r.name}" to the shipped code version? Your edit is deactivated (kept in the audit log) and can be reactivated from the "Deactivated" list at the bottom of this tab.`;
     if (!window.confirm(msg)) return;
     setBusy("revert"); setError(""); setNotice("");
     try {
@@ -331,6 +341,25 @@ export function AgentRecipes() {
       if (!res.ok) throw new Error(d?.error ?? `HTTP ${res.status}`);
       setNotice(r.source === "registry" ? `${r.name} deactivated.` : `${r.name} reverted to the code version.`);
       closeEditor();
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally { setBusy(""); }
+  };
+
+  /** Bring a deactivated recipe back. The counterpart to Deactivate, which used to be a one-way
+   *  door: the live list is built from active rows + code, so a deactivated registry-only recipe
+   *  disappeared from this tab entirely and could only be revived with a hand-written SQL update. */
+  const reactivate = async (name: string) => {
+    setBusy("revert"); setError(""); setNotice("");
+    try {
+      const res = await fetch("/api/admin/agent/registry", {
+        method: "POST", headers: await authHeaders(),
+        body: JSON.stringify({ kind: "recipe", key: name, active: true }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d?.error ?? `HTTP ${res.status}`);
+      setNotice(`${name} is live again. Validate it against a real company before trusting it.`);
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -532,6 +561,49 @@ export function AgentRecipes() {
               </div>
             </div>
           ))}
+
+          {inactive.length > 0 && (
+            <div>
+              <p className="text-[11.5px] font-semibold uppercase tracking-wide mb-1" style={{ color: "var(--text-4)" }}>
+                Deactivated · not live
+              </p>
+              <p className="text-[11px] mb-1.5" style={{ color: "var(--text-4)" }}>
+                Kept in the registry and excluded from the agent&apos;s metric list. Listed here so
+                deactivating is reversible — it used to remove a recipe from this tab entirely.
+              </p>
+              <div className="space-y-1">
+                {inactive.map((r) => (
+                  <div key={r.name} className="rounded-lg p-2.5 flex items-start gap-2 flex-wrap"
+                    style={{ border: "1px dashed var(--border)", background: "var(--bg-surface)", opacity: 0.85 }}>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <code className="text-[12.5px] font-semibold" style={{ color: "var(--text-2)" }}>{r.name}</code>
+                        <span className="text-[11.5px]" style={{ color: "var(--text-4)" }}>{r.label}</span>
+                        <span className="text-[10.5px] px-1.5 rounded-full" style={{ background: "var(--bg-secondary)", color: "var(--text-4)" }}>{r.unit}</span>
+                        {r.shadowsCode ? (
+                          <span className="text-[10.5px] px-1.5 rounded-full" title="A code recipe of this name is live instead — reactivating makes this edit override it again"
+                            style={{ background: "var(--bg-secondary)", color: "var(--text-4)" }}>code version is live</span>
+                        ) : (
+                          <span className="text-[10.5px] px-1.5 rounded-full" title="No code recipe of this name — while deactivated, the agent has no such metric at all"
+                            style={{ background: "color-mix(in srgb, var(--amber, #d97706) 14%, transparent)", color: "var(--amber, #d97706)" }}>no code fallback</span>
+                        )}
+                      </div>
+                      <p className="text-[11px] mt-0.5" style={{ color: "var(--text-4)" }}>
+                        {r.family} · deactivated by {r.updatedBy ?? "unknown"} on {String(r.updatedAt).slice(0, 10)}
+                        {r.notes ? ` · ${r.notes}` : ""}
+                      </p>
+                    </div>
+                    <button onClick={() => void reactivate(r.name)} disabled={busy !== ""}
+                      className="text-[11.5px] px-2 py-1 rounded-md flex items-center gap-1"
+                      style={{ border: "1px solid var(--border)", color: "var(--text-2)", opacity: busy ? 0.6 : 1 }}
+                      title="Put this recipe back in the agent's metric list">
+                      <RotateCcw size={12} /> Reactivate
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>
