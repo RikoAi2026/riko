@@ -15,6 +15,8 @@ import { loadSecretsIntoEnv } from "./secrets";
 import { assertResidencySafe } from "./registry";
 import { makePool, makeRunTool } from "./db";
 import { Journal } from "./journal";
+import { ThreadStore } from "./threads";
+import type { TurnPayload } from "./snapshot";
 import { CellPool } from "./cells";
 import { TableRegistry } from "./tables";
 import { emptyPools } from "./provenance";
@@ -42,6 +44,7 @@ if (filledFromSecrets.length) {
 const cfg = loadConfig();
 const pool = makePool(cfg.databaseUrl);
 const journal = new Journal(pool);
+const threads = new ThreadStore(pool);
 const bedrock = makeBedrock(cfg.region);
 const kb = makeKbClient({ knowledgeBaseId: cfg.kbId, region: cfg.region });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -70,7 +73,7 @@ try {
   if (recipeLoad.added.length) console.log(`[registry] registry-only recipe(s): ${recipeLoad.added.join(", ")}`);
 } catch (e) {
   console.error("[registry] FATAL: could not load agent.registry —", (e as Error).message);
-  console.error("Refusing to start rather than serve stale/default content. Run migration 005.");
+  console.error("Refusing to start rather than serve stale/default content. Run migration 007_agent_registry.sql.");
   process.exit(1);
 }
 
@@ -128,7 +131,7 @@ app.post("/internal/runs", async (c) => {
   const exp = Math.floor(Date.now() / 1000) + 600; // 10 min
   const runToken = mintRunToken(runId, exp, cfg.tokenSecret);
 
-  void launch(runId, threadId, body.companyId, body.question, modelOverride, attachments);
+  void launch(runId, threadId, { userId: body.userId ?? "unknown", companyId: body.companyId }, body.question, modelOverride, attachments);
   return c.json({ runId, runToken });
 });
 
@@ -472,8 +475,110 @@ app.post("/internal/registry/reload", async (c) => {
   }
 });
 
+/* ── app→service: chat threads (loopback only, shared-key) ───────────
+   Tenancy: (userId, companyId) arrive from the APP, which resolved them from the Cognito id
+   token and the user's real company membership — the browser never reaches these endpoints
+   and never supplies an owner. Every store method re-scopes by that pair in SQL, so a
+   guessed thread id returns nothing rather than someone else's transcript. */
+
+/** Shared-key gate + the owner the app vouched for. Null → the request is rejected. */
+function internalOwner(c: {
+  req: { header: (k: string) => string | undefined; query: (k: string) => string | undefined };
+}): { userId: string; companyId: number } | null {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return null;
+  const userId = c.req.query("userId");
+  const companyId = Number(c.req.query("companyId"));
+  if (!userId || !Number.isFinite(companyId)) return null;
+  return { userId, companyId };
+}
+
+// list — one page of the sidebar (20 by default), optional title search
+app.get("/internal/threads", async (c) => {
+  const owner = internalOwner(c);
+  if (!owner) return c.json({ error: "forbidden" }, 403);
+  const page = await threads.listThreads(owner, {
+    limit: Number(c.req.query("limit")) || undefined,
+    cursor: c.req.query("cursor"),
+    q: c.req.query("q"),
+  });
+  return c.json(page);
+});
+
+// turns — newest-first page of one thread, plus its open run (if any) for reattach
+app.get("/internal/threads/:id/turns", async (c) => {
+  const owner = internalOwner(c);
+  if (!owner) return c.json({ error: "forbidden" }, 403);
+  const threadId = c.req.param("id");
+  const res = await threads.getTurns(threadId, owner, {
+    limit: Number(c.req.query("limit")) || undefined,
+    beforeSeq: c.req.query("beforeSeq") ? Number(c.req.query("beforeSeq")) : null,
+  });
+  if (!res) return c.json({ error: "not found" }, 404);
+
+  /* An in-flight run gets a FRESHLY minted token here rather than the client reusing the
+     one from run creation, which expires after 10 minutes. This is what lets a reload
+     reattach to a live run instead of starting a second, separately billed one. Safe to mint:
+     getTurns already proved this thread belongs to the caller's (userId, companyId). */
+  const open = await threads.openRun(threadId, owner);
+  const openRun = open
+    ? { ...open, runToken: mintRunToken(open.id, Math.floor(Date.now() / 1000) + 600, cfg.tokenSecret) }
+    : null;
+  return c.json({ ...res, openRun });
+});
+
+// append a turn the AGENT did not produce (legacy brain answers, procedure launches, OCR
+// uploads, and the one-time import of a user's localStorage history). Agent turns are
+// written by the service itself — see launch()/persistAnswer.
+app.post("/internal/threads/:id/turns", async (c) => {
+  const owner = internalOwner(c);
+  if (!owner) return c.json({ error: "forbidden" }, 403);
+  const threadId = c.req.param("id");
+  const body = await c.req.json<{ role?: string; payload?: TurnPayload; title?: string; clientId?: string }>();
+  const role = body?.role === "assistant" ? "assistant" : body?.role === "user" ? "user" : null;
+  if (!role || !body?.payload || typeof body.payload !== "object") {
+    return c.json({ error: "bad request" }, 400);
+  }
+  // Creates the thread on its first turn (an imported thread has no run to create it), and
+  // returns false when the id belongs to someone else.
+  const ok = await threads.upsertThread(threadId, owner, body.title);
+  if (!ok) return c.json({ error: "not found" }, 404);
+  const seq = await threads.appendTurn(threadId, role, body.payload, null, body.clientId ?? null);
+  return c.json({ seq });
+});
+
+// rename / pin / soft-delete
+app.patch("/internal/threads/:id", async (c) => {
+  const owner = internalOwner(c);
+  if (!owner) return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json<{ title?: string; pinned?: boolean; deleted?: boolean }>();
+  const ok = await threads.patchThread(c.req.param("id"), owner, body ?? {});
+  return ok ? c.json({ ok: true }) : c.json({ error: "not found" }, 404);
+});
+
 /* ── build ctx + kick off the loop ────────────────────────────────── */
-async function launch(runId: string, threadId: string, companyId: number, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
+async function launch(runId: string, threadId: string, owner: { userId: string; companyId: number }, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
+  const { companyId } = owner;
+  /* Durable transcript. The SERVICE writes both turns,
+     not the browser: `void launch(...)` below detaches this loop from the SSE stream, so the
+     run finishes even if the tab closes — and the answer is therefore recorded even then.
+     A browser-side write would lose exactly those answers.
+
+     False means the thread id exists but belongs to another (user, company): never append to
+     it, and never record an answer into it either. Best-effort throughout — a transcript
+     write must never stop or fail a run. */
+  let persistTurns = false;
+  try {
+    persistTurns = await threads.recordQuestion(
+      threadId, owner, question,
+      attachments.map((a) => ({ fileName: a.fileName, documentType: a.documentType })),
+    );
+    if (!persistTurns) {
+      console.error(`run ${runId}: thread ${threadId} is not owned by user ${owner.userId}/company ${companyId} — not persisting turns`);
+    }
+  } catch (e) {
+    console.error(`run ${runId}: could not record question for thread ${threadId}:`, (e as Error).message);
+  }
+
   const ctx: ToolContext = {
     companyId,
     runTool: makeRunTool(pool, companyId),
@@ -549,6 +654,8 @@ async function launch(runId: string, threadId: string, companyId: number, questi
   try {
     const outcome = await runLoop(runId, messages, deps);
     if (outcome.status === "awaiting_user") paused.set(runId, { messages, deps });
+    // A paused run has no answer yet — its turn is written when the reply resumes it.
+    else if (persistTurns) await persistAnswer(runId);
   } catch (e) {
     // a single run must never take down the process (all other runs share it).
     console.error(`run ${runId} crashed:`, e);
@@ -556,8 +663,40 @@ async function launch(runId: string, threadId: string, companyId: number, questi
       await journal.append(runId, "run_failed", { reason: (e as Error).message });
       await journal.finish(runId, "failed", null);
     } catch { /* journal write failed too — swallow, process stays up */ }
+    // Record the failure as a turn too: a crashed run must read as a failed answer in the
+    // transcript, not as a question the user asked and we silently never answered.
+    if (persistTurns) await persistAnswer(runId);
   } finally {
     aborts.delete(runId);
+  }
+}
+
+/**
+ * Write the assistant turn for a finished run, reduced from the run's own journaled events.
+ *
+ * Reads the STORED events rather than the loop's in-memory state so the persisted turn is
+ * byte-identical to what an SSE replay would render (journal.capPayload already trimmed each
+ * table to the 200 rows the card displays).
+ *
+ * Re-verifies ownership: this is reachable from a resumed clarification and from boot
+ * reconciliation, neither of which saw the upsert's verdict.
+ *
+ * Best-effort by contract — the user already has their answer over SSE; a transcript write
+ * failing must never surface as a run failure.
+ */
+async function persistAnswer(runId: string, status?: "interrupted"): Promise<void> {
+  try {
+    const run = await journal.getRun(runId);
+    if (!run) return;
+    const owner = { userId: run.user_id, companyId: Number(run.company_id) };
+    if (!(await threads.ownsThread(run.thread_id, owner))) return;
+    const events = await journal.eventsSince(runId, -1);
+    const started = run.started_at ? Date.parse(run.started_at) : NaN;
+    const finished = run.finished_at ? Date.parse(run.finished_at) : Date.now();
+    const elapsedMs = Number.isFinite(started) ? Math.max(0, finished - started) : undefined;
+    await threads.recordAnswer(run.thread_id, runId, events, { status, elapsedMs });
+  } catch (e) {
+    console.error(`run ${runId}: could not record answer turn:`, (e as Error).message);
   }
 }
 
@@ -625,6 +764,9 @@ app.post("/agent/runs/:id/reply", async (c) => {
   void (async () => {
     const outcome = await runLoop(runId, p.messages, p.deps);
     if (outcome.status === "awaiting_user") paused.set(runId, p);
+    // Resumed to a real end → the transcript gets its answer now. persistAnswer re-checks
+    // ownership itself, since this path never saw launch()'s verdict.
+    else await persistAnswer(runId);
   })();
   return c.json({ ok: true });
 });
@@ -653,7 +795,13 @@ process.on("uncaughtException", (e) => console.error("uncaughtException:", e));
 const port = cfg.port;
 // Boot reconciliation: clean-fail any run orphaned by a previous crash (chaos safety).
 journal.reconcileOrphans()
-  .then((n) => { if (n) console.log(`reconciled ${n} orphaned run(s) → failed`); })
+  .then(async (ids) => {
+    if (!ids.length) return;
+    console.log(`reconciled ${ids.length} orphaned run(s) → failed`);
+    // Each orphan also gets an `interrupted` turn, so a thread killed by a deploy reads
+    // honestly ("interrupted — re-ask") instead of leaving a question with nothing under it.
+    for (const id of ids) await persistAnswer(id, "interrupted");
+  })
   .catch((e) => console.error("orphan reconciliation failed:", e));
 
 serve({ fetch: app.fetch, port });

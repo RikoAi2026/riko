@@ -29,7 +29,11 @@ import {
   setActiveId,
   saveConversation,
   extractSessionAttachmentsFromMessages,
+  openConversationMessages,
+  setActiveCompany,
+  syncNonAgentTurns,
 } from "@/lib/use-chat-history";
+import type { OpenRun } from "@/lib/chat-history-api";
 import {
   ChatEntryLaunch,
   type ChatVoucherSpec,
@@ -46,7 +50,7 @@ import { useRbac } from "@/lib/rbac-context";
 import BrainResultPanel from "@/components/ui/brain-result-panel";
 import { BRAIN_RESULT_EVENT, BRAIN_OPEN_PANEL_EVENT, getLastBrainResult, publishBrainResult, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildBrainDocHtml } from "@/lib/brain-export";
-import { useLiveMode, useLiveCompanyName } from "@/lib/live-data";
+import { useLiveMode, useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
 import { useCredits, CREDIT_COSTS, trackEngagementAction } from "@/lib/credits";
 import {
@@ -70,6 +74,7 @@ import {
   Cloud,
   HardDrive,
   List,
+  Check,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { UPLOAD_KIND_ICON } from "@/components/upload/upload-kind-icon";
@@ -146,6 +151,9 @@ export type ChatMessage =
        *  over the singular `attachment` above. Renderers should prefer this if
        *  present. */
       attachments?: Array<{ fileName: string; kind: UploadKind }>;
+      /** Restored from history rather than sent in THIS session. Mirrors the assistant field
+       *  below; used to tell "the user opened an old chat" from "the user said something". */
+      restored?: boolean;
       /** Set when this user message is a procedure invocation
        *  ("run MIS for May"). The assistant's reply will render a
        *  ChatProcedureLaunch widget keyed by this spec. */
@@ -286,6 +294,13 @@ export type ChatMessage =
       brainResult?: BrainAnswer;
       /** cached agentic-chat answer (when AGENT_CHAT_ENABLED) — parity with brainResult. */
       agentResult?: AgentCardResult;
+      /** Restored from history (server turns or the local store) rather than produced by a
+       *  send in THIS session. The agent card refuses to auto-dispatch a billed run for such
+       *  a message. */
+      restored?: boolean;
+      /** Synthesized for a run that is STILL RUNNING in a reopened thread: the card rejoins
+       *  the existing SSE stream rather than dispatching a new run. */
+      liveRun?: boolean;
     };
 
 /** Map the detected UploadKind → which chat Intent should fire. */
@@ -3341,10 +3356,20 @@ export function ChatScreen({
   const [activeConvoId, setActiveConvoId] = useState<string>(
     () => getActiveId() ?? newConversationId(),
   );
+  /* The thread that was active when this screen FIRST rendered (null for a fresh chat). Captured
+     in state — a lazy initializer runs exactly once — because the mount effect below needs this
+     value after other providers' effects have run, by which point the store's own pointer may
+     already have been re-scoped. */
+  const [restoredId] = useState<string | null>(() => getActiveId());
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const id = getActiveId();
-    return id ? getConversation(id)?.messages ?? [] : [];
+    const id = restoredId;
+    const restored = id ? getConversation(id)?.messages ?? [] : [];
+    // Same reason as markRestored below: a message rehydrated on mount must not auto-dispatch.
+    return restored.map((m) => ({ ...m, restored: true }));
   });
+  /* The in-flight run of the thread we just opened, if any — handed to the synthesized live
+     assistant bubble so it rejoins the stream instead of starting a second run. */
+  const [reattach, setReattach] = useState<OpenRun | null>(null);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -3376,6 +3401,8 @@ export function ChatScreen({
   // The selected live company's real name (undefined in mock mode) — so a
   // procedure/job names the SAME company as the header, not the mock default.
   const liveCompanyName = useLiveCompanyName();
+  // Company id (not the display name) — the key server-side history is scoped by.
+  const liveCompanyId = useLiveCompany();
   // Credit wallet, keyed to the signed-in account (old-app parity).
   // Every AI question spends 1 AI_CHAT credit; at zero the send is
   // blocked and the user is bounced to the Credits page to top up.
@@ -3988,23 +4015,91 @@ export function ChatScreen({
     setThinkingStartedAt(null);
   };
 
+  /* Tag every message as restored, so an assistant turn whose stored answer is missing renders
+     an explicit "ask again" instead of quietly starting a new, billed run. */
+  const markRestored = (msgs: ChatMessage[]): ChatMessage[] =>
+    msgs.map((m) => ({ ...m, restored: true }));
+
+  /* Pull a thread's turns from the server and show them, reattaching to a run that is still in
+     flight. Shared by the sidebar's onSelect AND by mount — a full page RELOAD does not go
+     through loadConversation, so without calling this on mount an interrupted-looking run would
+     never be rejoined and the thread would show "this answer wasn't saved" even while the
+     service was still answering (and even after it had finished). */
+  const openThreadFromServer = (id: string) => {
+    void openConversationMessages(id).then(({ messages: msgs, openRun }) => {
+      // Ignore a late response for a thread the user has already navigated away from.
+      if (getActiveId() !== id) return;
+      const restored = markRestored(msgs);
+      /* A run is still in flight in this thread (a reload mid-answer, or another tab). The
+         service writes the user turn at run start but the assistant turn only at the end, so
+         there is no answer bubble to attach to yet — synthesize the live one and let the card
+         rejoin the stream. Without this the user would see their question with nothing under
+         it, and "ask again" would bill the same question twice. */
+      if (openRun && restored.length && restored[restored.length - 1].role === "user") {
+        const last = restored[restored.length - 1] as Extract<ChatMessage, { role: "user" }>;
+        setReattach(openRun);
+        setMessages([
+          ...restored,
+          { id: "s-live", role: "assistant", intent: "riko-brain", brainQuestion: last.text, liveRun: true },
+        ]);
+        return;
+      }
+      setReattach(null);
+      if (restored.length) setMessages(restored);
+    });
+  };
+
   const loadConversation = (id: string) => {
-    const c = getConversation(id);
-    if (!c) return;
     setActiveConvoId(id);
-    setMessages(c.messages);
     setInput("");
     setThinkingStartedAt(null);
+    /* Local first, then the server. A thread this device has never opened (another browser, or
+       any browser once localStorage is gone) has no local messages — openConversationMessages
+       fetches its turns and rehydrates them, charts and tables included. Awaited via .then so
+       switching threads still feels instant when we already have them. */
+    const local = getConversation(id);
+    setMessages(markRestored(local?.messages ?? []));
+    openThreadFromServer(id);
   };
+
+  /* On MOUNT (page load / tab return), do the same server open for whatever thread was active.
+     This is what makes a reload mid-answer rejoin the running answer instead of showing an
+     interrupted card. Runs once; loadConversation covers every later thread switch. */
+  const mountOpenedRef = useRef(false);
+  useEffect(() => {
+    if (mountOpenedRef.current) return;
+    mountOpenedRef.current = true;
+    /* Uses the id captured during the FIRST render, not a fresh getActiveId(). Effects run
+       after render and after other providers' effects, so the store's pointer may already have
+       been re-scoped by then — reading it again here made this silently no-op. */
+    if (restoredId) openThreadFromServer(restoredId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Keep the store's "active conversation" pointer in sync (survives a
   // tab-switch) and persist the thread on every turn (no-op while empty).
   useEffect(() => {
     setActiveId(activeConvoId);
   }, [activeConvoId]);
+
+  /* Load this company's history from the server (page 1 = 20 threads) on mount and whenever
+     the company changes. History is scoped per company, so a switch is a different history —
+     not a filter over the same one. */
+  useEffect(() => {
+    void setActiveCompany(liveCompanyId || null, COMPANY.shortName);
+  }, [liveCompanyId, COMPANY.shortName]);
   useEffect(() => {
     saveConversation(activeConvoId, COMPANY.shortName, messages);
-  }, [activeConvoId, messages, COMPANY.shortName]);
+    /* Turns the AGENT didn't produce are the client's to persist — the service only
+       writes agent exchanges. Skipped for agent turns so the transcript can't show an answer
+       twice. Fire-and-forget: a transcript write must never block the chat. */
+    void syncNonAgentTurns(
+      activeConvoId,
+      messages,
+      AGENT_CHAT_ENABLED && !agentDisabled,
+      COMPANY.shortName,
+    );
+  }, [activeConvoId, messages, COMPANY.shortName, agentDisabled]);
 
   // Current intent = last assistant message intent
   const currentIntent: Intent | null = useMemo(() => {
@@ -4175,6 +4270,7 @@ export function ChatScreen({
       onSelect={loadConversation}
       onNew={handleNewChat}
       collapsed={historyCollapsed}
+      company={COMPANY.shortName}
       onToggleCollapsed={() => setHistoryCollapsed((v) => !v)}
       mobileOpen={mobileHistoryOpen}
       onCloseMobile={() => setMobileHistoryOpen(false)}
@@ -4416,6 +4512,29 @@ export function ChatScreen({
                     </RikoMsg>
                   );
                 }
+                /* Restored from history: render a TERMINAL chip, not a live launch widget.
+                   The job store is in-memory, so the original
+                   run is gone — re-rendering the widget in its initial state would invite the
+                   user to fire a job they already ran. Persist the outcome, not the invitation.
+                   The chip links into Jobs, which is where a real run actually lives. */
+                if (m.restored) {
+                  return (
+                    <RikoMsg key={m.id}>
+                      <button
+                        onClick={() => onOpenTab?.("jobs")}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-[12.5px] cursor-pointer transition-opacity hover:opacity-80"
+                        style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)" }}
+                      >
+                        <Check size={13} style={{ color: "var(--green)" }} />
+                        <span>
+                          Ran <strong style={{ color: "var(--text-1)" }}>{m.procedureSpec.slug.replace(/-/g, " ")}</strong>
+                          {m.procedureSpec.period ? ` for ${m.procedureSpec.period}` : ""}
+                        </span>
+                        <span style={{ color: "var(--text-4)" }}>· Open in Jobs ▸</span>
+                      </button>
+                    </RikoMsg>
+                  );
+                }
                 return (
                   <RikoMsg key={m.id}>
                     <ChatProcedureLaunch spec={m.procedureSpec} />
@@ -4506,6 +4625,8 @@ export function ChatScreen({
                       <AgentChatCard
                         question={q}
                         initialResult={m.agentResult ?? null}
+                        historical={m.restored === true}
+                        reattach={m.liveRun ? reattach : null}
                         sessionAttachments={sessionAttachments}
                         onResult={(result) => {
                           setMessages((prev) =>

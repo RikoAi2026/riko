@@ -256,7 +256,7 @@ export function AgentPanel() {
         <div className="rounded-lg p-6 text-center" style={{ border: "1px dashed var(--border)" }}>
           <p className="text-[13px]" style={{ color: "var(--text-3)" }}>Nothing registered yet.</p>
           <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>
-            The service seeds this on boot. If it is empty, migration 005 has not run or the service has not restarted.
+            The service seeds this on boot. If it is empty, migration 007_agent_registry.sql has not run or the service has not restarted.
           </p>
         </div>
       ) : (
