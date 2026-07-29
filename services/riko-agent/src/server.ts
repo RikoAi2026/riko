@@ -73,7 +73,7 @@ try {
   if (recipeLoad.added.length) console.log(`[registry] registry-only recipe(s): ${recipeLoad.added.join(", ")}`);
 } catch (e) {
   console.error("[registry] FATAL: could not load agent.registry —", (e as Error).message);
-  console.error("Refusing to start rather than serve stale/default content. Run migration 007_agent_registry.sql.");
+  console.error("Refusing to start rather than serve stale/default content. Run migration 008_agent_registry.sql.");
   process.exit(1);
 }
 
