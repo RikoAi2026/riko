@@ -10,11 +10,12 @@
      • Overview        — platform KPIs (live where sourced; honest NA else)
      • Knowledge & RAG — the new AWS RAG ops centerpiece
      • Users & Orgs    — companies + a jump into Access
+     • Agent           — agentic-chat registry: tool steering, prompt, pricing, tunables
      • Activity        — audit log (activates with the RBAC backend, P2)
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState } from "react";
-import { ShieldCheck, Gauge, Users, ScrollText, Lock, ScanLine, Database, Wrench, Coins } from "lucide-react";
+import { ShieldCheck, Gauge, Users, ScrollText, Lock, ScanLine, Database, Wrench, Coins, Bot } from "lucide-react";
 import { SimulatedDataBanner } from "@/components/ui/simulated-data-banner";
 import { usePlatformAdmin } from "@/lib/platform-admin";
 import { KnowledgeKb2 } from "@/components/admin/knowledge-kb2";
@@ -22,8 +23,9 @@ import { OcrIntake } from "@/components/admin/ocr-intake";
 import { PlatformOverview, UsersOrgs } from "@/components/admin/platform-sections";
 import { ToolsPanel } from "@/components/admin/tools-panel";
 import { CreditsPanel } from "@/components/admin/credits-panel";
+import { AgentPanel } from "@/components/admin/agent-panel";
 
-type Tab = "overview" | "knowledge2" | "ocr" | "users" | "credits" | "tools" | "activity";
+type Tab = "overview" | "knowledge2" | "ocr" | "users" | "credits" | "tools" | "agent" | "activity";
 const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "knowledge2", label: "Knowledge", icon: Database },
@@ -31,6 +33,7 @@ const TABS: { id: Tab; label: string; icon: typeof Gauge }[] = [
   { id: "users", label: "Users & Orgs", icon: Users },
   { id: "credits", label: "Credits", icon: Coins },
   { id: "tools", label: "Tools", icon: Wrench },
+  { id: "agent", label: "Agent", icon: Bot },
   { id: "activity", label: "Activity", icon: ScrollText },
 ];
 
@@ -99,6 +102,7 @@ export function AdminScreen() {
       {tab === "users" && <UsersOrgs />}
       {tab === "credits" && <CreditsPanel />}
       {tab === "tools" && <ToolsPanel />}
+      {tab === "agent" && <AgentPanel />}
       {tab === "activity" && <ActivityTab />}
     </div>
   );

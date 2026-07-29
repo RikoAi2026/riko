@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { METRIC_RECIPES, recipeByName, recipeNames } from "../registry";
 import { CORE_TOOL_NAMES } from "../../tools/primitives";
 import { evaluateRecipe, type RunTool } from "../evaluate";
+import { reduceFnOf } from "../spec";
 
 describe("metric registry — structural invariants", () => {
   it("recipe names are unique and recipeNames() matches the catalog", () => {
@@ -39,8 +40,8 @@ describe("metric registry — structural invariants", () => {
           },
         },
       );
-      expect(() => r.reduce(probe as Record<string, number>)).not.toThrow();
-      expect(Number.isFinite(r.reduce(probe as Record<string, number>))).toBe(true);
+      expect(() => reduceFnOf(r)(probe as Record<string, number>)).not.toThrow();
+      expect(Number.isFinite(reduceFnOf(r)(probe as Record<string, number>))).toBe(true);
     }
   });
 
@@ -113,7 +114,7 @@ describe("metric registry — structural invariants", () => {
     for (const r of METRIC_RECIPES) {
       const keys = [...Object.keys(r.terms), ...Object.keys(r.refs ?? {})];
       const zeros = Object.fromEntries(keys.map((k) => [k, 0]));
-      expect(Number.isFinite(r.reduce(zeros))).toBe(true);
+      expect(Number.isFinite(reduceFnOf(r)(zeros))).toBe(true);
     }
   });
 });

@@ -10,6 +10,7 @@
    `extract` then `reduce`. All arithmetic is deterministic TS (D1). */
 
 import type { CoreToolName, PrimitiveRow, Unit } from "../tools/types";
+import type { ExtractSpec, Expr, GuardRule } from "./spec";
 
 export type MetricFamily =
   | "revenue"
@@ -36,8 +37,10 @@ export interface TermSpec {
   /** which period the executor must bind for this term. */
   window: TermWindow;
   /** PURE: the primitive's returned rows → the single value this term contributes.
-   *  Encodes all picking + sign logic (e.g. bs_side side-row pick, Income −closing). */
-  extract: (rows: PrimitiveRow[]) => number;
+   *  Encodes all picking + sign logic (e.g. bs_side side-row pick, Income −closing).
+   *  Either a TS helper (original form) or a DECLARATIVE ExtractSpec (registry form) — both
+   *  resolve to the same reviewed helper, so a recipe can migrate without changing values. */
+  extract: ((rows: PrimitiveRow[]) => number) | ExtractSpec;
 }
 
 /** A resolved term value with provenance — flows into the cell pool + chart substrate.
@@ -102,7 +105,7 @@ export interface MetricRecipe {
    *  The optional 2nd arg carries the resolved PERIOD — needed only by rate metrics that must
    *  normalise a period total (e.g. a monthly burn = Δcash ÷ months). Existing recipes ignore
    *  it, so `(t) => …` stays valid. */
-  reduce: (t: Record<string, number>, period?: ReducePeriod) => number;
+  reduce: ((t: Record<string, number>, period?: ReducePeriod) => number) | Expr;
   /**
    * OPTIONAL guard, evaluated BEFORE `reduce`: return a plain-English reason when the metric
    * is undefined for these inputs, else null. Any recipe whose `reduce` divides should have
@@ -111,7 +114,7 @@ export interface MetricRecipe {
    *
    * The reason is written for the end user, not the developer: it is surfaced verbatim.
    */
-  notComputable?: (t: Record<string, number>) => string | null;
+  notComputable?: ((t: Record<string, number>) => string | null) | GuardRule[];
   /** declared column semantics — read by the figure binder AND the chart engine
    *  (a ratio/percent is never summed or charted as currency). */
   output: { unit: Unit; additive: boolean; defaultAgg: "sum" | "max" | "none" };

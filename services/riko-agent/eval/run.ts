@@ -109,7 +109,9 @@ async function createRun(question: string, model: string): Promise<string> {
     body: JSON.stringify({ question, companyId: COMPANY_ID, userId: "eval", model, threadId: `eval-${Date.now()}` }),
   });
   if (!r.ok) throw new Error(`create failed ${r.status}`);
-  return (await r.json()).runId as string;
+  const body = (await r.json()) as { runId?: string };
+  if (!body.runId) throw new Error("create returned no runId");
+  return body.runId;
 }
 
 async function streamToEnd(runId: string): Promise<{ events: { type: string; data: any }[] }> {
@@ -144,7 +146,9 @@ async function runOne(c: EvalCase, modelKey: string): Promise<RunResult> {
   // pull token/cost from state
   let inTok = 0, outTok = 0, cost = 0, status = failed ? "failed" : "completed";
   try {
-    const st = await (await fetch(`${BASE}/agent/runs/${runId}?devKey=${DEV_KEY}`)).json();
+    const st = (await (await fetch(`${BASE}/agent/runs/${runId}?devKey=${DEV_KEY}`)).json()) as {
+      input_tokens?: number; output_tokens?: number; cost_usd?: number | string; status?: string;
+    };
     inTok = st.input_tokens ?? 0; outTok = st.output_tokens ?? 0; cost = Number(st.cost_usd ?? 0); status = st.status ?? status;
   } catch { /* ignore */ }
 

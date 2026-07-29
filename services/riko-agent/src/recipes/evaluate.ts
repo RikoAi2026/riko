@@ -6,6 +6,7 @@
 import type { CoreToolName, PrimitiveRow } from "../tools/types";
 import type { Canonical, Cell, MetricRecipe, ReducePeriod, TermWindow } from "./types";
 import { recipeByName } from "./registry";
+import { resolveExtract, resolveReduce, isExtractSpec, isExpr, notComputableFnOf } from "./spec";
 
 /** Resolve a recipe name → recipe. Injectable so tests can stub without the full registry. */
 export type RecipeResolver = (name: string) => MetricRecipe | undefined;
@@ -112,7 +113,9 @@ export async function evaluateRecipe(
         const term = recipe.terms[name];
         const args = { ...term.fixedArgs, ...windowArgs(term.window, period) };
         const rows = await runTool(term.tool, args);
-        const value = term.extract(rows);
+        // Declarative or TS — both end at the same reviewed helper.
+        const extract = isExtractSpec(term.extract) ? resolveExtract(term.extract) : term.extract;
+        const value = extract(rows);
         const cell: Cell = {
           value,
           unit: "currency", // term-level values are currency inputs; recipe.output carries the metric unit
@@ -149,11 +152,12 @@ export async function evaluateRecipe(
   // 0, which is not "no answer" but an inverted one. When the guard fires we still return the
   // reduced value (so the trace is complete) but flag it — callers must not display it.
   const rp = reducePeriod(period);
-  const reason = recipe.notComputable?.(values) ?? null;
+  const reduce = isExpr(recipe.reduce) ? resolveReduce(recipe.reduce) : recipe.reduce;
+  const reason = notComputableFnOf(recipe.notComputable)?.(values) ?? null;
 
   return {
     metric: recipe.name,
-    value: recipe.reduce(values, rp),
+    value: reduce(values, rp),
     unit: recipe.output.unit,
     terms: cells,
     additive: recipe.output.additive,

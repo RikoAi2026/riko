@@ -36,6 +36,9 @@ export interface ToolContext {
   pool: ProvenancePools;   // harvested numbers the model has seen (for the figure guard)
   today: string;           // 'YYYY-MM-DD', the run's "as of default"
   searchKnowledge?: (query: string) => Promise<{ hits: Array<{ title: string; snippet: string }> }>;
+  /** Resolve a metric name → recipe. Registry-aware when the service supplies it; falls back to
+   *  the code registry for tests and the eval harness. Also used for `refs` between recipes. */
+  resolveRecipe?: (name: string) => import("../recipes/types").MetricRecipe | undefined;
 }
 
 export interface ToolExecResult {
@@ -75,7 +78,8 @@ export async function executeTool(
 
     if (name === "compute_metric") {
       const metricName = str(input.name);
-      const recipe = metricName ? recipeByName(metricName) : undefined;
+      const resolve = ctx.resolveRecipe ?? recipeByName;
+      const recipe = metricName ? resolve(metricName) : undefined;
       if (!recipe) {
         return {
           model: { error: `unknown metric '${metricName ?? ""}'. Valid names are in the tool schema.` },
@@ -88,7 +92,7 @@ export async function executeTool(
       // any rate ~0. Widen to a trailing year and say so, rather than answering nonsense.
       const asked = resolvePeriod(input, ctx.today);
       const { period, widened } = widenForRate(asked, recipe.minWindowDays);
-      const canonical = await evaluateRecipe(recipe, period, ctx.runTool);
+      const canonical = await evaluateRecipe(recipe, period, ctx.runTool, resolve);
 
       /* The metric is undefined for this data (e.g. no current liabilities → no ratio; cash
          grew → no runway). Return it as a NON-ERROR observation with the reason, and register

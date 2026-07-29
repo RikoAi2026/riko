@@ -22,8 +22,11 @@ import { TableRegistry } from "./tables";
 import { emptyPools } from "./provenance";
 import { makeBedrock } from "./bedrock";
 import { makeKbClient } from "./kb";
-import { runLoop, type LoopDeps } from "./loop";
-import { buildSystemPrompt } from "./prompt";
+import { runLoop, DEFAULT_BUDGETS, type LoopDeps } from "./loop";
+import { buildSystemPrompt, SYSTEM_PROMPT_TEMPLATE } from "./prompt";
+import { RegistryStore, loadRecipes, type RegistryKind, type RecipeLoad } from "./registry-store";
+import { METRIC_RECIPES } from "./recipes/registry";
+import { buildSeed } from "./registry-seed";
 import { mintRunToken, verifyRunToken } from "./token";
 import { sanitizeAttachments, renderAttachments, type AttachmentInput } from "./attachments";
 import type { Message } from "@aws-sdk/client-bedrock-runtime";
@@ -45,6 +48,34 @@ const threads = new ThreadStore(pool);
 const bedrock = makeBedrock(cfg.region);
 const kb = makeKbClient({ knowledgeBaseId: cfg.kbId, region: cfg.region });
 const today = () => new Date().toISOString().slice(0, 10);
+
+/* The registry: DB-backed prompt / tool steering / pricing / tunables, editable from the
+   admin console with no redeploy. Seeded from code on first boot, authoritative thereafter.
+   A failure here is FATAL BY DESIGN — booting with code defaults while looking healthy is
+   exactly the silent-stale-baseline failure that cost prod weeks (see registry-store.ts). */
+const registry = new RegistryStore(pool);
+let recipeLoad: RecipeLoad;
+try {
+  const snap = await registry.init(buildSeed(SYSTEM_PROMPT_TEMPLATE));
+  const n = Object.values(snap.by).reduce((a, m) => a + Object.keys(m).length, 0);
+  console.log(`[registry] loaded ${n} item(s), generatedAt=${snap.generatedAt}`);
+  // Recipes are executable, so an invalid row is fatal (see loadRecipes).
+  recipeLoad = loadRecipes(snap, METRIC_RECIPES);
+  console.log(`[registry] ${recipeLoad.byName.size} recipe(s) live`);
+  if (recipeLoad.shadowed.length) {
+    // LOUD on purpose: golden-synthetic.test.ts pins the CODE recipes, so CI keeps passing while
+    // production computes whatever the registry says. That divergence must never be silent.
+    console.warn(
+      `[registry] ⚠ ${recipeLoad.shadowed.length} recipe(s) OVERRIDDEN by the registry — CI no ` +
+      `longer covers these: ${recipeLoad.shadowed.join(", ")}`,
+    );
+  }
+  if (recipeLoad.added.length) console.log(`[registry] registry-only recipe(s): ${recipeLoad.added.join(", ")}`);
+} catch (e) {
+  console.error("[registry] FATAL: could not load agent.registry —", (e as Error).message);
+  console.error("Refusing to start rather than serve stale/default content. Run migration 008_agent_registry.sql.");
+  process.exit(1);
+}
 
 // paused runs (ask_user) keep their transcript in-process for resume (P1; journal-based
 // resume across restart is a P5 item).
@@ -68,7 +99,12 @@ app.use(
   }),
 );
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.get("/health", (c) => {
+  // `stale` is surfaced, never hidden — a registry that silently stopped refreshing is the
+  // failure mode this whole design exists to avoid.
+  const s = registry.snapshot();
+  return c.json({ ok: true, registry: { generatedAt: s.generatedAt, stale: s.stale } });
+});
 
 /* ── app→service: create a run (loopback only, shared-key) ─────────── */
 app.post("/internal/runs", async (c) => {
@@ -100,6 +136,344 @@ app.post("/internal/runs", async (c) => {
 });
 
 function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
+
+/* ── admin registry (loopback only, shared key) ──────────────────────────────
+   The Next app is DB-free, so the admin console reaches the registry through here.
+   Same X-Agent-Key gate as run creation; the ADMIN identity is established by the Next
+   route (requireAdmin) and passed as `actor` for the audit trail. */
+// Must match RegistryKind. Omitting "recipe" here silently 400-ed every recipe toggle.
+const KINDS = new Set(["prompt", "tool", "pricing", "config", "recipe"]);
+const isKind = (k: string): k is RegistryKind => KINDS.has(k);
+
+app.get("/internal/registry", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const kind = c.req.query("kind");
+  if (kind && !isKind(kind)) return c.json({ error: `unknown kind '${kind}'` }, 400);
+  const snap = registry.snapshot();
+  return c.json({
+    items: await registry.list(kind as RegistryKind | undefined),
+    generatedAt: snap.generatedAt,
+    stale: snap.stale,
+  });
+});
+
+app.get("/internal/registry/audit", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const kind = c.req.query("kind"); const key = c.req.query("key");
+  if (!kind || !isKind(kind) || !key) return c.json({ error: "kind and key required" }, 400);
+  return c.json({ audit: await registry.auditFor(kind, key) });
+});
+
+app.post("/internal/registry", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ kind: string; key: string; value?: Record<string, unknown>; active?: boolean; actor?: string; notes?: string }>();
+  if (!b?.kind || !isKind(b.kind) || !b.key) return c.json({ error: "kind and key required" }, 400);
+  const actor = b.actor ?? "unknown-admin";
+  try {
+    if (typeof b.active === "boolean") {
+      await registry.setActive(b.kind, b.key, b.active, actor);
+    } else if (b.value && typeof b.value === "object") {
+      await registry.update(b.kind, b.key, b.value, actor, b.notes);
+    } else {
+      return c.json({ error: "supply either `value` (update) or `active` (toggle)" }, 400);
+    }
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 400);
+  }
+  const snap = registry.snapshot();
+  // Recipes are resolved into a SEPARATE map (recipeLoad), so refreshing the snapshot alone
+  // leaves the old set live and the admin view stale — deactivating an edited recipe would still
+  // report `edited` with no revert action left, a dead end. Recompute both together.
+  if (b.kind === "recipe") {
+    try {
+      recipeLoad = loadRecipes(snap, METRIC_RECIPES);
+    } catch (e) {
+      // The write already landed; refuse to swap in a set that will not load, and say so.
+      return c.json({ error: `saved, but the recipe set no longer loads: ${(e as Error).message}` }, 500);
+    }
+  }
+  return c.json({ ok: true, generatedAt: snap.generatedAt, recipes: recipeLoad.byName.size });
+});
+
+/* ── admin: the metric recipe catalogue (loopback only, shared key) ──────────
+   Recipes are fully DECLARATIVE (spec.ts) and live in agent.registry, seeded from code. This
+   endpoint serves BOTH the human-readable projection (what the Recipes tab renders as a formula)
+   and `json`, the exact object the engine evaluates — the editor must round-trip that object, not
+   a reshaped view of it, or a save would silently drop whatever the projection omits. */
+app.get("/internal/recipes", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  // Validation evidence per recipe. A recipe with no row here has NEVER been checked against real
+  // books in this environment — which is the thing the admin most needs to see, since a recipe can
+  // be structurally valid, pass CI, and still mean the wrong thing.
+  const validated = await registry.lastValidated();
+  // Provenance comes from recipeLoad, which compares CANONICAL json — a seeded row identical to
+  // code is "code", not "edited". Deriving it from key-presence alone labelled all 28 as
+  // overridden and made the signal worthless.
+  const edited = new Set(recipeLoad.shadowed);
+  const registryOnly = new Set(recipeLoad.added);
+  // Which names have a registry row at all: only those can be reverted (deactivated) — a pure
+  // `code` recipe has nothing to revert TO, and offering the action would 400.
+  const codeByName = new Map(METRIC_RECIPES.map((r) => [r.name, r]));
+  return c.json({
+    // Provenance per recipe: an OVERRIDDEN one is no longer covered by the golden snapshot.
+    shadowed: recipeLoad.shadowed,   // genuinely edited — golden snapshot no longer covers these
+    seeded: recipeLoad.seeded.length,
+    added: recipeLoad.added,
+    recipes: [...recipeLoad.byName.values()].map((r) => ({
+      source: edited.has(r.name) ? "edited" : registryOnly.has(r.name) ? "registry" : "code",
+      name: r.name, label: r.label, family: r.family, description: r.description,
+      unit: r.output.unit, additive: r.output.additive,
+      minWindowDays: r.minWindowDays ?? null,
+      // Guards are declarative rule lists now (spec.ts), no longer closures.
+      guarded: Array.isArray(r.notComputable) ? r.notComputable.length : Boolean(r.notComputable),
+      terms: Object.fromEntries(Object.entries(r.terms).map(([k, t]) => [k, {
+        tool: t.tool, window: t.window, fixedArgs: t.fixedArgs, extract: t.extract,
+      }])),
+      refs: r.refs ?? null,
+      reduce: r.reduce,
+      notComputable: r.notComputable ?? null,
+      // ── editor payload ──
+      json: r,
+      /** The shipped version, so "revert to code" can show what it would restore. */
+      codeJson: codeByName.get(r.name) ?? null,
+      revertable: Boolean(registry.snapshot().by.recipe[r.name]),
+      lastValidated: validated[r.name] ?? null,
+    })),
+  });
+});
+
+/* Save an edited recipe. Validated, then COMPUTED, then stored — in that order, so a row that
+   cannot evaluate never lands in the table the boot loader treats as fatal. */
+app.post("/internal/recipes", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ recipe?: Record<string, unknown>; actor?: string; notes?: string; companyId?: number }>();
+  if (!b?.recipe?.name) return c.json({ ok: false, errors: ["recipe.name required"] }, 400);
+
+  const { validateRecipe } = await import("./recipes/validate");
+  const known = new Set<string>([...METRIC_RECIPES.map((r) => r.name), ...Object.keys(registry.snapshot().by.recipe)]);
+  const errors = validateRecipe(b.recipe, known);
+  if (errors.length) return c.json({ ok: false, errors });
+
+  // Must actually evaluate against real data before we accept it. The company is REQUIRED and has
+  // no default: ids differ per environment (Bandra Soap is 77 on dev, 3 on prod), so a default
+  // would silently validate against whichever company holds that id here.
+  const companyId = Number(b.companyId);
+  if (!Number.isFinite(companyId) || companyId <= 0) {
+    return c.json({ ok: false, errors: ["companyId required — the recipe is validated by computing it against real books"] }, 400);
+  }
+  try {
+    const { evaluateRecipe, widenForRate } = await import("./recipes/evaluate");
+    const { makeRunTool } = await import("./db");
+    const r = b.recipe as unknown as import("./recipes/types").MetricRecipe;
+    const to = today();
+    const { period } = widenForRate({ from: `${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`, to }, r.minWindowDays);
+    await evaluateRecipe(r, period, makeRunTool(pool, companyId), (n) => recipeLoad.byName.get(n));
+  } catch (e) {
+    return c.json({ ok: false, errors: [`refused: the recipe does not evaluate against company ${companyId} — ${(e as Error).message}`] });
+  }
+
+  const name = String(b.recipe.name);
+  const actor = b.actor ?? "unknown-admin";
+  // upsert, not update-or-insert: the snapshot holds ACTIVE rows only, so a recipe that was
+  // reverted to code looks absent and the insert path collided on the unique key.
+  await registry.upsert("recipe", name, b.recipe, actor, b.notes);
+  try {
+    recipeLoad = loadRecipes(registry.snapshot(), METRIC_RECIPES);
+  } catch (e) {
+    return c.json({ ok: false, errors: [`stored but the set no longer loads: ${(e as Error).message}`] }, 500);
+  }
+  return c.json({ ok: true, errors: [], name, live: recipeLoad.byName.size, overridden: recipeLoad.shadowed.includes(name) });
+});
+
+/* Validate a candidate recipe and COMPUTE it against real data, before it is saved.
+   This is the second half of what makes editing recipes safe (validate.ts is the first): a
+   structurally-valid recipe can still be financially wrong, and the only way to see that is to
+   run it. Returns the candidate's value next to the CURRENT one for the same company/period, so
+   "0.61 → 1.64" is visible before committing. Read-only: nothing is stored here. */
+app.post("/internal/recipes/preview", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json<{ recipe?: unknown; companyId?: number; from?: string; to?: string }>();
+  const companyId = Number(body.companyId);
+  if (!body?.recipe || !Number.isFinite(companyId) || companyId <= 0) {
+    return c.json({ error: "recipe and companyId required" }, 400);
+  }
+
+  const [{ validateRecipe }, { evaluateRecipe, widenForRate }, { makeRunTool }] =
+    await Promise.all([
+      import("./recipes/validate"), import("./recipes/evaluate"), import("./db"),
+    ]);
+
+  // Validate against the LIVE name set, not code alone: a candidate may legitimately `ref` a
+  // recipe that was itself added through the admin console.
+  const known = new Set<string>([...METRIC_RECIPES.map((r) => r.name), ...recipeLoad.byName.keys()]);
+  const errors = validateRecipe(body.recipe, known);
+  if (errors.length) return c.json({ ok: false, errors });
+
+  const cand = body.recipe as import("./recipes/types").MetricRecipe;
+  const to = body.to ?? today();
+  const from = body.from ?? `${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`;
+  const runTool = makeRunTool(pool, companyId);
+  // Refs must resolve through the LIVE set too — the default resolver only sees code recipes, so
+  // without this any candidate using `refs` would fail to evaluate in preview while saving fine.
+  const resolve = (n: string) => recipeLoad.byName.get(n);
+
+  const evaluate = async (r: import("./recipes/types").MetricRecipe) => {
+    const { period } = widenForRate({ from, to }, r.minWindowDays);
+    const k = await evaluateRecipe(r, period, runTool, resolve);
+    return k.notComputable
+      ? { notComputable: k.notComputable, unit: k.unit, terms: Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.value])) }
+      : { value: k.value, unit: k.unit, terms: Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.value])) };
+  };
+
+  try {
+    const candidate = await evaluate(cand);
+    // The "before" must be what is CURRENTLY LIVE, which for an already-edited recipe is the
+    // registry row, not the code version — otherwise the diff shown is against something the
+    // agent stopped using.
+    const existing = recipeLoad.byName.get(cand.name);
+    const current = existing ? await evaluate(existing).catch(() => null) : null;
+    return c.json({ ok: true, errors: [], companyId, period: { from, to }, candidate, current });
+  } catch (e) {
+    // A recipe that throws on real data is not safe to store, whatever the structure says.
+    return c.json({ ok: false, errors: [`evaluation failed: ${(e as Error).message}`] });
+  }
+});
+
+/* Validate EVERY live recipe against one real company, and record that it was done.
+ *
+ * This is the correctness check that the CI snapshot cannot be. golden-synthetic.test.ts pins
+ * behaviour against made-up books, which catches drift but can never tell a right number from a
+ * wrong one. Only a person comparing a figure to Tally for a company they can look up can do that.
+ *
+ * So this endpoint does three things:
+ *   1. computes all recipes for a company + period the admin chooses (no default company — ids
+ *      differ per environment, and validating the wrong company is worse than not validating);
+ *   2. runs the company-independent rules in recipes/invariants.ts, which catch inverted operands,
+ *      sign flips and wrong windows WITHOUT anyone needing to know the right answer;
+ *   3. RECORDS the pass per recipe, so "has this been checked against prod books, and by whom?"
+ *      has an answer that does not depend on someone remembering.
+ */
+app.post("/internal/recipes/validate", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ companyId?: number; from?: string; to?: string; actor?: string; record?: boolean }>();
+  const companyId = Number(b?.companyId);
+  if (!Number.isFinite(companyId) || companyId <= 0) {
+    return c.json({ error: "companyId required — there is no default company (ids differ per environment)" }, 400);
+  }
+
+  const [{ evaluateRecipe, widenForRate }, { checkInvariants, INVARIANTS }] = await Promise.all([
+    import("./recipes/evaluate"), import("./recipes/invariants"),
+  ]);
+  const to = b.to ?? today();
+  const from = b.from ?? `${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`;
+  const runTool = makeRunTool(pool, companyId);
+  const resolve = (n: string) => recipeLoad.byName.get(n);
+
+  const computed: import("./recipes/invariants").Computed = {};
+  const results: Array<{
+    name: string; label: string; family: string; unit: string; source: string;
+    value?: number; notComputable?: string; error?: string; terms: Record<string, number>;
+  }> = [];
+
+  const edited = new Set(recipeLoad.shadowed);
+  const registryOnly = new Set(recipeLoad.added);
+
+  for (const r of recipeLoad.byName.values()) {
+    const base = {
+      name: r.name, label: r.label, family: r.family, unit: r.output.unit,
+      source: edited.has(r.name) ? "edited" : registryOnly.has(r.name) ? "registry" : "code",
+    };
+    try {
+      const { period } = widenForRate({ from, to }, r.minWindowDays);
+      const k = await evaluateRecipe(r, period, runTool, resolve);
+      const terms = Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.value]));
+      if (k.notComputable) {
+        computed[r.name] = { notComputable: k.notComputable, unit: k.unit };
+        results.push({ ...base, notComputable: k.notComputable, terms });
+      } else {
+        computed[r.name] = { value: k.value, unit: k.unit };
+        results.push({ ...base, value: k.value, terms });
+      }
+    } catch (e) {
+      // A recipe that THROWS on real books is a defect worth surfacing, not a reason to abandon
+      // the whole pass — the other 27 still carry information.
+      results.push({ ...base, error: (e as Error).message, terms: {} });
+    }
+  }
+
+  const report = checkInvariants(computed);
+  // Attribute each violation to the recipes it involves, so the UI can badge the row. Uses the
+  // rule's declared `needs` rather than substring-matching its NAME — a name match would tie
+  // "pbt = pat + tax_expense" to any recipe whose name happens to appear inside another.
+  const needsOf = new Map(INVARIANTS.map((i) => [i.name, i.needs]));
+  const byRecipe: Record<string, string[]> = {};
+  for (const v of report.violations) {
+    for (const name of needsOf.get(v.invariant) ?? []) (byRecipe[name] ??= []).push(v.invariant);
+  }
+
+  let recorded = 0;
+  if (b.record !== false) {
+    recorded = await registry.recordValidations(
+      results.filter((r) => !r.error).map((r) => ({
+        name: r.name, value: r.value, notComputable: r.notComputable, unit: r.unit,
+        invariantViolations: byRecipe[r.name] ?? [],
+      })),
+      { companyId, from, to, env: process.env.KB_CHAT_ENV ?? process.env.NODE_ENV },
+      b.actor ?? "unknown-admin",
+    );
+  }
+
+  return c.json({
+    companyId, period: { from, to },
+    results, invariants: report, violationsByRecipe: byRecipe, recorded,
+    counts: {
+      total: results.length,
+      computed: results.filter((r) => r.value !== undefined).length,
+      notComputable: results.filter((r) => r.notComputable).length,
+      errored: results.filter((r) => r.error).length,
+    },
+  });
+});
+
+/* ── admin: run inspection (loopback only, shared key) ───────────────────────
+   Read-only. Powers /admin → Agent → Runs. Payloads contain real customer financial data,
+   so this sits behind the same internal key and the Next route's platform-admin gate. */
+app.get("/internal/runs/recent", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const limit = Number(c.req.query("limit") ?? 50);
+  const offset = Number(c.req.query("offset") ?? 0);
+  const filter = c.req.query("filter") ?? "all";
+  const [runs, stats] = await Promise.all([
+    journal.recentRuns({ limit, filter, offset }),
+    journal.runStats(),
+  ]);
+  return c.json({ runs, stats });
+});
+
+app.get("/internal/runs/:id/trace", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const { run, events } = await journal.runTrace(c.req.param("id"));
+  if (!run) return c.json({ error: "run not found" }, 404);
+  return c.json({ run, events });
+});
+
+/** Force a reload now ("apply changes"). Throws to the admin on failure — deliberately not
+ *  fail-silent, so a broken registry is visible instead of quietly ignored. */
+app.post("/internal/registry/reload", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  try {
+    const snap = await registry.refreshNow();
+    // Recipes are resolved into a separate map, so refreshing the snapshot alone would leave a
+    // deactivated or edited recipe still live until the next run. Recompute both together.
+    recipeLoad = loadRecipes(snap, METRIC_RECIPES);
+    return c.json({
+      ok: true, generatedAt: snap.generatedAt,
+      recipes: recipeLoad.byName.size, edited: recipeLoad.shadowed,
+    });
+  } catch (e) {
+    return c.json({ ok: false, error: (e as Error).message }, 500);
+  }
+});
 
 /* ── app→service: chat threads (loopback only, shared-key) ───────────
    Tenancy: (userId, companyId) arrive from the APP, which resolved them from the Cognito id
@@ -213,10 +587,42 @@ async function launch(runId: string, threadId: string, owner: { userId: string; 
     pool: emptyPools(),
     today: today(),
     searchKnowledge: (query: string) => kb.search(query),
+    resolveRecipe: (name: string) => recipeLoad.byName.get(name),
   };
+  // Pick up admin edits without a restart (TTL-bounded); a refresh failure keeps the last
+  // good snapshot and marks it stale rather than killing the run.
+  await registry.maybeRefresh();
+  const snap = registry.snapshot();
+  // Re-resolve recipes from the (possibly refreshed) snapshot. A row that has gone invalid
+  // since boot keeps the last good set rather than killing a live run — but it is logged.
+  try {
+    recipeLoad = loadRecipes(snap, METRIC_RECIPES);
+  } catch (e) {
+    console.error(`[registry] recipe reload rejected, keeping previous set: ${(e as Error).message}`);
+  }
+  const toolDescriptions = Object.fromEntries(
+    Object.entries(snap.by.tool).map(([k, v]) => [k, String(v.description ?? "")]),
+  );
+  const rates = Object.fromEntries(
+    Object.entries(snap.by.pricing)
+      .map(([k, v]) => [k, { input: Number(v.input), output: Number(v.output) }])
+      .filter(([, r]) => Number.isFinite((r as { input: number }).input)),
+  ) as Record<string, { input: number; output: number }>;
+
   const deps: LoopDeps = {
     client: bedrock, journal, ctx, cfg: cfg.registry, modelOverride,
-    system: buildSystemPrompt({ today: today(), booksThrough: cfg.booksThrough }),
+    system: buildSystemPrompt(
+      { today: today(), booksThrough: cfg.booksThrough },
+      registry.text("prompt", "system", "text", SYSTEM_PROMPT_TEMPLATE),
+    ),
+    budgets: {
+      maxIters: registry.num("max_iters", DEFAULT_BUDGETS.maxIters),
+      wallClockMs: registry.num("wall_clock_ms", DEFAULT_BUDGETS.wallClockMs),
+      maxTokensPerCall: registry.num("max_tokens_per_call", DEFAULT_BUDGETS.maxTokensPerCall),
+    },
+    toolDescriptions,
+    rates,
+    metricNames: [...recipeLoad.byName.keys()],
     shouldStop: () => aborts.has(runId),
     question, // carried for gap telemetry only (C4)
   };
@@ -237,7 +643,7 @@ async function launch(runId: string, threadId: string, owner: { userId: string; 
      Best-effort: a history read must never stop a run starting. */
   const history: Message[] = [];
   try {
-    for (const t of await journal.recentTurns(threadId)) {
+    for (const t of await journal.recentTurns(threadId, registry.num("history_turns", 4))) {
       history.push({ role: "user", content: [{ text: t.question }] });
       history.push({ role: "assistant", content: [{ text: t.answer }] });
     }

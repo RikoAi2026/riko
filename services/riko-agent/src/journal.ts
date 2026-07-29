@@ -127,6 +127,84 @@ export class Journal {
       }));
   }
 
+  /* ── admin: run inspection ──────────────────────────────────────────────────
+     Read-only views over the journal for the /admin → Agent → Runs tab. Every bug fixed in
+     the week of 2026-07-27 was found by hand-querying these two tables over SSH; this makes
+     that a click.
+
+     NOTE the jsonb guard: `final->'uncovered'` is an array on most rows but a SCALAR on some
+     (older/odd model output), and jsonb_array_length() on a scalar raises — a plain
+     `jsonb_typeof(...) = 'array'` in a WHERE clause does NOT reliably short-circuit, it just
+     errors the whole query. Normalising through a CASE to a real array always works. */
+  async recentRuns(opts: { limit?: number; filter?: string; offset?: number } = {}): Promise<unknown[]> {
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+    // Keyset paging would be nicer, but started_at is not unique and the admin list is small and
+    // newest-first; OFFSET is honest here and keeps the filter clauses untouched.
+    const offset = Math.max(opts.offset ?? 0, 0);
+    const uncovered = `case when jsonb_typeof(final->'uncovered')='array' then final->'uncovered' else '[]'::jsonb end`;
+    const partial = `(final->>'narrative' ilike '%couldn''t fully complete%' or final->>'narrative' ilike '%Stopped early%')`;
+    const where: Record<string, string> = {
+      all: "true",
+      failed: "status = 'failed'",
+      partial: partial,
+      uncovered: `jsonb_array_length(${uncovered}) > 0`,
+      // anything a reviewer would want to look at, in one filter
+      attention: `(status = 'failed' or ${partial} or jsonb_array_length(${uncovered}) > 0)`,
+      costly: "cost_usd > 0.10",
+    };
+    const clause = where[opts.filter ?? "all"] ?? "true";
+    const res = await this.pool.query(
+      `select id, thread_id, company_id, question, status, model,
+              input_tokens, output_tokens, round(cost_usd, 4)::float8 as cost_usd,
+              started_at, finished_at,
+              round(extract(epoch from (finished_at - started_at)))::int as secs,
+              jsonb_array_length(${uncovered}) as uncovered_count,
+              left(coalesce(final->>'narrative',''), 240) as preview
+         from agent.runs
+        where ${clause}
+        order by started_at desc
+        limit $1 offset $2`,
+      [limit, offset],
+    );
+    return res.rows;
+  }
+
+  /** Headline counts for the tab's filter chips — one query, not six. */
+  async runStats(): Promise<Record<string, number>> {
+    const uncovered = `case when jsonb_typeof(final->'uncovered')='array' then final->'uncovered' else '[]'::jsonb end`;
+    const res = await this.pool.query(
+      `select count(*)::int as total,
+              count(*) filter (where status = 'failed')::int as failed,
+              count(*) filter (where final->>'narrative' ilike '%couldn''t fully complete%'
+                                  or final->>'narrative' ilike '%Stopped early%')::int as partial,
+              count(*) filter (where jsonb_array_length(${uncovered}) > 0)::int as uncovered,
+              count(*) filter (where cost_usd > 0.10)::int as costly,
+              count(*) filter (where started_at > now() - interval '24 hours')::int as last_24h,
+              round(coalesce(sum(cost_usd), 0), 2)::float8 as spend_usd
+         from agent.runs`,
+    );
+    return res.rows[0] as Record<string, number>;
+  }
+
+  /** One run's full trajectory, for the detail view. */
+  async runTrace(runId: string): Promise<{ run: RunRow | null; events: AgentEvent[] }> {
+    const run = await this.getRun(runId);
+    if (!run) return { run: null, events: [] };
+    const res = await this.pool.query(
+      `select seq, ts, type, payload from agent.events where run_id = $1 order by seq asc`,
+      [runId],
+    );
+    return {
+      run,
+      events: res.rows.map((r) => ({
+        seq: r.seq as number,
+        ts: String(r.ts),
+        type: r.type as EventType,
+        payload: r.payload as Record<string, unknown>,
+      })),
+    };
+  }
+
   async getRun(runId: string): Promise<RunRow | null> {
     const res = await this.pool.query(`select * from agent.runs where id = $1`, [runId]);
     return (res.rows[0] as RunRow) ?? null;

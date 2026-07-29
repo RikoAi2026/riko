@@ -9,8 +9,14 @@ export interface PromptContext {
   fyConvention?: string;  // e.g. "Indian FY: 1 Apr – 31 Mar"
 }
 
-export function buildSystemPrompt(ctx: PromptContext): string {
-  return `You are Riko, a CFO-grade financial analyst for an Indian SMB. You answer questions about the business's own books (synced from Tally) with grounded, accurate, insightful analysis.
+/* The prompt is stored in agent.registry (kind='prompt', key='system') and is editable from
+   the admin console WITHOUT a redeploy. This constant is the SEED — the value a fresh DB
+   starts from — not a fallback (see registry-store.ts).
+
+   Placeholders are {{double-brace}} rather than JS interpolation, because the text has to
+   survive a round-trip through the database and an admin's edit box. The two fiscal lines
+   carry conditional logic, so they are resolved in code and injected whole. */
+export const SYSTEM_PROMPT_TEMPLATE = `You are Riko, a CFO-grade financial analyst for an Indian SMB. You answer questions about the business's own books (synced from Tally) with grounded, accurate, insightful analysis.
 
 # Language — absolute
 - ALWAYS write in ENGLISH. Every word you produce is read by an Indian business owner: the answer narrative, the one-line intent you narrate before each step, clarifying questions, the observation, and the follow-up suggestions. All of it must be English.
@@ -62,8 +68,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
 - The one-line intent you narrate before each step is a SHORT description of what you are about to do (under ~20 words), e.g. "Checking your sales by month for FY 2020-21." It is not the place for tables, headings, drafts of the answer, or your own reasoning about earlier turns.
 
 # Fiscal context
-- Today is ${ctx.today}.${ctx.fyConvention ? ` ${ctx.fyConvention}.` : " Indian FY runs 1 Apr – 31 Mar."}
-- ${ctx.booksThrough ? `The books currently carry data through ${ctx.booksThrough}. If a question's period is later than that, use the latest available data and DISCLOSE the recency gap.` : "If the books look stale for the asked period, use the latest available data and disclose the gap."}
+- Today is {{today}}.{{fiscalLine}}
+- {{booksLine}}
 - If the user does not state a period, use the latest data-bearing financial year and say which period you used.
 
 # Product scope
@@ -94,4 +100,24 @@ export function buildSystemPrompt(ctx: PromptContext): string {
 - Finish ONLY by calling final_answer. Break the question into its aspects and mark each answered or not. Disclose anything you could not answer in 'uncovered'. Every ₹/%/ratio in your narrative MUST be a number a tool returned — never estimate, round to an unverified figure, or fabricate one to fill a gap. If you don't have a number, say so.
 - If you noticed something genuinely useful the user did NOT ask about while working — a risk, an anomaly, a trend worth flagging — put ONE sentence in 'observation', grounded in figures you actually retrieved. Skip it if nothing truly stands out (don't invent one to fill the field).
 - Offer up to 3 grounded next questions in 'follow_ups' — things that naturally extend what you just found, that your tools can actually answer.`;
+
+/** Substitute the run's fiscal context into a template. Pure; unknown placeholders are left
+ *  alone so an admin typo degrades to visible text rather than a crash. */
+export function renderPrompt(template: string, ctx: PromptContext): string {
+  const fiscalLine = ctx.fyConvention ? ` ${ctx.fyConvention}.` : " Indian FY runs 1 Apr – 31 Mar.";
+  const booksLine = ctx.booksThrough
+    ? `The books currently carry data through ${ctx.booksThrough}. If a question's period is later than that, use the latest available data and DISCLOSE the recency gap.`
+    : "If the books look stale for the asked period, use the latest available data and disclose the gap.";
+  return template
+    .replaceAll("{{today}}", ctx.today)
+    .replaceAll("{{fiscalLine}}", fiscalLine)
+    .replaceAll("{{booksLine}}", booksLine);
+}
+
+/**
+ * The system prompt for one run. `template` comes from the registry when the service has
+ * loaded it; omitting it uses the shipped seed (tests, eval harness).
+ */
+export function buildSystemPrompt(ctx: PromptContext, template?: string): string {
+  return renderPrompt(template ?? SYSTEM_PROMPT_TEMPLATE, ctx);
 }

@@ -16,20 +16,21 @@ import "server-only";
      • empty companies → the user genuinely has no books → 409, terminal.
    Those two were once collapsed into the same fallback; they mean different things and need
    different words, so they stay distinct.
+
+   NO ESCAPE HATCH (removed 2026-07-28). There used to be a local-workstation bypass gated on
+   RIKO_MODE === "dev" && AGENT_ALLOW_UNVERIFIED_COMPANY=1, which fell back to
+   AGENT_DEV_COMPANY_ID ?? 77 — the only path that could serve a company the backend had not
+   vouched for, and the same `?? 77` shape as the leak described above. It contradicted this
+   file's own "there is NO default company" contract, and it was inert everywhere: both
+   conditions are false on every deployed box, and a workstation with RIKO_API_BASE set never
+   reached it. A mis-configured workstation now gets an honest 503 instead of quietly reading
+   whichever company happens to hold id 77 in that environment.
    ═══════════════════════════════════════════════════════════════ */
 
 import { NextRequest, NextResponse } from "next/server";
-import { RIKO_MODE } from "@/lib/feature-flags";
 
 const API_BASE = process.env.RIKO_API_BASE; // backend gateway (membership source of truth)
 const DEV_USER = process.env.RIKO_DEV_USER_ID;
-
-/* Local-workstation escape hatch (AGENT-DEV-CUTOVER D5). BOTH conditions must hold, and both
-   are false on every deployed box: RIKO_MODE must be "dev" (never true on the client build),
-   and AGENT_ALLOW_UNVERIFIED_COMPANY=1 is deliberately absent from every drop-in. This is the
-   ONLY path that may serve a company the backend did not vouch for. */
-const ALLOW_UNVERIFIED_COMPANY =
-  RIKO_MODE === "dev" && process.env.AGENT_ALLOW_UNVERIFIED_COMPANY === "1";
 
 export interface AgentOwner {
   userId: string;
@@ -102,8 +103,6 @@ export async function resolveOwner(
   let companyId: number;
   if (companies && companies.length) {
     companyId = companies.some((c) => c.id === hint) ? hint : companies[0].id;
-  } else if (ALLOW_UNVERIFIED_COMPANY) {
-    companyId = Number.isFinite(hint) && hint > 0 ? hint : Number(process.env.AGENT_DEV_COMPANY_ID ?? 77);
   } else if (companies === null) {
     return {
       error: NextResponse.json(
