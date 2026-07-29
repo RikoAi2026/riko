@@ -74,6 +74,7 @@ import {
   Cloud,
   HardDrive,
   List,
+  Check,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { UPLOAD_KIND_ICON } from "@/components/upload/upload-kind-icon";
@@ -4477,6 +4478,29 @@ export function ChatScreen({
                             : undefined
                         }
                       />
+                    </RikoMsg>
+                  );
+                }
+                /* Restored from history: render a TERMINAL chip, not a live launch widget
+                   (plan decision 8 / §10 Tier E). The job store is in-memory, so the original
+                   run is gone — re-rendering the widget in its initial state would invite the
+                   user to fire a job they already ran. Persist the outcome, not the invitation.
+                   The chip links into Jobs, which is where a real run actually lives. */
+                if (m.restored) {
+                  return (
+                    <RikoMsg key={m.id}>
+                      <button
+                        onClick={() => onOpenTab?.("jobs")}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-[12.5px] cursor-pointer transition-opacity hover:opacity-80"
+                        style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-2)" }}
+                      >
+                        <Check size={13} style={{ color: "var(--green)" }} />
+                        <span>
+                          Ran <strong style={{ color: "var(--text-1)" }}>{m.procedureSpec.slug.replace(/-/g, " ")}</strong>
+                          {m.procedureSpec.period ? ` for ${m.procedureSpec.period}` : ""}
+                        </span>
+                        <span style={{ color: "var(--text-4)" }}>· Open in Jobs ▸</span>
+                      </button>
                     </RikoMsg>
                   );
                 }
