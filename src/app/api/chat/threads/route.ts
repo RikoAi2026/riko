@@ -1,6 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   GET /api/chat/threads — one page of the chat side panel's history
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §5).
+   GET /api/chat/threads — one page of the chat side panel's history.
 
    Query: ?limit=20&cursor=<opaque>&q=<title search>&companyId=<hint>
 

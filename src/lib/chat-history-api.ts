@@ -1,8 +1,7 @@
 "use client";
 
 /* ═══════════════════════════════════════════════════════════════
-   Chat history transport + snapshot→UI adapter
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §5, §10).
+   Chat history transport + snapshot→UI adapter.
 
    Two jobs:
      1. talk to /api/chat/threads (the BFF resolves user + company server-side, so nothing
@@ -211,7 +210,7 @@ export interface RehydratedAnswer {
   usage?: unknown;
   elapsedMs?: number;
   /** Not "completed" → the card renders an interrupted/failed state with Retry instead of
-   *  silently starting (and billing) a new run. §10 Tier D. */
+   *  silently starting (and billing) a new run. */
   status: "completed" | "failed" | "interrupted";
   failureReason?: string;
   truncated?: boolean;
@@ -271,13 +270,13 @@ export function rehydrateAnswer(payload: Record<string, unknown>, question: stri
    build one (a procedure launch, an OCR card, a legacy brain answer). Same envelope, second
    `kind`. */
 
-/** Fields that must never enter the permanent transcript, per §10 Tier C. */
+/** Fields that must never enter the permanent transcript. */
 const MESSAGE_PAYLOAD_CAP = 480 * 1024; // under the route's 512 KB, leaving envelope room
 
 /**
  * A ChatMessage → a storable turn payload.
  *
- * Strips what §10 Tier C excludes (OCR `rawText`, export preview HTML) and, if the result is
+ * Strips what must never be stored (OCR `rawText`, export preview HTML) and, if the result is
  * still oversized, sheds the heavy render detail rather than losing the message. Returns null
  * for a message that is pure in-flight UI and has nothing worth restoring.
  */

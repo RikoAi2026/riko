@@ -184,7 +184,7 @@ app.patch("/internal/threads/:id", async (c) => {
 /* ── build ctx + kick off the loop ────────────────────────────────── */
 async function launch(runId: string, threadId: string, owner: { userId: string; companyId: number }, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
   const { companyId } = owner;
-  /* Durable transcript (CHAT-HISTORY-PERSISTENCE-PLAN §4.1). The SERVICE writes both turns,
+  /* Durable transcript. The SERVICE writes both turns,
      not the browser: `void launch(...)` below detaches this loop from the SSE stream, so the
      run finishes even if the tab closes — and the answer is therefore recorded even then.
      A browser-side write would lose exactly those answers.

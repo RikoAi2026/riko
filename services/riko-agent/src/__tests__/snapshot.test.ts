@@ -1,5 +1,4 @@
-/* buildAgentTurn / shedTables — the durable transcript snapshot
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §3.1, §10).
+/* buildAgentTurn / shedTables — the durable transcript snapshot.
 
    The property that matters: a revisited turn renders what the user saw LIVE. So these tests
    pin the reducer to the AgentChatCard's own SSE handling — same events in, same pieces out —

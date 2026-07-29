@@ -438,7 +438,7 @@ export function togglePin(id: string): void {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   Server-backed history (CHAT-HISTORY-PERSISTENCE-PLAN §6)
+   Server-backed history
 
    The store above stays the UI's source of truth for the CURRENT render — that is what makes
    a tab-switch instant and keeps the components unchanged. What changes is where its contents
@@ -451,8 +451,8 @@ export function togglePin(id: string): void {
    once localStorage is deleted (phase 4). Neither side is authoritative alone until then.
    ═══════════════════════════════════════════════════════════════ */
 
-/** Active company id (live company, not the mock shortName). History is scoped per company —
- *  plan decision 1 — so this is part of the identity of "which history". */
+/** Active company id (live company, not the mock shortName). History is scoped per company, so
+ *  this is part of the identity of "which history". */
 let _activeCompanyId: number | null = null;
 let _nextCursor: string | null = null;
 let _loading = false;
@@ -571,7 +571,7 @@ export async function loadMoreConversations(company = ""): Promise<void> {
   }
 }
 
-/** Server-side title search (plan decision 5). The old client-side filter could only see the
+/** Server-side title search. The old client-side filter could only see the
  *  threads already loaded, so with pagination it silently missed older matches. Resets to
  *  page 1 for the new query. */
 export async function setHistorySearch(q: string, company = ""): Promise<void> {
@@ -588,7 +588,7 @@ export async function setHistorySearch(q: string, company = ""): Promise<void> {
 
 export const PAGE_SIZE = 20;
 
-/* ── non-agent turns (plan §4.2) ───────────────────────────────────────────────
+/* ── non-agent turns ──────────────────────────────────────────────────────────
    The service writes both turns of an AGENT exchange, so re-posting those from here would show
    every agent answer twice. Everything else must be posted, because once localStorage is gone
    an unpersisted turn is a turn that vanishes on reload: legacy RikoBrainCard answers whenever
@@ -750,7 +750,7 @@ export async function importLocalHistory(userId: string, company = ""): Promise<
  * The messages for a conversation, fetching from the server when this device doesn't have
  * them. Returns [] if there is nothing to show.
  *
- * Local first, deliberately: during dual-write the local copy is the superset (§ merge rule).
+ * Local first, deliberately: during dual-write the local copy is the superset (see the merge rule above).
  * The server path is what makes another device — or a browser after localStorage removal —
  * able to reopen a thread at all, and it is where charts and tables come back from.
  */
@@ -788,7 +788,7 @@ export const TURN_PAGE = 30;
  * Turns arrive newest-first (that is what makes "load earlier" just another page), so they are
  * reversed here. Each assistant turn is rehydrated into `agentResult`, which is exactly the
  * prop the card already accepts — so charts and tables render from the snapshot and, crucially,
- * the card does NOT start a new run (§10 Tier D: never re-bill to redisplay).
+ * the card does NOT start a new run — never re-bill just to redisplay an answer.
  */
 export function turnsToMessages(turns: api.StoredTurn[]): ChatMessage[] {
   const ordered = [...turns].sort((a, b) => a.seq - b.seq);

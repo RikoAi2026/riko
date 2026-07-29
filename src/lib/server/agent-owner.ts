@@ -3,9 +3,8 @@ import "server-only";
 /* ═══════════════════════════════════════════════════════════════
    Who is asking, and which company's books may they see?
 
-   Extracted from /api/agent/runs so the chat-thread routes share ONE copy
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §5). This is the most security-sensitive logic in
-   the agent surface, and a second copy is exactly how it goes wrong: that route's own
+   Extracted from /api/agent/runs so the chat-thread routes share ONE copy. This is the most
+   security-sensitive logic in the agent surface, and a second copy is exactly how it goes wrong: that route's own
    comments record a previous cross-tenant leak, where an unresolvable user fell back to
    company 77 and was served someone else's books.
 

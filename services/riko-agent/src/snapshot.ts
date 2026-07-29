@@ -1,5 +1,4 @@
-/* Turn snapshots — the durable render payload stored in agent.turns.payload
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §3.1, §10 Tier A).
+/* Turn snapshots — the durable render payload stored in agent.turns.payload.
 
    WHY A SNAPSHOT AND NOT EVENT REPLAY: the card's tables come from `tool_result` payloads,
    which 004_journal_retention.sql prunes at 90 days. Replaying events would silently start
@@ -31,7 +30,7 @@ export interface UserTurnPayload {
   text: string;
   /** File names only. OCR `rawText` is deliberately dropped — it exists to feed the model
    *  in-session (MAX_RAWTEXT_CHARS = 6000 per file), never to be re-rendered, and keeping
-   *  it would put document bodies in the permanent transcript. §10 Tier C. */
+   *  it would put document bodies in the permanent transcript. */
   attachments?: Array<{ fileName: string; documentType?: string | null }>;
 }
 
@@ -64,7 +63,7 @@ export interface AgentTurnPayload {
   runId: string;
   /** `interrupted` is not a run status — it is how a run killed mid-flight (deploy,
    *  reconcileOrphans, abandoned clarification) reads in the transcript, so the thread
-   *  stays honest instead of showing an empty assistant bubble. §10 Tier D. */
+   *  stays honest instead of showing an empty assistant bubble. */
   status: "completed" | "failed" | "interrupted";
   answer: string;
   /** Already-bound visuals (bindCharts baked the data in) — stored verbatim. */
@@ -251,7 +250,7 @@ export function buildAgentTurn(
 }
 
 /** The user turn for a run. Drops OCR `rawText` and every extracted finance field — the
- *  transcript needs the file's NAME, not its contents (§10 Tier C). */
+ *  transcript needs the file's NAME, not its contents. */
 export function buildUserTurn(
   question: string,
   attachments: Array<{ fileName?: string; documentType?: string | null }> = [],

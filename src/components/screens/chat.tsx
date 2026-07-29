@@ -293,7 +293,7 @@ export type ChatMessage =
       agentResult?: AgentCardResult;
       /** Restored from history (server turns or the local store) rather than produced by a
        *  send in THIS session. The agent card refuses to auto-dispatch a billed run for such
-       *  a message — see CHAT-HISTORY-PERSISTENCE-PLAN §10 Tier D. */
+       *  a message. */
       restored?: boolean;
       /** Synthesized for a run that is STILL RUNNING in a reopened thread: the card rejoins
        *  the existing SSE stream rather than dispatching a new run. */
@@ -4008,7 +4008,7 @@ export function ChatScreen({
   };
 
   /* Tag every message as restored, so an assistant turn whose stored answer is missing renders
-     an explicit "ask again" instead of quietly starting a new, billed run (§10 Tier D). */
+     an explicit "ask again" instead of quietly starting a new, billed run. */
   const markRestored = (msgs: ChatMessage[]): ChatMessage[] =>
     msgs.map((m) => (m.role === "assistant" ? { ...m, restored: true } : m));
 
@@ -4059,7 +4059,7 @@ export function ChatScreen({
   }, [liveCompanyId, COMPANY.shortName]);
   useEffect(() => {
     saveConversation(activeConvoId, COMPANY.shortName, messages);
-    /* Turns the AGENT didn't produce are the client's to persist (§4.2) — the service only
+    /* Turns the AGENT didn't produce are the client's to persist — the service only
        writes agent exchanges. Skipped for agent turns so the transcript can't show an answer
        twice. Fire-and-forget: a transcript write must never block the chat. */
     void syncNonAgentTurns(
@@ -4481,8 +4481,8 @@ export function ChatScreen({
                     </RikoMsg>
                   );
                 }
-                /* Restored from history: render a TERMINAL chip, not a live launch widget
-                   (plan decision 8 / §10 Tier E). The job store is in-memory, so the original
+                /* Restored from history: render a TERMINAL chip, not a live launch widget.
+                   The job store is in-memory, so the original
                    run is gone — re-rendering the widget in its initial state would invite the
                    user to fire a job they already ran. Persist the outcome, not the invitation.
                    The chip links into Jobs, which is where a real run actually lives. */

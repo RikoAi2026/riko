@@ -1,5 +1,4 @@
--- Idempotency key for CLIENT-authored turns
--- (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §4.2).
+-- Idempotency key for CLIENT-authored turns.
 --
 -- WHY: turns the agent doesn't produce (legacy brain answers, procedure launches, OCR uploads,
 -- imported history) are posted by the browser. Without a per-message key, every reload would

@@ -1,5 +1,4 @@
-/* Chat threads + turns: the durable transcript behind the chat side panel
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §3-§5).
+/* Chat threads + turns: the durable transcript behind the chat side panel.
 
    Every method is scoped by (user_id, company_id) IN THE SQL, never by the caller
    remembering to check. A thread id is guessable-ish and arrives from the browser, so
@@ -63,7 +62,7 @@ export function decodeCursor(raw: string | undefined | null): Cursor | null {
   }
 }
 
-export const DEFAULT_THREAD_PAGE = 20; // plan decision 3: "20 threads, then Load more"
+export const DEFAULT_THREAD_PAGE = 20; // "20 threads, then Load more"
 export const DEFAULT_TURN_PAGE = 30;
 const MAX_PAGE = 100;
 

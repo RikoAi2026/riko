@@ -1,6 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   /api/chat/threads/[id] — one thread's turns, and its mutations
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §5).
+   /api/chat/threads/[id] — one thread's turns, and its mutations.
 
      GET    ?limit=30&beforeSeq=<n>   newest-first page of turns ("load earlier")
      PATCH  {title?, pinned?}         rename / pin

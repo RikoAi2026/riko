@@ -1,6 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   POST /api/chat/threads/[id]/turns — append a turn the AGENT did not produce
-   (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §4.2).
+   POST /api/chat/threads/[id]/turns — append a turn the AGENT did not produce.
 
    Agent turns are written by the service itself (it holds the answer the moment the loop
    finishes, so they survive the tab closing). This endpoint covers everything else, which

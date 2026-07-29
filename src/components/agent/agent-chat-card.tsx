@@ -95,7 +95,7 @@ function toAttachmentInput(a: SessionAttachmentSummary) {
   };
 }
 
-export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled, historical = false, reattach }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** True when restoring a past turn: never auto-dispatch a billed run (§10 Tier D). */ historical?: boolean; /** A run still in flight for this thread: rejoin its stream instead of starting a second,
+export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled, historical = false, reattach }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** True when restoring a past turn: never auto-dispatch a billed run. */ historical?: boolean; /** A run still in flight for this thread: rejoin its stream instead of starting a second,
    *  separately billed one. Carries a FRESH token — the creation-time one expires in 10 min. */ reattach?: { runToken: string; eventsUrl: string; replyUrl: string; stopUrl: string } | null; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
    *  message with the legacy RikoBrainCard instead — the user sees a normal answer, not an
    *  error (AGENT-DEV-CUTOVER D2). */ onDisabled?: () => void }) {
@@ -132,7 +132,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
 
   useEffect(() => {
     if (initialResult) { if (detailRef.current) publishBrainResult(detailRef.current); return; }
-    /* HARD RULE (CHAT-HISTORY-PERSISTENCE-PLAN §10 Tier D): rendering history must never
+    /* HARD RULE: rendering history must never
        dispatch a run. This card used to start one whenever `initialResult` was absent, which
        meant reopening a chat whose cached answer had been lost silently spent real money and
        could show a DIFFERENT answer than the user originally saw. `historical` marks a message

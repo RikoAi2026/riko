@@ -1,5 +1,4 @@
--- Chat threads + turns: the durable, user-visible transcript
--- (docs/CHAT-HISTORY-PERSISTENCE-PLAN.md §3).
+-- Chat threads + turns: the durable, user-visible transcript.
 --
 -- WHY: chat history was localStorage-only — device-bound, silently lost at the 5 MB quota,
 -- and a missing cached answer re-ran the agent for real money. Meanwhile `agent.runs` already

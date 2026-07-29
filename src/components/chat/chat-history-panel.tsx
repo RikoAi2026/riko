@@ -38,7 +38,7 @@ interface Props {
   onToggleCollapsed: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
-  /** Active company shortName. History is scoped per company (plan decision 1): a thread's
+  /** Active company shortName. History is scoped per company: a thread's
    *  answers came from one set of books, so showing it under another company's header would
    *  invite reading last year's figures as this company's. */
   company?: string;
@@ -120,7 +120,7 @@ export function ChatHistoryPanel({
   }, []);
   const paging = useHistoryPaging();
 
-  /* Search is SERVER-side now (plan decision 5). The old client-side filter could only see
+  /* Search is SERVER-side now. The old client-side filter could only see
      the conversations already in the store, so with 20-per-page pagination a query matching an
      older chat returned "No chats match" until the user had clicked Load more enough times.
      Debounced so typing doesn't fire a request per keystroke; the local filter below still
@@ -250,7 +250,7 @@ export function ChatHistoryPanel({
           </div>
         ))}
 
-        {/* "Load more" — 20 at a time (plan decision 3). Rendered only when the server says
+        {/* "Load more" — 20 at a time. Rendered only when the server says
             another page exists, so it never appears for a user with a short history. */}
         {paging.hasMore && (
           <button
