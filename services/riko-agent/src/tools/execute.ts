@@ -224,7 +224,23 @@ export async function executeTool(
         };
       }
 
-      const period = resolvePeriod(input, ctx.today);
+      /* Period. The generic resolvePeriod() defaults to from = to = today, which for a voucher
+         trail means a one-day window and therefore an EMPTY statement with a correct-looking
+         closing balance — a live run produced exactly that. So when the model states no period, the
+         spec's own policy applies, and the label always says which span was used. */
+      const stated = str(input.from_date) ?? str(input.to_date) ?? str(input.as_of);
+      let period = resolvePeriod(input, ctx.today);
+      let periodLabel = `${period.from} → ${period.to}`;
+      if (!stated) {
+        if (spec.defaultPeriod === "all") {
+          period = { from: "1900-01-01", to: ctx.today };
+          periodLabel = "All time";
+        } else {
+          const y = Number(ctx.today.slice(0, 4)) - 1;
+          period = { from: `${y}${ctx.today.slice(4)}`, to: ctx.today };
+          periodLabel = `${period.from} → ${period.to}`;
+        }
+      }
       // Only the params the spec declares are forwarded — the model cannot reach an arbitrary RPC
       // argument through this tool, and company_id is injected by runTool as always.
       const params: Record<string, unknown> = {};
@@ -243,7 +259,7 @@ export async function executeTool(
       const built = buildReport({
         spec, rows, columns,
         company: ctx.companyName ?? `company ${ctx.companyId}`,
-        periodLabel: `${period.from} → ${period.to}`,
+        periodLabel,
         title: str(input.title),
         generatedAt: new Date().toISOString(),
         id: `${spec.name}-${ctx.reports?.length ?? 0}`,

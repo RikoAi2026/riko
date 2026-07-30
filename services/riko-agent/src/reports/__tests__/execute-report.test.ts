@@ -66,9 +66,27 @@ describe("build_report — the default statement", () => {
     expect(args.only_open).toBe(false);
   });
 
-  it("uses the run's today when no period is given", async () => {
-    const { c } = await run({ report: "ledger_account" });
+  it("an UNSTATED period means the whole account, not a one-day window", async () => {
+    /* The bug a live run caught: resolvePeriod() defaults to from = to = today, so
+       "show me the ledger statement for Buy More" queried a single day, found no vouchers, and
+       rendered opening + totals + closing with a correct-looking closing balance and nothing in
+       between. A statement has to default to the span a statement means. */
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme" });
+    expect(c.calls[0].args.from_date).toBe("1900-01-01");
     expect(c.calls[0].args.to_date).toBe("2026-03-31");
+    // …and the span is DISCLOSED rather than implied.
+    expect(c.reports[0].periodLabel).toBe("All time");
+  });
+
+  it("honours a stated period and labels it", async () => {
+    const { c } = await run({ report: "ledger_account", from_date: "2025-04-01", to_date: "2026-03-31" });
+    expect(c.calls[0].args.from_date).toBe("2025-04-01");
+    expect(c.reports[0].periodLabel).toBe("2025-04-01 → 2026-03-31");
+  });
+
+  it("a single as_of still narrows the window rather than silently widening to all time", async () => {
+    const { c } = await run({ report: "ledger_account", as_of: "2025-12-31" });
+    expect(c.reports[0].periodLabel).not.toBe("All time");
   });
 });
 
