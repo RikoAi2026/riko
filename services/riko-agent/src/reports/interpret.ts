@@ -15,6 +15,7 @@
 import type { PrimitiveRow } from "../tools/types";
 import type { ReportDoc, ReportSpec } from "./types";
 import { columnDef, type ColumnFormat } from "./columns";
+import { fyStartYear } from "./labels";
 
 /** Coerce whatever the RPC gave us to a number. Numerics arrive as strings over pg. */
 function num(v: unknown): number {
@@ -105,6 +106,37 @@ export function resolveColumns(
 }
 
 const dedupe = (xs: string[]): string[] => [...new Set(xs)];
+
+/**
+ * What period a report covers, from what the caller stated and the spec's own policy.
+ *
+ * Extracted because it was duplicated: the executor honoured `defaultPeriod` while the admin preview
+ * had its own trailing-twelve-months fallback, so the same spec produced a DIFFERENT statement in
+ * the console than the model would get — which defeats the point of a preview. One copy now.
+ *
+ * `stated` wins whenever the caller named any date; otherwise the spec decides:
+ *   "all" → the whole account
+ *   else  → the CURRENT financial year, snapped to 1 Apr – 31 Mar. Not "today minus a year": a
+ *           trailing window straddles two FYs by a day, which is both the wrong intent and
+ *           unlabelable as a financial year.
+ */
+export function resolveReportPeriod(
+  spec: Pick<ReportSpec, "defaultPeriod">,
+  stated: { from?: string; to?: string; asOf?: string },
+  today: string,
+): { period: { from: string; to: string }; wholeAccount: boolean; stated: boolean } {
+  const named = stated.from ?? stated.to ?? stated.asOf;
+  if (named) {
+    const to = stated.to ?? stated.asOf ?? today;
+    const from = stated.from ?? stated.asOf ?? to;
+    return { period: { from, to }, wholeAccount: false, stated: true };
+  }
+  if (spec.defaultPeriod === "all") {
+    return { period: { from: "1900-01-01", to: today }, wholeAccount: true, stated: false };
+  }
+  const fyStart = fyStartYear(today);
+  return { period: { from: `${fyStart}-04-01`, to: `${fyStart + 1}-03-31` }, wholeAccount: false, stated: false };
+}
 
 export interface BuildReportInput {
   spec: ReportSpec;

@@ -66,52 +66,64 @@ describe("build_report — the default statement", () => {
     expect(args.only_open).toBe(false);
   });
 
-  it("an UNSTATED period means the whole account, not a one-day window", async () => {
-    /* The bug a live run caught: resolvePeriod() defaults to from = to = today, so
-       "show me the ledger statement for Buy More" queried a single day, found no vouchers, and
-       rendered opening + totals + closing with a correct-looking closing balance and nothing in
-       between. A statement has to default to the span a statement means. */
+  it("an UNSTATED period means the CURRENT financial year, not a one-day window", async () => {
+    /* Two bugs sit behind this one assertion.
+       resolvePeriod() defaults to from = to = today, so "show me the ledger statement for Buy More"
+       queried a SINGLE DAY, found no vouchers, and rendered opening + totals + closing with a
+       correct-looking closing balance and nothing between — it read as "no activity", not as broken.
+       The first fix defaulted to the whole account; that was changed to the trailing twelve months
+       because an unstated period means the current year everywhere else in the agent, and that is
+       what someone asking for "the ledger" intends. */
     const { c } = await run({ report: "ledger_account", ledger_name: "Acme" });
-    expect(c.calls[0].args.from_date).toBe("1900-01-01");
+    // ctx.today is 2026-03-31, which falls in FY 25-26 → snapped to its real boundaries.
+    expect(c.calls[0].args.from_date).toBe("2025-04-01");
     expect(c.calls[0].args.to_date).toBe("2026-03-31");
-    /* …and the span is DISCLOSED as the years the vouchers actually cover, not as "All time".
-       A header a reader can check against the rows beats one that only promises. */
+    // The span is stated, never implied.
     expect(c.reports[0].periodLabel).toBe("FY 25-26");
   });
 
-  it("names the whole-account span across financial years, compactly", async () => {
+  it('defaultPeriod "all" still covers the whole account, named by the FYs the vouchers span', async () => {
+    /* The option remains for reports where a whole-book span IS the intent. Labelled with the years
+       the rows actually cover, because that is a claim a reader can check against the rows. */
+    const wholeAccount = { ...LEDGER_ACCOUNT, defaultPeriod: "all" as const };
     const long = [
       { seq: "0", row_kind: "opening", running_balance: "0.00" },
       { seq: "1", row_kind: "txn", txn_date: "2020-06-01", debit: "100.00", running_balance: "100.00" },
       { seq: "2", row_kind: "txn", txn_date: "2025-01-10", debit: "100.00", running_balance: "200.00" },
     ] as unknown as PrimitiveRow[];
     const c = ctx();
-    c.runTool = async () => long;
+    // keep recording — a bare override drops the call recorder and `calls` reads empty
+    c.runTool = async (tool, args) => { c.calls.push({ tool, args: args as Record<string, unknown> }); return long; };
+    c.resolveReport = () => wholeAccount;
     await run({ report: "ledger_account", ledger_name: "Acme" }, c);
+    expect(c.calls).toHaveLength(1);
+    expect(c.calls[0].args.from_date).toBe("1900-01-01");
     expect(c.reports[0].periodLabel).toBe("FY 20-25");
   });
 
-  it("falls back to All time only when no voucher carries a date", async () => {
+  it('falls back to "All time" only when defaultPeriod is "all" AND no voucher carries a date', async () => {
+    const wholeAccount = { ...LEDGER_ACCOUNT, defaultPeriod: "all" as const };
     const undated = [{ seq: "0", row_kind: "opening", running_balance: "0.00" }] as unknown as PrimitiveRow[];
     const c = ctx();
     c.runTool = async () => undated;
+    c.resolveReport = () => wholeAccount;
     await run({ report: "ledger_account", ledger_name: "Acme" }, c);
     expect(c.reports[0].periodLabel).toBe("All time");
   });
 
   it("honours a stated period and names it as a financial year", async () => {
-    const { c } = await run({ report: "ledger_account", from_date: "2025-04-01", to_date: "2026-03-31" });
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme", from_date: "2025-04-01", to_date: "2026-03-31" });
     expect(c.calls[0].args.from_date).toBe("2025-04-01");
     expect(c.reports[0].periodLabel).toBe("FY 25-26");
   });
 
   it("labels a stated window that is NOT a financial year by its dates, never widened to the FY", async () => {
-    const { c } = await run({ report: "ledger_account", from_date: "2025-04-01", to_date: "2025-06-30" });
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme", from_date: "2025-04-01", to_date: "2025-06-30" });
     expect(c.reports[0].periodLabel).toBe("1 Apr 2025 – 30 Jun 2025");
   });
 
   it("a single as_of still narrows the window rather than silently widening to all time", async () => {
-    const { c } = await run({ report: "ledger_account", as_of: "2025-12-31" });
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme", as_of: "2025-12-31" });
     expect(c.reports[0].periodLabel).not.toBe("All time");
   });
 });
@@ -129,40 +141,47 @@ describe("build_report — the header", () => {
     expect(c.reports[0].title).toBe("Amazon — Ledger Account");
   });
 
-  it("titles a group-level statement with the group, not one of its ledgers", async () => {
-    const many = [
-      { seq: "1", row_kind: "txn", txn_date: "2025-04-10", ledger_name: "Amazon", debit: "100.00" },
-      { seq: "2", row_kind: "txn", txn_date: "2025-05-10", ledger_name: "Buymore", debit: "100.00" },
-    ] as unknown as PrimitiveRow[];
+  it("REFUSES a group-level statement without running anything", async () => {
+    /* This capability was removed on purpose (2026-07-30). A group-scoped get_ledger in
+       `transactions` mode cannot be bounded: measured on dev it times out at ANY window — one FY is
+       exactly as slow as all time — and p_limit does not help because the limit is applied after the
+       work. Three such queries held a 2-vCPU RDS instance at 99.7% CPU for 1h38m, blocking VACUUM
+       across every table, before they were cancelled.
+
+       It is also not a coherent document: a statement has one opening and one closing balance, and a
+       group has neither. So `ledger_name` is required and the shape is unreachable. */
     const c = ctx();
-    c.runTool = async () => many;
-    await run({ report: "ledger_account", group: "Sundry Debtors" }, c);
-    expect(c.reports[0].title).toBe("Sundry Debtors — Ledger Account");
+    const { r } = await run({ report: "ledger_account", group: "Sundry Debtors" }, c);
+    expect(r.isError).toBe(true);
+    expect(String((r.model as { error: string }).error)).toContain("ledger_name");
+    expect((r.model as { missing: string }).missing).toBe("ledger_name");
+    // Nothing was queried — the refusal happens before any cost is incurred.
+    expect(c.calls).toHaveLength(0);
+    expect(c.reports).toHaveLength(0);
   });
 
-  it("falls back to the report's own label when nothing names the subject", async () => {
-    const c = ctx();
-    c.runTool = async () => ([{ seq: "1", row_kind: "txn", txn_date: "2025-04-10", debit: "1.00" }] as unknown as PrimitiveRow[]);
-    await run({ report: "ledger_account" }, c);
-    expect(c.reports[0].title).toBe("Ledger Account");
-  });
+  /* The "nothing names the subject" fallback in subjectOf() is no longer reachable through
+     ledger_account: `ledger_name` is required, so a subject always exists. The fallback still
+     matters for future reports whose subject is optional, but it is currently UNCOVERED — there is no
+     labels test file yet. Noting that honestly rather than asserting it here through a path that
+     cannot occur. */
 });
 
 describe("build_report — column requests", () => {
   it('"also show the due dates" keeps the defaults and appends', async () => {
-    const { c } = await run({ report: "ledger_account", add_columns: ["due_date", "days_overdue"] });
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme", add_columns: ["due_date", "days_overdue"] });
     expect(c.reports[0].sections[0].columns).toEqual(
       ["Date", "Voucher", "Vch #", "Debit", "Credit", "Due", "Days overdue"],
     );
   });
 
   it("an explicit `columns` replaces the default view", async () => {
-    const { c } = await run({ report: "ledger_account", columns: ["txn_date", "running_balance"] });
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme", columns: ["txn_date", "running_balance"] });
     expect(c.reports[0].sections[0].columns).toEqual(["Date", "Balance"]);
   });
 
   it("REFUSES an unofferable column and names the alternatives, so the retry can succeed", async () => {
-    const { r, c } = await run({ report: "ledger_account", add_columns: ["detail", "gst_rate"] });
+    const { r, c } = await run({ report: "ledger_account", ledger_name: "Acme", add_columns: ["detail", "gst_rate"] });
     expect(r.isError).toBe(true);
     const m = r.model as { error: string; available: string[] };
     expect(m.error).toContain("detail");
@@ -173,15 +192,15 @@ describe("build_report — column requests", () => {
   });
 
   it("adding a column does not change the summary the model is told", async () => {
-    const { r: plain } = await run({ report: "ledger_account" });
-    const { r: wide } = await run({ report: "ledger_account", add_columns: ["running_balance"] });
+    const { r: plain } = await run({ report: "ledger_account", ledger_name: "Acme" });
+    const { r: wide } = await run({ report: "ledger_account", ledger_name: "Acme", add_columns: ["running_balance"] });
     expect((wide.model as { summary: unknown }).summary).toEqual((plain.model as { summary: unknown }).summary);
   });
 });
 
 describe("build_report — what the model is told", () => {
   it("returns a summary and a ROW COUNT, never the table itself", async () => {
-    const { r } = await run({ report: "ledger_account" });
+    const { r } = await run({ report: "ledger_account", ledger_name: "Acme" });
     const m = r.model as Record<string, unknown>;
     // The rows are already going to the user; replaying them into context crowds out reasoning and
     // invites the model to re-type cells.
@@ -195,7 +214,7 @@ describe("build_report — what the model is told", () => {
   });
 
   it("names the company on the document, not just the id", async () => {
-    const { c } = await run({ report: "ledger_account" });
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme" });
     expect(c.reports[0].company).toBe("Bandra Soap Pvt Ltd");
   });
 
@@ -209,7 +228,7 @@ describe("build_report — what the model is told", () => {
 
 describe("build_report — grounding", () => {
   it("harvests the statement's figures so a narrative may cite them", async () => {
-    const { c } = await run({ report: "ledger_account" });
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme" });
     // A figure taken off the statement passes the guard…
     expect(validateFigures("Total debits were ₹5,000.00 and the balance closed at ₹4,000.00.", c.pool)).toEqual([]);
     // …and one that was never on it still fails.
@@ -217,7 +236,7 @@ describe("build_report — grounding", () => {
   });
 
   it("emits the summary as figures with NUMERIC values, not formatted strings", async () => {
-    const { r } = await run({ report: "ledger_account" });
+    const { r } = await run({ report: "ledger_account", ledger_name: "Acme" });
     const figs = r.figures ?? [];
     expect(figs.length).toBe(4);
     for (const f of figs) expect(typeof f.value).toBe("number");

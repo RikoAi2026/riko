@@ -12,6 +12,9 @@
      apply               run every un-applied file, in filename order, each in a transaction
      baseline            adopt already-applied files into the ledger WITHOUT running them
                          (one-time, for a database that predates the ledger)
+     repair <file>       re-record ONE file's checksum without running it — for a change that
+                         provably did not alter the SQL (a corrected comment). Prints the diff in
+                         byte terms and refuses if the file is not already recorded.
 
    CREDENTIALS. `status` needs only SELECT, so it runs as the service role (agent_svc) — which is
    what lets the deploy check read the ledger with no new secret. `apply`/`baseline` write, so they
@@ -140,6 +143,33 @@ async function main() {
       return;
     }
 
+    if (cmd === "repair") {
+      /* WHY THIS EXISTS. The drift check is deliberately a whole-file checksum, so it cannot tell a
+         corrected comment from a changed CREATE. That is the right default — it caught a real case
+         within a day of shipping (004's install instructions were wrong: they said cron.weekly on a
+         box with no cron). But the only alternatives without a repair path are to leave misleading
+         instructions in an applied migration, or to add a no-op migration carrying a comment.
+
+         So: an explicit, per-file, audited re-record. Never bulk, never automatic, and it prints what
+         changed in size so "comment only" is a claim someone can sanity-check rather than assert. */
+      const target = process.argv[3];
+      if (!target) { console.error("✗ repair needs a filename, e.g. repair 004_journal_retention.sql"); process.exit(2); }
+      const file = files.find((f) => f.filename === target);
+      if (!file) { console.error(`✗ ${target} is not in ${MIGRATIONS_DIR}`); process.exit(2); }
+      const row = rows.find((r) => r.filename === target);
+      if (!row) { console.error(`✗ ${target} is not recorded — use apply or baseline, not repair`); process.exit(2); }
+      if (row.checksum === file.checksum) { console.log(`✓ ${target} already matches — nothing to repair`); return; }
+
+      console.log(`repairing ${target}`);
+      console.log(`  recorded ${row.checksum.slice(0, 12)}…  →  now ${file.checksum.slice(0, 12)}…`);
+      console.log(`  file is ${file.sql.length} bytes; VERIFY the SQL is unchanged before trusting this`);
+      await client.query(
+        `update agent.schema_migrations set checksum=$2, applied_by=$3 where filename=$1`,
+        [target, file.checksum, `repair:${process.env.USER ?? "runner"}`]);
+      console.log("✓ checksum re-recorded — the file was NOT executed");
+      return;
+    }
+
     if (cmd === "apply") {
       if (drifted.length) {
         console.error("✗ refusing to apply: an already-recorded migration has been edited. Run `status`.");
@@ -179,7 +209,7 @@ async function main() {
       return;
     }
 
-    console.error(`unknown command '${cmd}' — expected status | apply | baseline`);
+    console.error(`unknown command '${cmd}' — expected status | apply | baseline | repair <file>`);
     process.exit(2);
   } finally {
     await client.end();
