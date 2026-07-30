@@ -62,6 +62,10 @@ export function CreditsScreen() {
 
   const low = balance.total <= 3;
 
+  // Once upgraded, Trial has nowhere to go (no downgrade flow) — drop it from
+  // the picker so a paid user only ever sees their current plan.
+  const visiblePlans = balance.planType === "trial" ? PLANS : PLANS.filter((p) => p.id !== "trial");
+
   // One entry point — the billing router decides Apple IAP (iOS app) vs
   // Razorpay (everywhere else). This component no longer knows either.
   const buy = async (packId: string, _name: string) => {
@@ -263,11 +267,13 @@ export function CreditsScreen() {
         )}
       </Card>
 
-      {/* Subscription tiers */}
+      {/* Subscription tiers. Once on a paid plan there's no downgrade path, so
+          Trial (free-tier-only) drops out of the picker — showing it next to
+          "Current: Yearly" would just invite confusion about downgrading. */}
       <Card>
         <H><Crown size={14} style={{ color: "var(--green)" }} /> Plan</H>
-        <div className="grid grid-cols-2 gap-2.5">
-          {PLANS.map((plan) => {
+        <div className={visiblePlans.length === 1 ? "grid grid-cols-1" : "grid grid-cols-2 gap-2.5"}>
+          {visiblePlans.map((plan) => {
             const active = balance.planType === plan.id;
             return (
               <div key={plan.id} className="rounded-lg p-3 flex flex-col" style={{ background: "var(--bg-primary)", border: `1px solid ${active ? "color-mix(in srgb, var(--green) 45%, transparent)" : "var(--border)"}` }}>
