@@ -91,6 +91,10 @@ async function proxy(
     method === "POST" &&
     (joined === "payments/pack/order" ||
       joined === "payments/pack/verify" ||
+      // Subscription-plan checkout (yearly plan "Switch") — sibling of the
+      // pack routes; backend activates the plan + grants upfront credits.
+      joined === "payments/plan/order" ||
+      joined === "payments/plan/verify" ||
       joined === "payments/apple/verify-transaction");
   // Provider-neutral billing reads: the id map (Razorpay + Apple product ids)
   // and the signed-in user's current entitlement (so existing Razorpay

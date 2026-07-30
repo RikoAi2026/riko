@@ -153,6 +153,18 @@ function LedgerDetail({ ledger, hideOrders = false }: { ledger: LedgerRow; hideO
     : allTxnRows;
   const opening = openingRow ? openingRow.running_balance : signedOpening(ledger);
 
+  // Paginate the voucher trail — at most 25 rows per page. Opening / Totals /
+  // Closing are period-level summaries and stay visible on every page; only the
+  // voucher rows page. Reset to the first page whenever the ledger or period
+  // changes (a new query → the old page index may no longer exist).
+  const VOUCHER_PAGE_SIZE = 25;
+  const [txnPage, setTxnPage] = useState(0);
+  useEffect(() => {
+    setTxnPage(0);
+  }, [ledger.ledger_tally_id, from, to]);
+  const txnPageCount = Math.max(1, Math.ceil(txnRows.length / VOUCHER_PAGE_SIZE));
+  const pagedTxnRows = txnRows.slice(txnPage * VOUCHER_PAGE_SIZE, (txnPage + 1) * VOUCHER_PAGE_SIZE);
+
   const { totalDebit, totalCredit, closing } = useMemo(() => {
     const all = (txns ?? []).filter((t) => t.seq > 0);
     const rows = hideOrders ? all.filter((t) => !isOrderVoucher(t.voucher_type_name)) : all;
@@ -270,6 +282,7 @@ function LedgerDetail({ ledger, hideOrders = false }: { ledger: LedgerRow; hideO
           <RefreshCw size={13} className="animate-spin" /> Loading vouchers…
         </div>
       ) : (
+        <>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
@@ -286,7 +299,7 @@ function LedgerDetail({ ledger, hideOrders = false }: { ledger: LedgerRow; hideO
                 <td className="px-3 py-2 text-[12px] font-bold" colSpan={4} style={{ color: "var(--text-1)" }}>Opening Balance</td>
                 <td className="px-3 py-2 text-right text-[12px] tabular-nums font-bold" style={{ color: "var(--text-1)" }}>{fmtDrCr(opening)}</td>
               </tr>
-              {txnRows.map((t) => (
+              {pagedTxnRows.map((t) => (
                 <tr key={t.seq} style={{ borderTop: "1px solid var(--border)" }}>
                   <td className="px-3 py-2 text-[12px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{t.invoice_date?.slice(0, 10)}</td>
                   <td className="px-3 py-2 text-[12px]" style={{ color: "var(--text-2)" }}>{t.voucher_type_name}</td>
@@ -314,6 +327,21 @@ function LedgerDetail({ ledger, hideOrders = false }: { ledger: LedgerRow; hideO
             </tfoot>
           </table>
         </div>
+        {/* Voucher pagination — 25 rows/page. Only shown when the trail exceeds
+            one page; the summary rows above/below always reflect the full period. */}
+        {txnRows.length > VOUCHER_PAGE_SIZE && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2" style={{ borderTop: "1px solid var(--border)" }}>
+            <span className="text-[11px] tabular-nums" style={{ color: "var(--text-4)" }}>
+              {txnPage * VOUCHER_PAGE_SIZE + 1}–{Math.min((txnPage + 1) * VOUCHER_PAGE_SIZE, txnRows.length)} of {txnRows.length.toLocaleString("en-IN")} vouchers
+            </span>
+            <div className="flex items-center gap-1.5">
+              <PageBtn disabled={txnPage === 0} onClick={() => setTxnPage((p) => Math.max(0, p - 1))}><ChevronLeft size={13} /></PageBtn>
+              <span className="text-[11px] tabular-nums" style={{ color: "var(--text-3)" }}>{txnPage + 1}/{txnPageCount}</span>
+              <PageBtn disabled={txnPage >= txnPageCount - 1} onClick={() => setTxnPage((p) => Math.min(txnPageCount - 1, p + 1))}><ChevronRight size={13} /></PageBtn>
+            </div>
+          </div>
+        )}
+        </>
       )}
     </div>
   );
