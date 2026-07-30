@@ -609,17 +609,38 @@ async function fetchPurchasedTotal(ledgerUserId: string): Promise<number | null>
 
 /** The signed-in user's id from the stored Cognito ID token (legacy_id for
  *  migrated users — their RDS rows key on it — else the sub). */
+/* Memoized as a single in-flight/resolved PROMISE (not just a value) so every
+   caller within a session — refresh(), trackEngagementAction(), claimBonus()'s
+   recurring path — awaits the exact same resolution. Without this, each call
+   re-hits getValidIdToken() independently; a transient failure on any ONE of
+   them silently falls back from the migrated legacy_id to the raw Cognito sub
+   (a DIFFERENT id), splitting one real user's engaged/progress/claimed-window/
+   recurring-grant state across two localStorage keys — which is exactly what
+   made already-claimed challenges (e.g. Daily Dashboard) look unclaimed again:
+   the claim write landed under one id, a later read checked the other.
+   resetLedgerIdCache() clears it when the signed-in account changes. */
+let ledgerIdPromise: Promise<string | null> | null = null;
+
+function resetLedgerIdCache(): void {
+  ledgerIdPromise = null;
+}
+
 async function tokenUserId(): Promise<string | null> {
-  const token = await getValidIdToken().catch(() => null);
-  if (!token) return null;
-  try {
-    const c = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
-    const legacy = c["custom:legacy_id"];
-    if (typeof legacy === "string" && legacy) return legacy;
-    return typeof c.sub === "string" && c.sub ? c.sub : null;
-  } catch {
-    return null;
+  if (!ledgerIdPromise) {
+    ledgerIdPromise = (async () => {
+      const token = await getValidIdToken().catch(() => null);
+      if (!token) return null;
+      try {
+        const c = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+        const legacy = c["custom:legacy_id"];
+        if (typeof legacy === "string" && legacy) return legacy;
+        return typeof c.sub === "string" && c.sub ? c.sub : null;
+      } catch {
+        return null;
+      }
+    })();
   }
+  return ledgerIdPromise;
 }
 
 /** Record a real user action against its engagement bonus —
@@ -684,6 +705,13 @@ export function useCredits(userId: string | null) {
   // false and the chat gate below never blocks — credits only gate where
   // the live wallet actually answers.
   const [live, setLive] = useState(false);
+
+  // A different account signed in (or signed out) — the cached ledger id
+  // belongs to the PREVIOUS user and must not leak into this one's
+  // engagement/claim state.
+  useEffect(() => {
+    resetLedgerIdCache();
+  }, [userId]);
 
   const refresh = useCallback(async () => {
     if (!userId) {
