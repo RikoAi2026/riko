@@ -7,7 +7,7 @@
    Read the header of registry-store.ts for why these are a SEED and never a FALLBACK. */
 
 import { CORE_TOOL_SPECS } from "./tools/primitives";
-import { COMPUTE_METRIC_SPEC, DERIVE_SPEC, SEARCH_KNOWLEDGE_SPEC, ASK_USER_SPEC, FINAL_ANSWER_SPEC } from "./tools/catalog";
+import { COMPUTE_METRIC_SPEC, DERIVE_SPEC, BUILD_REPORT_SPEC, SEARCH_KNOWLEDGE_SPEC, ASK_USER_SPEC, FINAL_ANSWER_SPEC } from "./tools/catalog";
 import { PRICING } from "./pricing";
 import { DEFAULT_BUDGETS } from "./loop";
 import { METRIC_RECIPES } from "./recipes/registry";
@@ -50,7 +50,7 @@ export function buildSeed(systemPromptTemplate: string): SeedItem[] {
   // ── tool DESCRIPTIONS (the steering) ─────────────────────────────────────
   // Only the prose. Input schemas stay in code: they mirror deployed SQL signatures, and a DB
   // row claiming a parameter the function does not have means failed runs, not a bad label.
-  for (const spec of [...CORE_TOOL_SPECS, COMPUTE_METRIC_SPEC, DERIVE_SPEC, SEARCH_KNOWLEDGE_SPEC, ASK_USER_SPEC, FINAL_ANSWER_SPEC]) {
+  for (const spec of [...CORE_TOOL_SPECS, COMPUTE_METRIC_SPEC, DERIVE_SPEC, BUILD_REPORT_SPEC, SEARCH_KNOWLEDGE_SPEC, ASK_USER_SPEC, FINAL_ANSWER_SPEC]) {
     items.push({
       kind: "tool", key: spec.name,
       value: { description: spec.description },

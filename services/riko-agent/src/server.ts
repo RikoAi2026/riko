@@ -788,6 +788,8 @@ async function launch(runId: string, threadId: string, owner: { userId: string; 
     today: today(),
     searchKnowledge: (query: string) => kb.search(query),
     resolveRecipe: (name: string) => recipeLoad.byName.get(name),
+    resolveReport: (name: string) => reportLoad.byName.get(name),
+    reports: [],
   };
   // Pick up admin edits without a restart (TTL-bounded); a refresh failure keeps the last
   // good snapshot and marks it stale rather than killing the run.
@@ -823,6 +825,7 @@ async function launch(runId: string, threadId: string, owner: { userId: string; 
     toolDescriptions,
     rates,
     metricNames: [...recipeLoad.byName.keys()],
+    reportNames: [...reportLoad.byName.keys()],
     shouldStop: () => aborts.has(runId),
     question, // carried for gap telemetry only (C4)
   };

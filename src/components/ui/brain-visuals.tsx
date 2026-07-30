@@ -16,6 +16,7 @@ import {
   ChatGroupedBars,
 } from "@/components/ui/chat-charts";
 import type { BrainVisual, BrainInsight, BrainTable } from "@/lib/riko-brain";
+import type { ReportDoc } from "@/lib/report-export";
 
 /* The brain card publishes its resolved result on this event; the
  *  desktop canvas (BrainResultPanel) + chat.tsx canvas-gating listen. */
@@ -32,6 +33,10 @@ export interface BrainResultDetail {
   visuals: BrainVisual[];
   /** Full untruncated tables — rendered below the charts in the side panel. */
   tables: BrainTable[];
+  /** Statements the agent built this turn (ReportDoc). Rendered ABOVE the charts, because a
+   *  statement is the answer when one was asked for, not a supporting visual — and it is the
+   *  thing the user downloads. Same shape src/lib/report-export.ts already exports. */
+  reports?: ReportDoc[];
   deterministic: boolean;
 }
 

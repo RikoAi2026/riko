@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { BrainInsight } from "@/lib/riko-brain";
+import { ExportMenu } from "@/components/reports/ExportMenu";
 import {
   BRAIN_RESULT_EVENT,
   BrainVisualStack,
@@ -90,7 +91,8 @@ export default function BrainResultPanel() {
   }, []);
 
   const tables = result?.tables ?? [];
-  if (!result || (result.visuals.length === 0 && tables.length === 0)) {
+  const reports = result?.reports ?? [];
+  if (!result || (result.visuals.length === 0 && tables.length === 0 && reports.length === 0)) {
     return (
       <div className="h-full flex flex-col items-center justify-center text-center gap-3 px-6">
         <span className="inline-block w-4 h-4 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--green)", borderTopColor: "transparent" }} />
@@ -113,6 +115,82 @@ export default function BrainResultPanel() {
 
       {/* Insights live on the chat card (riko-brain-card), so the panel is
           charts + full-table only — no duplicate "What this means" here. */}
+
+      {/* Statements first: when the user asked for one, it IS the answer, and it is what they
+          download. Each carries its own export menu (PDF / XLSX / DOCX / WhatsApp) — the same
+          machinery the ledger screen uses, so a chat-built statement shares its output. */}
+      {reports.map((doc) => (
+        <div key={doc.id}>
+          <div className="flex items-start justify-between gap-3 flex-wrap mb-1.5">
+            <div>
+              <p className="text-[12px] font-bold uppercase tracking-wide" style={{ color: "var(--text-3)" }}>
+                {doc.title}
+              </p>
+              <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
+                {doc.company}{doc.company && doc.periodLabel ? " · " : ""}{doc.periodLabel}
+              </p>
+            </div>
+            <ExportMenu doc={doc} />
+          </div>
+
+          {doc.summary.length > 0 && (
+            <div className="flex gap-4 flex-wrap rounded-md px-2.5 py-2 mb-1.5"
+              style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
+              {doc.summary.map((k) => (
+                <div key={k.label}>
+                  <p className="text-[10.5px]" style={{ color: "var(--text-4)" }}>{k.label}</p>
+                  <p className="text-[13px] font-mono" style={{ color: "var(--text-1)" }}>{k.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {doc.sections.map((sec) => (
+            <div key={sec.name} className="rounded-md overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[12px]" style={{ borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      {sec.columns.map((c, i) => (
+                        <th key={c} className="px-2 py-1.5"
+                          style={{ background: "var(--bg-secondary)", color: "var(--text-3)", textAlign: i === 0 ? "left" : "right", whiteSpace: "nowrap" }}>
+                          {c}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sec.rows.map((row, ri) => {
+                      /* Opening / Totals / Closing are structural rows, not data — the reference
+                         statement sets them apart, and a reader scanning for the closing figure
+                         needs them to stand out. */
+                      const pseudo = typeof row[0] === "string" && /^(Opening Balance|Totals|Closing Balance)$/.test(row[0]);
+                      return (
+                        <tr key={ri} style={{ borderTop: "1px solid var(--border)", background: pseudo ? "var(--bg-secondary)" : undefined }}>
+                          {row.map((cell, ci) => (
+                            <td key={ci} className="px-2 py-1 font-mono"
+                              style={{
+                                color: pseudo ? "var(--text-1)" : "var(--text-2)",
+                                textAlign: ci === 0 ? "left" : "right",
+                                whiteSpace: "nowrap",
+                                fontWeight: pseudo ? 600 : 400,
+                              }}>
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+          {doc.sections[0]?.note && (
+            <p className="text-[11px] mt-1" style={{ color: "var(--text-4)" }}>{doc.sections[0].note}</p>
+          )}
+        </div>
+      ))}
 
       {/* Charts */}
       {result.visuals.length > 0 && (

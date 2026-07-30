@@ -125,6 +125,11 @@ export interface BuiltReport {
   /** Every numeric cell, for the figure-guard pool: the narrative may cite a report figure, and
    *  a fabricated one must still fail. Harvested from the ROWS, not the formatted strings. */
   figures: number[];
+  /** The summary band as NUMBERS alongside its rendered string. The doc carries only the formatted
+   *  value (that is what the exporters need), but the live-figures strip and the `figure` journal
+   *  events need the numeric — emitting a formatted string as a value would put "5,72,376.72 Dr"
+   *  where a number belongs. */
+  summaryFigures: Array<{ label: string; value: number; display: string; format: ColumnFormat }>;
 }
 
 export function buildReport(input: BuildReportInput): BuiltReport {
@@ -227,15 +232,16 @@ export function buildReport(input: BuildReportInput): BuiltReport {
   /* ── 6. the summary band ──────────────────────────────────────────────────
      Independent of the projection: these come from the rows, so the band is identical whichever
      columns were chosen. */
-  const summary = spec.summary.map((s) => {
+  const summaryFigures: BuiltReport["summaryFigures"] = spec.summary.map((s) => {
     let v = 0;
     if (s.from === "opening") v = openingValue;
     else if (s.from === "closing") v = closingValue;
     else if (s.from === "count:rows") v = movement.length;
     else if (s.from.startsWith("sum:")) v = sums.get(s.from.slice(4)) ?? 0;
     figures.push(v);
-    return { label: s.label, value: String(formatCell(v, s.format)) };
+    return { label: s.label, value: v, display: String(formatCell(v, s.format)), format: s.format };
   });
+  const summary = summaryFigures.map((s) => ({ label: s.label, value: s.display }));
 
   const doc: ReportDoc = {
     id,
@@ -252,7 +258,7 @@ export function buildReport(input: BuildReportInput): BuiltReport {
     }],
   };
 
-  return { doc, figures: figures.filter((n) => Number.isFinite(n)) };
+  return { doc, figures: figures.filter((n) => Number.isFinite(n)), summaryFigures };
 }
 
 /** Fields any summary entry sums — so the band works even without a totals row. */

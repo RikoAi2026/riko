@@ -39,6 +39,13 @@ export interface ToolContext {
   /** Resolve a metric name → recipe. Registry-aware when the service supplies it; falls back to
    *  the code registry for tests and the eval harness. Also used for `refs` between recipes. */
   resolveRecipe?: (name: string) => import("../recipes/types").MetricRecipe | undefined;
+  /** Resolve a report name → spec. Registry-aware when the service supplies it. */
+  resolveReport?: (name: string) => import("../reports/types").ReportSpec | undefined;
+  /** Statements built during this run, in build order — the client renders these in the side
+   *  panel and the exporters turn them into a PDF. */
+  reports?: import("../reports/types").ReportDoc[];
+  /** The company's display name, for the document header. */
+  companyName?: string;
 }
 
 export interface ToolExecResult {
@@ -184,6 +191,93 @@ export async function executeTool(
         if (e instanceof DeriveError) return { model: { error: e.message }, ui: `derive failed: ${e.message}`, isError: true };
         throw e;
       }
+    }
+
+    if (name === "build_report") {
+      /* A statement, assembled deterministically. The model chose the report and the columns; every
+         cell below comes from the primitive via the interpreter. See REPORTS-ARCHITECTURE R1/R4. */
+      const reportName = str(input.report) ?? "";
+      const spec = ctx.resolveReport?.(reportName);
+      if (!spec) {
+        return { model: { error: `unknown report '${reportName}'` }, ui: `unknown report: ${reportName}`, isError: true };
+      }
+
+      const { resolveColumns, buildReport } = await import("../reports/interpret");
+      const asked = {
+        replace: Array.isArray(input.columns) ? (input.columns as string[]) : undefined,
+        add: Array.isArray(input.add_columns) ? (input.add_columns as string[]) : undefined,
+      };
+      const columns = resolveColumns(spec, asked);
+
+      /* A column the report does not offer is an ERROR the model must see and correct, not
+         something to silently drop: a quietly-missing column looks to the user like the books have
+         nothing to say. The message names the alternatives so the retry can succeed. */
+      const bad = columns.filter((f) => !spec.columns.offerable.includes(f));
+      if (bad.length) {
+        return {
+          model: {
+            error: `these columns are not available on ${spec.name}: ${bad.join(", ")}`,
+            available: spec.columns.offerable,
+          },
+          ui: `columns not available: ${bad.join(", ")}`,
+          isError: true,
+        };
+      }
+
+      const period = resolvePeriod(input, ctx.today);
+      // Only the params the spec declares are forwarded — the model cannot reach an arbitrary RPC
+      // argument through this tool, and company_id is injected by runTool as always.
+      const params: Record<string, unknown> = {};
+      for (const key of spec.params) {
+        if (key === "from" || key === "to") continue;              // carried by the period below
+        const v = str(input[key]);
+        if (v) params[key] = v;
+      }
+
+      const rows = await ctx.runTool(spec.source.tool as CoreToolName, {
+        ...(spec.source.fixedArgs ?? {}),
+        ...params,
+        from_date: period.from, to_date: period.to, as_of: period.to,
+      });
+
+      const built = buildReport({
+        spec, rows, columns,
+        company: ctx.companyName ?? `company ${ctx.companyId}`,
+        periodLabel: `${period.from} → ${period.to}`,
+        title: str(input.title),
+        generatedAt: new Date().toISOString(),
+        id: `${spec.name}-${ctx.reports?.length ?? 0}`,
+      });
+
+      /* Harvest BEFORE returning, so a narrative quoting a figure off the statement passes the
+         guard — and a fabricated one still fails. This is what makes a report citable rather than
+         just displayable. */
+      for (const n of built.figures) harvestRaw(ctx.pool, n);
+      ctx.reports?.push(built.doc);
+
+      /* What the MODEL sees is deliberately a summary, not the whole table: the rows are already
+         going to the user in the side panel, and replaying a few hundred of them into the context
+         would crowd out reasoning and invite the model to re-type cells. */
+      return {
+        model: {
+          report: spec.name,
+          title: built.doc.title,
+          period: built.doc.periodLabel,
+          columns: built.doc.sections[0].columns,
+          rows: Math.max(built.doc.sections[0].rows.length - 3, 0),   // minus opening/totals/closing
+          summary: Object.fromEntries(built.doc.summary.map((k) => [k.label, k.value])),
+          note: "The statement is rendered for the user. Describe what it shows; quote only these summary figures, and do not re-type the table.",
+        },
+        ui: `built ${built.doc.title} — ${built.doc.sections[0].columns.length} columns, ${built.doc.sections[0].rows.length} rows`,
+        detail: built.doc,
+        // The numeric value, not the formatted string — this feeds the live-figures strip and the
+        // `figure` journal events, where a "5,72,376.72 Dr" in a number field would be wrong.
+        figures: built.summaryFigures.map((k) => ({
+          label: k.label, value: k.value,
+          unit: k.format === "int" ? "count" : "currency",
+          display: k.display,
+        })),
+      };
     }
 
     if (name === "search_knowledge") {
