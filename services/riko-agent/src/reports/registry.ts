@@ -29,6 +29,8 @@ export const LEDGER_ACCOUNT: ReportSpec = {
     fixedArgs: { mode: "transactions", only_open: false },
   },
   params: ["ledger_name", "group", "from", "to"],
+  // A ledger statement means the whole account unless asked otherwise — as the reference PDF does.
+  defaultPeriod: "all",
   columns: {
     offerable: [
       "txn_date", "voucher_type", "ref", "party_name", "ledger_name",

@@ -58,7 +58,7 @@ export const BUILD_REPORT_SPEC: ToolSpec = {
     "• Say nothing about columns and you get the conventional statement — Date, Voucher, Vch #, Debit, Credit. That is the right default and covers most asks.\n" +
     "• `add_columns` to keep that default and ADD to it — the usual case. Overdue money or collection → add due_date and days_overdue. Reconciling or tying to a closing figure → add running_balance. A statement spanning a whole GROUP rather than one party → add party_name.\n" +
     "• `columns` only when the user wants a DIFFERENT view rather than a fuller one — it replaces the default list entirely.\n" +
-    "Name the party in `ledger_name` (or a group like 'Sundry Debtors' in `group`). The report appears in the side panel; in your narrative, describe what it shows and quote only figures you can cite — do not re-type the table.",
+    "Name the party in `ledger_name` (or a group like 'Sundry Debtors' in `group`). Pass `from_date`/`to_date` when the user names a period; omit them and you get the report's natural span — for a ledger account that is the FULL history, which is what a statement usually means, and the document says so. The report appears in the side panel; in your narrative, describe what it shows and quote only figures you can cite — do not re-type the table.",
   inputSchema: {
     json: {
       type: "object",

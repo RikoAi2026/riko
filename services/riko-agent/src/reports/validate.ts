@@ -63,6 +63,10 @@ export function validateReportSpec(spec: unknown): string[] {
     }
   }
 
+  if (r.defaultPeriod !== undefined && r.defaultPeriod !== "all" && r.defaultPeriod !== "fy") {
+    errs.push('defaultPeriod: must be "all" or "fy" when set');
+  }
+
   // ── columns: the catalogue boundary ──
   const cols = r.columns as ReportSpec["columns"] | undefined;
   const offerable = Array.isArray(cols?.offerable) ? cols!.offerable : null;

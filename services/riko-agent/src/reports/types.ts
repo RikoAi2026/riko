@@ -91,6 +91,21 @@ export interface ReportSpec {
   /** Params the model may supply. Validated against a known set. */
   params: string[];
 
+  /**
+   * What an UNSTATED period means for this report.
+   *
+   * This exists because the generic default is wrong for a statement. resolvePeriod() falls back to
+   * from = to = today, which is right for a point-in-time metric and useless for a voucher trail:
+   * a one-day window contains no transactions, so the report renders opening + totals + closing and
+   * nothing in between. A live run did exactly that — "show me the ledger statement for Buy More"
+   * produced an empty statement with a correct-looking closing balance.
+   *
+   *   "all" — the full account history, which is what a ledger statement means to a CA and what the
+   *           reference PDF shows ("All time"). Always DISCLOSED via periodLabel.
+   *   "fy"  — the trailing twelve months, for reports where a whole-book span would mislead.
+   */
+  defaultPeriod?: "all" | "fy";
+
   columns: {
     /** The subset of the catalogue this report may show. */
     offerable: string[];
