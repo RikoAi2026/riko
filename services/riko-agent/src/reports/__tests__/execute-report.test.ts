@@ -21,9 +21,9 @@ import type { ReportDoc } from "../types";
 
 const ROWS = [
   { seq: "0", row_kind: "opening", running_balance: "1000.00" },
-  { seq: "1", row_kind: "txn", txn_date: "2025-04-10", voucher_type: "Sales", ref: "INV/1",
+  { seq: "1", row_kind: "txn", txn_date: "2025-04-10", ledger_name: "Amazon", voucher_type: "Sales", ref: "INV/1",
     debit: "5000.00", credit: null, running_balance: "6000.00", due_date: "2025-05-10", days_overdue: "30" },
-  { seq: "2", row_kind: "txn", txn_date: "2025-05-20", voucher_type: "Receipt", ref: "RCP/9",
+  { seq: "2", row_kind: "txn", txn_date: "2025-05-20", ledger_name: "Amazon", voucher_type: "Receipt", ref: "RCP/9",
     debit: null, credit: "2000.00", running_balance: "4000.00", due_date: null, days_overdue: null },
 ] as unknown as PrimitiveRow[];
 
@@ -74,19 +74,77 @@ describe("build_report — the default statement", () => {
     const { c } = await run({ report: "ledger_account", ledger_name: "Acme" });
     expect(c.calls[0].args.from_date).toBe("1900-01-01");
     expect(c.calls[0].args.to_date).toBe("2026-03-31");
-    // …and the span is DISCLOSED rather than implied.
+    /* …and the span is DISCLOSED as the years the vouchers actually cover, not as "All time".
+       A header a reader can check against the rows beats one that only promises. */
+    expect(c.reports[0].periodLabel).toBe("FY 25-26");
+  });
+
+  it("names the whole-account span across financial years, compactly", async () => {
+    const long = [
+      { seq: "0", row_kind: "opening", running_balance: "0.00" },
+      { seq: "1", row_kind: "txn", txn_date: "2020-06-01", debit: "100.00", running_balance: "100.00" },
+      { seq: "2", row_kind: "txn", txn_date: "2025-01-10", debit: "100.00", running_balance: "200.00" },
+    ] as unknown as PrimitiveRow[];
+    const c = ctx();
+    c.runTool = async () => long;
+    await run({ report: "ledger_account", ledger_name: "Acme" }, c);
+    expect(c.reports[0].periodLabel).toBe("FY 20-25");
+  });
+
+  it("falls back to All time only when no voucher carries a date", async () => {
+    const undated = [{ seq: "0", row_kind: "opening", running_balance: "0.00" }] as unknown as PrimitiveRow[];
+    const c = ctx();
+    c.runTool = async () => undated;
+    await run({ report: "ledger_account", ledger_name: "Acme" }, c);
     expect(c.reports[0].periodLabel).toBe("All time");
   });
 
-  it("honours a stated period and labels it", async () => {
+  it("honours a stated period and names it as a financial year", async () => {
     const { c } = await run({ report: "ledger_account", from_date: "2025-04-01", to_date: "2026-03-31" });
     expect(c.calls[0].args.from_date).toBe("2025-04-01");
-    expect(c.reports[0].periodLabel).toBe("2025-04-01 → 2026-03-31");
+    expect(c.reports[0].periodLabel).toBe("FY 25-26");
+  });
+
+  it("labels a stated window that is NOT a financial year by its dates, never widened to the FY", async () => {
+    const { c } = await run({ report: "ledger_account", from_date: "2025-04-01", to_date: "2025-06-30" });
+    expect(c.reports[0].periodLabel).toBe("1 Apr 2025 – 30 Jun 2025");
   });
 
   it("a single as_of still narrows the window rather than silently widening to all time", async () => {
     const { c } = await run({ report: "ledger_account", as_of: "2025-12-31" });
     expect(c.reports[0].periodLabel).not.toBe("All time");
+  });
+});
+
+describe("build_report — the header", () => {
+  it("titles the statement with the ledger the BOOKS name, not the report's kind", async () => {
+    /* The bug: the panel read "Ledger Account / company 77 · All time" — nothing said whose ledger,
+       whose books, or which years. The account name is on the rows; it belongs in the title. */
+    const { c } = await run({ report: "ledger_account", ledger_name: "amazon" });
+    expect(c.reports[0].title).toBe("Amazon — Ledger Account");
+  });
+
+  it("prefers the rows' name over a model-supplied title", async () => {
+    const { c } = await run({ report: "ledger_account", ledger_name: "Amazon", title: "Ledger Account" });
+    expect(c.reports[0].title).toBe("Amazon — Ledger Account");
+  });
+
+  it("titles a group-level statement with the group, not one of its ledgers", async () => {
+    const many = [
+      { seq: "1", row_kind: "txn", txn_date: "2025-04-10", ledger_name: "Amazon", debit: "100.00" },
+      { seq: "2", row_kind: "txn", txn_date: "2025-05-10", ledger_name: "Buymore", debit: "100.00" },
+    ] as unknown as PrimitiveRow[];
+    const c = ctx();
+    c.runTool = async () => many;
+    await run({ report: "ledger_account", group: "Sundry Debtors" }, c);
+    expect(c.reports[0].title).toBe("Sundry Debtors — Ledger Account");
+  });
+
+  it("falls back to the report's own label when nothing names the subject", async () => {
+    const c = ctx();
+    c.runTool = async () => ([{ seq: "1", row_kind: "txn", txn_date: "2025-04-10", debit: "1.00" }] as unknown as PrimitiveRow[]);
+    await run({ report: "ledger_account" }, c);
+    expect(c.reports[0].title).toBe("Ledger Account");
   });
 });
 

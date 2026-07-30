@@ -13,7 +13,7 @@ import { streamSSE } from "hono/streaming";
 import { loadConfig } from "./config";
 import { loadSecretsIntoEnv } from "./secrets";
 import { assertResidencySafe } from "./registry";
-import { makePool, makeRunTool } from "./db";
+import { makePool, makeRunTool, companyLabel } from "./db";
 import { Journal } from "./journal";
 import { ThreadStore } from "./threads";
 import type { TurnPayload } from "./snapshot";
@@ -447,10 +447,11 @@ app.post("/internal/reports/preview", async (c) => {
       from_date: from, to_date: to, as_of: to,
     };
     const rows = await makeRunTool(pool, companyId)(spec.source.tool as import("./tools/types").CoreToolName, args);
+    const { windowLabel } = await import("./reports/labels");
     const built = buildReport({
       spec, rows, columns,
-      company: `company ${companyId}`,
-      periodLabel: `${from} → ${to}`,
+      company: await companyLabel(pool, companyId),
+      periodLabel: windowLabel(from, to),
       generatedAt: new Date().toISOString(),
       id: `preview-${spec.name}`,
     });
@@ -805,6 +806,9 @@ async function launch(runId: string, threadId: string, owner: { userId: string; 
 
   const ctx: ToolContext = {
     companyId,
+    // Every statement this run builds is headed with the company's own name, not its id. Cached and
+    // never-throwing (see db.ts) — a run must not depend on a header lookup.
+    companyName: await companyLabel(pool, companyId),
     runTool: makeRunTool(pool, companyId),
     cells: new CellPool(),
     tables: new TableRegistry(),

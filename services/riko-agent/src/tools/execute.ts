@@ -230,15 +230,14 @@ export async function executeTool(
          spec's own policy applies, and the label always says which span was used. */
       const stated = str(input.from_date) ?? str(input.to_date) ?? str(input.as_of);
       let period = resolvePeriod(input, ctx.today);
-      let periodLabel = `${period.from} → ${period.to}`;
+      let wholeAccount = false;
       if (!stated) {
         if (spec.defaultPeriod === "all") {
           period = { from: "1900-01-01", to: ctx.today };
-          periodLabel = "All time";
+          wholeAccount = true;
         } else {
           const y = Number(ctx.today.slice(0, 4)) - 1;
           period = { from: `${y}${ctx.today.slice(4)}`, to: ctx.today };
-          periodLabel = `${period.from} → ${period.to}`;
         }
       }
       // Only the params the spec declares are forwarded — the model cannot reach an arbitrary RPC
@@ -256,11 +255,32 @@ export async function executeTool(
         from_date: period.from, to_date: period.to, as_of: period.to,
       });
 
+      /* The header, from the rows themselves — see reports/labels.ts for why a live statement read
+         "Ledger Account / company 77 · All time" and why every part of that was derivable.
+
+         The whole-account default is labelled with the years the vouchers actually span (FY 20-25),
+         not "All time": the span is the disclosure, and it is the one a reader can check against the
+         rows below it. A STATED window is labelled as stated — a quarter must not be widened into
+         the FY that contains it. */
+      const { subjectOf, dateSpan, fyLabel, windowLabel } = await import("../reports/labels");
+      const span = wholeAccount ? dateSpan(rows, "txn_date") : null;
+      const periodLabel = span
+        ? fyLabel(span.from, span.to)                      // the FINANCIAL YEARS the account spans
+        : wholeAccount
+          ? "All time"                                    // no dated vouchers: nothing to narrow to
+          : windowLabel(period.from, period.to);
+      const subject = subjectOf(rows, "ledger_name", {
+        ledgerName: str(input.ledger_name), group: str(input.group),
+      });
+
       const built = buildReport({
         spec, rows, columns,
         company: ctx.companyName ?? `company ${ctx.companyId}`,
         periodLabel,
-        title: str(input.title),
+        /* The subject WINS over a model-supplied title: the model reliably sends the report's kind
+           ("Ledger Account"), which the section header already says, while the account it is about
+           is what the reader is missing. Text off the books, never a value. */
+        title: subject ? `${subject} — ${spec.label}` : str(input.title),
         generatedAt: new Date().toISOString(),
         id: `${spec.name}-${ctx.reports?.length ?? 0}`,
       });

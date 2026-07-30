@@ -101,7 +101,9 @@ export interface ReportSpec {
    * produced an empty statement with a correct-looking closing balance.
    *
    *   "all" — the full account history, which is what a ledger statement means to a CA and what the
-   *           reference PDF shows ("All time"). Always DISCLOSED via periodLabel.
+   *           reference PDF shows. Always DISCLOSED via periodLabel — as the financial years the
+   *           vouchers actually span ("FY 20-25"), because that is a span a reader can check against
+   *           the rows, where "All time" is only a promise.
    *   "fy"  — the trailing twelve months, for reports where a whole-book span would mislead.
    */
   defaultPeriod?: "all" | "fy";
