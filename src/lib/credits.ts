@@ -238,6 +238,59 @@ export async function verifyPackPayment(payload: {
   };
 }
 
+/* ---------- Razorpay subscription-plan checkout ---------- */
+
+export interface PlanOrder {
+  order_id: string;
+  amount: number;
+  currency: string;
+  key_id: string;
+  plan: { id: string; name: string; credits: number; price_inr: number };
+  grant_token: string;
+}
+
+/** Step 1 — ask the backend to create a Razorpay order for a subscription
+ *  plan (e.g. "yearly"). Sibling of createPackOrder → /payments/plan/order. */
+export async function createPlanOrder(
+  planId: string,
+): Promise<{ ok: true; order: PlanOrder } | { ok: false; error: string }> {
+  const r = await rikoPost("payments/plan/order", { plan_id: planId });
+  if (!r.ok || !r.data.order_id) {
+    return { ok: false, error: String(r.data.error ?? "Could not start the payment.") };
+  }
+  return { ok: true, order: r.data as unknown as PlanOrder };
+}
+
+export interface PlanVerifyResult {
+  ok: boolean;
+  creditsAdded: number;
+  newTotal: number | null;
+  planType: PlanType | null;
+  error?: string;
+}
+
+/** Step 2 — after Razorpay returns, verify the signature; the backend then
+ *  activates the plan (sets plan_type + grants the upfront credits). */
+export async function verifyPlanPayment(payload: {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+  plan_id: string;
+  grant_token: string;
+}): Promise<PlanVerifyResult> {
+  const r = await rikoPost("payments/plan/verify", payload);
+  if (!r.ok || r.data.success !== true) {
+    return { ok: false, creditsAdded: 0, newTotal: null, planType: null, error: String(r.data.error ?? "Could not confirm the payment.") };
+  }
+  const pt = String(r.data.plan_type ?? "");
+  return {
+    ok: true,
+    creditsAdded: num(r.data.credits_added),
+    newTotal: r.data.new_total == null ? null : num(r.data.new_total),
+    planType: pt === "monthly" || pt === "yearly" || pt === "trial" ? (pt as PlanType) : null,
+  };
+}
+
 async function fetchBalance(userId: string): Promise<CreditBalance | null> {
   const rows = await rikoRpc("get_user_credit_balance", { _user_id: userId });
   const r = rows?.[0];
@@ -408,6 +461,35 @@ function writeClaimedBonus(userId: string, actionKey: string, reward: number): R
 }
 const claimedTotal = (c: Record<string, number>): number =>
   Object.values(c).reduce((s, v) => s + (Number(v) || 0), 0);
+
+/* ---------- local plan override (client-side upgrade) ----------
+   After a Razorpay plan switch verifies, the dev backend grants the plan's
+   upfront credits but does NOT reliably flip plan_type in RDS (the "yearly"
+   route is a deployed hotfix that behaves like a pack — see the yearly-plan
+   dev notes). So get_user_credit_balance keeps returning "trial" and the UI
+   never shows the user as subscribed. We persist the paid plan locally and
+   let it override the server plan_type in the shown wallet — the same
+   client-side-workaround pattern used above for the broken engagement RPCs.
+   The durable fix is server-side (set plan_type in /payments/plan/verify).
+   Keyed per user; only ever written by an explicit, verified switch. */
+const PLAN_RANK: Record<PlanType, number> = { trial: 0, monthly: 1, yearly: 2 };
+const planKey = (u: string) => `riko_plan_${u}`;
+function readLocalPlan(userId: string): PlanType | null {
+  if (typeof window === "undefined") return null;
+  const v = localStorage.getItem(planKey(userId));
+  return v === "monthly" || v === "yearly" ? v : null;
+}
+function writeLocalPlan(userId: string, plan: PlanType): void {
+  if (typeof window === "undefined") return;
+  try {
+    // Trial is the free default → clear any override so we fall back to the
+    // server plan (a real downgrade), rather than pinning a stale upgrade.
+    if (plan === "trial") localStorage.removeItem(planKey(userId));
+    else localStorage.setItem(planKey(userId), plan);
+  } catch {
+    /* ignore quota */
+  }
+}
 
 /* Local record of engagement actions the user has actually performed on this
    device (chat sent, WhatsApp linked, …). Persisted because the SERVER tracker
@@ -699,6 +781,9 @@ export function useCredits(userId: string | null) {
   // Running total granted from recurring (daily/weekly) claims — they repeat, so
   // it accumulates rather than being a per-key flag. Also added to the balance.
   const [recurringGrant, setRecurringGrant] = useState(0);
+  // Locally-persisted paid plan (yearly/monthly) that overrides the server's
+  // stale plan_type after a verified switch — see readLocalPlan above.
+  const [localPlan, setLocalPlan] = useState<PlanType | null>(null);
   const [loading, setLoading] = useState(true);
   // True once a real RDS balance has loaded. When the credit backend is
   // unreachable (e.g. the pure Vercel mock with no API base), this stays
@@ -753,6 +838,7 @@ export function useCredits(userId: string | null) {
     const withRecurring = applyRecurringState(oneTime, ledgerId, today, readClaimedWindows(ledgerId));
     setClaimed(claimedNow);
     setRecurringGrant(readRecurringGrant(ledgerId));
+    setLocalPlan(readLocalPlan(userId));
     setBonuses(withRecurring);
     setPurchasedTotal(pur);
     setUsage(readUsage(userId));
@@ -790,7 +876,13 @@ export function useCredits(userId: string | null) {
   // though the server claim RPC is unavailable: one-time claims (`claimed`) plus
   // the accumulated recurring (daily/weekly) grants.
   const localGrant = claimedTotal(claimed) + recurringGrant;
-  const shownBalance: CreditBalance = { ...balance, total: balance.total + localGrant };
+  // The user's effective plan is the more-privileged of the server plan_type and
+  // the locally-persisted paid plan, so a verified upgrade shows immediately (and
+  // survives reloads) even while the backend still reports "trial", and a genuine
+  // server upgrade is never accidentally downgraded.
+  const effectivePlan: PlanType =
+    localPlan && PLAN_RANK[localPlan] > PLAN_RANK[balance.planType] ? localPlan : balance.planType;
+  const shownBalance: CreditBalance = { ...balance, total: balance.total + localGrant, planType: effectivePlan };
 
   return {
     balance: shownBalance,
@@ -814,8 +906,16 @@ export function useCredits(userId: string | null) {
       remaining: balance.total,
       error: "Card payments (Razorpay) are being wired up — top-ups go live shortly.",
     }),
-    setPlan: async (_plan: PlanType): Promise<void> => {
-      /* Plan changes arrive with the subscription/payment endpoints. */
+    /** Record the user's plan after a verified switch. The paid Razorpay flow
+     *  already grants the plan's credits server-side; this persists the plan
+     *  itself so the wallet shows the user as subscribed even though the dev
+     *  backend leaves plan_type = "trial" (see readLocalPlan). Trial clears the
+     *  override. Then refresh() pulls the newly-granted credits. */
+    setPlan: async (plan: PlanType): Promise<void> => {
+      if (!userId) return;
+      writeLocalPlan(userId, plan);
+      setLocalPlan(plan === "trial" ? null : plan);
+      await refresh();
     },
     /** Claim a challenge and add its reward to the user's available credits.
      *  CLIENT_CHALLENGES (First AI Chat, Connect Tally) are granted CLIENT-SIDE
