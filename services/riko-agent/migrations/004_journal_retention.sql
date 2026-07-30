@@ -2,8 +2,11 @@
 --
 -- ⚠️ NOT APPLIED BY CI. The deploy pipeline's `migrate` job skips any file matching
 -- *retention* on purpose — a DELETE has no business running automatically on every push.
--- Run it by hand the first time, then schedule as a weekly cron ON the box:
---     /etc/cron.weekly/agent-journal-prune
+-- Scheduled ON the box by a systemd TIMER (2026-07-30): deploy/agent-journal-prune.{sh,service,timer}
+-- → agent-journal-prune.timer, Sundays 03:30 UTC. NOT cron.weekly: cronie is not installed on
+-- Amazon Linux 2023, so a cron.weekly script never fires. And it needs migration 010 — agent_svc had
+-- DELETE on nothing, so this file could not have run with the only credential the box holds. Both
+-- gaps are why this had "existed but never been scheduled" for weeks.
 --
 -- WHY: agent.events was measured at 43 MB over 328 runs (~131 KB/run) with tool_result
 -- accounting for 88% of the bytes — unbounded, on the SAME RDS instance as the Tally mirror,

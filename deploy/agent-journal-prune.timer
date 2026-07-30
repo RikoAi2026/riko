@@ -1,0 +1,16 @@
+[Unit]
+Description=Weekly agent journal retention
+# WHY A TIMER AND NOT cron.weekly: cronie is not installed on Amazon Linux 2023 — this box runs
+# logrotate, sysstat and fstrim as systemd timers. A /etc/cron.weekly/ script would never have
+# fired, which is the second reason retention had never actually been scheduled (the first was that
+# agent_svc had no DELETE grant). A timer also logs to journald and shows in `systemctl list-timers`,
+# so an unattended DELETE is observable rather than assumed.
+
+[Timer]
+OnCalendar=Sun 03:30 UTC
+# Catch up after a reboot or a stopped instance instead of silently skipping a week.
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target
