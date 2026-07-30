@@ -67,6 +67,15 @@ export function validateReportSpec(spec: unknown): string[] {
     errs.push('defaultPeriod: must be "all" or "fy" when set');
   }
 
+  if (r.requiredParams !== undefined) {
+    if (!Array.isArray(r.requiredParams)) errs.push("requiredParams: must be an array");
+    else for (const p of r.requiredParams) {
+      if (!Array.isArray(r.params) || !r.params.includes(p as string)) {
+        errs.push(`requiredParams: '${String(p)}' must also appear in params`);
+      }
+    }
+  }
+
   // ── columns: the catalogue boundary ──
   const cols = r.columns as ReportSpec["columns"] | undefined;
   const offerable = Array.isArray(cols?.offerable) ? cols!.offerable : null;

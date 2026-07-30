@@ -100,13 +100,28 @@ export interface ReportSpec {
    * nothing in between. A live run did exactly that — "show me the ledger statement for Buy More"
    * produced an empty statement with a correct-looking closing balance.
    *
-   *   "all" — the full account history, which is what a ledger statement means to a CA and what the
-   *           reference PDF shows. Always DISCLOSED via periodLabel — as the financial years the
-   *           vouchers actually span ("FY 20-25"), because that is a span a reader can check against
-   *           the rows, where "All time" is only a promise.
-   *   "fy"  — the trailing twelve months, for reports where a whole-book span would mislead.
+   *   "fy"  — the trailing twelve months. THE DEFAULT, and it matches the rule the rest of the agent
+   *           already follows for an unstated period: what someone means by "show me the ledger" is
+   *           the current year, not the whole book. Always DISCLOSED via periodLabel.
+   *   "all" — the full account history, where a whole-book span is genuinely the intent.
+   *
+   * NOTE this is about INTENT, not cost. It does not bound anything: get_ledger in `transactions`
+   * mode scoped to a GROUP times out at ANY window — measured on dev, one FY is exactly as slow as
+   * all time. `requiredParams` is the guard that bounds cost; this decides what the user gets asked.
    */
   defaultPeriod?: "all" | "fy";
+
+  /**
+   * Params the model MUST supply, or the call is refused with a reason it can act on.
+   *
+   * This is the guard that actually bounds cost. `ledger_account` requires `ledger_name`: a ledger
+   * statement is one account's history, and a group-wide "statement" is not a coherent document
+   * anyway (whose opening balance?). It is also the only shape that performs — one named ledger over
+   * ALL TIME returns 119 rows in 2.6s, while the same call scoped to a group runs indefinitely.
+   * Three such queries saturated a 2-vCPU instance at 99.7% CPU for 1h38m before being cancelled,
+   * and neither a period nor a row limit bounds them, so the shape has to be unreachable.
+   */
+  requiredParams?: string[];
 
   columns: {
     /** The subset of the catalogue this report may show. */

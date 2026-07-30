@@ -429,8 +429,13 @@ app.post("/internal/reports/preview", async (c) => {
   if (errors.length) return c.json({ ok: false, errors });
 
   const spec = b.spec as import("./reports/types").ReportSpec;
-  const to = b.to ?? today();
-  const from = b.from ?? `${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`;
+  /* The SAME resolver the executor uses. These were separate, so the console previewed a
+     trailing-twelve-months window while the model got the spec's own defaultPeriod — the preview
+     showed a statement nobody would ever receive, which defeats the point of having one. */
+  const { resolveReportPeriod } = await import("./reports/interpret");
+  const { period: pv } = resolveReportPeriod(spec, { from: b.from, to: b.to }, today());
+  const from = pv.from;
+  const to = pv.to;
 
   // Columns: nothing asked → the spec's default (the conventional statement); `addColumns` →
   // defaults plus extras; `columns` → an explicit full replacement. An unofferable request is
@@ -439,6 +444,14 @@ app.post("/internal/reports/preview", async (c) => {
   const columns = resolveColumns(spec, { replace: b.columns, add: b.addColumns });
   const bad = columns.filter((f) => !spec.columns.offerable.includes(f));
   if (bad.length) return c.json({ ok: false, errors: [`columns not offered by ${spec.name}: ${bad.join(", ")}`] });
+
+  /* The same required-param guard the executor applies. Without it the admin preview could trigger
+     the unbounded shape the model is prevented from reaching — and it runs against the same
+     instance, so it saturates it just as effectively. */
+  const missing = (spec.requiredParams ?? []).filter((k) => !String((b.params ?? {})[k] ?? "").trim());
+  if (missing.length) {
+    return c.json({ ok: false, errors: [`${spec.name} requires ${missing.join(", ")} — a ledger statement covers one account, and a group-scoped query cannot be bounded`] });
+  }
 
   try {
     const args: Record<string, unknown> = {

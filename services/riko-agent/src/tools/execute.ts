@@ -224,6 +224,25 @@ export async function executeTool(
         };
       }
 
+      /* Refuse a shape that cannot be bounded, BEFORE spending anything on it. A group-scoped
+         transactions query runs indefinitely at ANY window — measured on dev, one FY is exactly as
+         slow as all time, and a row limit does not help either because the limit is applied after
+         the work. Three such queries held a 2-vCPU instance at 99.7% CPU for 1h38m. So the guard is
+         a REQUIRED PARAM, not a shorter period or a limit: the shape has to be unreachable. The
+         message names what is missing and what to use instead, so the model retries correctly. */
+      for (const req of spec.requiredParams ?? []) {
+        if (!str(input[req])) {
+          return {
+            model: {
+              error: `${spec.name} needs \`${req}\`: a ledger statement covers ONE account, so name the party. For a whole group use compute_metric for a total, or get_group for the list.`,
+              missing: req,
+            },
+            ui: `${spec.name}: ${req} is required`,
+            isError: true,
+          };
+        }
+      }
+
       /* Period. The generic resolvePeriod() defaults to from = to = today, which for a voucher
          trail means a one-day window and therefore an EMPTY statement with a correct-looking
          closing balance — a live run produced exactly that. So when the model states no period, the
@@ -236,8 +255,13 @@ export async function executeTool(
           period = { from: "1900-01-01", to: ctx.today };
           wholeAccount = true;
         } else {
-          const y = Number(ctx.today.slice(0, 4)) - 1;
-          period = { from: `${y}${ctx.today.slice(4)}`, to: ctx.today };
+          /* The CURRENT financial year, snapped to its real boundaries (Indian FY: 1 Apr – 31 Mar) —
+             not "today minus twelve months". A trailing window straddles two FYs by a day, which is
+             both the wrong intent ("show me the ledger" means this year's ledger, not a rolling
+             year) and unlabelable as an FY. Snapping makes the header read "FY 26-27". */
+          const { fyStartYear } = await import("../reports/labels");
+          const fyStart = fyStartYear(ctx.today);      // one copy of the FY rule, not two
+          period = { from: `${fyStart}-04-01`, to: `${fyStart + 1}-03-31` };
         }
       }
       // Only the params the spec declares are forwarded — the model cannot reach an arbitrary RPC

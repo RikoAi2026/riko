@@ -28,9 +28,17 @@ export const LEDGER_ACCOUNT: ReportSpec = {
     // statement shows settled vouchers too, not just outstanding bills.
     fixedArgs: { mode: "transactions", only_open: false },
   },
-  params: ["ledger_name", "group", "from", "to"],
-  // A ledger statement means the whole account unless asked otherwise — as the reference PDF does.
-  defaultPeriod: "all",
+  /* `group` is deliberately absent. With ledger_name required it adds nothing — the ledger already
+     scopes the query — and offering it invites exactly the group-scoped shape that cannot be
+     bounded. Leaving it out keeps the unbounded call unreachable rather than merely discouraged. */
+  params: ["ledger_name", "from", "to"],
+  /* Unstated period → the trailing FY, consistent with the rule the rest of the agent follows: it is
+     what someone means by "show me the ledger". The reference PDF is all-time, but that was an
+     explicit export, not an unstated ask. Always disclosed in the document header. */
+  defaultPeriod: "fy",
+  /* One account, always. A group-scoped transactions query cannot be bounded by period or limit and
+     runs indefinitely; it is also not a coherent statement. Refused with a reason the model can act on. */
+  requiredParams: ["ledger_name"],
   columns: {
     offerable: [
       "txn_date", "voucher_type", "ref", "party_name", "ledger_name",
