@@ -1,0 +1,150 @@
+/* The build_report executor branch.
+ *
+ * Tested at the executor level rather than through a live model run, because what matters here is
+ * the CONTRACT with the model: which arguments it may send, what it gets back, and what it is
+ * prevented from doing. A model run would exercise the same branch with less control and more cost.
+ *
+ * The three properties worth pinning:
+ *   1. an unofferable column is an ERROR the model can correct, not a silent drop;
+ *   2. the model receives a SUMMARY, not the whole table (the rows go to the user);
+ *   3. the figures reach the guard pool, so the narrative may cite the statement.
+ */
+
+import { describe, it, expect } from "vitest";
+import { executeTool, type ToolContext } from "../../tools/execute";
+import { LEDGER_ACCOUNT } from "../registry";
+import { CellPool } from "../../cells";
+import { TableRegistry } from "../../tables";
+import { emptyPools, validateFigures } from "../../provenance";
+import type { PrimitiveRow, CoreToolName } from "../../tools/types";
+import type { ReportDoc } from "../types";
+
+const ROWS = [
+  { seq: "0", row_kind: "opening", running_balance: "1000.00" },
+  { seq: "1", row_kind: "txn", txn_date: "2025-04-10", voucher_type: "Sales", ref: "INV/1",
+    debit: "5000.00", credit: null, running_balance: "6000.00", due_date: "2025-05-10", days_overdue: "30" },
+  { seq: "2", row_kind: "txn", txn_date: "2025-05-20", voucher_type: "Receipt", ref: "RCP/9",
+    debit: null, credit: "2000.00", running_balance: "4000.00", due_date: null, days_overdue: null },
+] as unknown as PrimitiveRow[];
+
+function ctx(): ToolContext & { reports: ReportDoc[]; calls: Array<{ tool: string; args: Record<string, unknown> }> } {
+  const calls: Array<{ tool: string; args: Record<string, unknown> }> = [];
+  return {
+    companyId: 77,
+    companyName: "Bandra Soap Pvt Ltd",
+    runTool: async (tool: CoreToolName, args: Record<string, unknown>) => { calls.push({ tool, args }); return ROWS; },
+    cells: new CellPool(),
+    tables: new TableRegistry(),
+    pool: emptyPools(),
+    today: "2026-03-31",
+    resolveReport: (n: string) => (n === LEDGER_ACCOUNT.name ? LEDGER_ACCOUNT : undefined),
+    reports: [],
+    calls,
+  } as unknown as ToolContext & { reports: ReportDoc[]; calls: Array<{ tool: string; args: Record<string, unknown> }> };
+}
+
+const run = (input: Record<string, unknown>, c = ctx()) => executeTool("build_report", input, c).then((r) => ({ r, c }));
+
+describe("build_report — the default statement", () => {
+  it("builds the conventional five columns when none are asked for", async () => {
+    const { r, c } = await run({ report: "ledger_account", ledger_name: "Acme" });
+    expect(r.isError).toBeFalsy();
+    expect(c.reports).toHaveLength(1);
+    expect(c.reports[0].sections[0].columns).toEqual(["Date", "Voucher", "Vch #", "Debit", "Credit"]);
+  });
+
+  it("forwards only the params the spec declares, and never a company id", async () => {
+    const { c } = await run({ report: "ledger_account", ledger_name: "Acme", voucher_type: "Sales", p_company_id: 1 });
+    expect(c.calls).toHaveLength(1);
+    const args = c.calls[0].args;
+    expect(args.ledger_name).toBe("Acme");
+    // Not declared in spec.params → must not reach the RPC, even though the model sent it.
+    expect(args.voucher_type).toBeUndefined();
+    expect(Object.keys(args).some((k) => /company/i.test(k))).toBe(false);
+    // fixedArgs from the spec are applied.
+    expect(args.mode).toBe("transactions");
+    expect(args.only_open).toBe(false);
+  });
+
+  it("uses the run's today when no period is given", async () => {
+    const { c } = await run({ report: "ledger_account" });
+    expect(c.calls[0].args.to_date).toBe("2026-03-31");
+  });
+});
+
+describe("build_report — column requests", () => {
+  it('"also show the due dates" keeps the defaults and appends', async () => {
+    const { c } = await run({ report: "ledger_account", add_columns: ["due_date", "days_overdue"] });
+    expect(c.reports[0].sections[0].columns).toEqual(
+      ["Date", "Voucher", "Vch #", "Debit", "Credit", "Due", "Days overdue"],
+    );
+  });
+
+  it("an explicit `columns` replaces the default view", async () => {
+    const { c } = await run({ report: "ledger_account", columns: ["txn_date", "running_balance"] });
+    expect(c.reports[0].sections[0].columns).toEqual(["Date", "Balance"]);
+  });
+
+  it("REFUSES an unofferable column and names the alternatives, so the retry can succeed", async () => {
+    const { r, c } = await run({ report: "ledger_account", add_columns: ["detail", "gst_rate"] });
+    expect(r.isError).toBe(true);
+    const m = r.model as { error: string; available: string[] };
+    expect(m.error).toContain("detail");
+    expect(m.error).toContain("gst_rate");
+    expect(m.available).toEqual(LEDGER_ACCOUNT.columns.offerable);
+    // Nothing was built or shown — a refusal must not half-produce a statement.
+    expect(c.reports).toHaveLength(0);
+  });
+
+  it("adding a column does not change the summary the model is told", async () => {
+    const { r: plain } = await run({ report: "ledger_account" });
+    const { r: wide } = await run({ report: "ledger_account", add_columns: ["running_balance"] });
+    expect((wide.model as { summary: unknown }).summary).toEqual((plain.model as { summary: unknown }).summary);
+  });
+});
+
+describe("build_report — what the model is told", () => {
+  it("returns a summary and a ROW COUNT, never the table itself", async () => {
+    const { r } = await run({ report: "ledger_account" });
+    const m = r.model as Record<string, unknown>;
+    // The rows are already going to the user; replaying them into context crowds out reasoning and
+    // invites the model to re-type cells.
+    expect(m.rows).toBe(2);
+    expect(JSON.stringify(m)).not.toContain("INV/1");
+    expect(m.summary).toEqual({
+      Opening: "1,000.00 Dr", "Total Debit": "5,000.00",
+      "Total Credit": "2,000.00", Closing: "4,000.00 Dr",
+    });
+    expect(String(m.note)).toContain("do not re-type the table");
+  });
+
+  it("names the company on the document, not just the id", async () => {
+    const { c } = await run({ report: "ledger_account" });
+    expect(c.reports[0].company).toBe("Bandra Soap Pvt Ltd");
+  });
+
+  it("errors clearly on an unknown report instead of building nothing silently", async () => {
+    const { r, c } = await run({ report: "cash_flow_statement" });
+    expect(r.isError).toBe(true);
+    expect(String((r.model as { error: string }).error)).toContain("unknown report");
+    expect(c.reports).toHaveLength(0);
+  });
+});
+
+describe("build_report — grounding", () => {
+  it("harvests the statement's figures so a narrative may cite them", async () => {
+    const { c } = await run({ report: "ledger_account" });
+    // A figure taken off the statement passes the guard…
+    expect(validateFigures("Total debits were ₹5,000.00 and the balance closed at ₹4,000.00.", c.pool)).toEqual([]);
+    // …and one that was never on it still fails.
+    expect(validateFigures("Total debits were ₹9,999.00.", c.pool).length).toBeGreaterThan(0);
+  });
+
+  it("emits the summary as figures with NUMERIC values, not formatted strings", async () => {
+    const { r } = await run({ report: "ledger_account" });
+    const figs = r.figures ?? [];
+    expect(figs.length).toBe(4);
+    for (const f of figs) expect(typeof f.value).toBe("number");
+    expect(figs.find((f) => f.label === "Total Debit")).toMatchObject({ value: 5000, display: "5,000.00" });
+  });
+});

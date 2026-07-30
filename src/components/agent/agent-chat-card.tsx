@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2, ShieldCheck, HelpCircle, PanelRight, AlertTriangle, Lightbulb, ArrowRight, X, Coins, ScanSearch } from "lucide-react";
 import { publishBrainResult, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
+import type { ReportDoc } from "@/lib/report-export";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { getActiveId, type SessionAttachmentSummary } from "@/lib/use-chat-history";
 import { getValidIdToken } from "@/lib/auth-context";
@@ -55,8 +56,10 @@ type StartFailure = "no_company" | "backend_unavailable" | "generic";
 
 /* Precise side-panel summary: only mention what's actually there — "2 charts and 1 table",
    "3 charts", or "1 table" (never "0 charts …"). Caller only renders it when hasCanvas. */
-function canvasSummary(nCharts: number, nTables: number): string {
+function canvasSummary(nCharts: number, nTables: number, nReports = 0): string {
   const parts: string[] = [];
+  // Statements lead: when the user asked for one, it is the deliverable, not a supporting visual.
+  if (nReports > 0) parts.push(`${nReports} statement${nReports === 1 ? "" : "s"}`);
   if (nCharts > 0) parts.push(`${nCharts} chart${nCharts === 1 ? "" : "s"}`);
   if (nTables > 0) parts.push(`${nTables} table${nTables === 1 ? "" : "s"}`);
   return `${parts.join(" and ")} in the side panel`;
@@ -129,6 +132,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
   const itemsRef = useRef<TimelineItem[]>(initialResult?.steps ?? []);
   const tablesRef = useRef<{ title: string; columns: string[]; rows: string[][] }[]>([]);
   const chartsRef = useRef<unknown[]>([]);
+  const reportsRef = useRef<BrainResultDetail["reports"]>([]);
 
   useEffect(() => {
     if (initialResult) { if (detailRef.current) publishBrainResult(detailRef.current); return; }
@@ -206,6 +210,11 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
         // hides them and shows only summarized intents (#3).
         on("tool_call", (d) => push({ kind: "tool", label: d.label }));
         on("tool_result", (d) => { attachResult(d.summary); if (Array.isArray(d.detail) && d.detail.length) tablesRef.current.push(toTable(d)); });
+        /* A built statement arrives as its own event so it survives replay on reload and does not
+           have to be parsed back out of a tool payload. */
+        on("report", (d) => {
+          if (d.doc) reportsRef.current = [...(reportsRef.current ?? []), d.doc as ReportDoc];
+        });
         on("figure", (d) => setNumbers((p) => (p.some((n) => n.label === d.label) ? p : [...p, { label: d.label, display: d.display }])));
         on("kb_retrieval", (d) => push({ kind: "kb", titles: d.doc_titles ?? [] }));
         on("clarification", (d) => { setClarify({ question: d.question, options: d.options ?? undefined }); setStatus("awaiting_user"); });
@@ -243,7 +252,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
     // `answer` state var is a stale mount-time closure here (was persisting "" → restored
     // sessions rendered no answer, #1).
     const finalAnswer = d.narrative ?? answerRef.current;
-    const detail: BrainResultDetail = { question, answer: finalAnswer, insights: [], visuals: (chartsRef.current as BrainResultDetail["visuals"]) ?? [], tables: tablesRef.current, deterministic: true };
+    const detail: BrainResultDetail = { question, answer: finalAnswer, insights: [], visuals: (chartsRef.current as BrainResultDetail["visuals"]) ?? [], tables: tablesRef.current, reports: reportsRef.current ?? [], deterministic: true };
     detailRef.current = detail; publishBrainResult(detail);
     // NOTE: call onResult directly (NOT inside a setState updater) — updaters run during
     // render, and onResult does setState on the parent (setState-in-render warning).
@@ -255,7 +264,9 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
 
   const nCharts = detailRef.current?.visuals.length ?? 0;
   const nTables = detailRef.current?.tables.length ?? 0;
-  const hasCanvas = nCharts > 0 || nTables > 0;
+  const nReports = detailRef.current?.reports?.length ?? 0;
+  // A statement alone is reason enough to open the panel — it is the deliverable.
+  const hasCanvas = nCharts > 0 || nTables > 0 || nReports > 0;
   const working = busy;
 
   /* A run that never started has nothing else to show — no trail, no numbers, no answer.
@@ -364,7 +375,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
               <div style={{ color: "var(--text-2)" }}>{derivation(activeFig)}</div>
               <div className="flex gap-1.5 mt-2">
                 <button onClick={() => askNext(`Break down ${activeFig.label.toLowerCase()} for me`)} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}><ArrowRight size={12} /> Break this down</button>
-                {hasCanvas && <button onClick={() => detailRef.current && window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail: detailRef.current }))} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}><PanelRight size={12} /> See the data</button>}
+                {hasCanvas && <button onClick={() => detailRef.current && window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail: detailRef.current }))} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}><PanelRight size={12} /> {nReports > 0 ? "See the statement" : "See the data"}</button>}
               </div>
             </div>
           )}
@@ -380,7 +391,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
 
           {hasCanvas && (
             <button onClick={() => detailRef.current && window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail: detailRef.current }))} className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>
-              <PanelRight size={13} /> {canvasSummary(nCharts, nTables)}
+              <PanelRight size={13} /> {canvasSummary(nCharts, nTables, nReports)}
             </button>
           )}
 

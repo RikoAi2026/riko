@@ -57,6 +57,8 @@ export interface LoopDeps {
   rates?: Record<string, { input: number; output: number }>;
   /** Live metric names (code + registry) for compute_metric's enum. Omitted → code list. */
   metricNames?: string[];
+  /** Live report names — build_report's enum, so a registry-added report is selectable. */
+  reportNames?: string[];
 }
 
 /** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
@@ -127,7 +129,7 @@ async function callChain(
       try {
         const turn = await streamConverse(
           deps.client,
-          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(deps.toolDescriptions, deps.metricNames), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
+          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(deps.toolDescriptions, deps.metricNames, deps.reportNames), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
           onText,
         );
         return { turn, modelId };
@@ -251,6 +253,12 @@ export async function runLoop(
       // live numbers: emit a figure event per materialized figure (compute_metric etc.)
       for (const f of results[i].figures ?? []) {
         await journal.append(runId, "figure", f as unknown as Record<string, unknown>);
+      }
+      /* A built statement gets its OWN event rather than riding as a tool_result detail: the client
+         renders it in the side panel and the exporters turn it into a PDF, so it needs to be
+         addressable without parsing a tool payload — and it survives journal replay on reload. */
+      if (turn.toolUses[i].name === "build_report" && results[i].detail && !results[i].isError) {
+        await journal.append(runId, "report", { doc: results[i].detail as Record<string, unknown> });
       }
       // dedicated KB event (§6) so the "Why this answer" trace shows what was retrieved
       if (turn.toolUses[i].name === "search_knowledge") {

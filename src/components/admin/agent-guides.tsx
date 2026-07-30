@@ -111,12 +111,23 @@ const GUIDES: Record<Kind, Guide> = {
       "Two steps, and the second is the one that actually establishes correctness. (1) In the preview, read the TERM values, not just the result — a term that comes back 0 usually means the extract kind or the group name doesn't match that company's chart of accounts, and the metric will then read as a confident wrong number. (2) Run \u201cValidate all\u201d for a real company you can open in Tally, and compare the figures. That pass also runs the company-independent invariants (quick \u2264 current, working capital = CA \u2212 CL, net profit = income \u2212 expenses, \u2026) which catch inverted operands and sign flips without you needing to know the right answer. Every validation is recorded per recipe, so a recipe badged \u201cnever validated\u201d has genuinely never been checked against real books in THIS environment \u2014 company ids differ between dev and prod, so a dev check does not carry over.",
   },
   report: {
-    what: "Not built yet — reports are the next thing on the roadmap.",
+    what:
+      "A report SPEC decides the shape of a statement: which primitive it reads, which columns the model may choose from, and how the opening / totals / closing rows are built. It decides no value — the figures come from the primitive and are assembled by code, which is why choosing a column can never change a total.",
     danger: [
-      "Nothing to edit here yet. When it lands, a report will compose recipes and primitives into a structured statement, so the recipe rules above will apply to it as well.",
+      "Only currency columns may be summed. Totalling a running balance, a date or a day-count produces a real-looking number that means nothing — the validator refuses it, and that refusal is load-bearing rather than fussy.",
+      "`offerable` is what the MODEL may pick from. Widening it changes what the agent can show every customer without any further review; narrowing it can make a legitimate question unanswerable ('which bills are overdue' needs due_date and days_overdue).",
+      "A column that is not in reports/columns.ts does not exist, however plausible the name. It would render as an empty column, which reads as the books having nothing to say rather than as a spec error.",
+      "Totals are computed from the rows SHOWN, not from the primitive's own closing figure. That is deliberate: a filtered statement has to total what it displays. Do not 'fix' it to read the server's closing.",
+      "Don't rename an existing report. The name is the key the model selects by and the registry stores under — a rename leaves the original live and creates a second report. Clone instead.",
+      "The default columns are the conventional five-column statement a CA expects (Date, Voucher, Vch #, Debit, Credit). Changing the default changes every report nobody asked a specific question about.",
     ],
-    safe: [],
-    verify: "—",
+    safe: [
+      "Adding a field to `offerable` that the catalogue already declares — this is how you let the agent answer a new kind of question with an existing report.",
+      "Editing the label, description, section name or footnote; the description is what tells the model when to build this report and which columns suit which question.",
+      "Cloning a report into a variant with different defaults, then building it against a company you can check in Tally.",
+    ],
+    verify:
+      "Use the column pickers and Build & preview: the document shown is exactly what a customer receives, so read the actual rows. Two things to check specifically — (1) the summary band must be IDENTICAL whichever columns you tick; if it moves, the spec is wrong, and (2) tick a column you rarely use and confirm it is populated rather than empty, which is how a mis-named field shows up. Then reconcile the four summary figures against the same statement in Tally.",
   },
 };
 

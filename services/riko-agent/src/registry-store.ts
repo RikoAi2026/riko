@@ -24,8 +24,10 @@
 import type pg from "pg";
 import type { MetricRecipe } from "./recipes/types";
 import { validateRecipe } from "./recipes/validate";
+import type { ReportSpec } from "./reports/types";
+import { validateReportSpec } from "./reports/validate";
 
-export type RegistryKind = "prompt" | "tool" | "pricing" | "config" | "recipe";
+export type RegistryKind = "prompt" | "tool" | "pricing" | "config" | "recipe" | "report";
 
 export interface RegistryRow {
   kind: RegistryKind;
@@ -48,9 +50,9 @@ export interface RegistrySnapshot {
   stale: string | null;
 }
 
-const KINDS: RegistryKind[] = ["prompt", "tool", "pricing", "config", "recipe"];
+const KINDS: RegistryKind[] = ["prompt", "tool", "pricing", "config", "recipe", "report"];
 const empty = (): RegistrySnapshot["by"] =>
-  ({ prompt: {}, tool: {}, pricing: {}, config: {}, recipe: {} });
+  ({ prompt: {}, tool: {}, pricing: {}, config: {}, recipe: {}, report: {} });
 
 export interface SeedItem {
   kind: RegistryKind;
@@ -349,6 +351,52 @@ function canonical(v: unknown): string {
     return x;
   };
   return JSON.stringify(walk(v));
+}
+
+/* ── reports ───────────────────────────────────────────────────────────────────
+   Same treatment as recipes, one notch softer. A bad report spec cannot inject a wrong figure into
+   prose the way a bad recipe can, but it can render an empty column or a meaningless total — so
+   every row is validated on load. A failure here is NOT fatal, unlike recipes: losing a report
+   degrades an output format, whereas losing a recipe makes the model improvise arithmetic. An
+   invalid report row is skipped and reported, and the admin UI badges it. */
+
+export interface ReportLoad {
+  /** name → spec, ready to build. */
+  byName: Map<string, ReportSpec>;
+  /** Registry rows that DIFFER from the code spec of the same name. */
+  shadowed: string[];
+  /** Registry rows identical to code (the seed, untouched). */
+  seeded: string[];
+  /** names that exist only in the registry. */
+  added: string[];
+  /** rows that failed validation, with why — surfaced, never silently dropped. */
+  invalid: Array<{ name: string; errors: string[] }>;
+}
+
+export function loadReports(
+  snap: RegistrySnapshot,
+  codeSpecs: ReportSpec[],
+): ReportLoad {
+  const codeByName = new Map(codeSpecs.map((r) => [r.name, r]));
+  const byName = new Map<string, ReportSpec>(codeByName);
+  const shadowed: string[] = [];
+  const seeded: string[] = [];
+  const added: string[] = [];
+  const invalid: Array<{ name: string; errors: string[] }> = [];
+
+  for (const [name, value] of Object.entries(snap.by.report)) {
+    const errs = validateReportSpec(value);
+    if ((value as { name?: string }).name !== name) {
+      errs.push(`value.name is '${String((value as { name?: string }).name)}' — the key and the spec name must match`);
+    }
+    if (errs.length) { invalid.push({ name, errors: errs }); continue; }
+    byName.set(name, value as unknown as ReportSpec);
+    const code = codeByName.get(name);
+    if (!code) added.push(name);
+    else if (canonical(code) === canonical(value)) seeded.push(name);
+    else shadowed.push(name);
+  }
+  return { byName, shadowed, seeded, added, invalid };
 }
 
 export function loadRecipes(
