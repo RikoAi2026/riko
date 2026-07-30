@@ -11,6 +11,7 @@ import { COMPUTE_METRIC_SPEC, DERIVE_SPEC, SEARCH_KNOWLEDGE_SPEC, ASK_USER_SPEC,
 import { PRICING } from "./pricing";
 import { DEFAULT_BUDGETS } from "./loop";
 import { METRIC_RECIPES } from "./recipes/registry";
+import { REPORT_SPECS } from "./reports/registry";
 import type { SeedItem } from "./registry-store";
 
 /** Loop/runtime tunables an operator may legitimately want to change without a release.
@@ -75,6 +76,18 @@ export function buildSeed(systemPromptTemplate: string): SeedItem[] {
       kind: "recipe", key: r.name,
       value: r as unknown as Record<string, unknown>,
       notes: "Seeded from code. Edits are validated AND computed against real data before saving.",
+    });
+  }
+
+  // ── report specs ─────────────────────────────────────────────────────────
+  // Declarative, so they serialise as-is. A report of the "one primitive → projected columns →
+  // optional totals" shape can then be added or retuned from the admin console with no redeploy;
+  // statements needing computed subtotals still need a code builder (REPORTS-ARCHITECTURE R3).
+  for (const r of REPORT_SPECS) {
+    items.push({
+      kind: "report", key: r.name,
+      value: r as unknown as Record<string, unknown>,
+      notes: "Seeded from code. Column choices are validated against reports/columns.ts, and a spec is built against real data before saving.",
     });
   }
 

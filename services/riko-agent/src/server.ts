@@ -24,8 +24,9 @@ import { makeBedrock } from "./bedrock";
 import { makeKbClient } from "./kb";
 import { runLoop, DEFAULT_BUDGETS, type LoopDeps } from "./loop";
 import { buildSystemPrompt, SYSTEM_PROMPT_TEMPLATE } from "./prompt";
-import { RegistryStore, loadRecipes, type RegistryKind, type RecipeLoad } from "./registry-store";
+import { RegistryStore, loadRecipes, loadReports, type RegistryKind, type RecipeLoad, type ReportLoad } from "./registry-store";
 import { METRIC_RECIPES } from "./recipes/registry";
+import { REPORT_SPECS } from "./reports/registry";
 import { buildSeed } from "./registry-seed";
 import { mintRunToken, verifyRunToken } from "./token";
 import { sanitizeAttachments, renderAttachments, type AttachmentInput } from "./attachments";
@@ -55,6 +56,7 @@ const today = () => new Date().toISOString().slice(0, 10);
    exactly the silent-stale-baseline failure that cost prod weeks (see registry-store.ts). */
 const registry = new RegistryStore(pool);
 let recipeLoad: RecipeLoad;
+let reportLoad: ReportLoad;
 try {
   const snap = await registry.init(buildSeed(SYSTEM_PROMPT_TEMPLATE));
   const n = Object.values(snap.by).reduce((a, m) => a + Object.keys(m).length, 0);
@@ -62,6 +64,14 @@ try {
   // Recipes are executable, so an invalid row is fatal (see loadRecipes).
   recipeLoad = loadRecipes(snap, METRIC_RECIPES);
   console.log(`[registry] ${recipeLoad.byName.size} recipe(s) live`);
+  // Reports are NOT fatal on failure, unlike recipes: an invalid report row loses an output format,
+  // whereas an invalid recipe makes the model improvise arithmetic. Skipped rows are reported.
+  reportLoad = loadReports(snap, REPORT_SPECS);
+  console.log(`[registry] ${reportLoad.byName.size} report(s) live`);
+  if (reportLoad.invalid.length) {
+    console.warn(`[registry] ⚠ ${reportLoad.invalid.length} INVALID report spec(s) skipped: ` +
+      reportLoad.invalid.map((x) => `${x.name} (${x.errors[0]})`).join("; "));
+  }
   if (recipeLoad.shadowed.length) {
     // LOUD on purpose: golden-synthetic.test.ts pins the CODE recipes, so CI keeps passing while
     // production computes whatever the registry says. That divergence must never be silent.
@@ -142,7 +152,7 @@ function runId0() { return "thread-" + Math.floor(Date.now()).toString(36); }
    Same X-Agent-Key gate as run creation; the ADMIN identity is established by the Next
    route (requireAdmin) and passed as `actor` for the audit trail. */
 // Must match RegistryKind. Omitting "recipe" here silently 400-ed every recipe toggle.
-const KINDS = new Set(["prompt", "tool", "pricing", "config", "recipe"]);
+const KINDS = new Set(["prompt", "tool", "pricing", "config", "recipe", "report"]);
 const isKind = (k: string): k is RegistryKind => KINDS.has(k);
 
 app.get("/internal/registry", async (c) => {
@@ -192,7 +202,13 @@ app.post("/internal/registry", async (c) => {
       return c.json({ error: `saved, but the recipe set no longer loads: ${(e as Error).message}` }, 500);
     }
   }
-  return c.json({ ok: true, generatedAt: snap.generatedAt, recipes: recipeLoad.byName.size });
+  // Reports resolve into their own map too, so a toggle that skipped this would leave the
+  // deactivated report still live and the admin view stale — the same trap recipes hit twice.
+  if (b.kind === "report") reportLoad = loadReports(snap, REPORT_SPECS);
+  return c.json({
+    ok: true, generatedAt: snap.generatedAt,
+    recipes: recipeLoad.byName.size, reports: reportLoad.byName.size,
+  });
 });
 
 /* ── admin: the metric recipe catalogue (loopback only, shared key) ──────────
@@ -305,6 +321,168 @@ app.post("/internal/recipes", async (c) => {
     return c.json({ ok: false, errors: [`stored but the set no longer loads: ${(e as Error).message}`] }, 500);
   }
   return c.json({ ok: true, errors: [], name, live: recipeLoad.byName.size, overridden: recipeLoad.shadowed.includes(name) });
+});
+
+/* ── admin: report specs (loopback only, shared key) ─────────────────────────
+   A report spec is the same kind of object as a recipe spec — declarative, registry-backed,
+   editable without a redeploy — so it gets the same surface: list with provenance, save behind
+   validation, and a PREVIEW that builds the real document against real books. */
+app.get("/internal/reports", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const { offerableFields, COLUMNS } = await import("./reports/columns");
+  const edited = new Set(reportLoad.shadowed);
+  const registryOnly = new Set(reportLoad.added);
+  const codeByName = new Map(REPORT_SPECS.map((r) => [r.name, r]));
+  const validated = await registry.lastValidated();
+
+  return c.json({
+    shadowed: reportLoad.shadowed,
+    seeded: reportLoad.seeded.length,
+    added: reportLoad.added,
+    invalid: reportLoad.invalid,
+    /* The catalogue is served alongside the specs so the admin UI can show WHICH fields a report
+       could offer but does not, and what each one is for. Without it the editor is a JSON box with
+       no way to discover the 19 fields that exist — the single most useful thing to surface. */
+    catalogue: Object.fromEntries(
+      Object.entries(COLUMNS).map(([tool, defs]) => [tool, (defs ?? []).map((d) => ({
+        field: d.field, label: d.label, format: d.format, align: d.align,
+        describe: d.describe, internal: Boolean(d.internal),
+      }))]),
+    ),
+    reports: [...reportLoad.byName.values()].map((r) => ({
+      source: edited.has(r.name) ? "edited" : registryOnly.has(r.name) ? "registry" : "code",
+      name: r.name, label: r.label, description: r.description,
+      tool: r.source.tool,
+      params: r.params,
+      offerable: r.columns.offerable,
+      default: r.columns.default,
+      /* What the model CANNOT ask for on this report — offerable is a subset of the catalogue, and
+         the gap is a deliberate editorial choice worth showing. */
+      notOffered: offerableFields(r.source.tool).filter((f) => !r.columns.offerable.includes(f)),
+      hasOpening: Boolean(r.openingRow),
+      hasTotals: Boolean(r.totalsRow),
+      hasClosing: Boolean(r.closingRow),
+      summary: r.summary,
+      sectionName: r.sectionName,
+      note: r.note ?? null,
+      json: r,
+      codeJson: codeByName.get(r.name) ?? null,
+      revertable: Boolean(registry.snapshot().by.report[r.name]),
+      lastValidated: validated[r.name] ?? null,
+    })),
+    inactive: (await registry.list("report"))
+      .filter((row) => !row.is_active)
+      .map((row) => ({
+        name: row.key,
+        label: String((row.value as { label?: unknown }).label ?? row.key),
+        tool: String(((row.value as { source?: { tool?: unknown } }).source ?? {}).tool ?? "—"),
+        shadowsCode: codeByName.has(row.key),
+        updatedBy: row.updated_by, updatedAt: row.updated_at, notes: row.notes,
+        json: row.value,
+      })),
+  });
+});
+
+/* Build a report spec against REAL books without storing it. The report equivalent of the recipe
+   preview, and the same argument: a spec can be structurally perfect and still produce a nonsense
+   statement — an opening row that does not resolve, a total under the wrong column, a column that
+   is always empty. The only way to see that is to build it and look. */
+app.post("/internal/reports/preview", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{
+    spec?: unknown; companyId?: number; from?: string; to?: string;
+    columns?: string[]; addColumns?: string[]; params?: Record<string, unknown>;
+  }>();
+  const companyId = Number(b?.companyId);
+  if (!b?.spec || !Number.isFinite(companyId) || companyId <= 0) {
+    return c.json({ error: "spec and companyId required — there is no default company (ids differ per environment)" }, 400);
+  }
+
+  const [{ validateReportSpec }, { buildReport }, { makeRunTool }] = await Promise.all([
+    import("./reports/validate"), import("./reports/interpret"), import("./db"),
+  ]);
+  const errors = validateReportSpec(b.spec);
+  if (errors.length) return c.json({ ok: false, errors });
+
+  const spec = b.spec as import("./reports/types").ReportSpec;
+  const to = b.to ?? today();
+  const from = b.from ?? `${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`;
+
+  // Columns: nothing asked → the spec's default (the conventional statement); `addColumns` →
+  // defaults plus extras; `columns` → an explicit full replacement. An unofferable request is
+  // refused rather than silently dropped, because a quietly-missing column looks like missing DATA.
+  const { resolveColumns } = await import("./reports/interpret");
+  const columns = resolveColumns(spec, { replace: b.columns, add: b.addColumns });
+  const bad = columns.filter((f) => !spec.columns.offerable.includes(f));
+  if (bad.length) return c.json({ ok: false, errors: [`columns not offered by ${spec.name}: ${bad.join(", ")}`] });
+
+  try {
+    const args: Record<string, unknown> = {
+      ...(spec.source.fixedArgs ?? {}),
+      ...(b.params ?? {}),
+      from_date: from, to_date: to, as_of: to,
+    };
+    const rows = await makeRunTool(pool, companyId)(spec.source.tool as import("./tools/types").CoreToolName, args);
+    const built = buildReport({
+      spec, rows, columns,
+      company: `company ${companyId}`,
+      periodLabel: `${from} → ${to}`,
+      generatedAt: new Date().toISOString(),
+      id: `preview-${spec.name}`,
+    });
+    return c.json({
+      ok: true, errors: [], companyId, period: { from, to }, columns,
+      rowsFromTool: rows.length,
+      doc: built.doc,
+      figureCount: built.figures.length,
+    });
+  } catch (e) {
+    return c.json({ ok: false, errors: [`build failed against company ${companyId} — ${(e as Error).message}`] });
+  }
+});
+
+/* Save a report spec. Validated, then BUILT against real books, then stored — same order as
+   recipes, so a spec that cannot produce a document never lands in the table. */
+app.post("/internal/reports", async (c) => {
+  if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ spec?: Record<string, unknown>; actor?: string; notes?: string; companyId?: number; params?: Record<string, unknown> }>();
+  if (!b?.spec?.name) return c.json({ ok: false, errors: ["spec.name required"] }, 400);
+
+  const { validateReportSpec } = await import("./reports/validate");
+  const errors = validateReportSpec(b.spec);
+  if (errors.length) return c.json({ ok: false, errors });
+
+  const companyId = Number(b.companyId);
+  if (!Number.isFinite(companyId) || companyId <= 0) {
+    return c.json({ ok: false, errors: ["companyId required — a spec is verified by building it against real books"] }, 400);
+  }
+
+  const spec = b.spec as unknown as import("./reports/types").ReportSpec;
+  try {
+    const [{ buildReport }, { makeRunTool }] = await Promise.all([import("./reports/interpret"), import("./db")]);
+    const to = today();
+    const args: Record<string, unknown> = {
+      ...(spec.source.fixedArgs ?? {}), ...(b.params ?? {}),
+      from_date: `${Number(to.slice(0, 4)) - 1}-${to.slice(5)}`, to_date: to, as_of: to,
+    };
+    const rows = await makeRunTool(pool, companyId)(spec.source.tool as import("./tools/types").CoreToolName, args);
+    buildReport({
+      spec, rows, columns: spec.columns.default,
+      company: `company ${companyId}`, periodLabel: "verification",
+      generatedAt: new Date().toISOString(), id: `save-${spec.name}`,
+    });
+  } catch (e) {
+    return c.json({ ok: false, errors: [`refused: the spec does not build against company ${companyId} — ${(e as Error).message}`] });
+  }
+
+  const name = String(b.spec.name);
+  await registry.upsert("report", name, b.spec, b.actor ?? "unknown-admin", b.notes);
+  reportLoad = loadReports(registry.snapshot(), REPORT_SPECS);
+  return c.json({
+    ok: true, errors: [], name,
+    live: reportLoad.byName.size,
+    overridden: reportLoad.shadowed.includes(name),
+  });
 });
 
 /* Validate a candidate recipe and COMPUTE it against real data, before it is saved.
