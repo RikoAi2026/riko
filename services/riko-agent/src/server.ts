@@ -58,9 +58,33 @@ const registry = new RegistryStore(pool);
 let recipeLoad: RecipeLoad;
 let reportLoad: ReportLoad;
 try {
-  const snap = await registry.init(buildSeed(SYSTEM_PROMPT_TEMPLATE));
+  const { snapshot: snap, seeding } = await registry.init(buildSeed(SYSTEM_PROMPT_TEMPLATE));
   const n = Object.values(snap.by).reduce((a, m) => a + Object.keys(m).length, 0);
   console.log(`[registry] loaded ${n} item(s), generatedAt=${snap.generatedAt}`);
+
+  /* Say what seeding DID. A refresh changes what the agent tells customers, so it is announced
+     rather than inferred — and the counterpart failure (a shipped change that reached nothing) is
+     what motivated the seed_hash in the first place. */
+  if (seeding.inserted.length) console.log(`[registry] seeded ${seeding.inserted.length} new item(s)`);
+  if (seeding.adopted.length) console.log(`[registry] adopted ${seeding.adopted.length} pre-existing item(s) that already matched the shipped seed`);
+  if (seeding.refreshed.length) {
+    console.log(
+      `[registry] refreshed ${seeding.refreshed.length} UNEDITED item(s) whose shipped seed changed: ` +
+      seeding.refreshed.join(", "),
+    );
+  }
+  if (seeding.keptEdited.length) {
+    console.log(`[registry] kept ${seeding.keptEdited.length} admin-edited item(s) as-is: ${seeding.keptEdited.join(", ")}`);
+  }
+  if (seeding.unknown.length) {
+    // Neither refreshed nor trusted: a pre-009 row that differs from the seed could be an edit or
+    // an older seed, and guessing would either clobber an edit or bless a stale row.
+    console.warn(
+      `[registry] ⚠ ${seeding.unknown.length} item(s) predate seed-hash tracking and differ from the ` +
+      `shipped seed, so they were left untouched — accept or re-save them in the admin console to ` +
+      `resolve: ${seeding.unknown.join(", ")}`,
+    );
+  }
   // Recipes are executable, so an invalid row is fatal (see loadRecipes).
   recipeLoad = loadRecipes(snap, METRIC_RECIPES);
   console.log(`[registry] ${recipeLoad.byName.size} recipe(s) live`);

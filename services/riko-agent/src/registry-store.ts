@@ -23,6 +23,7 @@
 
 import type pg from "pg";
 import type { MetricRecipe } from "./recipes/types";
+import { createHash } from "node:crypto";
 import { validateRecipe } from "./recipes/validate";
 import type { ReportSpec } from "./reports/types";
 import { validateReportSpec } from "./reports/validate";
@@ -43,6 +44,9 @@ export interface RegistryRow {
 export interface RegistrySnapshot {
   /** kind → key → value, active rows only. */
   by: Record<RegistryKind, Record<string, Record<string, unknown>>>;
+  /** kind → key → the seed hash the row was written from (null = seeded before the column existed).
+   *  This is what lets a loader tell an EDITED row from one the code has simply moved past. */
+  seedHash: Record<RegistryKind, Record<string, string | null>>;
   /** max(updated_at) across the table — the cheap change signal. */
   generatedAt: string;
   loadedAtMs: number;
@@ -53,6 +57,23 @@ export interface RegistrySnapshot {
 const KINDS: RegistryKind[] = ["prompt", "tool", "pricing", "config", "recipe", "report"];
 const empty = (): RegistrySnapshot["by"] =>
   ({ prompt: {}, tool: {}, pricing: {}, config: {}, recipe: {}, report: {} });
+const emptyHashes = (): RegistrySnapshot["seedHash"] =>
+  ({ prompt: {}, tool: {}, pricing: {}, config: {}, recipe: {}, report: {} });
+
+/** What init() did to each row. Returned and logged: a silent refresh is how a deploy changes
+ *  behaviour without anyone noticing. */
+export interface SeedOutcome {
+  /** row did not exist */
+  inserted: string[];
+  /** unedited row whose shipped seed changed → updated to the new seed */
+  refreshed: string[];
+  /** row already equalled the seed; recorded its hash (pre-009 rows) */
+  adopted: string[];
+  /** a human had edited it → left alone */
+  keptEdited: string[];
+  /** pre-009 row that differs from the seed — edit or old seed, indistinguishable. Left alone. */
+  unknown: string[];
+}
 
 export interface SeedItem {
   kind: RegistryKind;
@@ -71,37 +92,106 @@ export class RegistryStore {
   ) {}
 
   /**
-   * Seed any missing rows from the code defaults, then load. Call ONCE at boot, before the
-   * server listens. Throws on failure — the caller must let that kill the process.
+   * Seed missing rows, REFRESH unedited ones whose shipped seed has changed, and never touch a row
+   * a human has edited. Call ONCE at boot, before the server listens. Throws on failure — the
+   * caller must let that kill the process.
+   *
+   * WHY THIS IS NOT JUST `ON CONFLICT DO NOTHING` (see migration 009):
+   *
+   * Do-nothing is right about the thing that matters — an admin edit must survive a redeploy — but
+   * it also means a change to a SHIPPED seed never reaches an environment that already holds the
+   * row. `defaultPeriod` was added to the ledger_account report spec, deployed, and did nothing at
+   * all on dev, because dev already had the row. The deploy looked clean.
+   *
+   * With seed_hash the two cases separate, and they want opposite treatment:
+   *   value == seed_hash  → nobody has claimed this row; the code is its source of truth → REFRESH
+   *   value != seed_hash  → a human edited it → LEAVE IT, and `edited` becomes a truthful badge
+   *   seed_hash IS NULL   → seeded before 009. Adopt it (record the hash) only when it still
+   *                         matches the current seed, i.e. when it is provably unedited. Otherwise
+   *                         report it and change nothing — guessing here would either clobber an
+   *                         edit or bless a stale row.
+   *
+   * Every outcome is returned and logged, because a silent refresh is how a deploy changes
+   * behaviour without anyone noticing — the failure mode this whole store exists to avoid.
    */
-  async init(seed: SeedItem[]): Promise<RegistrySnapshot> {
-    // ON CONFLICT DO NOTHING: an admin edit is never clobbered by a redeploy.
+  async init(seed: SeedItem[]): Promise<{ snapshot: RegistrySnapshot; seeding: SeedOutcome }> {
+    const out: SeedOutcome = { inserted: [], refreshed: [], adopted: [], keptEdited: [], unknown: [] };
+
     for (const s of seed) {
-      await this.pool.query(
-        `insert into agent.registry (kind, key, value, notes, updated_by)
-         values ($1,$2,$3,$4,'seed')
-         on conflict (kind, key) do nothing`,
-        [s.kind, s.key, JSON.stringify(s.value), s.notes ?? null],
-      );
+      const id = `${s.kind}/${s.key}`;
+      const hash = canonicalHash(s.value);
+      const prev = await this.pool.query<{ value: Record<string, unknown>; seed_hash: string | null }>(
+        `select value, seed_hash from agent.registry where kind=$1 and key=$2`, [s.kind, s.key]);
+
+      if (!prev.rowCount) {
+        await this.pool.query(
+          `insert into agent.registry (kind, key, value, notes, updated_by, seed_hash)
+           values ($1,$2,$3,$4,'seed',$5)`,
+          [s.kind, s.key, JSON.stringify(s.value), s.notes ?? null, hash],
+        );
+        out.inserted.push(id);
+        continue;
+      }
+
+      const row = prev.rows[0];
+      const valueHash = canonicalHash(row.value);
+      if (valueHash === hash) {
+        // Already exactly the shipped seed. Record the hash if 009 arrived after the row did, so
+        // future refreshes work; otherwise nothing to do.
+        if (row.seed_hash !== hash) {
+          await this.pool.query(`update agent.registry set seed_hash=$3 where kind=$1 and key=$2`, [s.kind, s.key, hash]);
+          out.adopted.push(id);
+        }
+        continue;
+      }
+
+      if (row.seed_hash === null) {
+        /* Pre-009 row that differs from the current seed. It could be an admin edit or a row from
+           an older seed, and there is no way to tell. Never guess: leave it, and say so. An admin
+           can accept the shipped version from the console, which records the hash. */
+        out.unknown.push(id);
+        continue;
+      }
+
+      if (row.seed_hash === valueHash) {
+        // Unedited since seeding, and the seed has moved → the code owns this row. Refresh it.
+        await this.pool.query(
+          `update agent.registry set value=$3, notes=$4, updated_by='seed:refresh', seed_hash=$5
+            where kind=$1 and key=$2`,
+          [s.kind, s.key, JSON.stringify(s.value), s.notes ?? null, hash],
+        );
+        await this.pool.query(
+          `insert into agent.registry_audit (kind, key, action, before, after, actor)
+           values ($1,$2,'seed_refresh',$3,$4,'seed')`,
+          [s.kind, s.key, JSON.stringify(row.value), JSON.stringify(s.value)],
+        );
+        out.refreshed.push(id);
+        continue;
+      }
+
+      out.keptEdited.push(id);
     }
+
     await this.reload();
-    return this.snap!;
+    return { snapshot: this.snap!, seeding: out };
   }
 
   private async reload(): Promise<void> {
     const res = await this.pool.query(
-      `select kind, key, value, is_active, version, notes, updated_by, updated_at
+      `select kind, key, value, is_active, version, notes, updated_by, updated_at, seed_hash
          from agent.registry where is_active order by kind, key`,
     );
     const by = empty();
+    const seedHash = emptyHashes();
     let newest = "";
     for (const r of res.rows as RegistryRow[]) {
       if (!KINDS.includes(r.kind)) continue; // unknown kind → ignore, never crash a run
       by[r.kind][r.key] = r.value;
+      seedHash[r.kind][r.key] = (r as { seed_hash?: string | null }).seed_hash ?? null;
       const ts = String(r.updated_at);
       if (ts > newest) newest = ts;
     }
-    this.snap = { by, generatedAt: newest || "empty", loadedAtMs: Date.now(), stale: null };
+    this.snap = { by, seedHash, generatedAt: newest || "empty", loadedAtMs: Date.now(), stale: null };
   }
 
   /** The current snapshot. Never null after init(); throws if called before. */
@@ -392,11 +482,21 @@ export function loadReports(
     if (errs.length) { invalid.push({ name, errors: errs }); continue; }
     byName.set(name, value as unknown as ReportSpec);
     const code = codeByName.get(name);
-    if (!code) added.push(name);
-    else if (canonical(code) === canonical(value)) seeded.push(name);
+    if (!code) { added.push(name); continue; }
+    // Same reasoning as recipes: `edited` must mean a human changed it, not that the code moved on.
+    const seedOf = snap.seedHash.report[name] ?? null;
+    const unedited = seedOf !== null
+      ? canonicalHash(value) === seedOf
+      : canonical(code) === canonical(value);   // pre-009 fallback: best available signal
+    if (unedited) seeded.push(name);
     else shadowed.push(name);
   }
   return { byName, shadowed, seeded, added, invalid };
+}
+
+/** sha256 of the canonical form — key order cannot make two identical values look different. */
+export function canonicalHash(v: unknown): string {
+  return createHash("sha256").update(canonical(v), "utf8").digest("hex");
 }
 
 export function loadRecipes(
