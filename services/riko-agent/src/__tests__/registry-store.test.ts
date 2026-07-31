@@ -94,3 +94,43 @@ describe("RegistryStore.upsert", () => {
     expect(reloadIdx).toBeGreaterThan(writeIdx);
   });
 });
+
+/* ── orphan detection ─────────────────────────────────────────────
+   The seeder inserts and refreshes but NEVER deletes, so a row for a tool or tunable that has
+   since left the code lingers in agent.registry — and the admin console renders it as if it still
+   steers the agent. Editing it does nothing, with no way to tell. `digest_max_rows` sat like that:
+   shown with a 3–50 range while digest.ts hardcoded 12. */
+
+/** Pool stand-in for init(): no rows pre-exist, but `existingRows` are already in the table. */
+function seedPool(existingRows: { kind: string; key: string }[]) {
+  const pool = {
+    query: async (sql: string) => {
+      const s = sql.trim().toLowerCase();
+      if (s.startsWith("select value, seed_hash")) return { rows: [], rowCount: 0 };
+      if (s.startsWith("select kind, key from agent.registry")) return { rows: existingRows, rowCount: existingRows.length };
+      if (s.startsWith("select kind, key, value")) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  return pool as unknown as import("pg").Pool;
+}
+
+const SEED = [{ kind: "config" as const, key: "max_iters", value: { value: 18 } }];
+
+describe("RegistryStore.init orphan detection", () => {
+  it("reports a code-owned row that the shipped seed no longer contains", async () => {
+    const store = new RegistryStore(seedPool([
+      { kind: "config", key: "max_iters" },              // still owned
+      { kind: "config", key: "journal_max_detail_rows" }, // removed from code
+      { kind: "tool", key: "get_ledger_v0" },             // tool that no longer exists
+    ]));
+    const { seeding } = await store.init(SEED);
+    expect(seeding.orphaned).toEqual(["config/journal_max_detail_rows", "tool/get_ledger_v0"]);
+  });
+
+  it("does not flag admin-extensible kinds — a recipe or report may exist without code", async () => {
+    const store = new RegistryStore(seedPool([{ kind: "config", key: "max_iters" }]));
+    const { seeding } = await store.init(SEED);
+    expect(seeding.orphaned).toEqual([]);
+  });
+});

@@ -1,6 +1,12 @@
 /* The seed is what a fresh DB starts from, so it must cover everything the admin console is
    supposed to control — and must not silently drop a tool when someone adds one. */
 
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
 import { describe, it, expect } from "vitest";
 import { buildSeed, CONFIG_SEED } from "../registry-seed";
 import { ALL_TOOL_SPECS } from "../tools/catalog";
@@ -51,11 +57,23 @@ describe("registry seed", () => {
     }
   });
 
-  it("journal row cap cannot be set below the card's 200-row table slice", () => {
-    // agent-chat-card toTable() slices to 200; a lower journal cap silently loses rows on replay.
-    const j = CONFIG_SEED.find((c) => c.key === "journal_max_detail_rows")!;
-    expect(j.min).toBeGreaterThanOrEqual(20);
-    expect(j.value).toBe(200);
+
+  /* Every tunable the admin console renders must actually be READ by the service.
+
+     Three of the seven were not: `digest_max_rows` (now wired to the digest row window),
+     `kb_top_k` (now wired to the KB retrieve) and `journal_max_detail_rows` (removed — it was
+     locked to a client constant). An admin widening `digest_max_rows` to 50 to fix the exact
+     truncation bug we chased would have seen no effect at all, with no way to tell.
+
+     `registry.num(key, ...)` is the ONLY way a config value reaches behaviour, so grepping for
+     that call is an exact check rather than a heuristic. */
+  it("every config knob is read by code - no decorative tunables", () => {
+    const src = fs.readdirSync(SRC, { recursive: true, encoding: "utf8" })
+      .filter((f) => typeof f === "string" && f.endsWith(".ts") && !f.includes("__tests__"))
+      .map((f) => fs.readFileSync(path.join(SRC, f as string), "utf8"))
+      .join("\n");
+    const dead = CONFIG_SEED.filter((c) => !src.includes('registry.num("' + c.key + '"'));
+    expect(dead.map((c) => c.key)).toEqual([]);
   });
 
   it("keys are unique across the whole seed", () => {

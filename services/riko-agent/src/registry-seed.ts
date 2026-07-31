@@ -29,8 +29,6 @@ export const CONFIG_SEED: Array<{ key: string; value: number; label: string; min
     help: "Passages retrieved per search_knowledge call." },
   { key: "history_turns", value: 4, label: "Conversation turns replayed", min: 0, max: 12,
     help: "Prior (question, answer) pairs seeded into a follow-up. 0 disables follow-up context." },
-  { key: "journal_max_detail_rows", value: 200, label: "Rows kept per journaled tool result", min: 20, max: 1000,
-    help: "MUST stay >= the card's table slice (200) or replayed runs lose visible rows." },
 ];
 
 /** Everything the registry ships with, derived from the code that is live today. */

@@ -18,7 +18,9 @@ export interface KbHit {
 }
 
 export interface KbClient {
-  search: (query: string) => Promise<{ hits: KbHit[] }>;
+  /** `topK` overrides the client default per call, so the admin registry's `kb_top_k` can take
+   *  effect without rebuilding the client (it is constructed once at module scope). */
+  search: (query: string, topK?: number) => Promise<{ hits: KbHit[] }>;
 }
 
 export function makeKbClient(opts: {
@@ -27,18 +29,20 @@ export function makeKbClient(opts: {
   topK?: number;
 }): KbClient {
   const { knowledgeBaseId, region = process.env.AWS_REGION ?? "ap-south-1", topK = 5 } = opts;
+  const clamp = (n: number) => Math.min(Math.max(Math.floor(n), 1), 20); // mirrors the seed's 1–20
   if (!knowledgeBaseId) {
     return { search: async () => ({ hits: [] }) }; // no KB configured → graceful empty
   }
   const client = new BedrockAgentRuntimeClient({ region });
   return {
-    async search(query: string) {
+    async search(query: string, perCallTopK?: number) {
       if (!query.trim()) return { hits: [] };
+      const k = clamp(perCallTopK ?? topK);
       const res = await client.send(
         new RetrieveCommand({
           knowledgeBaseId,
           retrievalQuery: { text: query },
-          retrievalConfiguration: { vectorSearchConfiguration: { numberOfResults: topK } },
+          retrievalConfiguration: { vectorSearchConfiguration: { numberOfResults: k } },
         }),
       );
       const hits: KbHit[] = (res.retrievalResults ?? []).map((r) => ({

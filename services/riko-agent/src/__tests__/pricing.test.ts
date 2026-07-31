@@ -22,3 +22,19 @@ describe("per-model pricing (I11) — ap-south-1 (Mumbai) rates", () => {
     expect(costFor("zai.glm-5", 0, 0)).toBe(0);
   });
 });
+
+/* Every model the loop can actually reach must have a rate. The admin's own Pricing blurb warns
+   that "a stale rate makes the cost line silently wrong" — an UNPRICED model is that failure in
+   its worst form, because rateFor falls back and the dashboard reports a confident wrong number
+   with nothing to indicate it. chainFor() can return any of the three roles' models. */
+describe("pricing covers the shipped model chain", () => {
+  it("prices every model in the default registry chain", async () => {
+    const { loadRegistry, chainFor } = await import("../registry");
+    const cfg = loadRegistry({} as NodeJS.ProcessEnv);
+    const reachable = [...new Set([
+      ...chainFor("orchestrator", cfg), ...chainFor("fallback", cfg), ...chainFor("cheap", cfg),
+    ])];
+    expect(reachable.length).toBeGreaterThan(0);
+    expect(reachable.filter((m) => !PRICING[m])).toEqual([]);
+  });
+});
