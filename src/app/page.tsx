@@ -45,6 +45,8 @@ import { ProfileMenu } from "@/components/auth/profile-menu";
 import { useOnboardingGate } from "@/lib/onboarding";
 import { CreditsScreen as Credits } from "@/components/screens/credits";
 import { CreditBadge } from "@/components/credits/credit-badge";
+import { TrialBadge } from "@/components/credits/trial-badge";
+import { TrialBanner } from "@/components/credits/trial-banner";
 import { ArrowLeft } from "lucide-react";
 
 export default function Home() {
@@ -315,6 +317,7 @@ export default function Home() {
                 Tally · read-only
               </span>
             )}
+            <TrialBadge />
             <CreditBadge />
             {SHOW_ROLE_SWITCHER && <RoleSwitcher />}
             {/* Language toggle hidden for now — i18n only covers ~18 strings
@@ -328,13 +331,14 @@ export default function Home() {
           </div>
         </header>
 
+        <TrialBanner />
         {notConnected ? <ConnectorBanner onOpen={() => setConnectorOpen(true)} /> : <SimulatedDataBanner />}
 
         {/* Chat owns the full height below the header so its composer
             pins to the bottom (Ramp / Claude style). Every other screen
             keeps the padded, vertically-scrolling content area. */}
         {notConnected ? (
-          <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(60px+env(safe-area-inset-bottom,0px))] md:pb-0">
+          <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(60px+max(env(safe-area-inset-bottom,0px),8px))] md:pb-0">
             <div className="p-4 md:p-6">
               <DashboardEmpty onConnect={() => setConnectorOpen(true)} fullName={user.fullName} />
             </div>
@@ -352,7 +356,7 @@ export default function Home() {
             />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(60px+env(safe-area-inset-bottom,0px))] md:pb-0">
+          <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(60px+max(env(safe-area-inset-bottom,0px),8px))] md:pb-0">
             <div className="p-4 md:p-6">
               {tab === "today" && <Today onAskRiko={askRiko} />}
               {tab === "dashboard" && <Dashboard onAskRiko={askRiko} />}

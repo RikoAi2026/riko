@@ -117,6 +117,28 @@ export interface SpendResult {
   error?: string;
 }
 
+/** Subscription state straight from RDS (get_subscription_status) — the
+ *  authoritative answer to "is this account paid, and until when".
+ *
+ *  Distinct from CreditBalance.planType on purpose: that one is the WALLET's
+ *  view and can be overridden client-side after a verified payment, whereas
+ *  this is the server's own record and is what the expiry lock must key on.
+ *
+ *  `rawPlanType` is the untouched column value, which matters because the
+ *  default is 'free' (NOT 'trial') — both mean "not paying", and planType
+ *  collapses them so callers don't have to special-case it. */
+export interface SubscriptionStatus {
+  /** 'free'/'trial'/anything unknown → "trial"; monthly/yearly kept as-is. */
+  planType: PlanType;
+  /** The literal user_credits.plan_type value, e.g. "free". */
+  rawPlanType: string;
+  /** ISO timestamp when access ends; null if never set. */
+  endDate: string | null;
+  /** Server's verdict: expired (or no end date) → access should be blocked. */
+  isLocked: boolean;
+  daysRemaining: number;
+}
+
 export interface BonusState extends EngagementBonus {
   /** engagement_bonuses.id — required to claim; null until the read RPC answers. */
   bonusId: string | null;
@@ -309,6 +331,25 @@ async function fetchBalance(userId: string): Promise<CreditBalance | null> {
   };
 }
 
+/** The signed-in user's subscription state. NOTE: get_subscription_status is in
+ *  the gateway's SELF_SCOPED_USER_FNS, so the gateway OVERWRITES _user_id with
+ *  the caller's own id — this can only ever report on the authenticated user,
+ *  never on someone else. We still pass the id so the params shape matches the
+ *  catalogued signature. null when the RPC is unreachable. */
+async function fetchSubscription(userId: string): Promise<SubscriptionStatus | null> {
+  const rows = await rikoRpc("get_subscription_status", { _user_id: userId });
+  const r = rows?.[0];
+  if (!r) return null;
+  const raw = String(r.plan_type ?? "");
+  return {
+    planType: (raw === "monthly" || raw === "yearly" ? raw : "trial") as PlanType,
+    rawPlanType: raw,
+    endDate: r.end_subscription_date == null ? null : String(r.end_subscription_date),
+    isLocked: r.is_locked === true,
+    daysRemaining: num(r.days_remaining),
+  };
+}
+
 async function fetchReferral(userId: string): Promise<ReferralState | null> {
   const rows = await rikoRpc("get_referral_stats", { _user_id: userId });
   const r = rows?.[0];
@@ -439,13 +480,19 @@ const CLIENT_CHALLENGES: Record<string, (s: ChallengeSignals) => boolean> = {
    was granted per action_key, add it to the shown balance, and keep the row as
    "Claimed" across reloads. Keyed per user. */
 const claimedKey = (u: string) => `riko_bonus_claimed_${u}`;
+const claimedActionKey = (u: string, a: string) => `riko_claimed_${a}_${u}`;
 function readClaimedBonuses(userId: string): Record<string, number> {
   if (typeof window === "undefined") return {};
+  const result: Record<string, number> = {};
   try {
-    return JSON.parse(localStorage.getItem(claimedKey(userId)) ?? "{}") as Record<string, number>;
-  } catch {
-    return {};
+    Object.assign(result, JSON.parse(localStorage.getItem(claimedKey(userId)) ?? "{}"));
+  } catch { /* corrupted blob — fall through to per-action keys */ }
+  for (const actionKey of Object.keys(CLIENT_CHALLENGES)) {
+    if (result[actionKey] != null) continue;
+    const v = localStorage.getItem(claimedActionKey(userId, actionKey));
+    if (v != null) result[actionKey] = Number(v) || 0;
   }
+  return result;
 }
 function writeClaimedBonus(userId: string, actionKey: string, reward: number): Record<string, number> {
   const cur = readClaimedBonuses(userId);
@@ -453,6 +500,7 @@ function writeClaimedBonus(userId: string, actionKey: string, reward: number): R
   if (typeof window !== "undefined") {
     try {
       localStorage.setItem(claimedKey(userId), JSON.stringify(cur));
+      localStorage.setItem(claimedActionKey(userId, actionKey), String(reward));
     } catch {
       /* ignore quota */
     }
@@ -461,6 +509,33 @@ function writeClaimedBonus(userId: string, actionKey: string, reward: number): R
 }
 const claimedTotal = (c: Record<string, number>): number =>
   Object.values(c).reduce((s, v) => s + (Number(v) || 0), 0);
+
+/* ---------- server-side plan activation (the durable path) ----------
+   activate_yearly_subscription flips plan_type to 'yearly', clears
+   is_trial_active and pushes user_credits.end_subscription_date out by a
+   year — so the wallet, the plan badge and the expiry lock all read the
+   same truth from RDS instead of a per-device localStorage guess.
+
+   Returns null when the RPC isn't reachable, which is the NORMAL case
+   today: the function exists in RDS but is deliberately NOT in the
+   gateway's baked catalog, because the web proxy forwards every rpc/*
+   POST without a per-function allowlist — cataloguing a SECURITY DEFINER
+   "grant a year" RPC would let any signed-in browser upgrade itself for
+   free. The durable home for this call is the payments/plan/verify
+   Lambda, AFTER the Razorpay signature check (see
+   docs/backend/yearly-activation-lambda-patch.md).
+
+   A null therefore means "server activation unavailable" and the caller
+   falls back to the local override below. Once the Lambda patch lands,
+   verifyPlanPayment already returns the real plan_type and this call
+   becomes redundant — the fallback is what should be deleted then. */
+async function activateYearlyOnServer(userId: string): Promise<PlanType | null> {
+  const rows = await rikoRpc("activate_yearly_subscription", { _user_id: userId });
+  const r = rows?.[0];
+  if (!r) return null;
+  const pt = String(r.new_plan_type ?? r.plan_type ?? "");
+  return pt === "yearly" || pt === "monthly" ? (pt as PlanType) : null;
+}
 
 /* ---------- local plan override (client-side upgrade) ----------
    After a Razorpay plan switch verifies, the dev backend grants the plan's
@@ -764,7 +839,41 @@ export async function trackEngagementAction(actionKey: string, oncePerDay = fals
   }
 }
 
-/* ---------- React hook ---------- */
+/* ---------- React hooks ---------- */
+
+/** Subscription state ONLY — one RPC (get_subscription_status), no wallet,
+ *  no bonuses, no referrals. Use this for small always-mounted chrome like the
+ *  header trial pill; useCredits below fires five RPCs per refresh and mounting
+ *  a second copy of it just to read a day count doubles all of them.
+ *  Returns null while loading and when the RPC is unreachable — callers must
+ *  render nothing rather than assume "expired". */
+export function useSubscriptionStatus(userId: string | null) {
+  const [status, setStatus] = useState<SubscriptionStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(() => {
+    if (!userId) {
+      setStatus(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    void fetchSubscription(userId).then((s) => {
+      setStatus(s);
+      setLoading(false);
+    });
+  }, [userId]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    const onChanged = () => { refresh(); };
+    window.addEventListener("riko:credits-changed", onChanged);
+    return () => window.removeEventListener("riko:credits-changed", onChanged);
+  }, [refresh]);
+
+  return { status, loading };
+}
 
 export function useCredits(userId: string | null) {
   const [balance, setBalance] = useState<CreditBalance>(EMPTY_BALANCE);
@@ -784,6 +893,10 @@ export function useCredits(userId: string | null) {
   // Locally-persisted paid plan (yearly/monthly) that overrides the server's
   // stale plan_type after a verified switch — see readLocalPlan above.
   const [localPlan, setLocalPlan] = useState<PlanType | null>(null);
+  // Authoritative subscription state (get_subscription_status). null while
+  // loading or when the RPC is unreachable — callers must treat null as
+  // "unknown", never as "expired", so a backend blip can't lock anyone out.
+  const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   // True once a real RDS balance has loaded. When the credit backend is
   // unreachable (e.g. the pure Vercel mock with no API base), this stays
@@ -811,14 +924,16 @@ export function useCredits(userId: string | null) {
     const claimedNow = readClaimedBonuses(userId);
     // Skip the extra admin lookup once every client challenge is already claimed.
     const needSignals = Object.keys(CLIENT_CHALLENGES).some((k) => claimedNow[k] == null);
-    const [bal, ref, bon, pur, sig] = await Promise.all([
+    const [bal, ref, bon, pur, sig, sub] = await Promise.all([
       fetchBalance(userId), fetchReferral(userId), fetchBonuses(userId), fetchPurchasedTotal(ledgerId),
       needSignals ? fetchChallengeSignals(ledgerId) : Promise.resolve<ChallengeSignals | null>(null),
+      fetchSubscription(userId),
     ]);
     if (bal) {
       setBalance(bal);
       setLive(true);
     }
+    setSubscription(sub);
     if (ref) setReferral(ref);
     // Signals gate the client challenges (used-lifetime → First AI Chat,
     // companies-connected → Connect Tally). Back the used counter with the live
@@ -850,6 +965,17 @@ export function useCredits(userId: string | null) {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    const onChanged = () => { void refresh(); };
+    window.addEventListener("riko:credits-changed", onChanged);
+    return () => window.removeEventListener("riko:credits-changed", onChanged);
+  }, [refresh]);
+
+  const broadcastRefresh = useCallback(async () => {
+    await refresh();
+    window.dispatchEvent(new Event("riko:credits-changed"));
+  }, [refresh]);
+
   const spend = useCallback(
     async (amount: number, feature: string): Promise<SpendResult> => {
       if (!userId) return { success: false, remaining: 0, error: "Not signed in." };
@@ -865,10 +991,10 @@ export function useCredits(userId: string | null) {
       }
       const remaining = num(r.remaining);
       appendUsage(userId, feature, amount, remaining);
-      await refresh();
+      await broadcastRefresh();
       return { success: true, remaining };
     },
-    [userId, refresh, balance.total],
+    [userId, refresh, broadcastRefresh, balance.total],
   );
 
   // Locally-granted challenge rewards are added on top of the server wallet so the
@@ -889,6 +1015,14 @@ export function useCredits(userId: string | null) {
     usage,
     referral,
     loading,
+    /** Server-truth subscription state (plan + expiry). null = unknown
+     *  (still loading, or the RPC is unreachable) — never treat as expired. */
+    subscription,
+    /** Whether the account is on a PAID plan. True if either the server says so
+     *  or a verified local upgrade says so, so a paying user is never shown the
+     *  free tier while the backend catches up. */
+    isSubscribed:
+      shownBalance.planType !== "trial" || (subscription?.planType ?? "trial") !== "trial",
     // Live per-user bonus state (progress / claimed / eligible) from the RDS.
     bonuses,
     // Lifetime purchased total (credit_transactions) for the wallet's PURCHASED
@@ -898,7 +1032,7 @@ export function useCredits(userId: string | null) {
     // when the backend is unreachable; server-side use_credits is the real gate.
     hasEnough: (amount: number) => !live || shownBalance.total >= amount,
     cost: (feature: CreditFeature) => featureCost(feature),
-    refresh,
+    refresh: broadcastRefresh,
     spend,
     spendFeature: (feature: CreditFeature) => spend(featureCost(feature), feature.toLowerCase()),
     purchasePack: async (_packId: string): Promise<SpendResult> => ({
@@ -906,16 +1040,41 @@ export function useCredits(userId: string | null) {
       remaining: balance.total,
       error: "Card payments (Razorpay) are being wired up — top-ups go live shortly.",
     }),
-    /** Record the user's plan after a verified switch. The paid Razorpay flow
-     *  already grants the plan's credits server-side; this persists the plan
-     *  itself so the wallet shows the user as subscribed even though the dev
-     *  backend leaves plan_type = "trial" (see readLocalPlan). Trial clears the
-     *  override. Then refresh() pulls the newly-granted credits. */
+    /** Record the user's plan after a VERIFIED payment. Two paths, in order of
+     *  preference:
+     *    1. Server activation (activate_yearly_subscription) — writes plan_type
+     *       + end_subscription_date to RDS, so every device and the expiry lock
+     *       agree. Any local override is cleared: the server is now the truth.
+     *    2. Local override — only if (1) is unreachable, which is today's normal
+     *       case (see activateYearlyOnServer). Keeps the UI honest about a paid
+     *       upgrade on THIS device while the backend still reports "free".
+     *  Trial is the free default and always just clears the override.
+     *  Call this ONLY after a payment has verified — it grants access. */
     setPlan: async (plan: PlanType): Promise<void> => {
       if (!userId) return;
+      if (plan === "yearly") {
+        // 1. Direct activation RPC (only reachable if it's been catalogued).
+        let onServer = (await activateYearlyOnServer(userId)) !== null;
+        // 2. Otherwise the payment Lambda may have already done it as part of
+        //    verifying the payment (pack-verify activates the yearly plan
+        //    server-side). Ask before falling back — if RDS already says paid,
+        //    a local pin would be redundant AND would mask a later expiry.
+        if (!onServer) {
+          const sub = await fetchSubscription(userId);
+          onServer = sub !== null && sub.planType !== "trial";
+        }
+        if (onServer) {
+          // Server is authoritative — drop any stale local pin so an expiry can
+          // actually take effect instead of being hidden behind it.
+          writeLocalPlan(userId, "trial");
+          setLocalPlan(null);
+          await broadcastRefresh();
+          return;
+        }
+      }
       writeLocalPlan(userId, plan);
       setLocalPlan(plan === "trial" ? null : plan);
-      await refresh();
+      await broadcastRefresh();
     },
     /** Claim a challenge and add its reward to the user's available credits.
      *  CLIENT_CHALLENGES (First AI Chat, Connect Tally) are granted CLIENT-SIDE
@@ -948,6 +1107,7 @@ export function useCredits(userId: string | null) {
         setBonuses((prev) =>
           prev.map((b) => (b.actionKey === actionKey ? { ...b, claimed: true, eligible: false } : b)),
         );
+        window.dispatchEvent(new Event("riko:credits-changed"));
         return { success: true, remaining: balance.total + claimedTotal(claimed) + newGrant };
       }
       // Client-side path for challenges without a live server bonus row.
@@ -960,6 +1120,7 @@ export function useCredits(userId: string | null) {
         setBonuses((prev) =>
           prev.map((b) => (b.actionKey === actionKey ? { ...b, claimed: true, eligible: false } : b)),
         );
+        window.dispatchEvent(new Event("riko:credits-changed"));
         return { success: true, remaining: balance.total + claimedTotal(next) };
       }
       if (!bonusId) return { success: false, remaining: shownBalance.total, error: "Not eligible yet." };
@@ -969,7 +1130,7 @@ export function useCredits(userId: string | null) {
         await refresh();
         return { success: false, remaining: shownBalance.total, error: String(r?.error ?? "Couldn't claim this bonus.") };
       }
-      await refresh();
+      await broadcastRefresh();
       return { success: true, remaining: balance.total + num(r.credits_granted) };
     },
     /** Record an engagement action (track_engagement_action) — increments the
@@ -983,7 +1144,7 @@ export function useCredits(userId: string | null) {
       if (!userId) return { success: false, remaining: 0, error: "Not signed in." };
       const rows = await rikoRpc("redeem_referral_code", { _user_id: userId, _code: code.trim().toUpperCase() });
       const r = rows?.[0];
-      await refresh();
+      await broadcastRefresh();
       if (!r || r.success !== true) {
         return { success: false, remaining: balance.total, error: String(r?.error ?? r?.message ?? "Invalid or already-used code.") };
       }
