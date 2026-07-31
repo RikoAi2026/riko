@@ -259,24 +259,11 @@ export function CreditsScreen() {
             </div>
           ))}
         </div>
-        {isIosApp ? (
-          <div className="mt-2.5 flex items-center justify-between gap-2">
-            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
-              Purchases are handled securely by the App Store.
-            </p>
-            <button
-              onClick={restore}
-              className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1 flex-shrink-0"
-              style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-2)" }}
-            >
-              <RotateCcw size={12} /> Restore Purchases
-            </button>
-          </div>
-        ) : (
-          <p className="text-[12px] mt-2.5" style={{ color: "var(--text-4)" }}>
-            Payments are processed securely. Credits are added once your payment is confirmed.
-          </p>
-        )}
+        <p className="text-[12px] mt-2.5" style={{ color: "var(--text-4)" }}>
+          {isIosApp
+            ? "Purchases are handled securely by the App Store."
+            : "Payments are processed securely. Credits are added once your payment is confirmed."}
+        </p>
       </Card>
 
       {/* Subscription tiers. Once on a paid plan there's no downgrade path, so
@@ -311,6 +298,20 @@ export function CreditsScreen() {
             );
           })}
         </div>
+        {isIosApp && balance.planType === "trial" && (
+          <div className="mt-3.5 pt-3.5 flex items-center justify-between gap-2 border-t" style={{ borderColor: "var(--border)" }}>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>
+              Already subscribed on another device?
+            </p>
+            <button
+              onClick={restore}
+              className="text-[12px] font-semibold px-2.5 py-1.5 rounded-md cursor-pointer flex items-center gap-1 flex-shrink-0"
+              style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-2)" }}
+            >
+              <RotateCcw size={12} /> Restore Purchases
+            </button>
+          </div>
+        )}
       </Card>
 
       {/* Engagement bonuses */}
