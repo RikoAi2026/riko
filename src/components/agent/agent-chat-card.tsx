@@ -65,7 +65,10 @@ function canvasSummary(nCharts: number, nTables: number, nReports = 0): string {
   return `${parts.join(" and ")} in the side panel`;
 }
 
-const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
+/* Money to the PAISA, always two decimals. The figure events already carried the exact value —
+   this Math.round threw it away on the way to the screen, so even a fully precise service payload
+   rendered as whole rupees. Matches reports and the raw table, which never rounded. */
+const inr = (v: number) => "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtFig = (f: { value: number; unit: string }) =>
   f.unit === "ratio" ? f.value.toFixed(2) : f.unit === "percent" ? f.value.toFixed(1) + "%" : f.unit === "currency" ? inr(f.value) : String(f.value);
 

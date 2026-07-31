@@ -8,11 +8,12 @@
    there was no way out. These tests pin the ranked-plus-aggregated behaviour that replaced it. */
 
 import { describe, it, expect } from "vitest";
-import { digestRows } from "../digest";
+import { digestRows, digestMetric } from "../digest";
 import { TableRegistry } from "../tables";
 import { executeTool, type ToolContext } from "../tools/execute";
 import { CellPool } from "../cells";
 import { emptyPools, validateFigures } from "../provenance";
+import { formatDerived } from "../derive";
 import type { PrimitiveRow } from "../tools/types";
 
 /** A bank statement whose one big receipt sits well outside the first twelve rows. */
@@ -86,12 +87,12 @@ describe("headline summary", () => {
     // sum-`closing` headline rendered a 416-row month as "Σclosing ₹0" — i.e. "account empty".
     const { ui } = digestRows("get_ledger", statement(20, 5), "t1");
     expect(ui).not.toContain("Σclosing ₹0");
-    expect(ui).toMatch(/20 txn\(s\), Dr ₹[\d,]+, Cr ₹[\d,]+/);
+    expect(ui).toMatch(/20 txn\(s\), Dr ₹[\d,]+\.\d{2}, Cr ₹[\d,]+\.\d{2}/);
   });
 
   it("still totals closing where rows actually have one", () => {
     const rows: PrimitiveRow[] = [{ ledger_name: "A", closing: 2_259_635 }];
-    expect(digestRows("get_nature", rows, "t1").ui).toContain("Σclosing ₹22,59,635");
+    expect(digestRows("get_nature", rows, "t1").ui).toContain("Σclosing ₹22,59,635.00");
   });
 });
 
@@ -249,5 +250,70 @@ describe("headline with no measure column", () => {
     // A live trail showed "1 row(s), 1 row(s)" — the no-measure fallback repeated the count.
     const { ui } = digestRows("get_ledger", [{ row_kind: "master", ledger_name: "HSBC" }], "t1");
     expect(ui).toBe("1 row(s)");
+  });
+});
+
+/* ── paisa must survive end to end ────────────────────────────────
+   Tally holds real paisa (verified on dev RDS: 572376.72, 342054.81, -140528.09) and pg hands them
+   over as exact decimal strings. Aggregation was always done on raw values, but the presentation
+   boundary rounded to whole rupees before the MODEL saw anything — so an answer could never quote
+   ₹5,72,376.72. These pin the value at every hop the model or the reader touches. */
+
+const PAISA = 572376.72;
+
+describe("paisa survive primitive -> derive -> answer", () => {
+  it("hands the model the exact row value, not a rupee-rounded one", async () => {
+    const ctx = ctxWith([]);
+    const exec = { ...ctx, runTool: async () => [{ ledger_name: "Buy More", closing: String(PAISA) }] };
+    const r = await executeTool("get_nature", { nature: "Assets", grain: "ledger" }, exec);
+
+    expect(JSON.stringify(r.model)).toContain("572376.72");
+    expect(r.ui).toContain("₹5,72,376.72");          // trail shows paisa too
+    expect(r.ui).not.toMatch(/₹5,72,377(?!\.)/);      // and not the rounded form
+  });
+
+  it("keeps paisa through derive, and the guard accepts the exact quote", async () => {
+    const rows: PrimitiveRow[] = [
+      { ledger_name: "Buy More", amount: PAISA },
+      { ledger_name: "Other", amount: 0.28 },
+    ];
+    const ctx = ctxWith(rows);
+    const r = await executeTool(
+      "derive",
+      { op: "add", operands: ["t1.r0.amount", "t1.r1.amount"], label: "Total receipts" },
+      ctx,
+    );
+    expect((r.model as { value: number }).value).toBe(572377.0);
+    expect((r.model as { display: string }).display).toBe("₹5,72,377.00");
+
+    // the cell — what a CHAINED derive would read — is the unrounded sum
+    expect(ctx.cells.get("c1")!.value).toBeCloseTo(572377.0, 10);
+
+    // an answer quoting the exact paisa figure is grounded, not stripped
+    expect(validateFigures("receipts of ₹5,72,376.72", ctx.pool)).toEqual([]);
+  });
+
+  it("still snaps float noise away, which is all the integer round was for", () => {
+    expect(formatDerived(0.1 + 0.2, "currency").value).toBe(0.3);
+    expect(formatDerived(1_939_478.4159, "currency").display).toBe("₹19,39,478.42");
+  });
+});
+
+describe("compute_metric term units", () => {
+  it("rounds each term by its OWN unit, not as if every term were rupees", () => {
+    // The unit was hardcoded to "currency", so a ratio term of 0.61 reached the model as 1.
+    const d = digestMetric({
+      metric: "some_composite", value: 0.61, unit: "ratio", additive: false, defaultAgg: "none",
+      terms: {
+        current_ratio: { value: 0.6099, unit: "ratio", source: {} },
+        margin: { value: 4.74, unit: "percent", source: {} },
+        cash: { value: PAISA, unit: "currency", source: {} },
+      },
+    } as unknown as Parameters<typeof digestMetric>[0]);
+
+    const terms = (d.model as { terms: Record<string, number> }).terms;
+    expect(terms.current_ratio).toBe(0.61);   // was 1
+    expect(terms.margin).toBe(4.7);           // was 5
+    expect(terms.cash).toBe(PAISA);           // was 572377
   });
 });

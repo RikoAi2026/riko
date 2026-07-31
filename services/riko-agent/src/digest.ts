@@ -14,8 +14,12 @@ const MAX_MODEL_ROWS = 12;
 /** When a result is truncated we lead with the RANKED rows; chronological context is still
  *  worth a few rows for a statement, but not twelve of them. */
 const MAX_SEQUENCE_ROWS = 4;
+/* Money is rendered to the PAISA. Tally holds real paisa (verified on dev: 572376.72, 342054.81,
+   -140528.09), and reports/interpret.ts + the chat card's raw table already showed them — only this
+   lane rounded to whole rupees, so the same figure read differently in a statement and in an answer.
+   Always two decimals, so a clean amount still lines up with a paisa one in a column. */
 const inr = (n: number) =>
-  "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export interface Digest {
   model: unknown;
@@ -145,12 +149,15 @@ export function digestRows(tool: CoreToolName, rows: PrimitiveRow[], tableId?: s
 }
 
 /** Round a canonical value to a clean, quotable precision by unit — so the model quotes
- *  "0.61" / "75.2%" / "₹19,39,478", never a raw 17-dp float. The guard's tolerance
- *  accepts the rounded form against the raw pool value. */
+ *  "0.61" / "75.2%" / "₹19,39,478.42", never a raw 17-dp float. The guard's tolerance
+ *  accepts the rounded form against the raw pool value.
+ *  Currency keeps the PAISA: this used to be Math.round, which is why an answer could never quote
+ *  ₹5,72,376.72 — the model was handed 572377 and had nothing more precise to say. Snapping to 2dp
+ *  still removes float noise, which was the only thing the integer round was there for. */
 function roundByUnit(value: number, unit: string): number {
   if (unit === "ratio") return Math.round(value * 100) / 100;
   if (unit === "percent") return Math.round(value * 10) / 10;
-  if (unit === "currency") return Math.round(value);
+  if (unit === "currency") return Math.round(value * 100) / 100;
   return value;
 }
 
@@ -162,8 +169,13 @@ export function digestMetric(c: Canonical): Digest {
     : c.unit === "percent" ? value.toFixed(1) + "%"
     : c.unit === "currency" ? inr(value)
     : String(value);
+  /* Each term rounds by ITS OWN unit. The unit was hardcoded to "currency", so a ratio term of 0.61
+     reached the model as 1 and a percent term of 4.7 as 5 — not a rounding nicety but a wrong
+     number. Latent in the shipped recipes (none refs a non-currency metric today) yet reachable the
+     moment someone adds one in the admin console, since evaluate.ts gives a ref-sourced term the
+     referenced metric's unit and six ref-able metrics are ratio/percent/days. */
   const terms = Object.fromEntries(
-    Object.entries(c.terms).map(([k, cell]) => [k, roundByUnit(cell.value, "currency")]),
+    Object.entries(c.terms).map(([k, cell]) => [k, roundByUnit(cell.value, cell.unit)]),
   );
   return {
     // `value` is the clean number to quote; `display` is the formatted string.
