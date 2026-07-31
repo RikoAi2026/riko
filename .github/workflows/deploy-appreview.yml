@@ -1,0 +1,130 @@
+name: Deploy ios-app → appreview.rikoai.in
+
+# Every push to the ios-app branch typechecks, builds the Next app in DEV mode
+# (dev Cognito pool + dev gateway → dev RDS) and ships it to the dev EC2 box as a
+# SECOND instance: riko-appreview.service on port 3100, served by nginx at
+# appreview.rikoai.in. The dev app (riko.service :3000, dev.rikoai.in) and the
+# shared riko-agent service are not touched — this pipeline deploys the app only.
+on:
+  push:
+    branches: [ios-app]
+  workflow_dispatch: {}
+
+# Never let two appreview deploys race; a newer push supersedes an in-flight one.
+concurrency:
+  group: deploy-appreview
+  cancel-in-progress: true
+
+env:
+  DEV_HOST: 13.204.168.132
+  DEV_USER: ec2-user
+
+jobs:
+  # ── gate ───────────────────────────────────────────────────────────────────
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Typecheck app
+        run: npx tsc --noEmit
+
+  # ── app ────────────────────────────────────────────────────────────────────
+  deploy-app:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (dev mode — dev Cognito pool, dev gateway/RDS)
+        # Same build flags as deploy-dev.yml: NEXT_PUBLIC_RIKO_MODE stays unset
+        # (default/dev mode) and the client id is the riko-dev pool's app client.
+        env:
+          NEXT_PUBLIC_COGNITO_CLIENT_ID: 2rlfiqa2vubejifcqho9oufcer
+        run: npm run build
+
+      - name: Package standalone bundle
+        run: |
+          set -e
+          APP=$(dirname "$(find .next/standalone -maxdepth 2 -name server.js | head -1)")
+          echo "standalone app root: $APP"
+          test -n "$APP" && test -f "$APP/server.js"
+          cp -r .next/static "$APP/.next/static"
+          cp -r public "$APP/public"
+          tar -czf riko-appreview-bundle.tar.gz -C "$APP" .
+
+      - name: Deploy to dev box over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev
+          chmod 600 ~/.ssh/id_dev
+          ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHOPTS="-i ~/.ssh/id_dev -o StrictHostKeyChecking=no -o ConnectTimeout=20"
+          scp $SSHOPTS riko-appreview-bundle.tar.gz "$DEV_USER@$DEV_HOST:/tmp/riko-appreview-bundle.tar.gz"
+          scp $SSHOPTS deploy/remote-deploy-appreview.sh "$DEV_USER@$DEV_HOST:/tmp/remote-deploy-appreview.sh"
+          ssh $SSHOPTS "$DEV_USER@$DEV_HOST" "bash /tmp/remote-deploy-appreview.sh && rm -f /tmp/remote-deploy-appreview.sh"
+
+  # ── verification ───────────────────────────────────────────────────────────
+  verify:
+    needs: deploy-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Service healthy on the box
+        env:
+          SSH_KEY: ${{ secrets.DEV_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_dev && chmod 600 ~/.ssh/id_dev
+          ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/id_dev -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+              "$DEV_USER@$DEV_HOST" '
+            set -e
+            systemctl is-active riko-appreview
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 http://127.0.0.1:3100/ || echo 000)
+            echo "riko-appreview answered HTTP $code on :3100"
+            case "$code" in 200|301|302|307|308) echo "serving OK" ;; *) echo "unexpected"; exit 1 ;; esac
+          '
+
+      - name: Public URL is serving
+        # Hard-fails only once appreview.rikoai.in actually resolves; before the
+        # DNS record exists this warns instead of blocking the first deploys.
+        run: |
+          if ! getent hosts appreview.rikoai.in >/dev/null 2>&1; then
+            echo "::warning::appreview.rikoai.in does not resolve yet — skipping the public check (add the GoDaddy A record → ${DEV_HOST})."
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "https://appreview.rikoai.in/" || echo 000)
+          echo "appreview.rikoai.in returned HTTP $code"
+          case "$code" in 200|301|302|307|308) echo "public URL OK" ;; *) echo "unexpected"; exit 1 ;; esac
+
+      - name: Rollback hint on failure
+        if: failure()
+        run: |
+          echo "::error::appreview deploy verification FAILED."
+          echo "Instant rollback on the box (previous build is kept):"
+          echo "  ssh ec2-user@${DEV_HOST}"
+          echo "  sudo systemctl stop riko-appreview"
+          echo "  sudo mv /opt/riko/riko-appreview /opt/riko/riko-appreview.broken"
+          echo "  sudo mv \$(ls -dt /opt/riko/riko-appreview.bak.* | head -1) /opt/riko/riko-appreview"
+          echo "  sudo systemctl start riko-appreview"

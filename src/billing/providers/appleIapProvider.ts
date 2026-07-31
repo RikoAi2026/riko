@@ -4,9 +4,8 @@
 
    This module NEVER unlocks anything itself. It asks the native layer
    to run the StoreKit purchase; the native layer sends the signed
-   transaction to the backend for verification and only then calls back
-   with the result. See docs/IAP-BILLING-PLAN.md §6 for the message
-   protocol.
+   transaction back, which this web module verifies with the backend proxy
+   before resolving the billing flow.
    ═══════════════════════════════════════════════════════════════ */
 
 import type { BillingProvider, PaymentInput, PaymentResult } from "../types";
@@ -27,12 +26,6 @@ function postToNative(message: Record<string, unknown>): boolean {
   return true;
 }
 
-/* The native layer verifies the signed transaction against the Riko
-   backend THROUGH THIS WEB ORIGIN's proxy (same /api/riko path the web
-   app itself uses), authenticated with the user's own Cognito token in
-   x-riko-token. We hand both to native per request — Swift holds no
-   credentials of its own. Without this, native has no way to tell the
-   backend the purchase succeeded, so credits never update. */
 function verifyUrl(): string {
   return `${window.location.origin}/api/riko/payments/apple/verify-transaction`;
 }
@@ -49,8 +42,6 @@ export const appleIapProvider: BillingProvider = {
     if (!input.userId) {
       return { status: "failed", error: "Please sign in before purchasing." };
     }
-    // Native never unlocks without a backend verify, and the verify needs
-    // the user's token — refuse up-front rather than fail mid-StoreKit.
     const authToken = await getValidIdToken();
     if (!authToken) {
       return { status: "failed", error: "Please sign in again before purchasing." };
@@ -69,7 +60,48 @@ export const appleIapProvider: BillingProvider = {
       verifyUrl: verifyUrl(),
     });
     if (!sent) return { status: "failed", error: "Apple purchases aren't available here." };
-    return pending;
+
+    // Wait for the native StoreKit transaction to complete and return the signed JWS receipt
+    const nativeRes = await pending;
+    if (nativeRes.status === "success" && (nativeRes as any).signedTransactionJWS) {
+      try {
+        // Perform backend verification directly from the authenticated Web client
+        const verifyRes = await fetch(verifyUrl(), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-riko-token": authToken,
+          },
+          body: JSON.stringify({
+            userId: input.userId,
+            orgId: input.orgId ?? null,
+            signedTransactionJWS: (nativeRes as any).signedTransactionJWS,
+            environment: "Sandbox", // TestFlight Sandbox matching
+          }),
+        });
+
+        const verifyData = await verifyRes.json();
+        if (verifyRes.ok && (verifyData.ok || verifyData.success)) {
+          return {
+            status: "success",
+            creditsAdded: verifyData.creditsAdded || 100,
+            newTotal: verifyData.newTotal || null,
+            entitlement: verifyData.entitlement || { key: appleProductId, status: "active" },
+          };
+        } else {
+          return {
+            status: "failed",
+            error: verifyData.error || verifyData.message || "Backend verification failed.",
+          };
+        }
+      } catch (err) {
+        return {
+          status: "failed",
+          error: "Could not connect to verification server.",
+        };
+      }
+    }
+    return nativeRes;
   },
 
   async restore(userId: string): Promise<PaymentResult> {
