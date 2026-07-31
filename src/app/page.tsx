@@ -431,12 +431,9 @@ export default function Home() {
           Drive, post to Tally, skill edits, …). */}
       <ToastHost />
 
-      {/* ChallengeClaimWatcher (the app-wide "claim your reward" popup) is
-          deliberately NOT mounted — challenges are claimed from the Credits
-          screen instead. The component still exists in
-          @/components/ui/challenge-claim-watcher if it needs to come back.
-          Unmounting it also drops a second useCredits() instance, which was
-          duplicating every wallet RPC on each refresh. */}
+      {/* No app-wide challenge-claim popup: rewards are claimed from the
+          Credits screen, not by a modal that interrupts whatever the user is
+          doing. (Removed with challenge-claim-watcher/-modal.) */}
     </div>
   );
 }
