@@ -243,3 +243,11 @@ describe("figure-guard pool scope", () => {
     expect(validateFigures("assets total ₹3,50,000", exec.pool)).toEqual([]);
   });
 });
+
+describe("headline with no measure column", () => {
+  it("states the count once, not twice", () => {
+    // A live trail showed "1 row(s), 1 row(s)" — the no-measure fallback repeated the count.
+    const { ui } = digestRows("get_ledger", [{ row_kind: "master", ledger_name: "HSBC" }], "t1");
+    expect(ui).toBe("1 row(s)");
+  });
+});

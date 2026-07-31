@@ -95,8 +95,10 @@ function headline(tool: CoreToolName, rows: PrimitiveRow[], agg: ReturnType<type
     return `${rows.length} txn(s), Dr ${inr(dr)}, Cr ${inr(cr)}`;
   }
   const overdue = rows.reduce((s, r) => Math.max(s, num(r.max_days_overdue)), 0);
-  const sum = agg ? `Σ${agg.measure} ${inr(agg.sum)}` : `${rows.length} row(s)`;
-  return `${rows.length} row(s), ${sum}` + (overdue ? `, oldest ${overdue}d` : "");
+  // No measure column → just the count. The fallback used to repeat it, printing "1 row(s), 1 row(s)"
+  // (seen in a live trail on 2026-07-31).
+  const head = agg ? `${rows.length} row(s), Σ${agg.measure} ${inr(agg.sum)}` : `${rows.length} row(s)`;
+  return head + (overdue ? `, oldest ${overdue}d` : "");
 }
 
 /** Digest a primitive's rows: aggregates over the measure, plus a sample the model can act on.
