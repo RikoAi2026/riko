@@ -16,7 +16,7 @@
    on the issued SQL catches it without a database. */
 
 import { describe, it, expect } from "vitest";
-import { RegistryStore } from "../registry-store";
+import { RegistryStore, canonicalHash } from "../registry-store";
 
 interface Call { sql: string; params: unknown[] }
 
@@ -92,5 +92,82 @@ describe("RegistryStore.upsert", () => {
     const reloadIdx = calls.findIndex((c) => c.sql.trim().toLowerCase().startsWith("select kind, key, value"));
     const writeIdx = calls.findIndex((c) => c.sql.trim().toLowerCase().startsWith("insert into agent.registry ("));
     expect(reloadIdx).toBeGreaterThan(writeIdx);
+  });
+});
+
+/* ── orphan detection ─────────────────────────────────────────────
+   The seeder inserts and refreshes but NEVER deletes, so a row for a tool or tunable that has
+   since left the code lingers in agent.registry — and the admin console renders it as if it still
+   steers the agent. Editing it does nothing, with no way to tell. `digest_max_rows` sat like that:
+   shown with a 3–50 range while digest.ts hardcoded 12. */
+
+/** Pool stand-in for init(): no rows pre-exist, but `existingRows` are already in the table. */
+function seedPool(existingRows: { kind: string; key: string }[]) {
+  const pool = {
+    query: async (sql: string) => {
+      const s = sql.trim().toLowerCase();
+      if (s.startsWith("select value, seed_hash")) return { rows: [], rowCount: 0 };
+      if (s.startsWith("select kind, key from agent.registry")) return { rows: existingRows, rowCount: existingRows.length };
+      if (s.startsWith("select kind, key, value")) return { rows: [], rowCount: 0 };
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  return pool as unknown as import("pg").Pool;
+}
+
+const SEED = [{ kind: "config" as const, key: "max_iters", value: { value: 18 } }];
+
+describe("RegistryStore.init orphan detection", () => {
+  it("reports a code-owned row that the shipped seed no longer contains", async () => {
+    const store = new RegistryStore(seedPool([
+      { kind: "config", key: "max_iters" },              // still owned
+      { kind: "config", key: "journal_max_detail_rows" }, // removed from code
+      { kind: "tool", key: "get_ledger_v0" },             // tool that no longer exists
+    ]));
+    const { seeding } = await store.init(SEED);
+    expect(seeding.orphaned).toEqual(["config/journal_max_detail_rows", "tool/get_ledger_v0"]);
+  });
+
+  it("does not flag admin-extensible kinds — a recipe or report may exist without code", async () => {
+    const store = new RegistryStore(seedPool([{ kind: "config", key: "max_iters" }]));
+    const { seeding } = await store.init(SEED);
+    expect(seeding.orphaned).toEqual([]);
+  });
+});
+
+/* ── `edited` must mean "differs from code", not "someone pressed save" ──
+   The console rendered "last edited by <actor>" from updated_by alone, so tool/get_stock read as
+   diverging from the repo when its description was byte-identical to the shipped default (368
+   chars, verified against dev). What an admin needs is the hash comparison, because an edited row
+   is KEPT by the seeder — meaning a deploy's change to that text never reaches the model. */
+
+function listPool(rows: Record<string, unknown>[]) {
+  return { query: async () => ({ rows, rowCount: rows.length }) } as unknown as import("pg").Pool;
+}
+
+describe("RegistryStore.list edited flag", () => {
+  it("is false when the value still matches its recorded seed, whoever last saved it", async () => {
+    const value = { description: "unchanged text" };
+    const store = new RegistryStore(listPool([
+      { kind: "tool", key: "get_stock", value, seed_hash: canonicalHash(value), updated_by: "deven@tekhne.nl" },
+    ]));
+    const [row] = await store.list("tool");
+    expect(row.edited).toBe(false);
+  });
+
+  it("is true only when the value genuinely diverges from the shipped seed", async () => {
+    const store = new RegistryStore(listPool([
+      { kind: "tool", key: "get_ledger", value: { description: "hand-tuned" }, seed_hash: canonicalHash({ description: "shipped" }), updated_by: "someone" },
+    ]));
+    const [row] = await store.list("tool");
+    expect(row.edited).toBe(true);
+  });
+
+  it("is null for a pre-009 row, rather than guessing", async () => {
+    const store = new RegistryStore(listPool([
+      { kind: "prompt", key: "system", value: { text: "x" }, seed_hash: null, updated_by: "seed" },
+    ]));
+    const [row] = await store.list("prompt");
+    expect(row.edited).toBeNull();
   });
 });

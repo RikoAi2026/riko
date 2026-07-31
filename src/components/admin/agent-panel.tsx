@@ -39,6 +39,9 @@ interface Item {
   notes: string | null;
   updated_by: string | null;
   updated_at: string;
+  /** Hash-based: does this row still MATCH the shipped code seed? null = pre-009, unknown.
+   *  This, not updated_by, is what says whether a code change can reach the model. */
+  edited?: boolean | null;
 }
 interface AuditRow { action: string; before: unknown; after: unknown; actor: string | null; created_at: string }
 
@@ -284,9 +287,26 @@ export function AgentPanel() {
                   <p className="text-[12px] whitespace-pre-wrap" style={{ color: "var(--text-3)", maxHeight: 96, overflow: "hidden" }}>{fieldOf(it)}</p>
                 )}
 
-                {it.updated_by && it.updated_by !== "seed" && (
+                {/* Report DIVERGENCE FROM CODE, not merely who last pressed save. The old line said
+                    "last edited by <actor>" off updated_by alone, so a row whose text was
+                    byte-identical to the shipped default still read as changed — and the thing an
+                    admin actually needs to know is the opposite: an edited row is kept by the
+                    seeder, so a deploy's change to that text will NOT reach the model. */}
+                {it.edited === true && (
+                  <p className="text-[11px] mt-1.5" style={{ color: "var(--amber, var(--text-3))" }}>
+                    differs from the shipped default — deploys will not overwrite it
+                    {it.updated_by && it.updated_by !== "seed" ? ` · ${it.updated_by}` : ""}
+                    {" · "}{it.updated_at.slice(0, 19).replace("T", " ")}
+                  </p>
+                )}
+                {it.edited === null && (
                   <p className="text-[11px] mt-1.5" style={{ color: "var(--text-4)" }}>
-                    last edited by {it.updated_by} · {it.updated_at.slice(0, 19).replace("T", " ")}
+                    seeded before change-tracking — cannot tell if it matches the code
+                  </p>
+                )}
+                {it.edited === false && it.updated_by && it.updated_by !== "seed" && (
+                  <p className="text-[11px] mt-1.5" style={{ color: "var(--text-4)" }}>
+                    matches the shipped default · last touched by {it.updated_by} · {it.updated_at.slice(0, 19).replace("T", " ")}
                   </p>
                 )}
 

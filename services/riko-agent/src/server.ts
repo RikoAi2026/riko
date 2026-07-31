@@ -76,6 +76,13 @@ try {
   if (seeding.keptEdited.length) {
     console.log(`[registry] kept ${seeding.keptEdited.length} admin-edited item(s) as-is: ${seeding.keptEdited.join(", ")}`);
   }
+  if (seeding.orphaned.length) {
+    console.warn(
+      `[registry] ${seeding.orphaned.length} ORPHANED item(s) — present in agent.registry but no ` +
+      `longer in the shipped seed, so the admin console shows them while nothing reads them: ` +
+      `${seeding.orphaned.join(", ")}. Remove them with a migration.`,
+    );
+  }
   if (seeding.unknown.length) {
     // Neither refreshed nor trusted: a pre-009 row that differs from the seed could be an edit or
     // an older seed, and guessing would either clobber an edit or bless a stale row.
@@ -827,10 +834,11 @@ async function launch(runId: string, threadId: string, owner: { userId: string; 
     tables: new TableRegistry(),
     pool: emptyPools(),
     today: today(),
-    searchKnowledge: (query: string) => kb.search(query),
+    searchKnowledge: (query: string) => kb.search(query, registry.num("kb_top_k", 5)),
     resolveRecipe: (name: string) => recipeLoad.byName.get(name),
     resolveReport: (name: string) => reportLoad.byName.get(name),
     reports: [],
+    digestMaxRows: registry.num("digest_max_rows", 12),
   };
   // Pick up admin edits without a restart (TTL-bounded); a refresh failure keeps the last
   // good snapshot and marks it stale rather than killing the run.

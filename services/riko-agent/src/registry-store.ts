@@ -71,6 +71,14 @@ export interface SeedOutcome {
   adopted: string[];
   /** a human had edited it → left alone */
   keptEdited: string[];
+  /* A row in a CODE-OWNED kind with no counterpart in the shipped seed — a tool that no longer
+     exists, or a tunable nothing reads. The seeder only inserts and refreshes, never deletes, so
+     these linger in agent.registry and the admin console renders them as if they still steer the
+     agent. Editing one does nothing, silently. Reported, never auto-deleted: dropping rows on boot
+     is exactly the kind of thing that should require a human and a migration.
+     Only config/tool/prompt are checked — recipe, report and pricing are deliberately
+     admin-EXTENSIBLE, so a row without a code counterpart is a feature there, not drift. */
+  orphaned: string[];
   /** pre-009 row that differs from the seed — edit or old seed, indistinguishable. Left alone. */
   unknown: string[];
 }
@@ -115,7 +123,7 @@ export class RegistryStore {
    * behaviour without anyone noticing — the failure mode this whole store exists to avoid.
    */
   async init(seed: SeedItem[]): Promise<{ snapshot: RegistrySnapshot; seeding: SeedOutcome }> {
-    const out: SeedOutcome = { inserted: [], refreshed: [], adopted: [], keptEdited: [], unknown: [] };
+    const out: SeedOutcome = { inserted: [], refreshed: [], adopted: [], keptEdited: [], unknown: [], orphaned: [] };
 
     for (const s of seed) {
       const id = `${s.kind}/${s.key}`;
@@ -170,6 +178,18 @@ export class RegistryStore {
       }
 
       out.keptEdited.push(id);
+    }
+
+    // Rows the code no longer owns. Compared against the seed we were just handed, so this stays
+    // correct automatically as tools and tunables come and go.
+    const owned = new Set(seed.map((s) => `${s.kind}/${s.key}`));
+    const codeOwned = await this.pool.query<{ kind: string; key: string }>(
+      `select kind, key from agent.registry
+        where is_active and kind in ('config','tool','prompt')`,
+    );
+    for (const r of codeOwned.rows) {
+      const id = `${r.kind}/${r.key}`;
+      if (!owned.has(id)) out.orphaned.push(id);
     }
 
     await this.reload();
@@ -251,11 +271,20 @@ export class RegistryStore {
   }
 
   // ── admin writes ────────────────────────────────────────────────────────────
-  async list(kind?: RegistryKind): Promise<RegistryRow[]> {
+  /* `edited` is computed from the SEED HASH, never from updated_by. The console labelled a row
+     "last edited by <someone>" purely because that actor had pressed save — so get_stock read as
+     diverging from the code when its text was byte-identical to the shipped default. updated_by
+     records who touched it; only the hash says whether it still MATCHES the code. That is the bit
+     that matters, because an edited row is KEPT by the seeder, so a code change never reaches the
+     model. null = seeded before 009, provenance genuinely unknown — reported, never guessed. */
+  async list(kind?: RegistryKind): Promise<(RegistryRow & { edited: boolean | null })[]> {
     const res = kind
       ? await this.pool.query(`select * from agent.registry where kind = $1 order by key`, [kind])
       : await this.pool.query(`select * from agent.registry order by kind, key`);
-    return res.rows as RegistryRow[];
+    return (res.rows as RegistryRow[]).map((r) => {
+      const seedHash = (r as { seed_hash?: string | null }).seed_hash ?? null;
+      return { ...r, edited: seedHash === null ? null : canonicalHash(r.value) !== seedHash };
+    });
   }
 
   /** Update one item + write the audit row. Returns the new row. */

@@ -79,11 +79,11 @@ const GUIDES: Record<Kind, Guide> = {
     what:
       "Loop budgets and caps. Each carries its own min/max, enforced on save, plus a note on what it trades off.",
     danger: [
-      "journal_max_detail_rows must stay at or above 200. The chat card's table renders the first 200 rows; set it lower and replayed runs silently lose rows the user saw live.",
       "Raising max_iters is the LAST lever, not the first. A run that exhausts its budget is usually thrashing — more iterations buys a confidently wrong answer instead of a visibly broken one.",
       "wall_clock_ms should rise with max_iters, or extra iterations are unusable.",
       "history_turns = 0 disables follow-up context entirely: 'and in FY 21-22?' stops working.",
-      "digest_max_rows trades reasoning quality against tokens on every turn.",
+      "digest_max_rows trades reasoning quality against tokens on every turn. Lowering it hides rows from the model: attribution questions (\"what caused this?\") need enough of the ranked top rows to name the driver.",
+      "kb_top_k raises tokens on every knowledge lookup; it is clamped to 1-20 regardless of what is saved.",
     ],
     safe: [
       "Small adjustments within the stated bounds while watching cost and failure rate in Runs.",

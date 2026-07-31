@@ -242,9 +242,14 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
   }, [busy]);
 
   function push(it: TimelineItem) { itemsRef.current = [...itemsRef.current, it]; setItems(itemsRef.current); }
+  /* Attach to the FIRST unsummarized tool item, not the last. The loop journals every tool_call
+     in a turn before any tool_result, so a two-call turn arrives as call A, call B, result A,
+     result B — and a backwards scan handed result A to B and result B to A. Every multi-tool
+     turn in the trail showed swapped results (a get_ledger row labelled with a voucher summary),
+     which is exactly the kind of thing that makes a trace impossible to debug. */
   function attachResult(summary: string) {
     const n = [...itemsRef.current];
-    for (let i = n.length - 1; i >= 0; i--) { const it = n[i]; if (it.kind === "tool" && it.summary === undefined) { n[i] = { ...it, summary }; break; } }
+    for (let i = 0; i < n.length; i++) { const it = n[i]; if (it.kind === "tool" && it.summary === undefined) { n[i] = { ...it, summary }; break; } }
     itemsRef.current = n; setItems(n);
   }
   function finalize(figs: Figure[], d: any, ms: number) {
@@ -471,8 +476,16 @@ function WhyThisAnswer({ items, figures, guarded, usage }: { items: TimelineItem
       <section>
         <TraceHead>Figure guard</TraceHead>
         <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
-          Verified {figures.length} figure{figures.length === 1 ? "" : "s"} against your data.
-          {guarded.length > 0 ? ` Removed ${guarded.length} unverified figure${guarded.length === 1 ? "" : "s"} that couldn't be traced to source.` : " Every figure traced to source."}
+          {/* "Every figure traced to source" over an EMPTY set is a reassurance we haven't earned —
+              it used to appear on runs that verified nothing and answered nothing. Say so plainly. */}
+          {figures.length === 0 && guarded.length === 0
+            ? "No figures to verify — this run didn't produce any."
+            : <>
+                Verified {figures.length} figure{figures.length === 1 ? "" : "s"} against your data.
+                {guarded.length > 0
+                  ? ` Removed ${guarded.length} unverified figure${guarded.length === 1 ? "" : "s"} that couldn't be traced to source.`
+                  : " Every figure traced to source."}
+              </>}
         </p>
       </section>
       {usage && (
