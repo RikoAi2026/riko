@@ -13,6 +13,7 @@ import type { BillingProvider, PaymentInput, PaymentResult } from "../types";
 import { ensureBridgeInstalled, newRequestId, registerPending } from "../bridge";
 import { getAppleProductId } from "../productMap";
 import { hasIOSBridge } from "../platform";
+import { getValidIdToken } from "@/lib/auth-context";
 
 function postToNative(message: Record<string, unknown>): boolean {
   if (typeof window === "undefined") return false;
@@ -24,6 +25,16 @@ function postToNative(message: Record<string, unknown>): boolean {
   if (!handler) return false;
   handler.postMessage(message);
   return true;
+}
+
+/* The native layer verifies the signed transaction against the Riko
+   backend THROUGH THIS WEB ORIGIN's proxy (same /api/riko path the web
+   app itself uses), authenticated with the user's own Cognito token in
+   x-riko-token. We hand both to native per request — Swift holds no
+   credentials of its own. Without this, native has no way to tell the
+   backend the purchase succeeded, so credits never update. */
+function verifyUrl(): string {
+  return `${window.location.origin}/api/riko/payments/apple/verify-transaction`;
 }
 
 export const appleIapProvider: BillingProvider = {
@@ -38,6 +49,12 @@ export const appleIapProvider: BillingProvider = {
     if (!input.userId) {
       return { status: "failed", error: "Please sign in before purchasing." };
     }
+    // Native never unlocks without a backend verify, and the verify needs
+    // the user's token — refuse up-front rather than fail mid-StoreKit.
+    const authToken = await getValidIdToken();
+    if (!authToken) {
+      return { status: "failed", error: "Please sign in again before purchasing." };
+    }
 
     ensureBridgeInstalled();
     const requestId = newRequestId();
@@ -48,6 +65,8 @@ export const appleIapProvider: BillingProvider = {
       appleProductId,
       appUserId: input.userId,
       orgId: input.orgId ?? null,
+      authToken,
+      verifyUrl: verifyUrl(),
     });
     if (!sent) return { status: "failed", error: "Apple purchases aren't available here." };
     return pending;
@@ -57,10 +76,20 @@ export const appleIapProvider: BillingProvider = {
     if (!hasIOSBridge()) {
       return { status: "failed", error: "Restore isn't available here." };
     }
+    const authToken = await getValidIdToken();
+    if (!authToken) {
+      return { status: "failed", error: "Please sign in again before restoring." };
+    }
     ensureBridgeInstalled();
     const requestId = newRequestId();
     const pending = registerPending(requestId);
-    const sent = postToNative({ type: "RESTORE_PURCHASES", requestId, appUserId: userId });
+    const sent = postToNative({
+      type: "RESTORE_PURCHASES",
+      requestId,
+      appUserId: userId,
+      authToken,
+      verifyUrl: verifyUrl(),
+    });
     if (!sent) return { status: "failed", error: "Restore isn't available here." };
     return pending;
   },
