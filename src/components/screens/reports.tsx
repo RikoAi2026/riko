@@ -19,7 +19,7 @@ import {
   Info,
 } from "lucide-react";
 import { formatINR } from "@/lib/data";
-import { useReportsModule, useReportsData, computePeriodWindow, DEFAULT_PERIOD, fetchExpenseTree, type ExpenseTreeData, type ExpenseTreeGroup, type PeriodKey, type ReportGroup, type ReportHeader, type ReportsData } from "@/lib/reports-live";
+import { useReportsModule, useReportsData, computePeriodWindow, DEFAULT_PERIOD, fetchExpenseTree, fetchTopCustomersReport, fetchTopProductsReport, type ExpenseTreeData, type ExpenseTreeGroup, type TopCustomerReportRow, type TopProductReportRow, type PeriodKey, type ReportGroup, type ReportHeader, type ReportsData } from "@/lib/reports-live";
 import { useOutstandingData } from "@/lib/outstanding-live";
 import { useInventoryData } from "@/lib/inventory-live";
 import { useCompany } from "@/lib/company-context";
@@ -883,6 +883,74 @@ function ComingSoonPanel({ title, reason }: { title: string; reason: string }) {
   );
 }
 
+/* Top Selling Product / Top Selling Customers — ranked tables over the
+   report window, from the same fns the Sales screen uses:
+   get_product_sales_metrics / get_top_customers_by_sales (both take
+   p_start_date/p_end_date, so the period dropdown applies). The table body
+   is ReportView's own section renderer, so CSV/PDF export matches 1:1. */
+function TopSellersLive({ rep, cid, kind }: { rep: ReportsData; cid: number; kind: "products" | "customers" }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const reqKey = `${kind}|${cid}|${rep.windowFrom ?? ""}|${rep.windowTo ?? ""}`;
+  const [res, setRes] = useState<{ key: string; customers?: TopCustomerReportRow[]; products?: TopProductReportRow[]; err?: string } | null>(null);
+  useEffect(() => {
+    if (!cid) return;
+    let alive = true;
+    const p =
+      kind === "customers"
+        ? fetchTopCustomersReport(cid, rep.windowFrom, rep.windowTo).then((customers) => ({ key: reqKey, customers }))
+        : fetchTopProductsReport(cid, rep.windowFrom, rep.windowTo).then((products) => ({ key: reqKey, products }));
+    p.then((r) => { if (alive) setRes(r); })
+      .catch((e) => { if (alive) setRes({ key: reqKey, err: e instanceof Error ? e.message : "sales metrics failed" }); });
+    return () => { alive = false; };
+  }, [cid, rep.windowFrom, rep.windowTo, kind, reqKey]);
+
+  const current = res?.key === reqKey ? res : null;
+  if (current?.err) return <NaPanel title={kind === "customers" ? "Top customers not available" : "Top products not available"} reason={current.err} />;
+  if (!current) return <LoadingPreview />;
+
+  if (kind === "customers") {
+    const rows = current.customers ?? [];
+    if (!rows.length) return <NaPanel title="No customer sales in this window" reason="get_top_customers_by_sales returned no rows for the selected period." />;
+    const total = rows.reduce((s, r) => s + r.total_sales, 0);
+    const doc = mkDoc("top_customers", "Top Selling Customers", rep, company, [
+      { label: "Customers shown", value: String(rows.length) },
+      { label: "Sales (top set)", value: cmoney(total) },
+      { label: "#1 customer", value: rows[0].party_name.length > 18 ? `${rows[0].party_name.slice(0, 17)}…` : rows[0].party_name },
+      { label: "#1 share of set", value: pct(total > 0 ? (rows[0].total_sales / total) * 100 : 0) },
+    ], [
+      {
+        name: "Top customers by sales",
+        columns: ["#", "Customer", "Sales", "Invoices", "Avg invoice", "Last sale"],
+        rows: rows.map((r, i) => [i + 1, r.party_name, cmoney(r.total_sales), r.invoice_count, cmoney(r.avg_invoice_value), r.last_sale_date ?? "—"]),
+        note: "Ranked by sales value in the selected period · share % is of the customers shown, not all sales.",
+      },
+    ]);
+    return <ReportView doc={doc} rep={rep} />;
+  }
+
+  const rows = current.products ?? [];
+  if (!rows.length) return <NaPanel title="No product sales in this window" reason="get_product_sales_metrics returned no rows for the selected period." />;
+  const total = rows.reduce((s, r) => s + r.revenue, 0);
+  const doc = mkDoc("top_products", "Top Selling Product", rep, company, [
+    { label: "Products shown", value: String(rows.length) },
+    { label: "Revenue (top set)", value: cmoney(total) },
+    { label: "#1 product", value: rows[0].name.length > 18 ? `${rows[0].name.slice(0, 17)}…` : rows[0].name },
+    { label: "#1 share of set", value: pct(total > 0 ? (rows[0].revenue / total) * 100 : 0) },
+  ], [
+    {
+      name: "Top products by revenue",
+      columns: ["#", "Product", "Revenue", "Units sold", "Margin"],
+      rows: rows.map((r, i) => [
+        i + 1, r.name, cmoney(r.revenue), r.units_sold,
+        // margin honesty: only when the fn vouches for it
+        r.has_accurate_margin && r.margin != null ? cmoney(r.margin) : "—",
+      ]),
+      note: "Ranked by revenue in the selected period · margin shows only where the books carry accurate cost data.",
+    },
+  ]);
+  return <ReportView doc={doc} rep={rep} />;
+}
+
 /* ── Unified report catalogue ──────────────────────────────────────────
    ONE ordered list of every report the section offers. The two Tally
    statements (P&L, Balance Sheet) lead and are first-class members of the
@@ -902,6 +970,8 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
   { id: "balance_sheet", name: "Balance Sheet", kind: "statement", status: "live" },
   { id: "ledger", name: "Ledger Report", kind: "rich", status: "live" },
   { id: "sales_profit", name: "Expense", kind: "rich", status: "live" },
+  { id: "top_products", name: "Top Selling Product", kind: "rich", status: "live" },
+  { id: "top_customers", name: "Top Selling Customers", kind: "rich", status: "live" },
   { id: "stock", name: "Stock & Slow-Moving", kind: "rich", status: "live" },
 ];
 
@@ -932,6 +1002,8 @@ function renderMoreReport(id: string, rep: ReportsData, ctx: { cid: number; comp
     case "daily_cash": return <DailyCashLive rep={rep} />;
     case "pnl": return <PnLLive rep={rep} />;
     case "sales_profit": return <ExpenseLive rep={rep} cid={ctx.cid} />;
+    case "top_products": return <TopSellersLive rep={rep} cid={ctx.cid} kind="products" />;
+    case "top_customers": return <TopSellersLive rep={rep} cid={ctx.cid} kind="customers" />;
     case "stock": return <StockLive rep={rep} />;
     case "bank":
       return <ComingSoonPanel title="Bank Balances — coming soon" reason="Per-bank closing balances need gateway access that isn't enabled on this client yet. No mock numbers are shown until the bank-ledger function is connected." />;
