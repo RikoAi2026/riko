@@ -35,6 +35,15 @@ jobs:
         # This is the ONLY build-time difference from the dev pipeline.
         env:
           NEXT_PUBLIC_RIKO_MODE: client
+          # THE CUTOVER (AGENT-PROD-CUTOVER P7). AGENT_CHAT_ENABLED defaults to
+          # !IS_CLIENT_MODE, i.e. OFF in client mode, so the agentic chat needs this explicit
+          # override to reach app.rikoai.in. It is build-time, which means it is NOT the
+          # rollback path — a revert here costs a full rebuild.
+          # To turn the agent OFF fast, use the RUNTIME switch on the box instead:
+          #   /etc/systemd/system/riko.service.d/agent-env.conf  →  AGENT_CHAT_DISABLED=1
+          #   systemctl daemon-reload && systemctl restart riko
+          # /api/agent/runs then short-circuits and every message falls back to the legacy brain.
+          NEXT_PUBLIC_AGENT_CHAT: "1"
         run: npm run build
 
       - name: Package standalone bundle
