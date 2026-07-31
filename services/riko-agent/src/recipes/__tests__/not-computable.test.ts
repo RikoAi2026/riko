@@ -76,7 +76,7 @@ describe("cash_runway", () => {
     // must name the DIRECTION and the MAGNITUDE — the first version said only "cash did not
     // fall", and the model paraphrased a 10x increase as "remained stable".
     expect(c.notComputable).toMatch(/GREW/);
-    expect(c.notComputable).toMatch(/₹[\d,]+ per month/);
+    expect(c.notComputable).toMatch(/₹[\d,]+\.\d{2} per month/); // money keeps its paisa
     expect(c.notComputable).not.toMatch(/stable|unchanged|flat/);
     // safeDiv would otherwise have produced a number here; it must not be shown
   });

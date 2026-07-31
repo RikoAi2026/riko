@@ -29,7 +29,19 @@ describe("guard rules", () => {
       reason: "cash GREW by about {{gain}} per month",
       values: { gain: { expr: { op: "negate", args: [{ term: "burn" }] }, format: "inr" } },
     }]);
-    expect(f({ burn: -42192 })).toBe("cash GREW by about ₹42,192 per month");
+    expect(f({ burn: -42192 })).toBe("cash GREW by about ₹42,192.00 per month");
+  });
+
+  it("keeps the paisa in an interpolated money figure", () => {
+    /* This reason is handed to the model and quoted back to the user, so it has to agree with every
+       other money string. It used to Math.round, which is how a ₹42,192.67 movement was reported as
+       ₹42,193 in the one sentence explaining why a metric did not apply. */
+    const f = resolveNotComputable([{
+      when: { op: "lt", args: [{ term: "burn" }, { const: 0 }] },
+      reason: "cash GREW by about {{gain}} per month",
+      values: { gain: { expr: { op: "negate", args: [{ term: "burn" }] }, format: "inr" } },
+    }]);
+    expect(f({ burn: -42192.67 })).toBe("cash GREW by about ₹42,192.67 per month");
   });
 
   it("THROWS on an unbound placeholder rather than showing it to the user", () => {

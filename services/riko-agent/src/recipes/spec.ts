@@ -180,7 +180,9 @@ function evalPredicate(p: Predicate, t: Record<string, number>): boolean {
 }
 
 const fmt = (v: number, f?: string): string => {
-  if (f === "inr") return `₹${Math.round(v).toLocaleString("en-IN")}`;
+  // Paisa preserved: these figures are interpolated into a guard's `notComputable` reason, which is
+  // handed to the model and quoted back to the user — so it must agree with every other money string.
+  if (f === "inr") return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (f === "percent") return `${v.toFixed(1)}%`;
   return String(Math.round(v * 100) / 100);
 };

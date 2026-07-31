@@ -565,9 +565,14 @@ app.post("/internal/recipes/preview", async (c) => {
   const evaluate = async (r: import("./recipes/types").MetricRecipe) => {
     const { period } = widenForRate({ from, to }, r.minWindowDays);
     const k = await evaluateRecipe(r, period, runTool, resolve);
+    /* `termUnits` rides alongside the values because the console cannot format a term without its
+       unit — it was rendering every term with Math.round, so a ratio term of 0.61 displayed as 1.
+       Admin-only payload, so this adds nothing to what the model sees. */
+    const terms = Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.value]));
+    const termUnits = Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.unit]));
     return k.notComputable
-      ? { notComputable: k.notComputable, unit: k.unit, terms: Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.value])) }
-      : { value: k.value, unit: k.unit, terms: Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.value])) };
+      ? { notComputable: k.notComputable, unit: k.unit, terms, termUnits }
+      : { value: k.value, unit: k.unit, terms, termUnits };
   };
 
   try {
@@ -618,6 +623,7 @@ app.post("/internal/recipes/validate", async (c) => {
   const results: Array<{
     name: string; label: string; family: string; unit: string; source: string;
     value?: number; notComputable?: string; error?: string; terms: Record<string, number>;
+    termUnits?: Record<string, string>;
   }> = [];
 
   const edited = new Set(recipeLoad.shadowed);
@@ -632,12 +638,13 @@ app.post("/internal/recipes/validate", async (c) => {
       const { period } = widenForRate({ from, to }, r.minWindowDays);
       const k = await evaluateRecipe(r, period, runTool, resolve);
       const terms = Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.value]));
+      const termUnits = Object.fromEntries(Object.entries(k.terms).map(([n, t]) => [n, t.unit]));
       if (k.notComputable) {
         computed[r.name] = { notComputable: k.notComputable, unit: k.unit };
-        results.push({ ...base, notComputable: k.notComputable, terms });
+        results.push({ ...base, notComputable: k.notComputable, terms, termUnits });
       } else {
         computed[r.name] = { value: k.value, unit: k.unit };
-        results.push({ ...base, value: k.value, terms });
+        results.push({ ...base, value: k.value, terms, termUnits });
       }
     } catch (e) {
       // A recipe that THROWS on real books is a defect worth surfacing, not a reason to abandon

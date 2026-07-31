@@ -65,6 +65,7 @@ interface InactiveRecipe {
 interface ValidateResult {
   name: string; label: string; family: string; unit: string; source: string;
   value?: number; notComputable?: string; error?: string; terms: Record<string, number>;
+  termUnits?: Record<string, string>;
 }
 interface ValidateReport {
   companyId: number; period: { from: string; to: string };
@@ -78,6 +79,7 @@ interface ValidateReport {
 interface Evaluated {
   value?: number; notComputable?: string; unit: string;
   terms: Record<string, number>;
+  termUnits?: Record<string, string>;
 }
 interface Preview {
   ok: boolean; errors: string[];
@@ -111,7 +113,7 @@ function extractLabel(x: Record<string, unknown>): string {
 /** Unit-aware formatting — a ratio shown with ₹ reads as nonsense and hides real changes. */
 function fmt(v: number | undefined, unit: string): string {
   if (v === undefined || !Number.isFinite(v)) return "—";
-  if (unit === "currency") return `₹${Math.round(v).toLocaleString("en-IN")}`;
+  if (unit === "currency") return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (unit === "percent") return `${v.toFixed(2)}%`;
   if (unit === "days") return `${Math.round(v)} days`;
   if (unit === "count") return String(Math.round(v));
@@ -822,7 +824,7 @@ function Editor(props: {
           )}
           <div className="text-[11px] font-mono" style={{ color: "var(--text-3)" }}>
             {Object.entries(cand.terms).map(([k, v]) => (
-              <span key={k} className="mr-3">{k} = {Math.round(v).toLocaleString("en-IN")}</span>
+              <span key={k} className="mr-3">{k} = {fmt(v, cand.termUnits?.[k] ?? "")}</span>
             ))}
           </div>
           <p className="text-[11px]" style={{ color: "var(--text-4)" }}>

@@ -69,7 +69,9 @@ const near = (a: number, b: number, rel = REL): boolean => {
   const scale = Math.max(Math.abs(a), Math.abs(b), 1);
   return Math.abs(a - b) / scale <= rel;
 };
-const inr = (n: number): string => `₹${Math.round(n).toLocaleString("en-IN")}`;
+// Paisa preserved — a near-miss invariant is exactly where a sub-rupee discrepancy matters, and
+// rounding the detail string hid the difference it was printed to explain.
+const inr = (n: number): string => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const INVARIANTS: Invariant[] = [
   // ── the ratio ordering that catches an operand swap ──
