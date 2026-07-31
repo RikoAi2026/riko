@@ -57,6 +57,10 @@ interface AuthContextValue {
   signUp: (email: string, password: string, fullName: string, phone: string) => Promise<AuthResult>;
   confirmSignUp: (email: string, code: string) => Promise<AuthResult>;
   resendCode: (email: string) => Promise<AuthResult>;
+  /** Start a password reset — Cognito emails a confirmation code. */
+  forgotPassword: (email: string) => Promise<AuthResult>;
+  /** Finish a password reset with the emailed code + a new password. */
+  confirmForgotPassword: (email: string, code: string, newPassword: string) => Promise<AuthResult>;
   signInDemo: () => Promise<AuthResult>;
   signOut: () => void;
   /** Update the signed-in user's name / phone in Cognito (email is immutable). */
@@ -306,6 +310,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Forgot-password step 1: ask Cognito to email a reset code. Same delivery
+  // path as the signup email code (Cognito → SES), so no MSG91/backend involved.
+  const forgotPassword = useCallback(async (email: string): Promise<AuthResult> => {
+    email = email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: "Enter a valid email." };
+    try {
+      await cognito("ForgotPassword", { ClientId: CLIENT_ID, Username: email });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: friendly(err) };
+    }
+  }, []);
+
+  // Forgot-password step 2: confirm the emailed code + set the new password.
+  const confirmForgotPassword = useCallback(
+    async (email: string, code: string, newPassword: string): Promise<AuthResult> => {
+      email = email.trim().toLowerCase();
+      if (!/^\d{4,8}$/.test(code.trim())) return { ok: false, error: "Enter the code from your email." };
+      if (newPassword.length < 8) return { ok: false, error: "Password must be at least 8 characters." };
+      try {
+        await cognito("ConfirmForgotPassword", {
+          ClientId: CLIENT_ID,
+          Username: email,
+          ConfirmationCode: code.trim(),
+          Password: newPassword,
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: friendly(err) };
+      }
+    },
+    [],
+  );
+
   const signIn = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     email = email.trim().toLowerCase();
     try {
@@ -418,7 +456,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, signInDemo, signOut, updateProfile, changePassword }}
+      value={{ user, loading, signIn, signUp, confirmSignUp, resendCode, forgotPassword, confirmForgotPassword, signInDemo, signOut, updateProfile, changePassword }}
     >
       {children}
     </AuthContext.Provider>

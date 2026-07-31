@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import { evaluateRecipe, daysInclusive, reducePeriod, widenForRate, DAYS_PER_MONTH } from "../evaluate";
 import { recipeByName } from "../registry";
 import type { PrimitiveRow } from "../../tools/types";
+import { reduceFnOf, notComputableFnOf } from "../spec";
 
 const FY = { from: "2025-04-01", to: "2026-03-31" };
 
@@ -75,7 +76,7 @@ describe("cash_runway", () => {
     // must name the DIRECTION and the MAGNITUDE — the first version said only "cash did not
     // fall", and the model paraphrased a 10x increase as "remained stable".
     expect(c.notComputable).toMatch(/GREW/);
-    expect(c.notComputable).toMatch(/₹[\d,]+ per month/);
+    expect(c.notComputable).toMatch(/₹[\d,]+\.\d{2} per month/); // money keeps its paisa
     expect(c.notComputable).not.toMatch(/stable|unchanged|flat/);
     // safeDiv would otherwise have produced a number here; it must not be shown
   });
@@ -105,15 +106,15 @@ describe("the five pre-existing divide recipes now guard their denominators", ()
   for (const [name, values, expected] of cases) {
     it(`${name}: zero denominator → not computable, not 0`, () => {
       const r = recipeByName(name)!;
-      expect(r.notComputable, `${name} must declare a guard`).toBeTypeOf("function");
-      expect(r.notComputable!(values)).toMatch(expected);
+      expect(r.notComputable, `${name} must declare a guard`).toBeTruthy();
+      expect(notComputableFnOf(r.notComputable)!(values)).toMatch(expected);
       // and prove the hazard was real: reduce alone would have returned 0
-      expect(r.reduce(values)).toBe(0);
+      expect(reduceFnOf(r)(values)).toBe(0);
     });
     it(`${name}: normal denominator → computable`, () => {
       const ok = { ...values };
       for (const k of ["cl", "sales", "eq"]) if (k in ok) ok[k] = 1_000_000;
-      expect(recipeByName(name)!.notComputable!(ok)).toBeNull();
+      expect(notComputableFnOf(recipeByName(name)!.notComputable)!(ok)).toBeNull();
     });
   }
 });

@@ -33,11 +33,25 @@ export interface LoopBudgets {
    an obviously broken partial. Budget is the last lever, not the first.
    wallClockMs rises with it so the extra iterations are actually usable; a compound run was
    already taking ~30s of the 90s. */
+/* maxTokensPerCall 2048 → 4096 on 2026-07-31. Not because 2048 was binding on average — a real
+   18-iteration run spent 1,526 OUTPUT tokens in total — but because the asymmetry is brutal. The
+   turn most likely to breach it is final_answer (narrative + aspects + charts + observation +
+   follow_ups is the largest output of any run), and a breach used to be silent and destructive:
+   a tool-use JSON truncated mid-object became `{__parse_error}` and was executed as an
+   all-defaults RPC call. Output is under 1% of this run's token spend, so headroom is nearly
+   free. The real fix is that truncation is now DETECTED (see the max_tokens handling below);
+   raising the cap alone would only move the cliff. */
 export const DEFAULT_BUDGETS: LoopBudgets = {
   maxIters: 18,
   wallClockMs: 150_000,
-  maxTokensPerCall: 2048,
+  maxTokensPerCall: 4096,
 };
+
+/** Iterations held back so a failed verification always has room to be re-answered.
+ *  Without this the retry could fire on the second-to-last iteration and guarantee a breach. */
+const RETRY_RESERVE = 2;
+/** Start telling the model how many rounds remain once it is this close to the cap. */
+const BUDGET_WARN_AT = 6;
 
 export interface LoopDeps {
   client: BedrockRuntimeClient;
@@ -51,12 +65,20 @@ export interface LoopDeps {
   /** The user's question — carried purely so gap telemetry can report WHAT fell short (C4).
    *  Optional so the eval harness and tests can omit it. */
   question?: string;
+  /** Registry-sourced tool steering (agent.registry kind='tool'). Omitted → shipped text. */
+  toolDescriptions?: Record<string, string>;
+  /** Registry-sourced per-1M model rates. Omitted → the code table in pricing.ts. */
+  rates?: Record<string, { input: number; output: number }>;
+  /** Live metric names (code + registry) for compute_metric's enum. Omitted → code list. */
+  metricNames?: string[];
+  /** Live report names — build_report's enum, so a registry-added report is selectable. */
+  reportNames?: string[];
 }
 
 /** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
 interface UsageAcc {
   byModel: Map<string, { inTok: number; outTok: number; cost: number }>;
-  add(model: string, inTok: number, outTok: number): void;
+  add(model: string, inTok: number, outTok: number, rate?: { input: number; output: number }): void;
   total(): { inputTokens: number; outputTokens: number; costUsd: number };
   summary(): { model: string; inputTokens: number; outputTokens: number; costUsd: number }[];
 }
@@ -64,9 +86,9 @@ function newUsage(): UsageAcc {
   const byModel = new Map<string, { inTok: number; outTok: number; cost: number }>();
   return {
     byModel,
-    add(model, inTok, outTok) {
+    add(model, inTok, outTok, rate) {
       const e = byModel.get(model) ?? { inTok: 0, outTok: 0, cost: 0 };
-      e.inTok += inTok; e.outTok += outTok; e.cost += costFor(model, inTok, outTok);
+      e.inTok += inTok; e.outTok += outTok; e.cost += costFor(model, inTok, outTok, rate);
       byModel.set(model, e);
     },
     total() {
@@ -121,7 +143,7 @@ async function callChain(
       try {
         const turn = await streamConverse(
           deps.client,
-          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
+          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(deps.toolDescriptions, deps.metricNames, deps.reportNames), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
           onText,
         );
         return { turn, modelId };
@@ -150,6 +172,9 @@ export async function runLoop(
 ): Promise<LoopOutcome> {
   const budgets = deps.budgets ?? DEFAULT_BUDGETS;
   const { journal, ctx } = deps;
+  // Created here rather than by the caller so every entry point — service, eval harness, tests —
+  // gets repeat-call suppression without having to remember to opt in.
+  ctx.callCache ??= new Map();
   const start = Date.now();
   let modelRecorded = false;
   let verifyRetried = false;
@@ -158,11 +183,18 @@ export async function runLoop(
   // read against what it tried, not just what it failed to say (C4).
   const toolsUsed = new Set<string>();
   let lastModel = "";
+  /* The last final_answer the model produced, even if verification rejected it. Retained because
+     losing it was a total-loss bug: a run that answered, failed the figure guard, then spent its
+     remaining iterations without re-answering used to fall through to forceFinish — which rebuilds
+     the narrative from ctx.cells ALONE. A run that used only primitives registers no cells at all
+     (only compute_metric and derive do), so the user got the bare string "I wasn't able to complete
+     this request", discarding a written answer and ~213k tokens of gathered analysis. */
+  let lastDraft: { final: FinalAnswer; unproven: string[] } | undefined;
 
   for (let iter = 0; iter < budgets.maxIters; iter++) {
-    if (deps.shouldStop?.()) return forceFinish(runId, deps, "stopped by user", usage);
+    if (deps.shouldStop?.()) return forceFinish(runId, deps, "stopped by user", usage, lastDraft);
     if (Date.now() - start > budgets.wallClockMs) {
-      return forceFinish(runId, deps, "time budget reached", usage);
+      return forceFinish(runId, deps, "time budget reached", usage, lastDraft);
     }
 
     let intent = "";
@@ -181,9 +213,11 @@ export async function runLoop(
     }
 
     lastModel = modelId;
+    // Registry rate wins over the code table so a price change needs no redeploy.
+    const rate = deps.rates?.[modelId];
     if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }
-    usage.add(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
-    const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens);
+    usage.add(modelId, turn.usage.inputTokens, turn.usage.outputTokens, rate);
+    const turnCost = costFor(modelId, turn.usage.inputTokens, turn.usage.outputTokens, rate);
     await journal.addUsage(runId, turn.usage.inputTokens, turn.usage.outputTokens, turnCost);
 
     // The reasoning trail is shown LIVE, long before final_answer exists — so the verify
@@ -217,14 +251,22 @@ export async function runLoop(
       }
     }
 
-    if (turn.stopReason !== "tool_use" || turn.toolUses.length === 0) {
+    /* Branch on whether there ARE tool calls, not on stopReason. The old condition also caught
+       stopReason === 'max_tokens', which silently DISCARDED any tool calls the truncated turn was
+       carrying and replaced them with a "please call final_answer" nudge — burning the iteration
+       and losing the work. A truncated turn's complete tool calls are still perfectly good. */
+    if (turn.toolUses.length === 0) {
       // model answered in prose without finishing properly — nudge once, else wrap up.
       if (iter < budgets.maxIters - 1) {
         messages.push({ role: "assistant", content: [{ text: turn.text || "(no output)" }] });
-        messages.push({ role: "user", content: [{ text: "Please finish by calling final_answer, citing cell ids for every figure." }] });
+        messages.push({ role: "user", content: [{ text:
+          (turn.stopReason === "max_tokens"
+            ? "Your previous reply was cut off because it was too long. Be brief. "
+            : "") +
+          "Please finish by calling final_answer, citing cell ids for every figure." }] });
         continue;
       }
-      return forceFinish(runId, deps, "did not call final_answer", usage);
+      return forceFinish(runId, deps, "did not call final_answer", usage, lastDraft);
     }
 
     // execute all tool calls in this turn concurrently
@@ -243,6 +285,12 @@ export async function runLoop(
       // live numbers: emit a figure event per materialized figure (compute_metric etc.)
       for (const f of results[i].figures ?? []) {
         await journal.append(runId, "figure", f as unknown as Record<string, unknown>);
+      }
+      /* A built statement gets its OWN event rather than riding as a tool_result detail: the client
+         renders it in the side panel and the exporters turn it into a PDF, so it needs to be
+         addressable without parsing a tool payload — and it survives journal replay on reload. */
+      if (turn.toolUses[i].name === "build_report" && results[i].detail && !results[i].isError) {
+        await journal.append(runId, "report", { doc: results[i].detail as Record<string, unknown> });
       }
       // dedicated KB event (§6) so the "Why this answer" trace shows what was retrieved
       if (turn.toolUses[i].name === "search_knowledge") {
@@ -288,7 +336,13 @@ export async function runLoop(
       const v = verifyFinal(final, ctx);
       await journal.append(runId, "verification", { checks: v.checks, pass: v.pass, unproven: v.unproven });
 
-      if (!v.pass && !verifyRetried) {
+      /* Retain the draft BEFORE deciding what to do with it — whatever happens next, this is the
+         best answer the model has produced, and it must never be silently dropped. */
+      lastDraft = { final, unproven: v.unproven };
+
+      // Only retry while there is room to land the re-answer. Retrying at iteration 16 of 18 is
+      // how a verified-but-imperfect answer became no answer at all.
+      if (!v.pass && !verifyRetried && iter < budgets.maxIters - RETRY_RESERVE) {
         // ONE continuation with the specific failures as feedback (post-data). Both guards
         // can fail at once, so build the feedback from whichever tripped.
         verifyRetried = true;
@@ -308,7 +362,11 @@ export async function runLoop(
         }
         messages.push(assistantTurn(turn));
         messages.push(toolResultsTurn(turn.toolUses, results));
-        messages.push({ role: "user", content: [{ text: `${feedback.join(" ")} Then call final_answer again.` }] });
+        // Pin the continuation to final_answer. The retry is not an invitation to resume
+        // researching: a run that wandered back into get_voucher here never re-answered at all.
+        messages.push({ role: "user", content: [{ text:
+          `${feedback.join(" ")} Now respond with a final_answer tool call and NOTHING else — ` +
+          `do not call any other tool. If a figure cannot be grounded, drop that figure and keep the rest.` }] });
         continue;
       }
 
@@ -376,10 +434,10 @@ export async function runLoop(
 
     // normal turn: append assistant + toolResults, iterate
     messages.push(assistantTurn(turn));
-    messages.push(toolResultsTurn(turn.toolUses, results));
+    messages.push(toolResultsTurn(turn.toolUses, results, budgetNote(iter, budgets.maxIters, turn.stopReason)));
   }
 
-  return forceFinish(runId, deps, "iteration budget reached", usage);
+  return forceFinish(runId, deps, "iteration budget reached", usage, lastDraft);
 }
 
 /* ── helpers ─────────────────────────────────────────────────────── */
@@ -394,15 +452,36 @@ function assistantTurn(turn: Awaited<ReturnType<typeof streamConverse>>): Messag
 function toolResultsTurn(
   toolUses: ToolUse[],
   results: Awaited<ReturnType<typeof executeTool>>[],
+  note?: string,
 ): Message {
-  const content = toolUses.map((tu, i) => ({
+  const content: unknown[] = toolUses.map((tu, i) => ({
     toolResult: {
       toolUseId: tu.toolUseId,
       content: [{ json: results[i].model }],
       status: results[i].isError ? "error" : "success",
     },
   }));
+  if (note) content.push({ text: note });
   return { role: "user", content: content as Message["content"] };
+}
+
+/* The prompt tells the model "if you are running low on calls, ANSWER with what you have" — which
+   was unactionable advice, because nothing ever told it how many calls remained. A hard cap you
+   cannot see is friction; one you can plan against is just information. Kept quiet until the cap
+   is actually near, so ordinary turns don't carry noise. Also carries a truncation warning, which
+   is the only signal the model gets that its previous reply was cut off. */
+function budgetNote(iter: number, maxIters: number, stopReason: string): string | undefined {
+  const left = maxIters - 1 - iter;
+  const truncated = stopReason === "max_tokens"
+    ? "Your previous reply hit the output length limit and was cut off — keep replies short. "
+    : "";
+  if (left > BUDGET_WARN_AT) return truncated || undefined;
+  if (left <= 1) {
+    return `${truncated}BUDGET: this is your LAST tool-call round. Call final_answer NOW with what you already have, ` +
+      `and list anything you could not cover in 'uncovered'. A clear partial answer is the goal.`;
+  }
+  return `${truncated}BUDGET: ${left} tool-call round(s) left before the run is cut off. ` +
+    `Stop gathering and call final_answer while you still can if you have enough to be useful.`;
 }
 
 interface Check { name: string; ok: boolean }
@@ -447,10 +526,20 @@ function verifyFinal(
   return { pass: checks.every((c) => c.ok), checks, unproven, cjk };
 }
 
-async function forceFinish(runId: string, deps: LoopDeps, reason: string, usage?: UsageAcc): Promise<LoopOutcome> {
+async function forceFinish(
+  runId: string,
+  deps: LoopDeps,
+  reason: string,
+  usage?: UsageAcc,
+  draft?: { final: FinalAnswer; unproven: string[] },
+): Promise<LoopOutcome> {
   const cells = deps.ctx.cells.all();
+  /* USER-FACING COPY NEVER NAMES THE INTERNAL REASON. "iteration budget reached" is a fact about
+     our loop, not about the user's books: it reads as a product defect, and there is nothing they
+     can do with it. The precise reason still goes to the journal event, to `uncovered` (which
+     drives the admin Runs "partial" filter) and to gap telemetry — where an engineer needs it. */
   const stopped = reason === "stopped by user";
-  const lead = stopped ? "Stopped early — here's what I'd gathered so far" : `I gathered partial results but couldn't fully complete the analysis (${reason})`;
+  const lead = stopped ? "Stopped early — here's what I'd gathered so far" : "Here's what I found before I had to stop";
   /* Present each cell the way the rest of the product does: formatted by unit, and — for a
      derived cell — with the arithmetic that produced it. The old version interpolated the RAW
      value, which is how a user came to be shown "Monthly burn rate: 178.33669637051355": a
@@ -461,16 +550,38 @@ async function forceFinish(runId: string, deps: LoopDeps, reason: string, usage?
     const formula = typeof c.source?.formula === "string" ? c.source.formula : "";
     return formula ? `${c.label}: ${display} (${formula})` : `${c.label}: ${display}`;
   };
-  const narrative = cells.length
-    ? `${lead}: ` + cells.map(fmt).join("; ") + "."
-    : stopped ? "Stopped before I could gather anything — ask again when ready." : `I wasn't able to complete this request (${reason}).`;
+  /* If the model DID write an answer that verification rejected, that prose is the best thing we
+     have — strip the figures that could not be grounded and show the rest, exactly as the accept
+     path does. Binning a whole analysis over one unsourceable number, and replacing it with a
+     one-line apology, was the single worst outcome this loop could produce. */
+  const salvaged = draft
+    ? salvageProse(stripRefs(typeof draft.final.narrative === "string" ? draft.final.narrative : ""), deps.ctx.pool)
+    : "";
+  const cellLine = cells.length ? `${lead}: ` + cells.map(fmt).join("; ") + "." : "";
+  // Honest that it is partial, without explaining our plumbing, and always with a way forward.
+  const tail = stopped
+    ? "_Stopped at your request._"
+    : "_That's as far as I got on this one — ask a follow-up and I'll dig deeper._";
+  const nothing = stopped
+    ? "Stopped before I could gather anything — ask again when ready."
+    : "I couldn't pin this one down from your books. Narrowing the question usually helps — try naming a specific period, account or party.";
+  const narrative = salvaged ? `${salvaged}\n\n${tail}` : cellLine || nothing;
+
+  const charts = draft ? bindCharts((Array.isArray(draft.final.charts) ? draft.final.charts : []) as unknown as ChartSpec[], deps.ctx.tables) : [];
+  const followUps = draft && Array.isArray(draft.final.follow_ups)
+    ? draft.final.follow_ups.filter((s) => typeof s === "string" && s.trim()).map((s) => stripRefs(s)).slice(0, 3)
+    : [];
+
   await deps.journal.append(runId, "answer_delta", { markdown: narrative });
   await deps.journal.append(runId, "run_completed", {
-    figures: cells, charts: [], uncovered: [`Incomplete: ${reason}`],
-    observation: "", follow_ups: [],
+    figures: cells, charts, uncovered: [`Incomplete: ${reason}`],
+    observation: "", follow_ups: followUps,
+    // Without this the client cannot know the guard stripped anything, so its trace panel
+    // claimed "Every figure traced to source" on a run that had just failed verification.
+    guarded: draft?.unproven ?? [],
     usage: usage ? { ...usage.total(), byModel: usage.summary() } : undefined,
   });
-  await deps.journal.finish(runId, "completed", { narrative, uncovered: [`Incomplete: ${reason}`] });
+  await deps.journal.finish(runId, "completed", { narrative, charts, follow_ups: followUps, uncovered: [`Incomplete: ${reason}`] });
   // An honest partial is still a shortfall. "stopped by user" is usually a latency
   // complaint, so it gets its own type rather than being lumped in with budget breaches.
   recordAgentGap({

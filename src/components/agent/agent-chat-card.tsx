@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2, ShieldCheck, HelpCircle, PanelRight, AlertTriangle, Lightbulb, ArrowRight, X, Coins, ScanSearch } from "lucide-react";
 import { publishBrainResult, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
+import type { ReportDoc } from "@/lib/report-export";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 import { getActiveId, type SessionAttachmentSummary } from "@/lib/use-chat-history";
 import { getValidIdToken } from "@/lib/auth-context";
@@ -42,7 +43,7 @@ interface ToolStep { kind: "tool"; label: string; summary?: string }
 interface IntentStep { kind: "intent"; text: string }
 interface KbStep { kind: "kb"; titles: string[] }
 type TimelineItem = ToolStep | IntentStep | KbStep;
-type Status = "starting" | "running" | "awaiting_user" | "done" | "failed";
+type Status = "starting" | "running" | "awaiting_user" | "done" | "failed" | "historical";
 
 /* Why a run could not start. The API distinguishes these deliberately (AGENT-DEV-CUTOVER
    D5/C3) because they need different words and different user actions:
@@ -55,14 +56,19 @@ type StartFailure = "no_company" | "backend_unavailable" | "generic";
 
 /* Precise side-panel summary: only mention what's actually there — "2 charts and 1 table",
    "3 charts", or "1 table" (never "0 charts …"). Caller only renders it when hasCanvas. */
-function canvasSummary(nCharts: number, nTables: number): string {
+function canvasSummary(nCharts: number, nTables: number, nReports = 0): string {
   const parts: string[] = [];
+  // Statements lead: when the user asked for one, it is the deliverable, not a supporting visual.
+  if (nReports > 0) parts.push(`${nReports} statement${nReports === 1 ? "" : "s"}`);
   if (nCharts > 0) parts.push(`${nCharts} chart${nCharts === 1 ? "" : "s"}`);
   if (nTables > 0) parts.push(`${nTables} table${nTables === 1 ? "" : "s"}`);
   return `${parts.join(" and ")} in the side panel`;
 }
 
-const inr = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN");
+/* Money to the PAISA, always two decimals. The figure events already carried the exact value —
+   this Math.round threw it away on the way to the screen, so even a fully precise service payload
+   rendered as whole rupees. Matches reports and the raw table, which never rounded. */
+const inr = (v: number) => "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtFig = (f: { value: number; unit: string }) =>
   f.unit === "ratio" ? f.value.toFixed(2) : f.unit === "percent" ? f.value.toFixed(1) + "%" : f.unit === "currency" ? inr(f.value) : String(f.value);
 
@@ -95,10 +101,17 @@ function toAttachmentInput(a: SessionAttachmentSummary) {
   };
 }
 
-export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
+export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled, historical = false, reattach }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** True when restoring a past turn: never auto-dispatch a billed run. */ historical?: boolean; /** A run still in flight for this thread: rejoin its stream instead of starting a second,
+   *  separately billed one. Carries a FRESH token — the creation-time one expires in 10 min. */ reattach?: { runToken: string; eventsUrl: string; replyUrl: string; stopUrl: string } | null; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
    *  message with the legacy RikoBrainCard instead — the user sees a normal answer, not an
    *  error (AGENT-DEV-CUTOVER D2). */ onDisabled?: () => void }) {
-  const [status, setStatus] = useState<Status>(initialResult ? "done" : "starting");
+  /* Set when this card renders a turn restored from history rather than one the user just
+     sent. Gates the auto-start above and switches the empty state from "starting…" to an
+     explicit Retry. */
+  const [retrying, setRetrying] = useState(false);
+  const [status, setStatus] = useState<Status>(
+    initialResult ? "done" : reattach ? "running" : historical ? "historical" : "starting",
+  );
   const [items, setItems] = useState<TimelineItem[]>(initialResult?.steps ?? []);
   const [numbers, setNumbers] = useState<NumFig[]>([]);
   const [answer, setAnswer] = useState(initialResult?.answer ?? "");
@@ -122,14 +135,36 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
   const itemsRef = useRef<TimelineItem[]>(initialResult?.steps ?? []);
   const tablesRef = useRef<{ title: string; columns: string[]; rows: string[][] }[]>([]);
   const chartsRef = useRef<unknown[]>([]);
+  const reportsRef = useRef<BrainResultDetail["reports"]>([]);
 
   useEffect(() => {
     if (initialResult) { if (detailRef.current) publishBrainResult(detailRef.current); return; }
+    /* HARD RULE: rendering history must never
+       dispatch a run. This card used to start one whenever `initialResult` was absent, which
+       meant reopening a chat whose cached answer had been lost silently spent real money and
+       could show a DIFFERENT answer than the user originally saw. `historical` marks a message
+       restored from history rather than just sent, and such a card waits for an explicit
+       Retry — the user decides to spend it. */
+    if (historical && !retrying && !reattach) return;
     if (startedRef.current) return;
     startedRef.current = true;
     let es: EventSource | null = null;
     (async () => {
       try {
+        /* REATTACH: a run for this thread is already in flight (started before a reload, or in
+           another tab). Skip run creation entirely and rejoin the existing stream — the SSE
+           endpoint replays from seq -1 by default, so the trail, figures and answer-so-far all
+           arrive and the card lands in whatever state the run has actually reached. Starting a
+           fresh run here instead would double-bill the same question. */
+        if (reattach) {
+          replyRef.current = `${reattach.replyUrl}?token=${encodeURIComponent(reattach.runToken)}`;
+          stopRef.current = `${reattach.stopUrl}?token=${encodeURIComponent(reattach.runToken)}`;
+          startAtRef.current = (typeof performance !== "undefined" ? performance.now() : 0);
+          setStatus("running");
+          es = new EventSource(`${reattach.eventsUrl}?token=${encodeURIComponent(reattach.runToken)}`);
+          wire(es);
+          return;
+        }
         // send the Cognito id token (x-riko-token, the app's transport past nginx) + the
         // active company as a hint; the route validates it against the user's membership.
         const idToken = await getValidIdToken().catch(() => null);
@@ -163,13 +198,26 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
         startAtRef.current = (typeof performance !== "undefined" ? performance.now() : 0);
         setStatus("running");
         es = new EventSource(`${eventsUrl}?token=${encodeURIComponent(runToken)}`);
-        const on = (t: string, fn: (d: any) => void) => es!.addEventListener(t, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch { /* ignore */ } });
+        wire(es);
+      } catch (e) { setError((e as Error).message); setStatus("failed"); }
+    })();
+    return () => { es?.close(); };
+
+    /* Every journal event → card state. Shared by the fresh-run and reattach paths, so a
+       rejoined run renders through exactly the same handlers as a live one. */
+    function wire(src: EventSource) {
+      const on = (t: string, fn: (d: any) => void) => src.addEventListener(t, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch { /* ignore */ } });
         on("step_intent", (d) => push({ kind: "intent", text: d.text }));
         // tool_call / tool_result carry raw fn names + figures — recorded into `items` for
         // the DEV-only "Why this answer" trace (debugging), but the live/collapsed Trail
         // hides them and shows only summarized intents (#3).
         on("tool_call", (d) => push({ kind: "tool", label: d.label }));
         on("tool_result", (d) => { attachResult(d.summary); if (Array.isArray(d.detail) && d.detail.length) tablesRef.current.push(toTable(d)); });
+        /* A built statement arrives as its own event so it survives replay on reload and does not
+           have to be parsed back out of a tool payload. */
+        on("report", (d) => {
+          if (d.doc) reportsRef.current = [...(reportsRef.current ?? []), d.doc as ReportDoc];
+        });
         on("figure", (d) => setNumbers((p) => (p.some((n) => n.label === d.label) ? p : [...p, { label: d.label, display: d.display }])));
         on("kb_retrieval", (d) => push({ kind: "kb", titles: d.doc_titles ?? [] }));
         on("clarification", (d) => { setClarify({ question: d.question, options: d.options ?? undefined }); setStatus("awaiting_user"); });
@@ -182,11 +230,9 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
           finalize(figs, d, ms);
         });
         on("run_failed", (d) => { setError(friendlyFail(d.reason)); setStatus("failed"); es?.close(); });
-      } catch (e) { setError((e as Error).message); setStatus("failed"); }
-    })();
-    return () => { es?.close(); };
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [retrying]);
 
   // Lift the run's busy state + Stop handler to the parent so the chat input box can
   // show a Stop button in place of Send while a run is in flight (#3). Clear on
@@ -199,9 +245,14 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
   }, [busy]);
 
   function push(it: TimelineItem) { itemsRef.current = [...itemsRef.current, it]; setItems(itemsRef.current); }
+  /* Attach to the FIRST unsummarized tool item, not the last. The loop journals every tool_call
+     in a turn before any tool_result, so a two-call turn arrives as call A, call B, result A,
+     result B — and a backwards scan handed result A to B and result B to A. Every multi-tool
+     turn in the trail showed swapped results (a get_ledger row labelled with a voucher summary),
+     which is exactly the kind of thing that makes a trace impossible to debug. */
   function attachResult(summary: string) {
     const n = [...itemsRef.current];
-    for (let i = n.length - 1; i >= 0; i--) { const it = n[i]; if (it.kind === "tool" && it.summary === undefined) { n[i] = { ...it, summary }; break; } }
+    for (let i = 0; i < n.length; i++) { const it = n[i]; if (it.kind === "tool" && it.summary === undefined) { n[i] = { ...it, summary }; break; } }
     itemsRef.current = n; setItems(n);
   }
   function finalize(figs: Figure[], d: any, ms: number) {
@@ -209,7 +260,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
     // `answer` state var is a stale mount-time closure here (was persisting "" → restored
     // sessions rendered no answer, #1).
     const finalAnswer = d.narrative ?? answerRef.current;
-    const detail: BrainResultDetail = { question, answer: finalAnswer, insights: [], visuals: (chartsRef.current as BrainResultDetail["visuals"]) ?? [], tables: tablesRef.current, deterministic: true };
+    const detail: BrainResultDetail = { question, answer: finalAnswer, insights: [], visuals: (chartsRef.current as BrainResultDetail["visuals"]) ?? [], tables: tablesRef.current, reports: reportsRef.current ?? [], deterministic: true };
     detailRef.current = detail; publishBrainResult(detail);
     // NOTE: call onResult directly (NOT inside a setState updater) — updaters run during
     // render, and onResult does setState on the parent (setState-in-render warning).
@@ -221,7 +272,9 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
 
   const nCharts = detailRef.current?.visuals.length ?? 0;
   const nTables = detailRef.current?.tables.length ?? 0;
-  const hasCanvas = nCharts > 0 || nTables > 0;
+  const nReports = detailRef.current?.reports?.length ?? 0;
+  // A statement alone is reason enough to open the panel — it is the deliverable.
+  const hasCanvas = nCharts > 0 || nTables > 0 || nReports > 0;
   const working = busy;
 
   /* A run that never started has nothing else to show — no trail, no numbers, no answer.
@@ -230,6 +283,34 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
      (page.tsx renders DashboardEmpty instead of <Chat>), so `no_company` here means the
      narrower case: onboarded, but no company the backend will vouch for — e.g. membership
      revoked mid-session. Hence guidance, not a full onboarding flow. */
+  /* A turn restored from history that has no stored answer: the run was interrupted (a deploy,
+     a closed tab before the service finished, or a pre-persistence message). Show that plainly
+     and let the user choose to re-ask. The alternative — starting a run automatically — is the
+     cost leak this replaces: silent spend, and possibly a different answer than they saw. */
+  if (status === "historical") {
+    return (
+      <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>
+        <div className="flex items-start gap-2">
+          <AlertTriangle size={15} style={{ color: "var(--text-3)", marginTop: 1 }} />
+          <div className="min-w-0">
+            <div style={{ color: "var(--text-1)" }}>This answer wasn&apos;t saved.</div>
+            <div className="mt-1 text-[12px]" style={{ color: "var(--text-3)" }}>
+              The run was interrupted before it finished, so there&apos;s nothing to show here.
+              Your question is still above — re-ask it whenever you like.
+            </div>
+            <button
+              onClick={() => { setStatus("starting"); setRetrying(true); }}
+              className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+              style={{ background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)" }}
+            >
+              <ArrowRight size={13} /> Ask again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (startFailure) {
     return (
       <div className="rounded-xl p-4 text-[13px]" style={{ border: "1px solid var(--border)", background: "var(--bg-surface)", color: "var(--text-1)" }}>
@@ -302,7 +383,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
               <div style={{ color: "var(--text-2)" }}>{derivation(activeFig)}</div>
               <div className="flex gap-1.5 mt-2">
                 <button onClick={() => askNext(`Break down ${activeFig.label.toLowerCase()} for me`)} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}><ArrowRight size={12} /> Break this down</button>
-                {hasCanvas && <button onClick={() => detailRef.current && window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail: detailRef.current }))} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}><PanelRight size={12} /> See the data</button>}
+                {hasCanvas && <button onClick={() => detailRef.current && window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail: detailRef.current }))} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}><PanelRight size={12} /> {nReports > 0 ? "See the statement" : "See the data"}</button>}
               </div>
             </div>
           )}
@@ -318,7 +399,7 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
 
           {hasCanvas && (
             <button onClick={() => detailRef.current && window.dispatchEvent(new CustomEvent(BRAIN_OPEN_PANEL_EVENT, { detail: detailRef.current }))} className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px]" style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>
-              <PanelRight size={13} /> {canvasSummary(nCharts, nTables)}
+              <PanelRight size={13} /> {canvasSummary(nCharts, nTables, nReports)}
             </button>
           )}
 
@@ -398,8 +479,16 @@ function WhyThisAnswer({ items, figures, guarded, usage }: { items: TimelineItem
       <section>
         <TraceHead>Figure guard</TraceHead>
         <p className="text-[12px]" style={{ color: "var(--text-2)" }}>
-          Verified {figures.length} figure{figures.length === 1 ? "" : "s"} against your data.
-          {guarded.length > 0 ? ` Removed ${guarded.length} unverified figure${guarded.length === 1 ? "" : "s"} that couldn't be traced to source.` : " Every figure traced to source."}
+          {/* "Every figure traced to source" over an EMPTY set is a reassurance we haven't earned —
+              it used to appear on runs that verified nothing and answered nothing. Say so plainly. */}
+          {figures.length === 0 && guarded.length === 0
+            ? "No figures to verify — this run didn't produce any."
+            : <>
+                Verified {figures.length} figure{figures.length === 1 ? "" : "s"} against your data.
+                {guarded.length > 0
+                  ? ` Removed ${guarded.length} unverified figure${guarded.length === 1 ? "" : "s"} that couldn't be traced to source.`
+                  : " Every figure traced to source."}
+              </>}
         </p>
       </section>
       {usage && (

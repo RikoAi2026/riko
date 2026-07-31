@@ -66,7 +66,12 @@ describe("derive — deterministic last-mile arithmetic", () => {
   });
 
   it("formats by unit (rounding matches the guard's tolerance)", () => {
-    expect(formatDerived(1_939_478.4, "currency")).toEqual({ value: 1_939_478, display: "₹19,39,478" });
+    // Currency keeps the paisa and always shows two decimals — Tally holds real paisa, and an
+    // answer quoting a derived figure must be able to say 572376.72, not 572377.
+    expect(formatDerived(1_939_478.42, "currency")).toEqual({ value: 1_939_478.42, display: "₹19,39,478.42" });
+    expect(formatDerived(1_939_478, "currency")).toEqual({ value: 1_939_478, display: "₹19,39,478.00" });
+    // float noise is still snapped away, which is all the old integer round was for
+    expect(formatDerived(0.1 + 0.2, "currency").value).toBe(0.3);
     expect(formatDerived(0.6099, "ratio")).toEqual({ value: 0.61, display: "0.61" });
     expect(formatDerived(18.04, "percent")).toEqual({ value: 18, display: "18.0%" });
     expect(formatDerived(60.83, "days")).toEqual({ value: 61, display: "61 days" });

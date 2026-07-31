@@ -3,11 +3,16 @@
 /* ═══════════════════════════════════════════════════════════════
    AuthScreen — the real Cognito login / signup gate.
 
-   Three states in one card: sign in · sign up · confirm email code.
-   Sign up emails a 6-digit code (Cognito), the confirm step verifies
-   it, then we auto-sign-in. New accounts get a trial wallet (5/day)
-   provisioned in RDS by the PostConfirmation trigger. Full cutover —
-   no demo bypass; everyone is a real Cognito user.
+   Five states in one card: sign in · sign up · confirm email code ·
+   forgot password · reset password. Sign up emails a 6-digit code
+   (Cognito), the confirm step verifies it, then we auto-sign-in. New
+   accounts get a trial wallet (5/day) provisioned in RDS by the
+   PostConfirmation trigger. Full cutover — no demo bypass; everyone is
+   a real Cognito user.
+
+   Forgot password uses Cognito's native flow: ForgotPassword emails a
+   code, ConfirmForgotPassword sets the new password — then we sign in
+   with it. No MSG91/backend dependency; Cognito delivers the code.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState, useEffect } from "react";
@@ -17,10 +22,10 @@ import { useAuth } from "@/lib/auth-context";
 import { TIER_LIMITS } from "@/lib/credits";
 import { WIP_TABS_HIDDEN } from "@/lib/feature-flags";
 
-type Mode = "signin" | "signup" | "confirm";
+type Mode = "signin" | "signup" | "confirm" | "forgot" | "reset";
 
 export function AuthScreen() {
-  const { signIn, signUp, confirmSignUp, resendCode, signInDemo } = useAuth();
+  const { signIn, signUp, confirmSignUp, resendCode, forgotPassword, confirmForgotPassword, signInDemo } = useAuth();
   // Default landing is signup — app.rikoai.in should invite new users to
   // create an account first. ?mode=signin explicitly overrides.
   const [mode, setMode] = useState<Mode>("signup");
@@ -53,6 +58,41 @@ export function AuthScreen() {
     setError(null);
     setNotice(null);
     setBusy(true);
+
+    // Forgot-password step 1: request the emailed reset code, then advance to
+    // the reset step. `password` is cleared so the reset field starts empty.
+    if (mode === "forgot") {
+      const res = await forgotPassword(email);
+      setBusy(false);
+      if (!res.ok) {
+        setError(res.error ?? "Couldn't send a reset code.");
+        return;
+      }
+      setCode("");
+      setPassword("");
+      setMode("reset");
+      setNotice(`We emailed a reset code to ${email}.`);
+      return;
+    }
+
+    // Forgot-password step 2: confirm the code + new password (reusing the
+    // `password` field as the new password), then sign in with it.
+    if (mode === "reset") {
+      const res = await confirmForgotPassword(email, code, password);
+      if (!res.ok) {
+        setBusy(false);
+        setError(res.error ?? "Couldn't reset your password.");
+        return;
+      }
+      const signedIn = await signIn(email, password);
+      setBusy(false);
+      if (!signedIn.ok) {
+        setMode("signin");
+        setNotice("Password updated — please sign in.");
+      }
+      // on success the AuthProvider sets the session → this screen unmounts
+      return;
+    }
 
     if (mode === "confirm") {
       const res = await confirmSignUp(email, code);
@@ -134,20 +174,32 @@ export function AuthScreen() {
         <div className="px-6 pt-7 pb-5 flex flex-col items-center text-center">
           <RikoMark size={40} mode="idle" />
           <h1 className="text-[20px] font-bold mt-3" style={{ color: "var(--text-1)", fontFamily: "'Space Grotesk', sans-serif" }}>
-            {mode === "confirm" ? "Verify your email" : isSignup ? "Create your Riko account" : "Welcome back to Riko"}
+            {mode === "confirm"
+              ? "Verify your email"
+              : mode === "forgot"
+                ? "Reset your password"
+                : mode === "reset"
+                  ? "Set a new password"
+                  : isSignup
+                    ? "Create your Riko account"
+                    : "Welcome back to Riko"}
           </h1>
           <p className="text-[12px] mt-1" style={{ color: "var(--text-3)" }}>
             {mode === "confirm"
               ? "Enter the code we just emailed you."
-              : isSignup
-                ? `Start free — ${TIER_LIMITS.TRIAL.dailyCredits} credits a day, no card needed.`
-                : "Sign in to your books, agents and credits."}
+              : mode === "forgot"
+                ? "Enter your email and we'll send you a reset code."
+                : mode === "reset"
+                  ? "Enter the code we emailed and choose a new password."
+                  : isSignup
+                    ? `Start free — ${TIER_LIMITS.TRIAL.dailyCredits} credits a day, no card needed.`
+                    : "Sign in to your books, agents and credits."}
           </p>
         </div>
 
         {/* Form */}
         <form onSubmit={submit} className="px-6 pb-2 flex flex-col gap-2.5">
-          {mode === "confirm" ? (
+          {mode === "confirm" || mode === "reset" ? (
             <>
               <div
                 className="flex items-center gap-2 text-[12px] px-3 py-2 rounded-md"
@@ -165,7 +217,43 @@ export function AuthScreen() {
                 onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, "").slice(0, 8))}
                 autoFocus
               />
+              {/* Reset step: choose the new password (reuses the `password` state). */}
+              {mode === "reset" && (
+                <div className="relative">
+                  <input
+                    className={field}
+                    style={{ ...fieldStyle, paddingRight: 40 }}
+                    type={show ? "text" : "password"}
+                    placeholder="New password (8+ characters)"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="new-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShow((s) => !s)}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 cursor-pointer"
+                    style={{ color: "var(--text-4)" }}
+                    aria-label={show ? "Hide password" : "Show password"}
+                  >
+                    {show ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              )}
             </>
+          ) : mode === "forgot" ? (
+            <input
+              className={field}
+              style={fieldStyle}
+              type="email"
+              placeholder="Email address"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              autoFocus
+              required
+            />
           ) : (
             <>
               {isSignup && (
@@ -221,6 +309,23 @@ export function AuthScreen() {
                   {show ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
+              {/* Sign-in only: kick off the email-code password reset. */}
+              {!isSignup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("forgot");
+                    setError(null);
+                    setNotice(null);
+                    setPassword("");
+                    setCode("");
+                  }}
+                  className="self-end text-[12px] font-semibold cursor-pointer"
+                  style={{ color: "var(--green)" }}
+                >
+                  Forgot password?
+                </button>
+              )}
             </>
           )}
 
@@ -242,7 +347,15 @@ export function AuthScreen() {
             style={{ background: "var(--green)", color: "#fff" }}
           >
             {busy ? <Loader2 size={15} className="animate-spin" /> : null}
-            {mode === "confirm" ? "Verify & continue" : isSignup ? "Create account" : "Sign in"}
+            {mode === "confirm"
+              ? "Verify & continue"
+              : mode === "forgot"
+                ? "Send reset code"
+                : mode === "reset"
+                  ? "Reset password"
+                  : isSignup
+                    ? "Create account"
+                    : "Sign in"}
             {!busy && <ArrowRight size={14} />}
           </button>
         </form>
@@ -254,6 +367,37 @@ export function AuthScreen() {
               Didn&apos;t get it?{" "}
               <button type="button" onClick={doResend} className="font-semibold cursor-pointer" style={{ color: "var(--green)" }}>
                 Resend code
+              </button>
+            </p>
+          ) : mode === "forgot" || mode === "reset" ? (
+            <p className="text-[12px]" style={{ color: "var(--text-3)" }}>
+              {mode === "reset" && (
+                <>
+                  Didn&apos;t get it?{" "}
+                  <button
+                    type="button"
+                    onClick={() => void forgotPassword(email).then((r) => setNotice(r.ok ? "A fresh code is on its way." : null))}
+                    className="font-semibold cursor-pointer"
+                    style={{ color: "var(--green)" }}
+                  >
+                    Resend code
+                  </button>
+                  {" · "}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("signin");
+                  setError(null);
+                  setNotice(null);
+                  setCode("");
+                  setPassword("");
+                }}
+                className="font-semibold cursor-pointer"
+                style={{ color: "var(--green)" }}
+              >
+                Back to sign in
               </button>
             </p>
           ) : (
@@ -274,7 +418,7 @@ export function AuthScreen() {
             </p>
           )}
 
-          {mode !== "confirm" && !WIP_TABS_HIDDEN && (
+          {(mode === "signin" || mode === "signup") && !WIP_TABS_HIDDEN && (
             <>
               <div className="flex items-center gap-2 py-0.5">
                 <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
@@ -294,7 +438,7 @@ export function AuthScreen() {
             </>
           )}
 
-          {!WIP_TABS_HIDDEN && (
+          {(mode === "signin" || mode === "signup") && !WIP_TABS_HIDDEN && (
             <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-4)" }}>
               The demo opens a shared sample account so you can explore everything instantly. Real sign-ups get their own private books and credits.
             </p>

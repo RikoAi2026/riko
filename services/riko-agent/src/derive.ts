@@ -166,7 +166,12 @@ export function labelContradictsOp(op: DeriveOp, label: string | undefined): str
 export function formatDerived(value: number, unit: Unit): { value: number; display: string } {
   if (unit === "ratio") { const v = Math.round(value * 100) / 100; return { value: v, display: v.toFixed(2) }; }
   if (unit === "percent") { const v = Math.round(value * 10) / 10; return { value: v, display: `${v.toFixed(1)}%` }; }
-  if (unit === "currency") { const v = Math.round(value); return { value: v, display: `₹${v.toLocaleString("en-IN")}` }; }
+  // Paisa preserved, and always shown — a derived figure is quoted straight into the answer, and
+  // rounding it here is what made "₹5,72,377" the best the model could say about 572376.72.
+  if (unit === "currency") {
+    const v = Math.round(value * 100) / 100;
+    return { value: v, display: `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` };
+  }
   if (unit === "days") { const v = Math.round(value); return { value: v, display: `${v.toLocaleString("en-IN")} days` }; }
   return { value, display: String(value) };
 }

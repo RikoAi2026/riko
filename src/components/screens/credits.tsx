@@ -21,6 +21,7 @@ import {
 import {
   startPayment, restorePurchases, detectPaymentRuntime, type PaymentRuntime,
 } from "@/billing";
+import { PaymentCelebration } from "@/components/credits/payment-celebration";
 
 const toast = (message: string) =>
   window.dispatchEvent(new CustomEvent("riko:toast", { detail: { message } }));
@@ -62,6 +63,14 @@ export function CreditsScreen() {
 
   const low = balance.total <= 3;
 
+  // Once upgraded, Trial has nowhere to go (no downgrade flow) — drop it from
+  // the picker so a paid user only ever sees their current plan. Driven by
+  // credits.isSubscribed, which prefers the server's own subscription record
+  // (get_subscription_status) and falls back to the wallet's plan, so the free
+  // tier disappears the moment RDS says the account is paid — on every device,
+  // not just the one that ran the checkout.
+  const visiblePlans = credits.isSubscribed ? PLANS.filter((p) => p.id !== "trial") : PLANS;
+
   // One entry point — the billing router decides Apple IAP (iOS app) vs
   // Razorpay (everywhere else). This component no longer knows either.
   const buy = async (packId: string, _name: string) => {
@@ -72,7 +81,9 @@ export function CreditsScreen() {
     const res = await startPayment({ planId: packId, userId: user.id, email: user.email });
     switch (res.status) {
       case "success":
-        toast(`Added ${res.creditsAdded ?? ""} credits — balance ${res.newTotal ?? "updated"}.`);
+        window.dispatchEvent(new CustomEvent("riko:payment-success", {
+          detail: { message: `Added ${res.creditsAdded ?? ""} credits!` },
+        }));
         void credits.refresh();
         break;
       case "pending":
@@ -119,11 +130,15 @@ export function CreditsScreen() {
     const res = await startPayment({ planId: p, userId: user.id, email: user.email });
     switch (res.status) {
       case "success":
-        // Payment verified → upgrade the account to the subscribed plan. setPlan
-        // persists the plan locally (the dev backend grants the credits but
-        // doesn't flip plan_type) and refreshes the wallet with the new credits.
+        // Payment verified → mark the account subscribed. setPlan attempts the
+        // real server activation first (activate_yearly_subscription: flips
+        // plan_type and extends end_subscription_date by a year in RDS) and only
+        // falls back to the local override if that RPC isn't reachable. Either
+        // way it refreshes the wallet with the newly-granted credits.
         await credits.setPlan(p);
-        toast(`You're on ${name} now${res.creditsAdded ? ` — ${res.creditsAdded} credits added` : ""}.`);
+        window.dispatchEvent(new CustomEvent("riko:payment-success", {
+          detail: { message: `You're on ${name} now!` },
+        }));
         break;
       case "pending":
         toast("Payment pending — we'll switch your plan once it's confirmed.");
@@ -163,6 +178,7 @@ export function CreditsScreen() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 md:px-6 py-5 flex flex-col gap-4 pb-24">
+      <PaymentCelebration />
       {/* Header */}
       <div>
         <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>
@@ -263,11 +279,13 @@ export function CreditsScreen() {
         )}
       </Card>
 
-      {/* Subscription tiers */}
+      {/* Subscription tiers. Once on a paid plan there's no downgrade path, so
+          Trial (free-tier-only) drops out of the picker — showing it next to
+          "Current: Yearly" would just invite confusion about downgrading. */}
       <Card>
         <H><Crown size={14} style={{ color: "var(--green)" }} /> Plan</H>
-        <div className="grid grid-cols-2 gap-2.5">
-          {PLANS.map((plan) => {
+        <div className={visiblePlans.length === 1 ? "grid grid-cols-1" : "grid grid-cols-2 gap-2.5"}>
+          {visiblePlans.map((plan) => {
             const active = balance.planType === plan.id;
             return (
               <div key={plan.id} className="rounded-lg p-3 flex flex-col" style={{ background: "var(--bg-primary)", border: `1px solid ${active ? "color-mix(in srgb, var(--green) 45%, transparent)" : "var(--border)"}` }}>

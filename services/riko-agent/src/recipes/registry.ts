@@ -8,16 +8,6 @@
    Each recipe is self-contained and deterministic; identical core calls across recipes
    are deduped by the executor (P2), not here. */
 
-import {
-  bsSideGroup,
-  bsSideGroupAbs,
-  bsSideGroupsSum,
-  cashBankClosing,
-  natureClosing,
-  stockClosing,
-  sumClosing,
-  sumClosingNeg,
-} from "./extract";
 import type { MetricRecipe, TermSpec } from "./types";
 
 /** Tally's reserved equity group names, wherever they land on the balance sheet.
@@ -26,88 +16,81 @@ import type { MetricRecipe, TermSpec } from "./types";
  *  either way). "Profit & Loss A/c" is retained earnings (± the accumulated result). */
 const EQUITY_GROUPS = ["Capital Account", "Reserves & Surplus", "Profit & Loss A/c"];
 
-/** 0 when the denominator is undefined (no sales/liabilities) — the executor/verifier
- *  layer decides how to disclose "not computable"; the reducer stays total + pure. */
-const safeDiv = (n: number, d: number): number => (d === 0 ? 0 : n / d);
-
-/* safeDiv returns 0 for a zero denominator, and for a RATIO 0 is not "no answer" — it reads
+/* The declarative `divide` op (spec.ts) returns 0 for a zero denominator — the old safeDiv
+   semantics, kept so this migration changed no values. For a RATIO 0 is not "no answer" — it reads
    as the worst possible answer. A tenant with no current liabilities would be told their
    current ratio is 0 (severe distress) when it is actually unconstrained. So every
    divide-based recipe declares notComputable; this builds the user-facing reason. */
-const noDenom = (what: string): string =>
-  `not applicable — there are no ${what} to divide by, so this ratio is undefined (not zero)`;
 
-/** Rupees, Indian grouping — for quantifying a notComputable reason (user-facing prose). */
-const inr = (v: number): string => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 /* ── reusable term specs ─────────────────────────────────────────── */
 const T = {
   income: {
     tool: "get_nature", fixedArgs: { nature: "Income", grain: "nature" },
-    window: "period", extract: sumClosingNeg,
+    window: "period", extract: { kind: "sum_closing_neg" },
   } satisfies TermSpec,
   netSales: {
     tool: "get_nature", fixedArgs: { nature: "Sales Accounts", grain: "nature" },
-    window: "period", extract: sumClosingNeg,
+    window: "period", extract: { kind: "sum_closing_neg" },
   } satisfies TermSpec,
   expenses: {
     tool: "get_nature", fixedArgs: { nature: "Expenses", grain: "nature" },
-    window: "period", extract: sumClosing,
+    window: "period", extract: { kind: "sum_closing" },
   } satisfies TermSpec,
   purchases: {
     tool: "get_nature", fixedArgs: { nature: "Purchase Accounts", grain: "nature" },
-    window: "period", extract: sumClosing,
+    window: "period", extract: { kind: "sum_closing" },
   } satisfies TermSpec,
   openStock: {
     tool: "get_stock", fixedArgs: { mode: "value" },
-    window: "period_open", extract: stockClosing,
+    window: "period_open", extract: { kind: "stock_closing" },
   } satisfies TermSpec,
   closeStock: {
     tool: "get_stock", fixedArgs: { mode: "value" },
-    window: "period", extract: stockClosing,
+    window: "period", extract: { kind: "stock_closing" },
   } satisfies TermSpec,
   stockAsOf: {
     tool: "get_stock", fixedArgs: { mode: "value" },
-    window: "point_in_time", extract: stockClosing,
+    window: "point_in_time", extract: { kind: "stock_closing" },
   } satisfies TermSpec,
   ca: {
     tool: "get_nature", fixedArgs: { nature: "Assets", grain: "bs_side" },
-    window: "point_in_time", extract: bsSideGroup("Current Assets"),
+    window: "point_in_time", extract: { kind: "bs_side_group", group: "Current Assets" },
   } satisfies TermSpec,
   cl: {
     tool: "get_nature", fixedArgs: { nature: "Liabilities", grain: "bs_side" },
-    window: "point_in_time", extract: bsSideGroupAbs("Current Liabilities"),
+    window: "point_in_time", extract: { kind: "bs_side_group_abs", group: "Current Liabilities" },
   } satisfies TermSpec,
 
   // ── P&L peel-back + capital structure (grounded to co-77's clean primary groups,
   //    dev-RDS 2026-07-23; Cr groups negated to read positive) ──────────────
   taxExp: {
     tool: "get_nature", fixedArgs: { nature: "Current Tax", grain: "primary_group" },
-    window: "period", extract: sumClosing, // Dr → positive
+    window: "period", extract: { kind: "sum_closing" }, // Dr → positive
   } satisfies TermSpec,
   indirectExp: {
     tool: "get_nature", fixedArgs: { nature: "Indirect Expenses", grain: "primary_group" },
-    window: "period", extract: sumClosing,
+    window: "period", extract: { kind: "sum_closing" },
   } satisfies TermSpec,
   // Equity spans both balance-sheet sides (retained earnings flips side by profit/loss),
   // so we read the equity groups off EACH side and the recipe negates the total once.
   equityLiab: {
     tool: "get_nature", fixedArgs: { nature: "Liabilities", grain: "bs_side" },
-    window: "point_in_time", extract: bsSideGroupsSum(EQUITY_GROUPS),
+    window: "point_in_time", extract: { kind: "bs_side_groups_sum", groups: EQUITY_GROUPS },
   } satisfies TermSpec,
   equityAsset: {
     tool: "get_nature", fixedArgs: { nature: "Assets", grain: "bs_side" },
-    window: "point_in_time", extract: bsSideGroupsSum(EQUITY_GROUPS),
+    window: "point_in_time", extract: { kind: "bs_side_groups_sum", groups: EQUITY_GROUPS },
   } satisfies TermSpec,
   // Debt = the reserved "Loans (Liability)" top-level group (bs_side rolls Secured /
   // Unsecured / Bank-OD children into it) — generic across tenants.
   debt: {
     tool: "get_nature", fixedArgs: { nature: "Liabilities", grain: "bs_side" },
-    window: "point_in_time", extract: bsSideGroupAbs("Loans (Liability)"),
+    window: "point_in_time", extract: { kind: "bs_side_group_abs", group: "Loans (Liability)" },
   } satisfies TermSpec,
   fixedAssets: {
     tool: "get_nature", fixedArgs: { nature: "Assets", grain: "bs_side" },
-    window: "point_in_time", extract: bsSideGroup("Fixed Assets"), // Assets side +Dr
+    window: "point_in_time", extract: { kind: "bs_side_group", group: "Fixed Assets" }, // Assets side +Dr
   } satisfies TermSpec,
 };
 
@@ -118,21 +101,21 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description:
       "Total sales revenue for the period from the P&L (Sales Accounts). Use for 'sales'/'revenue'/'turnover'. NOT get_voucher('Sales') — that is the ~10× smaller transaction/register value.",
     terms: { sales: T.netSales },
-    reduce: (t) => t.sales,
+    reduce: { term: "sales" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "total_income", label: "Total Income", family: "revenue",
     description: "All income for the period (Sales + other income) from the P&L Income nature.",
     terms: { income: T.income },
-    reduce: (t) => t.income,
+    reduce: { term: "income" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "total_expenses", label: "Total Expenses", family: "profitability",
     description: "All expenses for the period from the P&L Expenses nature (includes purchases + direct/indirect expenses).",
     terms: { expenses: T.expenses },
-    reduce: (t) => t.expenses,
+    reduce: { term: "expenses" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
 
@@ -141,22 +124,22 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     name: "net_profit", label: "Net Profit", family: "profitability",
     description: "Bottom-line profit for the period: total income − total expenses. Negative = net loss.",
     terms: { income: T.income, expenses: T.expenses },
-    reduce: (t) => t.income - t.expenses,
+    reduce: { op: "subtract", args: [{ term: "income" }, { term: "expenses" }] },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "net_margin_pct", label: "Net Margin %", family: "profitability",
     description: "Net profit as a percentage of net sales. A rate — never summed or charted as currency.",
     terms: { income: T.income, expenses: T.expenses, sales: T.netSales },
-    reduce: (t) => 100 * safeDiv(t.income - t.expenses, t.sales),
-    notComputable: (t) => (t.sales === 0 ? noDenom("sales in this period") : null),
+    reduce: { op: "multiply", args: [{ const: 100 }, { op: "divide", args: [{ op: "subtract", args: [{ term: "income" }, { term: "expenses" }] }, { term: "sales" }] }] },
+    notComputable: [{ when: { op: "eq", args: [{ term: "sales" }, { const: 0 }] }, reason: "not applicable — there are no sales in this period to divide by, so this ratio is undefined (not zero)" }],
     output: { unit: "percent", additive: false, defaultAgg: "none" },
   },
   {
     name: "cogs", label: "Cost of Goods Sold", family: "profitability",
     description: "Cost of goods sold for the period: purchases + opening stock − closing stock.",
     terms: { purchases: T.purchases, openStock: T.openStock, closeStock: T.closeStock },
-    reduce: (t) => t.purchases + t.openStock - t.closeStock,
+    reduce: { op: "subtract", args: [{ op: "add", args: [{ term: "purchases" }, { term: "openStock" }] }, { term: "closeStock" }] },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -165,7 +148,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {
       sales: T.netSales, purchases: T.purchases, openStock: T.openStock, closeStock: T.closeStock,
     },
-    reduce: (t) => t.sales - (t.purchases + t.openStock - t.closeStock),
+    reduce: { op: "subtract", args: [{ term: "sales" }, { op: "subtract", args: [{ op: "add", args: [{ term: "purchases" }, { term: "openStock" }] }, { term: "closeStock" }] }] },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -174,8 +157,8 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {
       sales: T.netSales, purchases: T.purchases, openStock: T.openStock, closeStock: T.closeStock,
     },
-    reduce: (t) => 100 * safeDiv(t.sales - (t.purchases + t.openStock - t.closeStock), t.sales),
-    notComputable: (t) => (t.sales === 0 ? noDenom("sales in this period") : null),
+    reduce: { op: "multiply", args: [{ const: 100 }, { op: "divide", args: [{ op: "subtract", args: [{ term: "sales" }, { op: "subtract", args: [{ op: "add", args: [{ term: "purchases" }, { term: "openStock" }] }, { term: "closeStock" }] }] }, { term: "sales" }] }] },
+    notComputable: [{ when: { op: "eq", args: [{ term: "sales" }, { const: 0 }] }, reason: "not applicable — there are no sales in this period to divide by, so this ratio is undefined (not zero)" }],
     output: { unit: "percent", additive: false, defaultAgg: "none" },
   },
 
@@ -184,37 +167,37 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     name: "current_assets", label: "Current Assets", family: "liquidity",
     description: "Total current assets as of a date (the Current Assets line of the Tally balance sheet).",
     terms: { ca: T.ca },
-    reduce: (t) => t.ca,
+    reduce: { term: "ca" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "current_liabilities", label: "Current Liabilities", family: "liquidity",
     description: "Total current liabilities as of a date (the Current Liabilities line of the Tally balance sheet).",
     terms: { cl: T.cl },
-    reduce: (t) => t.cl,
+    reduce: { term: "cl" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "current_ratio", label: "Current Ratio", family: "liquidity",
     description: "Short-term solvency: current assets ÷ current liabilities, as of a date. A ratio — never summed.",
     terms: { ca: T.ca, cl: T.cl },
-    reduce: (t) => safeDiv(t.ca, t.cl),
-    notComputable: (t) => (t.cl === 0 ? noDenom("current liabilities") : null),
+    reduce: { op: "divide", args: [{ term: "ca" }, { term: "cl" }] },
+    notComputable: [{ when: { op: "eq", args: [{ term: "cl" }, { const: 0 }] }, reason: "not applicable — there are no current liabilities to divide by, so this ratio is undefined (not zero)" }],
     output: { unit: "ratio", additive: false, defaultAgg: "none" },
   },
   {
     name: "quick_ratio", label: "Quick Ratio (Acid Test)", family: "liquidity",
     description: "Stricter solvency excluding inventory: (current assets − closing stock) ÷ current liabilities. A ratio — never summed.",
     terms: { ca: T.ca, cl: T.cl, stock: T.stockAsOf },
-    reduce: (t) => safeDiv(t.ca - t.stock, t.cl),
-    notComputable: (t) => (t.cl === 0 ? noDenom("current liabilities") : null),
+    reduce: { op: "divide", args: [{ op: "subtract", args: [{ term: "ca" }, { term: "stock" }] }, { term: "cl" }] },
+    notComputable: [{ when: { op: "eq", args: [{ term: "cl" }, { const: 0 }] }, reason: "not applicable — there are no current liabilities to divide by, so this ratio is undefined (not zero)" }],
     output: { unit: "ratio", additive: false, defaultAgg: "none" },
   },
   {
     name: "working_capital", label: "Working Capital", family: "working-capital",
     description: "Short-term liquidity cushion in rupees: current assets − current liabilities, as of a date.",
     terms: { ca: T.ca, cl: T.cl },
-    reduce: (t) => t.ca - t.cl,
+    reduce: { op: "subtract", args: [{ term: "ca" }, { term: "cl" }] },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
 
@@ -225,10 +208,10 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {
       r: {
         tool: "get_nature", fixedArgs: { nature: "Sundry Debtors", grain: "primary_group" },
-        window: "point_in_time", extract: sumClosing,
+        window: "point_in_time", extract: { kind: "sum_closing" },
       },
     },
-    reduce: (t) => t.r,
+    reduce: { term: "r" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -237,17 +220,17 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {
       p: {
         tool: "get_nature", fixedArgs: { nature: "Sundry Creditors", grain: "primary_group" },
-        window: "point_in_time", extract: sumClosingNeg,
+        window: "point_in_time", extract: { kind: "sum_closing_neg" },
       },
     },
-    reduce: (t) => t.p,
+    reduce: { term: "p" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "closing_stock", label: "Closing Stock", family: "working-capital",
     description: "Valued closing stock as of a date (the value Tally's BS/P&L use, not the stale Stock-in-Hand ledger).",
     terms: { stock: T.stockAsOf },
-    reduce: (t) => t.stock,
+    reduce: { term: "stock" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -270,15 +253,15 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {
       openCash: {
         tool: "get_nature", fixedArgs: { nature: "Assets", grain: "primary_group" },
-        window: "period_open", extract: cashBankClosing,
+        window: "period_open", extract: { kind: "cash_bank_closing" },
       },
       closeCash: {
         tool: "get_nature", fixedArgs: { nature: "Assets", grain: "primary_group" },
-        window: "point_in_time", extract: cashBankClosing,
+        window: "point_in_time", extract: { kind: "cash_bank_closing" },
       },
     },
     // months comes from the resolved period (fractional for a part-month window).
-    reduce: (t, p) => (t.openCash - t.closeCash) / (p?.months ?? 12),
+    reduce: { op: "divide", args: [{ op: "subtract", args: [{ term: "openCash" }, { term: "closeCash" }] }, { period: "months" }] },
     // A burn rate needs a real window; called with only as_of it would measure ONE DAY.
     minWindowDays: 28,
     output: { unit: "currency", additive: false, defaultAgg: "none" },
@@ -286,7 +269,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
   {
     /* Runway in DAYS, not months: there is no "months" unit, and for a short runway days is
        the more actionable framing ("28 days" beats "0.9 months").
-       The notComputable guard is the whole point of this recipe. Without it, safeDiv returns 0
+       The notComputable guard is the whole point of this recipe. Without it, divide returns 0
        when burn <= 0 — telling a company that is ACCUMULATING cash that it has zero days of
        runway, i.e. exactly the opposite of the truth. */
     name: "cash_runway", label: "Cash Runway", family: "liquidity",
@@ -295,20 +278,30 @@ export const METRIC_RECIPES: MetricRecipe[] = [
       "Undefined when the business is not burning cash — in that case state that plainly instead of quoting a number.",
     terms: {},
     refs: { cash: "cash_position", burn: "monthly_net_burn" },
-    reduce: (t) => safeDiv(t.cash, t.burn) * 30.4375,
+    reduce: { op: "multiply", args: [{ op: "divide", args: [{ term: "cash" }, { term: "burn" }] }, { const: 30.4375 }] },
     /* "grew" and "unchanged" get DIFFERENT wording, and the growth case carries its
        magnitude. The first version said only "cash did not fall over this period", which
        covered both — and the model duly paraphrased a ten-fold cash increase as "opening and
        closing cash were equal… remained stable". The reason is surfaced verbatim and is what
        the model paraphrases from, so it has to state the direction and the size itself. */
-    notComputable: (t) =>
-      t.burn < 0
-        ? `not applicable — cash did not fall over this period, it GREW by about ${inr(-t.burn)} per month, so there is no burn rate to run out of`
-        : t.burn === 0
-          ? "not applicable — cash was exactly unchanged over this period, so there is no burn rate to run out of"
-          : t.cash <= 0
-            ? "not applicable — there is no cash balance left to run down"
-            : null,
+    notComputable: [
+      // FIRST MATCH WINS, mirroring the if/else-if this replaces. "grew" and "exactly
+      // unchanged" must NOT share wording: the earlier single message ("cash did not fall")
+      // let the model paraphrase a ten-fold increase as "remained stable".
+      {
+        when: { op: "lt", args: [{ term: "burn" }, { const: 0 }] },
+        reason: "not applicable — cash did not fall over this period, it GREW by about {{gain}} per month, so there is no burn rate to run out of",
+        values: { gain: { expr: { op: "negate", args: [{ term: "burn" }] }, format: "inr" } },
+      },
+      {
+        when: { op: "eq", args: [{ term: "burn" }, { const: 0 }] },
+        reason: "not applicable — cash was exactly unchanged over this period, so there is no burn rate to run out of",
+      },
+      {
+        when: { op: "lte", args: [{ term: "cash" }, { const: 0 }] },
+        reason: "not applicable — there is no cash balance left to run down",
+      },
+    ],
     // Refs are evaluated against the SAME period, so the widening must happen here too —
     // otherwise cash_runway(as_of=…) would hand monthly_net_burn a one-day window.
     minWindowDays: 28,
@@ -320,10 +313,10 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {
       cash: {
         tool: "get_nature", fixedArgs: { nature: "Assets", grain: "primary_group" },
-        window: "point_in_time", extract: cashBankClosing,
+        window: "point_in_time", extract: { kind: "cash_bank_closing" },
       },
     },
-    reduce: (t) => t.cash,
+    reduce: { term: "cash" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -332,10 +325,10 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     terms: {
       assets: {
         tool: "get_nature", fixedArgs: { nature: "Assets", grain: "bs_side" },
-        window: "point_in_time", extract: sumClosing,
+        window: "point_in_time", extract: { kind: "sum_closing" },
       },
     },
-    reduce: (t) => t.assets,
+    reduce: { term: "assets" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
 
@@ -347,14 +340,14 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     name: "tax_expense", label: "Tax Expense", family: "profitability",
     description: "Income-tax expense for the period (the P&L 'Current Tax' group).",
     terms: { tax: T.taxExp },
-    reduce: (t) => t.tax,
+    reduce: { term: "tax" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "operating_expenses", label: "Operating & Indirect Expenses", family: "profitability",
     description: "Total operating/indirect expenses for the period (Indirect Expenses group — admin, selling, marketing, salaries). NOTE: on many Tally books this bucket also contains interest/finance ledgers, so it is not a pure ex-interest operating figure.",
     terms: { opex: T.indirectExp },
-    reduce: (t) => t.opex,
+    reduce: { term: "opex" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -362,7 +355,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description: "Bottom-line profit after ALL expenses including tax, for the period (same as net profit). Negative = net loss.",
     terms: {},
     refs: { np: "net_profit" },
-    reduce: (t) => t.np,
+    reduce: { term: "np" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -370,7 +363,7 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description: "Profit before income tax for the period: profit after tax + tax expense. Negative = loss before tax.",
     terms: {},
     refs: { np: "net_profit", tax: "tax_expense" },
-    reduce: (t) => t.np + t.tax,
+    reduce: { op: "add", args: [{ term: "np" }, { term: "tax" }] },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
 
@@ -379,21 +372,21 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     name: "shareholders_funds", label: "Shareholders' Funds", family: "capital-structure",
     description: "Owners' equity (net worth) as of a date: share capital + reserves & surplus + retained earnings (the accumulated Profit & Loss A/c). Read from the balance sheet, so it correctly nets accumulated losses — can be NEGATIVE when losses exceed capital + reserves.",
     terms: { liab: T.equityLiab, asset: T.equityAsset },
-    reduce: (t) => -(t.liab + t.asset), // Cr equity is negative; negate the signed sum to read net worth
+    reduce: { op: "negate", args: [{ op: "add", args: [{ term: "liab" }, { term: "asset" }] }] }, // Cr equity is negative; negate the signed sum to read net worth
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "total_debt", label: "Total Debt", family: "capital-structure",
     description: "Total borrowings as of a date — the balance sheet's Loans (Liability), which rolls up secured + unsecured loans + bank overdraft / cash credit.",
     terms: { debt: T.debt },
-    reduce: (t) => t.debt,
+    reduce: { term: "debt" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
     name: "net_fixed_assets", label: "Net Fixed Assets", family: "capital-structure",
     description: "Net book value of fixed assets as of a date (the balance sheet's Fixed Assets line).",
     terms: { fa: T.fixedAssets },
-    reduce: (t) => t.fa,
+    reduce: { term: "fa" },
     output: { unit: "currency", additive: true, defaultAgg: "sum" },
   },
   {
@@ -401,8 +394,8 @@ export const METRIC_RECIPES: MetricRecipe[] = [
     description: "Leverage: total debt ÷ shareholders' funds, as of a date. A ratio — never summed.",
     terms: {},
     refs: { debt: "total_debt", eq: "shareholders_funds" },
-    reduce: (t) => safeDiv(t.debt, t.eq),
-    notComputable: (t) => (t.eq === 0 ? noDenom("shareholders\u2019 funds") : null),
+    reduce: { op: "divide", args: [{ term: "debt" }, { term: "eq" }] },
+    notComputable: [{ when: { op: "eq", args: [{ term: "eq" }, { const: 0 }] }, reason: "not applicable — there are no shareholders’ funds to divide by, so this ratio is undefined (not zero)" }],
     output: { unit: "ratio", additive: false, defaultAgg: "none" },
   },
 ];

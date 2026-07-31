@@ -10,6 +10,7 @@ export type EventType =
   | "kb_retrieval"    // {query, doc_titles}
   | "clarification"   // {question, options?} — run paused
   | "verification"    // {checks, pass}
+  | "report"          // {doc} — a built statement (ReportDoc); rendered in the side panel
   | "answer_delta"    // {markdown}
   | "run_completed"   // {figures, charts, uncovered, cost}
   | "run_failed";     // {reason}

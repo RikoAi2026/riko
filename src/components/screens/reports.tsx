@@ -19,7 +19,7 @@ import {
   Info,
 } from "lucide-react";
 import { formatINR } from "@/lib/data";
-import { useReportsModule, useReportsData, computePeriodWindow, DEFAULT_PERIOD, fetchExpenseTree, type ExpenseTreeData, type ExpenseTreeGroup, type PeriodKey, type ReportGroup, type ReportHeader, type ReportsData } from "@/lib/reports-live";
+import { useReportsModule, useReportsData, computePeriodWindow, DEFAULT_PERIOD, fetchExpenseTree, fetchTopCustomersReport, fetchTopProductsReport, type ExpenseTreeData, type ExpenseTreeGroup, type TopCustomerReportRow, type TopProductReportRow, type PeriodKey, type ReportGroup, type ReportHeader, type ReportsData } from "@/lib/reports-live";
 import { useOutstandingData } from "@/lib/outstanding-live";
 import { useInventoryData } from "@/lib/inventory-live";
 import { useCompany } from "@/lib/company-context";
@@ -466,14 +466,14 @@ const todayLabel = () =>
 function LivePreviewHeader({ rep, title, pointInTime }: { rep: ReportsData; title: string; pointInTime?: boolean }) {
   return (
     <div className="text-center py-5 border-b" style={{ borderColor: "var(--border)" }}>
-      <p className="text-xs uppercase tracking-widest text-gray-400 mb-2">{title}</p>
+      <p className="text-xs uppercase tracking-widest mb-2" style={{ color: "var(--text-4)" }}>{title}</p>
       <span
         className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full"
         style={{ color: "var(--green)", background: "var(--green-bg)" }}
       >
         <Radio size={9} /> Live from your Tally
       </span>
-      <p className="text-xs text-gray-500 mt-2">
+      <p className="text-xs mt-2" style={{ color: "var(--text-3)" }}>
         {pointInTime ? `As of ${todayLabel()} · period filter doesn’t apply` : `Books window: ${windowLabel(rep)}`}
       </p>
     </div>
@@ -483,8 +483,8 @@ function LivePreviewHeader({ rep, title, pointInTime }: { rep: ReportsData; titl
 function LoadingPreview() {
   return (
     <div className="flex flex-col items-center justify-center py-12">
-      <span className="inline-block w-5 h-5 rounded-full border-2 border-gray-300 border-t-transparent animate-spin" />
-      <p className="text-xs text-gray-400 mt-3">Reading your live books…</p>
+      <span className="inline-block w-5 h-5 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: "var(--text-4)", borderTopColor: "transparent" }} />
+      <p className="text-xs mt-3" style={{ color: "var(--text-4)" }}>Reading your live books…</p>
     </div>
   );
 }
@@ -507,9 +507,9 @@ function ReportView({ doc, rep, children, hideSections }: { doc: ReportDoc; rep:
       {doc.summary.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {doc.summary.map((k) => (
-            <div key={k.label} className="rounded-lg px-3 py-2 bg-gray-50 border border-gray-100">
-              <p className="text-[12px] text-gray-400 uppercase tracking-wider">{k.label}</p>
-              <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{k.value}</p>
+            <div key={k.label} className="rounded-lg px-3 py-2" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
+              <p className="text-[12px] uppercase tracking-wider" style={{ color: "var(--text-4)" }}>{k.label}</p>
+              <p className="text-sm font-bold mt-0.5 font-mono" style={{ color: "var(--text-1)" }}>{k.value}</p>
             </div>
           ))}
         </div>
@@ -519,11 +519,11 @@ function ReportView({ doc, rep, children, hideSections }: { doc: ReportDoc; rep:
           on-screen body renders the same data its own way (hideSections). */}
       {!hideSections && doc.sections.map((s) => (
         <div key={s.name}>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">{s.name}</p>
+          <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: "var(--text-3)" }}>{s.name}</p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-200 text-gray-400 text-[12px]">
+                <tr className="border-b text-[12px]" style={{ borderColor: "var(--border)", color: "var(--text-4)" }}>
                   {s.columns.map((c, i) => (
                     <th key={c} className={`py-2 font-medium ${i === 0 ? "text-left" : "text-right"}`}>{c}</th>
                   ))}
@@ -533,14 +533,14 @@ function ReportView({ doc, rep, children, hideSections }: { doc: ReportDoc; rep:
                 {s.rows.map((r, ri) => (
                   <tr key={ri} className="border-b" style={{ borderColor: "var(--border)" }}>
                     {r.map((c, ci) => (
-                      <td key={ci} className={`py-1.5 text-xs ${ci === 0 ? "text-gray-700" : "text-right font-mono text-gray-900"}`}>{c}</td>
+                      <td key={ci} className={`py-1.5 text-xs ${ci === 0 ? "" : "text-right font-mono"}`} style={{ color: ci === 0 ? "var(--text-2)" : "var(--text-1)" }}>{c}</td>
                     ))}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {s.note && <p className="text-[12px] text-gray-400 mt-1">{s.note}</p>}
+          {s.note && <p className="text-[12px] mt-1" style={{ color: "var(--text-4)" }}>{s.note}</p>}
         </div>
       ))}
     </div>
@@ -588,17 +588,17 @@ function PnLLive({ rep }: { rep: ReportsData }) {
   return (
     <ReportView doc={doc} rep={rep}>
       <div>
-        <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Revenue &rarr; Net (top {Math.min(5, topExp.length)} expense heads)</p>
+        <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: "var(--text-3)" }}>Revenue &rarr; Net (top {Math.min(5, topExp.length)} expense heads)</p>
         <div className="space-y-2">
           {steps.map((step, i) => {
             const w = (Math.abs(step.value) / maxVal) * 100;
             return (
               <div key={`${step.label}-${i}`} className="flex items-center gap-3">
-                <span className="text-[12px] w-28 sm:w-40 flex-shrink-0 text-gray-600 text-right truncate" title={step.label}>{step.label}</span>
-                <div className="flex-1 h-5 bg-gray-50 rounded overflow-hidden">
+                <span className="text-[12px] w-28 sm:w-40 flex-shrink-0 text-right truncate" style={{ color: "var(--text-2)" }} title={step.label}>{step.label}</span>
+                <div className="flex-1 h-5 rounded overflow-hidden" style={{ background: "var(--bg-secondary)" }}>
                   <div className="h-full rounded transition-all" style={{ width: `${w}%`, background: step.color }} />
                 </div>
-                <span className="text-[12px] font-mono text-gray-700 w-16 sm:w-20 text-right flex-shrink-0">{cmoney(step.value)}</span>
+                <span className="text-[12px] font-mono w-16 sm:w-20 text-right flex-shrink-0" style={{ color: "var(--text-2)" }}>{cmoney(step.value)}</span>
               </div>
             );
           })}
@@ -628,8 +628,8 @@ function ReceivablesLive({ rep }: { rep: ReportsData }) {
         {buckets.map((b) => (
           <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "var(--bg-secondary)", border: `1px solid ${b.border}` }}>
             <p className="text-[12px] uppercase tracking-wider" style={{ color: b.color }}>{b.label}</p>
-            <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{b.amount}</p>
-            <p className="text-[12px] text-gray-400">{b.pct}% of total</p>
+            <p className="text-sm font-bold mt-0.5 font-mono" style={{ color: "var(--text-1)" }}>{b.amount}</p>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{b.pct}% of total</p>
           </div>
         ))}
       </div>
@@ -661,8 +661,8 @@ function PayablesAgeingLive({ rep }: { rep: ReportsData }) {
         {buckets.map((b) => (
           <div key={b.label} className="rounded-lg px-3 py-2 text-center" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)" }}>
             <p className="text-[12px] uppercase tracking-wider" style={{ color: b.color }}>{b.label}</p>
-            <p className="text-sm font-bold text-gray-900 mt-0.5 font-mono">{cmoney(b.amount)}</p>
-            <p className="text-[12px] text-gray-400">{b.pct}% of total</p>
+            <p className="text-sm font-bold mt-0.5 font-mono" style={{ color: "var(--text-1)" }}>{cmoney(b.amount)}</p>
+            <p className="text-[12px]" style={{ color: "var(--text-4)" }}>{b.pct}% of total</p>
           </div>
         ))}
       </div>
@@ -692,11 +692,11 @@ function DailyCashLive({ rep }: { rep: ReportsData }) {
     <ReportView doc={doc} rep={rep}>
       {flow.length > 0 && (
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Monthly cash in (green) vs out (red)</p>
+          <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: "var(--text-3)" }}>Monthly cash in (green) vs out (red)</p>
           <div className="space-y-1.5">
             {flow.map((f) => (
               <div key={f.label} className="flex items-center gap-2 text-[12px]">
-                <span className="w-16 flex-shrink-0 text-gray-500 text-right">{monthLabel(f.label)}</span>
+                <span className="w-16 flex-shrink-0 text-right" style={{ color: "var(--text-3)" }}>{monthLabel(f.label)}</span>
                 <div className="flex-1 flex gap-1 items-center">
                   <div className="h-3 rounded-sm" style={{ width: `${(f.inflow / maxF) * 100}%`, background: "#22c55e", minWidth: f.inflow > 0 ? 2 : 0 }} title={`In ${cmoney(f.inflow)}`} />
                   <div className="h-3 rounded-sm" style={{ width: `${(f.outflow / maxF) * 100}%`, background: "#ef4444", minWidth: f.outflow > 0 ? 2 : 0 }} title={`Out ${cmoney(f.outflow)}`} />
@@ -768,12 +768,12 @@ function ExpenseLive({ rep, cid }: { rep: ReportsData; cid: number }) {
         {sides.map(({ label, side }) => (
           <div key={label}>
             <div className="flex items-center justify-between px-3 py-2 rounded-t-lg" style={{ background: "var(--bg-secondary)", border: "1px solid var(--border)", borderBottom: "none" }}>
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-600">{label}</p>
-              <p className="text-sm font-bold text-gray-900 font-mono">{cmoney(side.total)}</p>
+              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-2)" }}>{label}</p>
+              <p className="text-sm font-bold font-mono" style={{ color: "var(--text-1)" }}>{cmoney(side.total)}</p>
             </div>
             <div className="rounded-b-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
               {side.groups.length === 0 ? (
-                <p className="text-[12px] text-gray-400 px-3 py-2.5">No ledger activity in this window.</p>
+                <p className="text-[12px] px-3 py-2.5" style={{ color: "var(--text-4)" }}>No ledger activity in this window.</p>
               ) : (
                 side.groups.map((g, i) => (
                   <ExpenseGroupRow key={g.name ?? "__direct__"} group={g} label={groupLabel(g, label)} first={i === 0} />
@@ -782,7 +782,7 @@ function ExpenseLive({ rep, cid }: { rep: ReportsData; cid: number }) {
             </div>
           </div>
         ))}
-        <p className="text-[11px] text-gray-400">
+        <p className="text-[11px]" style={{ color: "var(--text-4)" }}>
           Grouped exactly as Tally&apos;s P&L: each heading is the group directly under the primary — tap it to see its ledgers. Negative amounts are net recoveries (e.g. write-backs).
         </p>
       </div>
@@ -799,19 +799,19 @@ function ExpenseGroupRow({ group, label, first }: { group: ExpenseTreeGroup; lab
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="w-full flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors hover:bg-gray-50 text-left"
+        className="w-full flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors hover:[background-color:var(--bg-secondary)] text-left"
         style={{ background: open ? "var(--bg-secondary)" : "transparent" }}
       >
         <ChevronRight
           size={14}
-          className="flex-shrink-0 text-gray-400 transition-transform duration-200"
-          style={{ transform: open ? "rotate(90deg)" : "none" }}
+          className="flex-shrink-0 transition-transform duration-200"
+          style={{ transform: open ? "rotate(90deg)" : "none", color: "var(--text-4)" }}
         />
-        <p className="flex-1 min-w-0 text-[12.5px] font-semibold text-gray-800 truncate">{label}</p>
-        <span className="flex-shrink-0 text-[11px] px-1.5 py-0.5 rounded-full text-gray-500 bg-gray-100">
+        <p className="flex-1 min-w-0 text-[12.5px] font-semibold truncate" style={{ color: "var(--text-1)" }}>{label}</p>
+        <span className="flex-shrink-0 text-[11px] px-1.5 py-0.5 rounded-full" style={{ color: "var(--text-3)", background: "var(--bg-secondary)" }}>
           {group.ledgers.length} ledger{group.ledgers.length === 1 ? "" : "s"}
         </span>
-        <p className="flex-shrink-0 text-[12.5px] font-bold text-gray-900 font-mono">{cmoney(group.total)}</p>
+        <p className="flex-shrink-0 text-[12.5px] font-bold font-mono" style={{ color: "var(--text-1)" }}>{cmoney(group.total)}</p>
       </button>
       <AnimatePresence initial={false}>
         {open && (
@@ -825,11 +825,11 @@ function ExpenseGroupRow({ group, label, first }: { group: ExpenseTreeGroup; lab
             <div className="py-1" style={{ borderTop: "1px solid var(--border)" }}>
               {group.ledgers.map((l) => (
                 <div key={l.name} className="flex items-baseline justify-between gap-3 pl-9 pr-3 py-1">
-                  <p className="min-w-0 flex-1 text-[12px] text-gray-600 truncate">
+                  <p className="min-w-0 flex-1 text-[12px] truncate" style={{ color: "var(--text-2)" }}>
                     {l.name}
-                    <span className="text-gray-400"> · {l.txns} txn{l.txns === 1 ? "" : "s"}</span>
+                    <span style={{ color: "var(--text-4)" }}> · {l.txns} txn{l.txns === 1 ? "" : "s"}</span>
                   </p>
-                  <p className="flex-shrink-0 text-[12px] font-mono" style={{ color: l.amount < 0 ? "#16a34a" : "#374151" }}>
+                  <p className="flex-shrink-0 text-[12px] font-mono" style={{ color: l.amount < 0 ? "var(--green)" : "var(--text-1)" }}>
                     {cmoney(l.amount)}
                   </p>
                 </div>
@@ -883,6 +883,74 @@ function ComingSoonPanel({ title, reason }: { title: string; reason: string }) {
   );
 }
 
+/* Top Selling Product / Top Selling Customers — ranked tables over the
+   report window, from the same fns the Sales screen uses:
+   get_product_sales_metrics / get_top_customers_by_sales (both take
+   p_start_date/p_end_date, so the period dropdown applies). The table body
+   is ReportView's own section renderer, so CSV/PDF export matches 1:1. */
+function TopSellersLive({ rep, cid, kind }: { rep: ReportsData; cid: number; kind: "products" | "customers" }) {
+  const company = useCompany().current?.name ?? "Your company";
+  const reqKey = `${kind}|${cid}|${rep.windowFrom ?? ""}|${rep.windowTo ?? ""}`;
+  const [res, setRes] = useState<{ key: string; customers?: TopCustomerReportRow[]; products?: TopProductReportRow[]; err?: string } | null>(null);
+  useEffect(() => {
+    if (!cid) return;
+    let alive = true;
+    const p =
+      kind === "customers"
+        ? fetchTopCustomersReport(cid, rep.windowFrom, rep.windowTo).then((customers) => ({ key: reqKey, customers }))
+        : fetchTopProductsReport(cid, rep.windowFrom, rep.windowTo).then((products) => ({ key: reqKey, products }));
+    p.then((r) => { if (alive) setRes(r); })
+      .catch((e) => { if (alive) setRes({ key: reqKey, err: e instanceof Error ? e.message : "sales metrics failed" }); });
+    return () => { alive = false; };
+  }, [cid, rep.windowFrom, rep.windowTo, kind, reqKey]);
+
+  const current = res?.key === reqKey ? res : null;
+  if (current?.err) return <NaPanel title={kind === "customers" ? "Top customers not available" : "Top products not available"} reason={current.err} />;
+  if (!current) return <LoadingPreview />;
+
+  if (kind === "customers") {
+    const rows = current.customers ?? [];
+    if (!rows.length) return <NaPanel title="No customer sales in this window" reason="get_top_customers_by_sales returned no rows for the selected period." />;
+    const total = rows.reduce((s, r) => s + r.total_sales, 0);
+    const doc = mkDoc("top_customers", "Top Selling Customers", rep, company, [
+      { label: "Customers shown", value: String(rows.length) },
+      { label: "Sales (top set)", value: cmoney(total) },
+      { label: "#1 customer", value: rows[0].party_name.length > 18 ? `${rows[0].party_name.slice(0, 17)}…` : rows[0].party_name },
+      { label: "#1 share of set", value: pct(total > 0 ? (rows[0].total_sales / total) * 100 : 0) },
+    ], [
+      {
+        name: "Top customers by sales",
+        columns: ["#", "Customer", "Sales", "Invoices", "Avg invoice", "Last sale"],
+        rows: rows.map((r, i) => [i + 1, r.party_name, cmoney(r.total_sales), r.invoice_count, cmoney(r.avg_invoice_value), r.last_sale_date ?? "—"]),
+        note: "Ranked by sales value in the selected period · share % is of the customers shown, not all sales.",
+      },
+    ]);
+    return <ReportView doc={doc} rep={rep} />;
+  }
+
+  const rows = current.products ?? [];
+  if (!rows.length) return <NaPanel title="No product sales in this window" reason="get_product_sales_metrics returned no rows for the selected period." />;
+  const total = rows.reduce((s, r) => s + r.revenue, 0);
+  const doc = mkDoc("top_products", "Top Selling Product", rep, company, [
+    { label: "Products shown", value: String(rows.length) },
+    { label: "Revenue (top set)", value: cmoney(total) },
+    { label: "#1 product", value: rows[0].name.length > 18 ? `${rows[0].name.slice(0, 17)}…` : rows[0].name },
+    { label: "#1 share of set", value: pct(total > 0 ? (rows[0].revenue / total) * 100 : 0) },
+  ], [
+    {
+      name: "Top products by revenue",
+      columns: ["#", "Product", "Revenue", "Units sold", "Margin"],
+      rows: rows.map((r, i) => [
+        i + 1, r.name, cmoney(r.revenue), r.units_sold,
+        // margin honesty: only when the fn vouches for it
+        r.has_accurate_margin && r.margin != null ? cmoney(r.margin) : "—",
+      ]),
+      note: "Ranked by revenue in the selected period · margin shows only where the books carry accurate cost data.",
+    },
+  ]);
+  return <ReportView doc={doc} rep={rep} />;
+}
+
 /* ── Unified report catalogue ──────────────────────────────────────────
    ONE ordered list of every report the section offers. The two Tally
    statements (P&L, Balance Sheet) lead and are first-class members of the
@@ -902,6 +970,8 @@ const REPORT_TEMPLATES: ReportTemplate[] = [
   { id: "balance_sheet", name: "Balance Sheet", kind: "statement", status: "live" },
   { id: "ledger", name: "Ledger Report", kind: "rich", status: "live" },
   { id: "sales_profit", name: "Expense", kind: "rich", status: "live" },
+  { id: "top_products", name: "Top Selling Product", kind: "rich", status: "live" },
+  { id: "top_customers", name: "Top Selling Customers", kind: "rich", status: "live" },
   { id: "stock", name: "Stock & Slow-Moving", kind: "rich", status: "live" },
 ];
 
@@ -913,11 +983,11 @@ function LedgerReportLive() {
   return (
     <div className="space-y-4">
       <div className="text-center py-5 border-b" style={{ borderColor: "var(--border)" }}>
-        <p className="text-xs uppercase tracking-widest text-gray-400 mb-2">Ledger Report</p>
+        <p className="text-xs uppercase tracking-widest mb-2" style={{ color: "var(--text-4)" }}>Ledger Report</p>
         <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full" style={{ color: "var(--green)", background: "var(--green-bg)" }}>
           <Radio size={9} /> Live from your Tally
         </span>
-        <p className="text-xs text-gray-500 mt-2">Search a ledger, then view its opening balance, vouchers and closing balance.</p>
+        <p className="text-xs mt-2" style={{ color: "var(--text-3)" }}>Search a ledger, then view its opening balance, vouchers and closing balance.</p>
       </div>
       <LedgerReportBody />
     </div>
@@ -932,6 +1002,8 @@ function renderMoreReport(id: string, rep: ReportsData, ctx: { cid: number; comp
     case "daily_cash": return <DailyCashLive rep={rep} />;
     case "pnl": return <PnLLive rep={rep} />;
     case "sales_profit": return <ExpenseLive rep={rep} cid={ctx.cid} />;
+    case "top_products": return <TopSellersLive rep={rep} cid={ctx.cid} kind="products" />;
+    case "top_customers": return <TopSellersLive rep={rep} cid={ctx.cid} kind="customers" />;
     case "stock": return <StockLive rep={rep} />;
     case "bank":
       return <ComingSoonPanel title="Bank Balances — coming soon" reason="Per-bank closing balances need gateway access that isn't enabled on this client yet. No mock numbers are shown until the bank-ledger function is connected." />;

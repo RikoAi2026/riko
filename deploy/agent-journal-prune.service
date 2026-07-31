@@ -1,0 +1,12 @@
+[Unit]
+Description=Prune the agent run journal (events older than the retention window)
+Documentation=file:///opt/riko/riko-agent/migrations/004_journal_retention.sql
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Reads AGENT_DATABASE_URL from Secrets Manager via the instance role; that credential is agent_svc,
+# which has DELETE on agent.events only (migration 010).
+ExecStart=/usr/local/sbin/agent-journal-prune
+# Retention window. Override with a drop-in rather than editing this unit.
+Environment=KEEP_DAYS=90

@@ -76,6 +76,35 @@ export function makePool(connectionString: string): pg.Pool {
   return pool;
 }
 
+/* ── the tenant's own name for its books ──────────────────────────────────────
+   Display only: it is the header of every statement the agent builds ("Bandra Soap Pvt Ltd" rather
+   than "company 77"). Not a tool and not reachable by the model — `companies` is outside the
+   5-primitive surface, and this reads exactly one column of exactly the run's own row.
+
+   A lookup failure degrades to the id: a header is never worth failing a run over. Cached per
+   process because a company is not renamed mid-run, and this would otherwise be a query per turn. */
+const nameCache = new Map<number, string>();
+
+/** The company's name, or `company <id>` when it cannot be read. Never throws. */
+export async function companyLabel(pool: pg.Pool, companyId: number): Promise<string> {
+  const cached = nameCache.get(companyId);
+  if (cached) return cached;
+  try {
+    const res = await pool.query<{ name: string | null }>(
+      "select name from companies where id = $1",
+      [companyId],
+    );
+    const name = res.rows[0]?.name?.trim();
+    if (name) {
+      nameCache.set(companyId, name);
+      return name;
+    }
+  } catch (e) {
+    console.error(`[db] could not read the name of company ${companyId}: ${(e as Error).message}`);
+  }
+  return `company ${companyId}`;
+}
+
 /** A pg-backed RunTool bound to one tenant's company_id. */
 export function makeRunTool(pool: pg.Pool, companyId: number): RunTool {
   return async (tool: CoreToolName, args: Record<string, unknown>): Promise<PrimitiveRow[]> => {

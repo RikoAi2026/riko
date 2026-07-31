@@ -181,9 +181,27 @@ export function useAutoReminderNudgeDispatch({
             companyId,
             companyName: companyName ?? "",
             tone: "standard",
-            // Deep-link the CTA straight to the Outstanding tab (handled in
-            // app/page.tsx), so clicking through lands on the auto-reminder UI.
-            appBaseUrl: origin ? `${origin}/?tab=outstanding` : undefined,
+            // ORIGIN ONLY — must not carry a query string. The backend builds the
+            // party statement link as `${appBaseUrl}/shared/${token}`, so passing
+            // "…/?tab=outstanding" here produced "…/?tab=outstanding/shared/<token>"
+            // — a malformed URL, which is why the emailed button opened a blank
+            // page. The nudge's own destination travels separately as `appLink`.
+            appBaseUrl: origin || undefined,
+            /* ── Fields the operator-nudge template needs ──────────────────
+               The deployed backend renders a FIXED dunning template and ignores
+               everything below, so the delivered body is still the old reminder
+               email. They are sent now so that the moment the backend learns to
+               branch on `kind` (see docs/email-templates/auto-reminder-nudge.html)
+               dev renders the real nudge with no further frontend change. */
+            kind: "auto-reminder-nudge",
+            appLink: origin ? `${origin}/?tab=outstanding` : undefined,
+            nudge: {
+              operatorName: (userEmail ?? "").split("@")[0] || "there",
+              overdueCount: outstanding.length,
+              totalOutstanding: Math.abs(totalOverdue) || 0,
+              maxDaysOverdue,
+              companyName: companyName ?? "",
+            },
           }),
         });
         const j = (await res.json().catch(() => ({}))) as {
