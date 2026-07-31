@@ -5,11 +5,26 @@
  * source of truth that seeds ai_tool_definitions.surfaces and that the drift test
  * checks the codebase against. rbac_* / admin_* are deliberately excluded (console
  * plumbing, not governable product tools).
- * 125 functions.
+ * 138 functions.
  */
 export const TOOL_REGISTRY: Record<string, string[]> = {
+  "claim_bonus_reward": [
+    "credits"
+  ],
+  "create_ledger": [
+    "create-entry"
+  ],
+  "create_stock_item": [
+    "create-entry"
+  ],
+  "create_voucher": [
+    "create-entry"
+  ],
   "forecast_cash_flow": [
     "dashboard"
+  ],
+  "get_app_created_records": [
+    "create-entry"
   ],
   "get_average_customer_value": [
     "sales"
@@ -29,6 +44,9 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   "get_billwise_receivables": [
     "chat"
   ],
+  "get_billwise_receivables_for_party": [
+    "outstanding"
+  ],
   "get_calculated_group_ledgers_signed": [
     "chat"
   ],
@@ -46,18 +64,28 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   "get_closing_stock_value": [
     "chat"
   ],
+  "get_company_ledger_groups": [
+    "create-entry"
+  ],
   "get_company_ledgers": [
+    "create-entry",
     "reports"
   ],
   "get_company_profile": [
     "chat"
   ],
+  "get_company_stock_groups": [
+    "create-entry"
+  ],
+  "get_company_stock_items": [
+    "create-entry"
+  ],
+  "get_company_units": [
+    "create-entry"
+  ],
   "get_comprehensive_cash_flow": [
     "chat",
     "dashboard"
-  ],
-  "get_cost_centre_summary": [
-    "chat"
   ],
   "get_credit_note_total": [
     "chat",
@@ -83,6 +111,7 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   ],
   "get_distinct_voucher_types": [
     "chat",
+    "create-entry",
     "daybook"
   ],
   "get_drill_cash_bank_accounts": [
@@ -97,9 +126,6 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   "get_drill_vouchers_by_type": [
     "dashboard",
     "daybook"
-  ],
-  "get_employee_payments": [
-    "chat"
   ],
   "get_expense_breakdown_by_ledger": [
     "chat",
@@ -165,9 +191,6 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   "get_ledger_details": [
     "chat"
   ],
-  "get_ledger_payout_history": [
-    "chat"
-  ],
   "get_ledger_report": [
     "chat"
   ],
@@ -204,6 +227,9 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   ],
   "get_my_access": [
     "access"
+  ],
+  "get_nature": [
+    "chat"
   ],
   "get_ocr_drafts": [
     "entries"
@@ -324,17 +350,27 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   "get_sales_total": [
     "chat",
     "dashboard",
+    "metric-drill-sheet",
     "sales",
     "work"
   ],
   "get_sales_voucher_by_name": [
     "chat"
   ],
+  "get_shared_party_bills": [
+    "page"
+  ],
+  "get_shared_voucher_invoice": [
+    "dashboard"
+  ],
   "get_slow_moving_stock": [
     "chat"
   ],
   "get_smart_followups": [
     "outstanding"
+  ],
+  "get_stock": [
+    "chat"
   ],
   "get_stock_in_hand_balances": [
     "inventory"
@@ -385,12 +421,16 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
     "access",
     "admin",
     "chat",
+    "credits",
     "sales",
     "shared",
     "today"
   ],
   "get_user_credit_balance": [
     "admin",
+    "credits"
+  ],
+  "get_user_engagement_bonuses": [
     "credits"
   ],
   "get_voucher": [
@@ -431,6 +471,9 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
   ],
   "search_sales_vouchers": [
     "chat"
+  ],
+  "track_engagement_action": [
+    "credits"
   ],
   "upsert_party_contact": [
     "outstanding"

@@ -2,7 +2,7 @@
  * Source: Riko Dev ai_tool_definitions WHERE is_manual_written = true AND is_active = true,
  * joined to each function's richest overload in pg_proc. Regenerate with
  * riko-aws-migration/aws-backend/gen-chat-tools.mjs (run through the dev-RDS SSH tunnel).
- * 65 tools.
+ * 79 tools.
  */
 export interface ToolParamProp {
   type?: string;
@@ -44,6 +44,27 @@ export interface ManualChatTool {
 }
 
 export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
+  {
+    "tool": "admin_user_purchased_credits",
+    "fn": "admin_user_purchased_credits",
+    "description": "Admin: total credits a user has ever purchased (sum of credit_transactions.amount where type=purchase), by user_id.",
+    "inArgs": [
+      "_user_id"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "_user_id"
+      ],
+      "properties": {
+        "_user_id": {
+          "type": "string",
+          "description": "user uuid"
+        }
+      }
+    },
+    "executionNotes": "Admin-only, SECURITY DEFINER, returns scalar numeric."
+  },
   {
     "tool": "get_bank_balance_summary",
     "fn": "get_bank_balance_summary",
@@ -142,6 +163,17 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": "Call get_bank_statement_ledger(p_company_id, p_start_date, p_end_date). Uses an internal recursive CTE to crawl nested tree hierarchies beneath Bank Accounts/OD groups. Data values are pre-rounded to two decimal points and grouped sequentially by asset account name."
   },
   {
+    "tool": "get_billwise_receivables",
+    "fn": "get_billwise_receivables",
+    "description": "Billwise receivables — used by chat.",
+    "inArgs": [
+      "p_company_id",
+      "p_only_open"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
+  },
+  {
     "tool": "query_payables_calculated",
     "fn": "get_calculated_group_ledgers_signed",
     "description": "Returns per-party payables (Sundry Creditors with Cr balance, shown as negative calculated_balance). Headline total_balance is the absolute sum of only the negative balances; positive balances (supplier advances) are listed but excluded from the total. Use for: total payables, whom do I owe, top cr…",
@@ -172,6 +204,28 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "additionalProperties": false
     },
     "executionNotes": "Calls get_calculated_group_ledgers(p_company_id, p_group=Sundry Debtors). Filter calculated_balance > 0 for receivables. Sum positive calculated_balance for total receivables. Sort desc by calculated_balance for top debtors. Sample queries: What are my total receivables?, Top 5 customers who owe me, Show me outstanding receivables."
+  },
+  {
+    "tool": "get_cash_bank_breakdown",
+    "fn": "get_cash_bank_breakdown",
+    "description": "Cash bank breakdown — used by chat, dashboard, today, work.",
+    "inArgs": [
+      "p_company_id"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
+  },
+  {
+    "tool": "get_cash_flow_summary",
+    "fn": "get_cash_flow_summary",
+    "description": "Cash flow summary — used by chat, today, work.",
+    "inArgs": [
+      "p_company_id",
+      "p_start_date",
+      "p_end_date"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
   },
   {
     "tool": "query_closing_stock_value",
@@ -208,39 +262,16 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": null
   },
   {
-    "tool": "query_cost_centre_summary",
-    "fn": "get_cost_centre_summary",
-    "description": "Cost centre wise aggregation of voucher amounts across ALL voucher types. Joins voucher_cost_centre_allocations with voucher (filtering cancelled/deleted/optional). Returns per (cost_centre, voucher_type_name): txn_count, total_debit, total_credit, net_amount (debit-credit), abs_amount. Use abs_amo…",
+    "tool": "get_comprehensive_cash_flow",
+    "fn": "get_comprehensive_cash_flow",
+    "description": "Comprehensive cash flow — used by chat, dashboard.",
     "inArgs": [
       "p_company_id",
-      "p_start_date",
-      "p_end_date",
-      "p_cost_centre",
-      "p_voucher_type"
+      "start_date",
+      "end_date",
+      "p_period"
     ],
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "end_date": {
-          "type": "string",
-          "format": "date",
-          "description": "Optional end date (YYYY-MM-DD)"
-        },
-        "start_date": {
-          "type": "string",
-          "format": "date",
-          "description": "Optional start date (YYYY-MM-DD)"
-        },
-        "cost_centre": {
-          "type": "string",
-          "description": "Optional cost centre name (ILIKE match, use % for wildcards)"
-        },
-        "voucher_type": {
-          "type": "string",
-          "description": "Optional voucher type name (ILIKE match)"
-        }
-      }
-    },
+    "inputSchema": {},
     "executionNotes": null
   },
   {
@@ -435,47 +466,6 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": null
   },
   {
-    "tool": "query_employee_payments",
-    "fn": "get_employee_payments",
-    "description": "Fetch historical salary, payroll, and individual employee payments over a specific date range. Filters matching names dynamically against ledger names or payment voucher particulars.",
-    "inArgs": [
-      "p_company_id",
-      "p_search_term",
-      "p_start_date",
-      "p_end_date"
-    ],
-    "inputSchema": {
-      "type": "object",
-      "required": [
-        "company_id",
-        "search_term",
-        "start_date",
-        "end_date"
-      ],
-      "properties": {
-        "end_date": {
-          "type": "string",
-          "format": "date",
-          "description": "End date for the payment lookup window (YYYY-MM-DD)."
-        },
-        "company_id": {
-          "type": "integer",
-          "description": "The unique system identifier for the company."
-        },
-        "start_date": {
-          "type": "string",
-          "format": "date",
-          "description": "Start date for the payment lookup window (YYYY-MM-DD)."
-        },
-        "search_term": {
-          "type": "string",
-          "description": "The name or keyword of the employee to search for (e.g., Sachin)."
-        }
-      }
-    },
-    "executionNotes": "Call get_employee_payments(p_company_id, p_search_term, p_start_date, p_end_date). This evaluates both the line item ledger name and the top-level voucher party name for the search string. Values are rounded to 2 decimal places and cancelled/deleted entries are omitted."
-  },
-  {
     "tool": "query_expense_breakdown",
     "fn": "get_expense_breakdown_by_ledger",
     "description": "Output JSON leads with summary.total_expense as the FIRST field — ALWAYS render it as the headline \"Total Expenses\" before the breakdown table. Returns expense data for the company/period as a single JSON object with: total_expense (overall total for the period across Direct + Indirect Expense ledg…",
@@ -577,7 +567,7 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
   {
     "tool": "get_group",
     "fn": "get_group",
-    "description": "Per-party / per-ledger balances within ONE Tally group — primary, default, OR custom/nested group (resolves the full sub-group tree). Per ledger returns: opening, period Dr/Cr, signed closing + balance_type (actual Dr/Cr side), nature (Income/Expenses/Assets/Liabilities), credit_limit, contact, ema…",
+    "description": "Per-party balances in one group (subtree resolved) + bill ageing. mode=detail lists parties; summary=one total.",
     "inArgs": [
       "p_company_id",
       "p_group_name",
@@ -587,43 +577,61 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_min_amount",
       "p_as_of",
       "p_limit",
-      "p_mode"
+      "p_mode",
+      "p_max_amount",
+      "p_min_days_overdue"
     ],
     "inputSchema": {
       "type": "object",
       "properties": {
+        "mode": {
+          "enum": [
+            "summary",
+            "detail"
+          ],
+          "type": "string",
+          "description": "detail=one row per party (use to LIST parties) | summary=single TOTAL (default)."
+        },
         "as_of": {
           "type": "string",
-          "description": "Ageing reference date for bill overdue calc (YYYY-MM-DD). Default today."
+          "description": "Ageing ref YYYY-MM-DD. Default today."
         },
         "limit": {
           "type": "integer",
-          "description": "Optional max rows, ordered by absolute closing desc."
+          "description": "Max rows (detail), by |closing| desc."
         },
         "to_date": {
           "type": "string",
-          "description": "Period end / closing-as-of date YYYY-MM-DD. Default today."
+          "description": "Closing as-of YYYY-MM-DD. Default today."
         },
         "from_date": {
           "type": "string",
-          "description": "Period start YYYY-MM-DD (opening carried to this date). Default 1900-01-01."
+          "description": "Start YYYY-MM-DD. Default 1900-01-01."
         },
         "group_name": {
           "type": "string",
-          "description": "Tally group to roll up — primary, default, or custom/nested group name (e.g. 'Sundry Debtors', 'Indirect Expenses', '4. Marketing & Advertising'). The full sub-group tree is resolved. Default 'Sundry Debtors'."
+          "description": "Group name (primary/custom/nested; subtree resolved). Default 'Sundry Debtors'."
+        },
+        "max_amount": {
+          "type": "number",
+          "description": "Max |closing|."
         },
         "min_amount": {
           "type": "number",
-          "description": "Optional: only return ledgers whose absolute closing balance >= this."
+          "description": "Min |closing|."
         },
         "party_name": {
           "type": "string",
-          "description": "Optional fuzzy filter on ledger / party name."
+          "description": "Fuzzy party-name filter."
+        },
+        "min_days_overdue": {
+          "type": "integer",
+          "description": "Only parties whose oldest open bill is overdue >= N days."
         }
       }
     },
-    "executionNotes": "company_id is auto-injected. group_name resolves the full sub-group subtree (primary / default / custom / nested) via ledger_groups.parent_name. closing = signed net (Dr +); use balance_type for the actual side and nature for P&L/BS classification. total_open - on_account approx ledger closing.",
-    "version": 2
+    "executionNotes": "To list parties use mode=detail (summary=one TOTAL row). Debtors show Dr only, Creditors Cr only; opposite-sign in TOTAL label. One party's true balance: get_ledger.",
+    "version": 8
   },
   {
     "tool": "query_gst_bifurcation",
@@ -659,6 +667,18 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
         }
       }
     },
+    "executionNotes": null
+  },
+  {
+    "tool": "get_inventory_forecasting_data",
+    "fn": "get_inventory_forecasting_data",
+    "description": "Inventory forecasting data — used by chat, inventory.",
+    "inArgs": [
+      "p_company_id",
+      "p_start_date",
+      "p_end_date"
+    ],
+    "inputSchema": {},
     "executionNotes": null
   },
   {
@@ -722,7 +742,7 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
   {
     "tool": "get_ledger",
     "fn": "get_ledger",
-    "description": "Named ledger(s): statement, summary, outstanding bills, or master record. Modes — summary (one row per ledger: opening/closing + period Dr/Cr movement), transactions (full ledger statement in chronological order with running_balance and particulars/narration/reference), billwise (per-bill outstandi…",
+    "description": "One account (fuzzy->one ledger): statement, summary, bills, or master.",
     "inArgs": [
       "p_company_id",
       "p_ledger_name",
@@ -734,7 +754,8 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_only_open",
       "p_limit",
       "p_ledger_id",
-      "p_offset"
+      "p_offset",
+      "p_text"
     ],
     "inputSchema": {
       "type": "object",
@@ -748,15 +769,19 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
             "list"
           ],
           "type": "string",
-          "description": "summary = opening/closing + movement per ledger; transactions = full statement with running balance; billwise = per-bill outstanding + overdue; master = full ledger master; list = paginated ledger browse. Default summary."
+          "description": "summary=opening/closing+movement | transactions=statement+running bal | billwise=per-bill outstanding+overdue | master=ledger master | list=paginated browse. Default summary."
+        },
+        "text": {
+          "type": "string",
+          "description": "transactions: keep rows whose narration/reference contains this."
         },
         "as_of": {
           "type": "string",
-          "description": "Ageing / overdue reference date (billwise mode) YYYY-MM-DD. Default today."
+          "description": "Ageing ref (billwise) YYYY-MM-DD. Default today."
         },
         "group": {
           "type": "string",
-          "description": "Filter ledgers by their group (ledger_group or primary_group)."
+          "description": "Restrict to this group."
         },
         "limit": {
           "type": "integer",
@@ -764,32 +789,32 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
         },
         "offset": {
           "type": "integer",
-          "description": "Pagination offset (list mode). Default 0."
+          "description": "Pagination offset. Default 0."
         },
         "to_date": {
           "type": "string",
-          "description": "Statement period end YYYY-MM-DD. Default today."
+          "description": "End YYYY-MM-DD. Default today."
         },
         "from_date": {
           "type": "string",
-          "description": "Statement period start YYYY-MM-DD. Default 1900-01-01."
+          "description": "Start YYYY-MM-DD. Default 1900-01-01."
         },
         "ledger_id": {
           "type": "integer",
-          "description": "Precise ledger tally_id — overrides name/group and is robust to master-name drift."
+          "description": "Exact tally_id; overrides name. Prefer when known."
         },
         "only_open": {
           "type": "boolean",
-          "description": "billwise mode: return only bills still open. Default true."
+          "description": "billwise: open bills only. Default true."
         },
         "ledger_name": {
           "type": "string",
-          "description": "Fuzzy ledger-name match (partial, case-insensitive)."
+          "description": "Fuzzy ledger name; resolves to best match (see detail.other_matches for ties)."
         }
       }
     },
-    "executionNotes": "company_id is auto-injected. Prefer ledger_id for a precise single-ledger target (robust to name drift); else fuzzy ledger_name / group. opening & closing are dynamic - stored closing_balance is never read.",
-    "version": 2
+    "executionNotes": "Fuzzy name resolves to ONE ledger; detail.other_matches>0 = ambiguous, disambiguate. Prefer ledger_id.",
+    "version": 8
   },
   {
     "tool": "query_ledger_details",
@@ -816,47 +841,6 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       }
     },
     "executionNotes": "Call get_ledger_details(p_company_id, p_search_term). If the user provides a partial ledger name, pass it to p_search_term. The outputs are pre-rounded to two decimal places. Balance Type will return Dr or Cr."
-  },
-  {
-    "tool": "query_ledger_payout_history",
-    "fn": "get_ledger_payout_history",
-    "description": "Fetch chronological debit/payout histories from specific ledgers (like specific employee salary accounts, e.g., \"Manu Seth Salary\") using Payment and Journal vouchers. Returns sequential details including date, type, entry accounts, and amounts.",
-    "inArgs": [
-      "p_company_id",
-      "p_ledger_search",
-      "p_start_date",
-      "p_end_date"
-    ],
-    "inputSchema": {
-      "type": "object",
-      "required": [
-        "company_id",
-        "ledger_search",
-        "start_date",
-        "end_date"
-      ],
-      "properties": {
-        "end_date": {
-          "type": "string",
-          "format": "date",
-          "description": "End date for the lookup window (YYYY-MM-DD)."
-        },
-        "company_id": {
-          "type": "integer",
-          "description": "The unique system identifier for the company."
-        },
-        "start_date": {
-          "type": "string",
-          "format": "date",
-          "description": "Start date for the lookup window (YYYY-MM-DD)."
-        },
-        "ledger_search": {
-          "type": "string",
-          "description": "The target ledger or account name to look up payouts for (e.g., Manu Seth Salary)."
-        }
-      }
-    },
-    "executionNotes": "Call get_ledger_payout_history(p_company_id, p_ledger_search, p_start_date, p_end_date). This isolates positive debit legs specifically mapped inside standard Journal and Payment categories. Output amounts are rounded to 2 decimal places and ordered chronologically oldest to newest."
   },
   {
     "tool": "query_ledger_report",
@@ -891,6 +875,18 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       }
     },
     "executionNotes": "Calls get_ledger_report(p_company_id, p_ledger_name, start_date, end_date). For collection questions, read amount_collected exactly. For payment questions, read amount_paid exactly. Do not use ledger or ledger_groups closing-balance fields. If multiple ledgers match, present them separately and do not sum unless the user explicitly asks to combine."
+  },
+  {
+    "tool": "get_monthly_sales_breakdown",
+    "fn": "get_monthly_sales_breakdown",
+    "description": "Monthly sales breakdown — used by chat, sales, work.",
+    "inArgs": [
+      "p_start_date",
+      "p_end_date",
+      "p_company_id"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
   },
   {
     "tool": "query_monthly_sales_trend",
@@ -958,6 +954,55 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": "company_id is injected by the chat runtime from the active company context. Dates must be explicit FY bounds (Apr 1 to Mar 31 for Indian FY)."
   },
   {
+    "tool": "get_nature",
+    "fn": "get_nature",
+    "description": "Trial balance / P&L / Balance-Sheet engine: ledger balances rolled by nature at a chosen grain.",
+    "inArgs": [
+      "p_company_id",
+      "p_from_date",
+      "p_to_date",
+      "p_nature",
+      "p_grain",
+      "p_mode"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "balances",
+            "tree"
+          ],
+          "type": "string",
+          "description": "balances (default) | tree = group hierarchy."
+        },
+        "grain": {
+          "enum": [
+            "ledger",
+            "primary_group",
+            "nature",
+            "bs_side"
+          ],
+          "type": "string",
+          "description": "bs_side=Balance-Sheet totals that tie to Tally (sign-placed, stock-swapped, P&L folded). Default primary_group."
+        },
+        "nature": {
+          "type": "string",
+          "description": "A nature (Assets|Liabilities|Income|Expenses) or a group name; in bs_side the side (Assets|Liabilities). Null=all."
+        },
+        "to_date": {
+          "type": "string",
+          "description": "End / as-of YYYY-MM-DD. Default today."
+        },
+        "from_date": {
+          "type": "string",
+          "description": "Start YYYY-MM-DD. Default 1900-01-01; keep for point-in-time balances."
+        }
+      }
+    },
+    "executionNotes": "BS totals: grain=bs_side. Single party: use get_ledger. Income & Liabilities return negative closing; negate for magnitude."
+  },
+  {
     "tool": "query_party_collections",
     "fn": "get_party_collections",
     "description": "Fetch payment collections, historical customer receipts, and ledger credit clearing vouchers (Receipt and Journal transactions) for a particular party over a specific date range.",
@@ -997,6 +1042,21 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       }
     },
     "executionNotes": "Call get_party_collections(p_company_id, p_search_term, p_start_date, p_end_date). Evaluates Receipts and Journal adjustments specifically tracking the credit leg of ledger movements. Excludes cancelled and deleted rows. Amounts are pre-rounded to 2 decimal places."
+  },
+  {
+    "tool": "get_party_wise_sales_paginated",
+    "fn": "get_party_wise_sales_paginated",
+    "description": "Party wise sales paginated — used by chat, sales.",
+    "inArgs": [
+      "p_company_id",
+      "p_start_date",
+      "p_end_date",
+      "p_search",
+      "p_limit",
+      "p_offset"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
   },
   {
     "tool": "query_party_wise_sold_stock",
@@ -1108,6 +1168,16 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       }
     },
     "executionNotes": "Call get_party_wise_sold_stock_items(p_company_id, p_start_date, p_end_date, p_party_name, p_item_name, p_stock_group, p_godown_name, p_exclude_returns, p_limit). Use for prompts like \"party wise sold stock item and quantity\", \"items sold by party\", \"customer wise sold products\", or \"stock sold to parties\" over a date range. The RPC returns separate party_name rows; do not merge similar ledgers. It nets Credit Notes by default unless exclude_returns=true. Quantities come from voucher_inventory_entries and voucher_batch_allocations. Sales values come from voucher_accounting_allocations. Do not use ledger or stock item closing balance/rate columns."
+  },
+  {
+    "tool": "get_payables_from_ledger",
+    "fn": "get_payables_from_ledger",
+    "description": "Payables from ledger — used by chat, dashboard, outstanding, today, work.",
+    "inArgs": [
+      "p_company_id"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
   },
   {
     "tool": "query_total_payments",
@@ -1269,6 +1339,18 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": "Calls RPC get_product_gross_margin"
   },
   {
+    "tool": "get_profit_and_loss_statement",
+    "fn": "get_profit_and_loss_statement",
+    "description": "Profit and loss statement — used by chat, dashboard, work.",
+    "inArgs": [
+      "start_date",
+      "end_date",
+      "p_company_id"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
+  },
+  {
     "tool": "query_total_purchase_orders",
     "fn": "get_purchase_order_total",
     "description": "Returns a SINGLE number: total purchase order amount in a date range (orders placed on vendors). Use for: \"purchase orders\", \"PO value\", \"orders placed\", \"committed spend\". This is order value, NOT actual purchases (use query_total_purchases) and NOT payments made (use query_total_payments). FIDELI…",
@@ -1417,6 +1499,16 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": null
   },
   {
+    "tool": "get_receivables_from_ledger",
+    "fn": "get_receivables_from_ledger",
+    "description": "Receivables from ledger — used by chat, dashboard, outstanding, today, work.",
+    "inArgs": [
+      "p_company_id"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
+  },
+  {
     "tool": "query_salary_ledger_history",
     "fn": "get_salary_ledger_history",
     "description": "Fetch historical debit entries and transactional trends for specific salary accounts or staff compensation ledgers using a target keyword (e.g., \"Bhaskara\"). Returns records ordered from most recent to oldest.",
@@ -1442,6 +1534,21 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       }
     },
     "executionNotes": "Call get_salary_ledger_history(p_company_id, p_salary_ledger_keyword). It dynamically wraps the incoming keyword with wildcards to find matched ledger names. Filters out non-debit lines, cancelled records, and deleted entries. Output values are rounded to 2 decimal places and listed in descending order by date."
+  },
+  {
+    "tool": "get_sales_bills_data_paginated",
+    "fn": "get_sales_bills_data_paginated",
+    "description": "Sales bills data paginated — used by chat, daybook, sales.",
+    "inArgs": [
+      "p_company_id",
+      "p_start_date",
+      "p_end_date",
+      "p_search",
+      "p_limit",
+      "p_offset"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
   },
   {
     "tool": "query_sales_group_summary",
@@ -1684,6 +1791,81 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": "Call get_slow_moving_stock with the right mode:\r\nN-DAYS MODE (default): pass inactivity_days (and optionally as_of_date). Checks no movement in [as_of_date - N days, as_of_date].\r\nDATE RANGE MODE: pass both start_date and end_date. Checks no movement within that exact range. Takes priority over inactivity_days.\r\nDIRECTION: \"out\" for no sales, \"in\" for no purchases, \"any\" for no movement at all.\r\nPARTY FILTER: party_name fuzzy-matches ledger names; only items with no movement linked to that party.\r\nCLOSING QTY: quantity_as_of is net movement up to period_end; use only_in_stock=true for dead stock with actual inventory.\r\nOUTPUT: last_sale_date and last_purchase_date are all-time (not windowed); days_since_* are relative to period_end."
   },
   {
+    "tool": "get_stock",
+    "fn": "get_stock",
+    "description": "Inventory: closing stock value, item count, dead stock, top sellers/buyers, price, item list, negative-stock audit. Party & category dimensions on the ranking modes.",
+    "inArgs": [
+      "p_company_id",
+      "p_from_date",
+      "p_to_date",
+      "p_mode",
+      "p_limit",
+      "p_item",
+      "p_party_name",
+      "p_group_by",
+      "p_days",
+      "p_stock_group"
+    ],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "integer",
+          "description": "dead mode: days-since-last-sale threshold. Default 180."
+        },
+        "item": {
+          "type": "string",
+          "description": "Item-name filter (all words must match); top_sold/top_purchased/price/list/negative."
+        },
+        "mode": {
+          "enum": [
+            "value",
+            "count",
+            "dead",
+            "top_sold",
+            "top_purchased",
+            "price",
+            "list",
+            "negative"
+          ],
+          "type": "string",
+          "description": "value=closing stock value (BS number) | count=item count | dead=unsold (see days) | top_sold=best sellers | top_purchased=best-bought (purchase side) | price=selling-price stats | list=browse items (qty+value) | negative=items with negative on-hand qty. Default value."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Max rows (list/negative default 20; others 10)."
+        },
+        "to_date": {
+          "type": "string",
+          "description": "As-of YYYY-MM-DD. Default today."
+        },
+        "group_by": {
+          "enum": [
+            "item",
+            "party",
+            "group"
+          ],
+          "type": "string",
+          "description": "top_sold/top_purchased: 'item' (default) ranks products | 'party' ranks parties (+item = who buys/supplies IT most) | 'group' ranks stock-groups (categories)."
+        },
+        "from_date": {
+          "type": "string",
+          "description": "Start YYYY-MM-DD. Default 1900-01-01."
+        },
+        "party_name": {
+          "type": "string",
+          "description": "Fuzzy party filter — customer (top_sold/price) or supplier (top_purchased)."
+        },
+        "stock_group": {
+          "type": "string",
+          "description": "Stock-group (category) filter; list/negative/top_sold/top_purchased."
+        }
+      }
+    },
+    "executionNotes": "value returns source tier; source=none = no snapshot. Sales/purchases netted vs returns. \"Top products + their biggest customers\" = top_sold (rank items) then top_sold per item with group_by=party. top_purchased undercounts on companies that book purchases without item lines (ledger total is complete). item_id lives in detail for list/negative.",
+    "version": 6
+  },
+  {
     "tool": "query_stock_item_ranking",
     "fn": "get_stock_item_ranking",
     "description": "Flexible stock item ranking. Use for top/bottom/best/worst/highest/lowest stock items or products over any user-supplied period. Supports any requested limit, direction asc/desc, and metrics: sales_value, quantity_sold, movement_qty, net_qty, quantity_as_of. Supports filtering by fuzzy party/custom…",
@@ -1802,6 +1984,22 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       }
     },
     "executionNotes": "Calls RPC get_stock_items_data"
+  },
+  {
+    "tool": "get_stock_items_paginated",
+    "fn": "get_stock_items_paginated",
+    "description": "Stock items paginated — used by chat, inventory.",
+    "inArgs": [
+      "p_company_id",
+      "p_search",
+      "p_filter_status",
+      "p_sort_field",
+      "p_sort_direction",
+      "p_limit",
+      "p_offset"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
   },
   {
     "tool": "query_stock_movement",
@@ -2058,9 +2256,17 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": "Call get_upcoming_receivable_bills(p_company_id, p_days_ahead, p_party_name, p_limit). The RPC joins voucher_bill_allocations with voucher. Filters for due_date > CURRENT_DATE and <= CURRENT_DATE + INTERVAL p_days_ahead. Ensures v.is_cancelled IS NOT TRUE and v.is_deleted IS NOT TRUE."
   },
   {
+    "tool": "get_user_companies",
+    "fn": "get_user_companies",
+    "description": "User companies — used by access, admin, chat, sales, shared, today.",
+    "inArgs": [],
+    "inputSchema": {},
+    "executionNotes": null
+  },
+  {
     "tool": "get_voucher",
     "fn": "get_voucher",
-    "description": "Voucher-header money facts — aggregated, listed, or dumped. Modes — aggregate (count, total_value, gst_amount, receivable grouped by party/state/type/month/quarter/year), list (day book / register: one row per voucher with header fields), detail (full voucher document: header + lines + accounting +…",
+    "description": "Voucher money facts & documents: aggregate, list (day book), detail, cost_centre, types. Trends (weekly/monthly/quarterly/yearly) = ONE call, any date range.",
     "inArgs": [
       "p_company_id",
       "p_voucher_type",
@@ -2072,36 +2278,44 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
       "p_mode",
       "p_limit",
       "p_ref",
-      "p_offset"
+      "p_offset",
+      "p_min_amount",
+      "p_max_amount",
+      "p_text"
     ],
     "inputSchema": {
       "type": "object",
       "properties": {
         "ref": {
           "type": "string",
-          "description": "Lookup by invoice_number or reference (e.g. 'INV-123')."
+          "description": "Lookup by invoice_number or reference."
         },
         "mode": {
           "enum": [
             "aggregate",
             "list",
             "detail",
-            "cost_centre"
+            "cost_centre",
+            "types"
           ],
           "type": "string",
-          "description": "aggregate = grouped money facts; list = day book (one row per voucher); detail = full voucher document jsonb; cost_centre = net amount per cost centre. Default aggregate."
+          "description": "aggregate=grouped totals+GST | list=day book | detail=full voucher doc | cost_centre=net per CC | types=voucher-type census. Default aggregate."
+        },
+        "text": {
+          "type": "string",
+          "description": "Keep vouchers whose narration/party/number/reference contains this."
         },
         "limit": {
           "type": "integer",
-          "description": "Max rows (list mode defaults to 100)."
+          "description": "Max rows (list default 100)."
         },
         "offset": {
           "type": "integer",
-          "description": "Pagination offset (list mode). Default 0."
+          "description": "Pagination offset. Default 0."
         },
         "to_date": {
           "type": "string",
-          "description": "Period end YYYY-MM-DD. Default today."
+          "description": "End YYYY-MM-DD. Default today."
         },
         "group_by": {
           "enum": [
@@ -2109,33 +2323,42 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
             "party",
             "state",
             "type",
+            "week",
             "month",
             "quarter",
             "year"
           ],
           "type": "string",
-          "description": "Aggregate grouping dimension. Default none (grand total)."
+          "description": "week/month/quarter/year = ONE call returns every period in [from_date,to_date] already time-ordered, however long the range (24 months, 5 years — no per-period looping, ever). party/state/type rank by value. Default none."
         },
         "from_date": {
           "type": "string",
-          "description": "Period start YYYY-MM-DD. Default 1900-01-01."
+          "description": "Start YYYY-MM-DD. Default 1900-01-01."
+        },
+        "max_amount": {
+          "type": "number",
+          "description": "Max voucher total (incl-tax)."
+        },
+        "min_amount": {
+          "type": "number",
+          "description": "Min voucher total (incl-tax)."
         },
         "party_name": {
           "type": "string",
-          "description": "Optional fuzzy party filter."
+          "description": "Fuzzy party filter."
         },
         "state_name": {
           "type": "string",
-          "description": "Optional fuzzy state / place-of-supply filter."
+          "description": "Fuzzy state / place-of-supply filter."
         },
         "voucher_type": {
           "type": "string",
-          "description": "Fuzzy voucher-type filter, e.g. 'Sales', 'Purchase', 'Payment', 'Receipt', 'Journal', 'Credit Note'. Null = all accounting vouchers (Delivery/Receipt Notes and Orders excluded)."
+          "description": "Exact type, case-insensitive (e.g. Sales, Purchase, Payment); not substring. Use mode=types to discover names. Null=all accounting vouchers."
         }
       }
     },
-    "executionNotes": "company_id is auto-injected. For output GST on sales use voucher_type='Sales' + gst_amount. Credit/Debit Note amounts are stored positive - net them yourself for true totals. cost_centre mode is an allocation dimension (a voucher can split across centres) - never group the header total by it.",
-    "version": 2
+    "executionNotes": "total_value is GST-INCLUSIVE (gst_amount separate); ex-tax revenue = get_group('Sales Accounts'). voucher_type is exact — use mode=types to learn names. TRENDS: a single call with group_by=week/month/quarter/year and the full from_date..to_date span returns the COMPLETE, already-time-ordered series — this is true whether the span is 1 month or 10 years. Do NOT call this once per period, do NOT split the range into sub-windows, and do NOT re-call to \"verify\" a result you already have — one call is both correct and complete.",
+    "version": 8
   },
   {
     "tool": "get_voucher_dispatch_details",
@@ -2237,6 +2460,20 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
     "executionNotes": null
   },
   {
+    "tool": "get_voucher_total_amount",
+    "fn": "get_voucher_total_amount",
+    "description": "Voucher total amount — used by chat, dashboard, daybook, reports.",
+    "inArgs": [
+      "p_company_id",
+      "p_voucher_type",
+      "p_search",
+      "p_start_date",
+      "p_end_date"
+    ],
+    "inputSchema": {},
+    "executionNotes": null
+  },
+  {
     "tool": "get_yoy_revenue_growth",
     "fn": "get_yoy_revenue_growth",
     "description": "Year-on-year (YoY) revenue growth across all available calendar years. ALWAYS use this tool for queries containing: \"YoY\", \"year on year\", \"year-on-year\", \"year over year\", \"annual revenue growth\", \"revenue trend by year\", \"compare revenue across years\", \"yearly revenue comparison\". Returns one row…",
@@ -2335,46 +2572,56 @@ export const MANUAL_CHAT_TOOLS: ManualChatTool[] = [
 
 /** Every RPC name exposed to the chat (for the server proxy allowlist). */
 export const MANUAL_CHAT_RPC_NAMES: string[] = [
+  "admin_user_purchased_credits",
   "get_bank_balance_summary",
   "get_bank_book_by_ledger_date_range",
   "get_bank_statement_ledger",
+  "get_billwise_receivables",
   "get_calculated_group_ledgers_signed",
+  "get_cash_bank_breakdown",
+  "get_cash_flow_summary",
   "get_closing_stock_value",
   "get_company_profile",
-  "get_cost_centre_summary",
+  "get_comprehensive_cash_flow",
   "get_credit_notes_by_party_date_range",
   "get_credit_note_total",
   "get_day_book",
   "get_debit_note_total",
   "get_delivery_note_total",
   "get_distinct_voucher_types",
-  "get_employee_payments",
   "get_expense_breakdown_by_ledger",
   "get_expenses_by_date_range",
   "get_godown_stock_balances",
   "get_group",
   "get_gst_bifurcation",
+  "get_inventory_forecasting_data",
   "get_invoice_details_by_party",
   "get_journal_vouchers_by_date_range",
   "get_ledger",
   "get_ledger_details",
-  "get_ledger_payout_history",
   "get_ledger_report",
+  "get_monthly_sales_breakdown",
   "get_monthly_sales_trend",
   "get_monthly_sales_trend_fy",
+  "get_nature",
   "get_party_collections",
+  "get_party_wise_sales_paginated",
   "get_party_wise_sold_stock",
   "get_party_wise_sold_stock_items",
+  "get_payables_from_ledger",
   "get_payment_total",
   "get_period_comparison_spr",
   "get_pnl_group_totals",
   "get_product_gross_margin",
+  "get_profit_and_loss_statement",
   "get_purchase_order_total",
   "get_purchase_summary",
   "get_purchase_total",
   "get_receipt_note_total",
   "get_receipt_total",
+  "get_receivables_from_ledger",
   "get_salary_ledger_history",
+  "get_sales_bills_data_paginated",
   "get_sales_group_summary",
   "get_sales_invoices_list",
   "get_sales_order_total",
@@ -2382,8 +2629,10 @@ export const MANUAL_CHAT_RPC_NAMES: string[] = [
   "get_sales_total",
   "get_sales_voucher_by_name",
   "get_slow_moving_stock",
+  "get_stock",
   "get_stock_item_ranking",
   "get_stock_items_data",
+  "get_stock_items_paginated",
   "get_stock_movement",
   "get_stock_summary",
   "get_stock_valuation_summary",
@@ -2392,11 +2641,13 @@ export const MANUAL_CHAT_RPC_NAMES: string[] = [
   "get_top_customers_by_sales",
   "get_top_expense_heads",
   "get_upcoming_receivable_bills",
+  "get_user_companies",
   "get_voucher",
   "get_voucher_dispatch_details",
   "get_voucher_header",
   "get_voucher_party_details",
   "get_vouchers_by_date",
+  "get_voucher_total_amount",
   "get_yoy_revenue_growth",
   "search_sales_vouchers"
 ];

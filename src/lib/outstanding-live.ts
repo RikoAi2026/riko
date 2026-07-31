@@ -752,6 +752,13 @@ async function fetchBillSummary(summaryFn: string, cid: number): Promise<Map<str
   return agg;
 }
 
+/* Purchase Orders used to be subtracted here, client-side, because
+   get_payables_from_ledger counted them into the creditor balance. They are now
+   excluded IN THE RPC (riko-aws-migration migration 015 — non-accounting voucher
+   types never post to ledger balances, matching Tally), so subtracting again
+   double-counted the exclusion and understated payables. The helper and its
+   subtraction are gone; the RPC's figure is used as-is. */
+
 /* ---------- per-party monthly sales (Party 360 relationship tab) ---------- */
 
 export interface PartyMonthlyRow {
@@ -832,10 +839,13 @@ async function fetchLiveOutstanding(): Promise<void> {
       .map((p) => {
         const bills = payBills.get(p.party_name);
         const days = bills?.maxDays ?? 0;
+        // Purchase Orders are already excluded by get_payables_from_ledger
+        // (migration 015) — take the RPC's figure as-is.
+        const amount = num(p.outstanding_amount);
         return {
           name: p.party_name,
           gstin: p.gstin || "NA",
-          amount: num(p.outstanding_amount),
+          amount,
           days,
           bills: bills?.count ?? 0,
           priority: derivePriority(days),
@@ -845,6 +855,12 @@ async function fetchLiveOutstanding(): Promise<void> {
           onAccount: bills?.onAccount ?? 0,
         };
       })
+      // No client-side filter: get_payables_from_ledger already returns only
+      // creditors with a non-zero Cr balance. The old "> 0" guard existed solely
+      // to drop parties whose balance was purely purchase orders and therefore
+      // netted to ~0 after the (now removed) client-side subtraction; keeping it
+      // would silently hide real sub-rupee creditors, and receivables above has
+      // no equivalent filter.
       .sort((a, b) => b.amount - a.amount);
 
     /* Real contacts from the ledger → power the reminder gates. */

@@ -72,7 +72,12 @@ describe("chartTableInput — builds the per-table prompt input", () => {
   it("generic run does NOT carry an existingChart hint (engine owns its primary)", () => {
     const t = chartTableInput(
       run({
-        fn: "get_cost_centre_summary", // generic fn (schema-driven tier)
+        // Must be a fn that lands in GENERIC_FNS: present in the committed
+        // catalog baseline AND not shadowed by a curated ToolDef. Was
+        // get_cost_centre_summary, which fell out of the baseline when it was
+        // recurated to the chat-surfaced set (123 -> 79, "match live gateway"),
+        // leaving this test red on master.
+        fn: "get_expenses_by_date_range", // generic fn (schema-driven tier)
         rows: [{ cost_centre: "A", abs_amount: 10 }, { cost_centre: "B", abs_amount: 20 }],
         visuals: [{ kind: "bars", title: "deriver chart" }],
       }),
