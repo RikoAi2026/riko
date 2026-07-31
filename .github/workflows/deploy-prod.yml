@@ -1,19 +1,156 @@
 name: Deploy master → app.rikoai.in (client box 13.204.101.4)
 
-# Any push to master builds the CLIENT-mode bundle and ships it to the
-# production EC2 box (riko-proto-client) that serves app.rikoai.in.
+# Any push to master tests, verifies the schema, then builds and ships BOTH artifacts to the
+# production EC2 box (riko-proto-client) that serves app.rikoai.in:
+#   • the Next app           → riko.service
+#   • the riko-agent service → riko-agent.service   (agentic chat, AGENT-PROD-CUTOVER P4)
+# Structure: test → migrate → deploy-app + deploy-service (parallel) → verify.
+#
+# Brought to parity with deploy-dev.yml (AGENT-PROD-CUTOVER P7 item 2). Before this, prod was a
+# SINGLE build-and-deploy job: no test gate, no schema check, no way to ship the agent service,
+# and no proof a run completes. That meant every prod push was hand-gated, and the agent service
+# on prod could silently drift behind master for as long as nobody deployed it by hand.
+#
+# THREE DELIBERATE DIFFERENCES FROM DEV — all forced by prod's environment, not preference:
+#
+#   1. Credentials come from the systemd unit, NOT Secrets Manager. The prod instance role
+#      (riko-cognito-viewer) has no secretsmanager:GetSecretValue, so APP_SECRETS_ARN is
+#      deliberately UNSET on the prod box and AGENT_DATABASE_URL / AGENT_INTERNAL_KEY are inline
+#      in the riko-agent drop-in (chmod 600, root). Dev's Secrets Manager path CANNOT work here.
+#
+#   2. This pipeline is STRICTER than dev's. Dev skips its agent checks with a warning when the
+#      unit is absent, which was right pre-cutover. Prod is already live, so a missing unit or a
+#      missing key is a REGRESSION and fails the build. A check that can silently pass is worse
+#      than no check.
+#
+#   3. The smoke run polls with the run TOKEN. Dev's equivalent step passes no token, so
+#      /agent/runs/:id would answer 401 and the poll could never see "completed" — latent there
+#      only because the step exits early (its key isn't in the unit env, so dev's smoke run has
+#      in fact NEVER executed). On prod the key IS in the unit env, so the step really runs and
+#      the token is required.
 on:
   push:
     branches: [master]
   workflow_dispatch: {}
 
-# Never let two prod deploys race; a newer push supersedes an in-flight one.
+# Never let two prod deploys race; a newer push supersedes an in-flight one. ONE group covers
+# both artifacts so the app and the service can never be half-swapped against each other.
 concurrency:
   group: deploy-prod
   cancel-in-progress: true
 
+env:
+  PROD_HOST: 13.204.101.4
+  PROD_USER: ec2-user
+
 jobs:
-  build-and-deploy:
+  # ── gate ───────────────────────────────────────────────────────────────────
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Typecheck app
+        run: npx tsc --noEmit
+
+      - name: Install agent-service dependencies
+        run: npm ci --prefix services/riko-agent
+
+      - name: Typecheck agent service
+        run: npm run typecheck --prefix services/riko-agent
+
+      - name: Test agent service
+        # Pure-module unit tests (recipes, provenance, charts, derive, pricing, journal cap,
+        # residency lint). No network, no DB — safe in CI.
+        run: npm test --prefix services/riko-agent
+
+  # ── schema ─────────────────────────────────────────────────────────────────
+  migrate:
+    # Runs BEFORE the code that depends on it: deploy-app and deploy-service both `needs` this,
+    # so a red migrate ships nothing — never half. Asks the DATABASE (agent.schema_migrations,
+    # migration 007) rather than inferring intent from git.
+    #
+    # NO NEW SECRETS. CI holds only PROD_SSH_KEY, which it already had. The check runs ON THE BOX
+    # and reads AGENT_DATABASE_URL out of the riko-agent unit — that credential is agent_svc,
+    # which has SELECT on agent.* and NO DDL, so this step cannot migrate anything even by
+    # accident. Applying DDL still requires the owner, by hand through a tunnel.
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify prod RDS schema matches the repo
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_prod && chmod 600 ~/.ssh/id_prod
+          ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          REMOTE=/tmp/schema-check.$GITHUB_RUN_ID
+          ssh -i ~/.ssh/id_prod -o StrictHostKeyChecking=no "$PROD_USER@$PROD_HOST" "mkdir -p $REMOTE"
+          tar czf - -C services/riko-agent migrations scripts package.json \
+            | ssh -i ~/.ssh/id_prod -o StrictHostKeyChecking=no "$PROD_USER@$PROD_HOST" "tar xzf - -C $REMOTE"
+
+          set +e
+          ssh -i ~/.ssh/id_prod -o StrictHostKeyChecking=no "$PROD_USER@$PROD_HOST" bash -s <<REMOTE_EOF
+          set -uo pipefail
+          cd $REMOTE
+          # Reuse the pg the deployed service already has rather than npm-installing on the box
+          # mid-deploy. NODE_PATH does NOT work (CommonJS mechanism; migrate.mjs is ESM), but a
+          # symlink does — ESM resolution walks node_modules up the importing file's ancestors.
+          WD=\$(sudo systemctl show -p WorkingDirectory --value riko-agent.service)
+          if [ ! -d "\$WD/node_modules/pg" ]; then
+            echo "::error::pg not found under \$WD/node_modules — cannot read the ledger"; exit 1
+          fi
+          ln -sfn "\$WD/node_modules" node_modules
+          # PROD: inline in the unit, because the instance role cannot read Secrets Manager.
+          export AGENT_DATABASE_URL=\$(sudo systemctl show -p Environment riko-agent.service \
+            | tr ' ' '\n' | sed -n 's/^AGENT_DATABASE_URL=//p')
+          if [ -z "\$AGENT_DATABASE_URL" ]; then
+            echo "::error::AGENT_DATABASE_URL is not set on riko-agent.service. On prod it is inline"
+            echo "::error::in /etc/systemd/system/riko-agent.service.d/agent-env.conf (AGENT-PROD-CUTOVER P4)."
+            exit 1
+          fi
+          node scripts/migrate.mjs status
+          REMOTE_EOF
+          RC=$?
+          set -e
+
+          ssh -i ~/.ssh/id_prod -o StrictHostKeyChecking=no "$PROD_USER@$PROD_HOST" "rm -rf $REMOTE" || true
+
+          if [ "$RC" -ne 0 ]; then
+            echo "::error::prod RDS is behind the repo (or an applied migration was edited) — see the status output above."
+            echo ""
+            echo "Prod RDS is NOT publicly reachable. Apply with the OWNER credential through a"
+            echo "tunnel via the DEV box (both instances share a VPC + DB security group):"
+            echo "  ssh -i ~/.ssh/riko-proto-key.pem -f -N \\"
+            echo "      -L 5443:riko-prod-migration.c1ayqce02ouz.ap-south-1.rds.amazonaws.com:5432 \\"
+            echo "      ec2-user@13.204.168.132"
+            echo "  AGENT_MIGRATION_URL=\"postgresql://postgres:<owner-pw>@127.0.0.1:5443/riko\" \\"
+            echo "    node services/riko-agent/scripts/migrate.mjs apply"
+            echo ""
+            echo "Owner password: Secrets Manager rds!db-8347bc0d-463e-40a3-ad28-5c70582e86e4."
+            echo "NOTE: 002_agent_role.sql and 004_journal_retention.sql are skip-listed by design."
+            echo "See docs/AGENT-PROD-CUTOVER.md P2 — including the fresh-database bootstrap order,"
+            echo "which migrate.mjs cannot do on its own."
+            exit 1
+          fi
+          echo "✓ prod RDS matches the repo — safe to ship the service"
+
+  # ── app ────────────────────────────────────────────────────────────────────
+  deploy-app:
+    needs: [test, migrate]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,7 +169,6 @@ jobs:
       - name: Build (CLIENT mode — app.rikoai.in)
         # The client box hides not-yet-ready features. NEXT_PUBLIC_RIKO_MODE=client
         # is baked into the bundle at build time so it reaches client components.
-        # This is the ONLY build-time difference from the dev pipeline.
         env:
           NEXT_PUBLIC_RIKO_MODE: client
           # THE CUTOVER (AGENT-PROD-CUTOVER P7). AGENT_CHAT_ENABLED defaults to
@@ -62,8 +198,6 @@ jobs:
       - name: Deploy to client box over SSH
         env:
           SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
-          PROD_HOST: 13.204.101.4
-          PROD_USER: ec2-user
         run: |
           set -e
           mkdir -p ~/.ssh
@@ -75,10 +209,166 @@ jobs:
           scp $SSHOPTS deploy/remote-deploy.sh "$PROD_USER@$PROD_HOST:/tmp/remote-deploy.sh"
           ssh $SSHOPTS "$PROD_USER@$PROD_HOST" "bash /tmp/remote-deploy.sh && rm -f /tmp/remote-deploy.sh"
 
-      - name: Verify app.rikoai.in is serving
+  # ── agent service ──────────────────────────────────────────────────────────
+  deploy-service:
+    needs: [test, migrate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Build the agent service
+        run: |
+          set -e
+          npm ci --prefix services/riko-agent
+          npm run build --prefix services/riko-agent
+          test -f services/riko-agent/dist/server.mjs
+
+      - name: Package
+        # esbuild runs with --packages=external, so dist/server.mjs imports pg / hono /
+        # @aws-sdk at RUNTIME. Ship the manifests too; remote-deploy-agent.sh runs
+        # `npm ci --omit=dev` on the box. Shipping dist/ alone ⇒ ERR_MODULE_NOT_FOUND.
+        run: |
+          set -e
+          tar -czf riko-agent.tar.gz \
+            -C services/riko-agent dist package.json package-lock.json
+
+      - name: Deploy to client box over SSH
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_prod
+          chmod 600 ~/.ssh/id_prod
+          ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSHOPTS="-i ~/.ssh/id_prod -o StrictHostKeyChecking=no -o ConnectTimeout=20"
+          scp $SSHOPTS riko-agent.tar.gz "$PROD_USER@$PROD_HOST:/tmp/riko-agent.tar.gz"
+          scp $SSHOPTS deploy/remote-deploy-agent.sh "$PROD_USER@$PROD_HOST:/tmp/remote-deploy-agent.sh"
+          # The remote script health-gates the swap and self-rolls-back on failure.
+          ssh $SSHOPTS "$PROD_USER@$PROD_HOST" "bash /tmp/remote-deploy-agent.sh && rm -f /tmp/remote-deploy-agent.sh"
+
+  # ── verification ───────────────────────────────────────────────────────────
+  verify:
+    needs: [deploy-app, deploy-service]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: app.rikoai.in is serving
         run: |
           sleep 3
           code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://app.rikoai.in/ || echo 000)
           echo "app.rikoai.in returned HTTP $code"
-          # 200 or 401 (nginx basic-auth gate) both mean the app is up.
+          # 200 or 401 (an nginx basic-auth gate, should one ever be added) both mean it is up.
           [ "$code" = "200" ] || [ "$code" = "401" ]
+
+      - name: The agent route is reachable through nginx
+        # Proves AGENT-PROD-CUTOVER P6 survived: `location ^~ /agent/` must reach the SERVICE.
+        # An unauthenticated run id gets the service's own 401 JSON; nginx's own 404 (route
+        # missing, so `location /` served the Next app instead) is the failure this catches.
+        run: |
+          set -e
+          B=$(curl -s --max-time 15 https://app.rikoai.in/agent/runs/00000000-0000-0000-0000-000000000000)
+          echo "body: $B"
+          echo "$B" | grep -q '"error":"unauthorized"' || {
+            echo "::error::/agent/ is NOT proxying to riko-agent — nginx route missing or broken."
+            echo "::error::Re-add the nginx location ^~ /agent/ block (AGENT-PROD-CUTOVER P6); backups are at /etc/nginx/nginx.conf.precutover.*"
+            exit 1; }
+
+      - name: Both units healthy on the box
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_prod && chmod 600 ~/.ssh/id_prod
+          ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/id_prod -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+              "$PROD_USER@$PROD_HOST" '
+            set -e
+            systemctl is-active riko
+
+            # STRICTER THAN DEV: prod is live, so a missing unit is a regression, not a
+            # pre-cutover state to skip past.
+            if [ ! -f /etc/systemd/system/riko-agent.service ]; then
+              echo "::error::riko-agent.service is MISSING on the prod box. The agentic chat is live"
+              echo "::error::on app.rikoai.in, so this is a regression. Reprovision: AGENT-PROD-CUTOVER P4."
+              exit 1
+            fi
+
+            systemctl is-active riko-agent
+            curl -sf http://127.0.0.1:8787/health
+            # Boot-time failures /health alone would not reveal.
+            if journalctl -u riko-agent --since "5 min ago" --no-pager \
+                 | grep -qE "residency violation|missing required env"; then
+              echo "::error::agent service logged a fatal config/residency error"
+              journalctl -u riko-agent -n 30 --no-pager
+              exit 1
+            fi
+            echo "both units OK"
+          '
+
+      - name: Smoke a real run end-to-end
+        # Asserts a run COMPLETES, not just that the port answers. This is the check that catches
+        # what a status code cannot: the service booting cleanly while every run dies on bedrock
+        # AccessDenied (the instance-role gap — AGENT-PROD-CUTOVER P1).
+        #
+        # companyId 3 = "Bandra Soap Pvt Ltd(2020-2024)", verified to exist on PROD and to carry
+        # books. NOT 77 — company ids differ between environments and dev's 77 does not exist here.
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_prod && chmod 600 ~/.ssh/id_prod
+          ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh -i ~/.ssh/id_prod -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+              "$PROD_USER@$PROD_HOST" 'bash -s' <<'REMOTE'
+            set -euo pipefail
+            KEY=$(sudo systemctl show riko-agent -p Environment --no-pager \
+                    | tr ' ' '\n' | sed -n 's/^AGENT_INTERNAL_KEY=//p' || true)
+            # STRICTER THAN DEV: on prod this key is inline in the unit (the instance role cannot
+            # read Secrets Manager), so its absence is a broken deploy — never a reason to skip.
+            # Dev's equivalent step exits 0 here, which is why dev's smoke run has never run.
+            if [ -z "$KEY" ]; then
+              echo "::error::AGENT_INTERNAL_KEY missing from riko-agent.service. On prod it is inline"
+              echo "::error::in the drop-in (AGENT-PROD-CUTOVER P3/P4). Refusing to skip the smoke run."
+              exit 1
+            fi
+            R=$(curl -sf -X POST http://127.0.0.1:8787/internal/runs \
+              -H 'Content-Type: application/json' -H "X-Agent-Key: $KEY" \
+              -d '{"question":"what is my closing stock value?","threadId":"ci-smoke-prod","companyId":3,"userId":"ci"}')
+            RUN=$(echo "$R" | python3 -c 'import json,sys; print(json.load(sys.stdin)["runId"])')
+            # The run TOKEN is required: /agent/runs/:id authorises via Bearer (or ?token=), so
+            # polling without it answers 401 forever and the poll can never see "completed".
+            TOK=$(echo "$R" | python3 -c 'import json,sys; print(json.load(sys.stdin)["runToken"])')
+            echo "smoke runId=$RUN"
+            S=""
+            for _ in $(seq 1 40); do
+              S=$(curl -sf "http://127.0.0.1:8787/agent/runs/$RUN" -H "Authorization: Bearer $TOK" 2>/dev/null \
+                   | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' 2>/dev/null || echo "")
+              if [ "$S" = "completed" ] || [ "$S" = "failed" ]; then break; fi
+              sleep 5
+            done
+            echo "final status: $S"
+            if [ "$S" != "completed" ]; then
+              echo "::error::the smoke run did not complete (status='$S'). Recent agent log:"
+              journalctl -u riko-agent -n 40 --no-pager || true
+              exit 1
+            fi
+          REMOTE
+
+      - name: Rollback hint on failure
+        if: failure()
+        run: |
+          echo "::error::PROD deploy verification FAILED — app.rikoai.in serves real customers."
+          echo "Fast revert of user-visible behaviour (seconds, no rebuild):"
+          echo "  ssh ec2-user@${PROD_HOST}"
+          echo "  add 'Environment=AGENT_CHAT_DISABLED=1' to /etc/systemd/system/riko.service.d/agent-env.conf"
+          echo "  sudo systemctl daemon-reload && sudo systemctl restart riko"
+          echo "  → /api/agent/runs short-circuits and every message falls back to the legacy brain."
+          echo "Per-step rollback: docs/AGENT-PROD-CUTOVER.md §7"
