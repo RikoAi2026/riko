@@ -31,7 +31,6 @@ import { DeliverablePreviewPane } from "@/components/work/deliverable-preview-pa
 import { BatchUploadTray } from "@/components/upload/batch-upload-tray";
 import { FinancingLeadModal } from "@/components/banking/financing-lead-modal";
 import { ToastHost } from "@/components/ui/toast-host";
-import { ChallengeClaimWatcher } from "@/components/ui/challenge-claim-watcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 // Language toggle hidden for now (see header below). Restore with the render.
 // import { LanguageToggle } from "@/components/language-toggle";
@@ -432,9 +431,12 @@ export default function Home() {
           Drive, post to Tally, skill edits, …). */}
       <ToastHost />
 
-      {/* Global challenge-complete watcher — pops the "claim your reward"
-          modal the instant an engagement challenge completes, on any screen. */}
-      <ChallengeClaimWatcher />
+      {/* ChallengeClaimWatcher (the app-wide "claim your reward" popup) is
+          deliberately NOT mounted — challenges are claimed from the Credits
+          screen instead. The component still exists in
+          @/components/ui/challenge-claim-watcher if it needs to come back.
+          Unmounting it also drops a second useCredits() instance, which was
+          duplicating every wallet RPC on each refresh. */}
     </div>
   );
 }
