@@ -854,3 +854,73 @@ export async function fetchExpenseTree(
   };
   return { direct: side("Direct Expenses"), indirect: side("Indirect Expenses") };
 }
+
+/* ── Top sellers (Reports → Top Selling Product / Top Selling Customers) ──
+   Same fns the Sales screen uses, honoring the report window:
+   - get_top_customers_by_sales(p_company_id, p_limit, p_start_date, p_end_date)
+   - get_product_sales_metrics(p_company_id, p_start_date, p_end_date, p_limit)
+   Margin honesty: a product's margin is shown only when the fn flags
+   has_accurate_margin — otherwise the column renders "—". */
+
+export interface TopCustomerReportRow {
+  party_name: string;
+  total_sales: number;
+  invoice_count: number;
+  avg_invoice_value: number;
+  last_sale_date: string | null;
+}
+export interface TopProductReportRow {
+  name: string;
+  revenue: number;
+  units_sold: number;
+  margin: number | null;
+  has_accurate_margin: boolean | null;
+}
+
+export async function fetchTopCustomersReport(
+  cid: number,
+  from: string | null,
+  to: string | null,
+  limit = 25,
+): Promise<TopCustomerReportRow[]> {
+  const rows = await rpc<Record<string, unknown>>("get_top_customers_by_sales", {
+    p_company_id: cid,
+    p_limit: limit,
+    p_start_date: from ?? null,
+    p_end_date: to ?? null,
+  });
+  return rows
+    .map((r) => ({
+      party_name: String(r.party_name ?? ""),
+      total_sales: num(r.total_sales),
+      invoice_count: num(r.invoice_count),
+      avg_invoice_value: num(r.avg_invoice_value),
+      last_sale_date: r.last_sale_date ? String(r.last_sale_date).slice(0, 10) : null,
+    }))
+    .filter((r) => r.party_name && r.total_sales !== 0)
+    .sort((a, b) => b.total_sales - a.total_sales);
+}
+
+export async function fetchTopProductsReport(
+  cid: number,
+  from: string | null,
+  to: string | null,
+  limit = 25,
+): Promise<TopProductReportRow[]> {
+  const rows = await rpc<Record<string, unknown>>("get_product_sales_metrics", {
+    p_company_id: cid,
+    p_start_date: from ?? null,
+    p_end_date: to ?? null,
+    p_limit: limit,
+  });
+  return rows
+    .map((r) => ({
+      name: String(r.name ?? ""),
+      revenue: num(r.revenue),
+      units_sold: num(r.units_sold),
+      margin: r.margin == null ? null : num(r.margin),
+      has_accurate_margin: r.has_accurate_margin == null ? null : Boolean(r.has_accurate_margin),
+    }))
+    .filter((r) => r.name && r.revenue !== 0)
+    .sort((a, b) => b.revenue - a.revenue);
+}
