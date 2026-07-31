@@ -116,10 +116,18 @@ export async function executeTool(
     if (CORE_TOOL_NAME_SET.has(name)) {
       const rows = await ctx.runTool(name as CoreToolName, input);
       const table = ctx.tables.add(name, rows);
-      harvestRaw(ctx.pool, rows); // every number the model now sees is provable
       const d = digestRows(name as CoreToolName, rows, table.id, ctx.digestMaxRows);
-      // The digest's aggregates (sum/min/max) are numbers the model may now quote, and they are
-      // NOT in `rows` — without this the guard would strip a total the digest itself supplied.
+      /* Harvest the DIGEST, not the raw rowset. The pool's whole meaning is "numbers the model has
+         actually seen" (provenance.ts), and the digest is exactly that — the sample it was shown
+         plus the aggregates computed for it (which are NOT in `rows`, so the guard would otherwise
+         strip a total the digest itself supplied).
+
+         Harvesting every row diluted the guard badly: a 416-row statement put thousands of values
+         in the pool while the model saw twelve, and since provenCur accepts ±0.75% on a suffixed
+         figure, a fabricated "₹19.8L" only had to land near ANY of them to pass as grounded.
+         Narrower pool, stronger guard, and no legitimate loss — the model cannot quote a row it was
+         never sent. (The ±0.75% tolerance itself is left alone on purpose: it exists so a correctly
+         rounded "₹2.85Cr" still matches 28,496,533, and tightening it would reject honest prose.) */
       harvestRaw(ctx.pool, d.model);
       const model = { ...(d.model as object), table: table.id, columns: table.columns };
       const out: ToolExecResult = { model, ui: d.ui, detail: rows };

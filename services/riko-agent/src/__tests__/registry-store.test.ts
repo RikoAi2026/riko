@@ -16,7 +16,7 @@
    on the issued SQL catches it without a database. */
 
 import { describe, it, expect } from "vitest";
-import { RegistryStore } from "../registry-store";
+import { RegistryStore, canonicalHash } from "../registry-store";
 
 interface Call { sql: string; params: unknown[] }
 
@@ -132,5 +132,42 @@ describe("RegistryStore.init orphan detection", () => {
     const store = new RegistryStore(seedPool([{ kind: "config", key: "max_iters" }]));
     const { seeding } = await store.init(SEED);
     expect(seeding.orphaned).toEqual([]);
+  });
+});
+
+/* ── `edited` must mean "differs from code", not "someone pressed save" ──
+   The console rendered "last edited by <actor>" from updated_by alone, so tool/get_stock read as
+   diverging from the repo when its description was byte-identical to the shipped default (368
+   chars, verified against dev). What an admin needs is the hash comparison, because an edited row
+   is KEPT by the seeder — meaning a deploy's change to that text never reaches the model. */
+
+function listPool(rows: Record<string, unknown>[]) {
+  return { query: async () => ({ rows, rowCount: rows.length }) } as unknown as import("pg").Pool;
+}
+
+describe("RegistryStore.list edited flag", () => {
+  it("is false when the value still matches its recorded seed, whoever last saved it", async () => {
+    const value = { description: "unchanged text" };
+    const store = new RegistryStore(listPool([
+      { kind: "tool", key: "get_stock", value, seed_hash: canonicalHash(value), updated_by: "deven@tekhne.nl" },
+    ]));
+    const [row] = await store.list("tool");
+    expect(row.edited).toBe(false);
+  });
+
+  it("is true only when the value genuinely diverges from the shipped seed", async () => {
+    const store = new RegistryStore(listPool([
+      { kind: "tool", key: "get_ledger", value: { description: "hand-tuned" }, seed_hash: canonicalHash({ description: "shipped" }), updated_by: "someone" },
+    ]));
+    const [row] = await store.list("tool");
+    expect(row.edited).toBe(true);
+  });
+
+  it("is null for a pre-009 row, rather than guessing", async () => {
+    const store = new RegistryStore(listPool([
+      { kind: "prompt", key: "system", value: { text: "x" }, seed_hash: null, updated_by: "seed" },
+    ]));
+    const [row] = await store.list("prompt");
+    expect(row.edited).toBeNull();
   });
 });

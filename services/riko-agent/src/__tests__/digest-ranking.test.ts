@@ -12,7 +12,7 @@ import { digestRows } from "../digest";
 import { TableRegistry } from "../tables";
 import { executeTool, type ToolContext } from "../tools/execute";
 import { CellPool } from "../cells";
-import { emptyPools } from "../provenance";
+import { emptyPools, validateFigures } from "../provenance";
 import type { PrimitiveRow } from "../tools/types";
 
 /** A bank statement whose one big receipt sits well outside the first twelve rows. */
@@ -195,5 +195,51 @@ describe("digest_max_rows is honoured", () => {
   it("falls back to the shipped default when unset", () => {
     const { model } = digestRows("get_ledger", statement(40, 30), "t1") as { model: Record<string, unknown> };
     expect((model.top_rows as unknown[]).length).toBe(12);
+  });
+});
+
+/* ── the guard pool holds only what the model SAW ──────────────────
+   `harvestRaw` used to be handed the raw rowset, so a 416-row statement seeded the pool with
+   thousands of values the model was never sent. Since provenCur accepts ±0.75% on a suffixed
+   figure, a fabricated "₹19.8L" only had to land near ANY of them to pass as grounded. */
+
+describe("figure-guard pool scope", () => {
+  it("does not pool values from rows the model never received", async () => {
+    /* Widely-spaced amounts and a window of 3, so the split is unambiguous: the model is shown the
+       three largest and never sees ₹5,55,555. (A dense fixture cannot test this — every value sits
+       within provenCur's ±1.01 of a neighbour.) */
+    const rows: PrimitiveRow[] = [
+      { ledger_name: "Big", amount: 9_100_000 },
+      { ledger_name: "Mid", amount: 8_200_000 },
+      { ledger_name: "Third", amount: 7_300_000 },
+      { ledger_name: "Early", amount: 12 },     // inside the chronological first_rows window
+      { ledger_name: "Filler1", amount: 13 },
+      { ledger_name: "Filler2", amount: 14 },
+      { ledger_name: "Hidden", amount: 555_555 }, // outside BOTH the ranked top-3 and first_rows
+      { ledger_name: "Tiny", amount: 11 },
+    ];
+    const ctx = ctxWith([]);
+    const exec = { ...ctx, runTool: async () => rows, digestMaxRows: 3 };
+    const r = await executeTool("get_ledger", { mode: "transactions" }, exec);
+
+    // sanity: the fixture really is truncated and Hidden really is out of view
+    expect((r.model as { truncated: boolean }).truncated).toBe(true);
+    expect(JSON.stringify(r.model)).not.toContain("555555");
+
+    // A row the model WAS shown is provable...
+    expect(validateFigures("a receipt of ₹91,00,000", exec.pool)).toEqual([]);
+    // ...one it never saw is not, so quoting it gets caught instead of waved through.
+    expect(validateFigures("a payment of ₹5,55,555", exec.pool)).toEqual(["₹5,55,555"]);
+  });
+
+  it("still pools the digest's own aggregates, so a total needs no mental arithmetic", async () => {
+    const rows: PrimitiveRow[] = [
+      { ledger_name: "A", closing: 100000 },
+      { ledger_name: "B", closing: 250000 },
+    ];
+    const ctx = ctxWith([]);
+    const exec = { ...ctx, runTool: async () => rows };
+    await executeTool("get_nature", { nature: "Assets" }, exec);
+    expect(validateFigures("assets total ₹3,50,000", exec.pool)).toEqual([]);
   });
 });

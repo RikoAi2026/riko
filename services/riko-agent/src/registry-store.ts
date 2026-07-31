@@ -271,11 +271,20 @@ export class RegistryStore {
   }
 
   // ── admin writes ────────────────────────────────────────────────────────────
-  async list(kind?: RegistryKind): Promise<RegistryRow[]> {
+  /* `edited` is computed from the SEED HASH, never from updated_by. The console labelled a row
+     "last edited by <someone>" purely because that actor had pressed save — so get_stock read as
+     diverging from the code when its text was byte-identical to the shipped default. updated_by
+     records who touched it; only the hash says whether it still MATCHES the code. That is the bit
+     that matters, because an edited row is KEPT by the seeder, so a code change never reaches the
+     model. null = seeded before 009, provenance genuinely unknown — reported, never guessed. */
+  async list(kind?: RegistryKind): Promise<(RegistryRow & { edited: boolean | null })[]> {
     const res = kind
       ? await this.pool.query(`select * from agent.registry where kind = $1 order by key`, [kind])
       : await this.pool.query(`select * from agent.registry order by kind, key`);
-    return res.rows as RegistryRow[];
+    return (res.rows as RegistryRow[]).map((r) => {
+      const seedHash = (r as { seed_hash?: string | null }).seed_hash ?? null;
+      return { ...r, edited: seedHash === null ? null : canonicalHash(r.value) !== seedHash };
+    });
   }
 
   /** Update one item + write the audit row. Returns the new row. */
