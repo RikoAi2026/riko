@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    The COLUMN CATALOGUE — the only fields a report may show.
 
-   WHY THIS IS THE LOAD-BEARING FILE (see docs/REPORTS-ARCHITECTURE.md §2):
+   WHY THIS IS THE LOAD-BEARING FILE (see docs/features/reports.md):
 
    The whole point of agent-built reports is that the model picks columns from the user's REQUEST —
    an overdue question should surface due_date and days_overdue, a reconciliation should surface

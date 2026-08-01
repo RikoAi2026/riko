@@ -2,7 +2,7 @@
    returned rows into the single number a recipe term contributes.
 
    Every sign/pick rule here is verified live against co-77 (dev-RDS 2026-07-20,
-   docs/backend/rpc-semantics-2026-07-20.md). These are pure and unit-tested with
+   docs/architecture/rpc-semantics.md). These are pure and unit-tested with
    representative rows — no network. */
 
 import { num, type PrimitiveRow } from "../tools/types";

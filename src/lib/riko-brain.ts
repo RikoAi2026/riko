@@ -892,7 +892,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
       };
     },
   },
-  /* ---- GST bifurcation (B2 — reliable-fn coverage, CFO-BRAIN-PLAN §9) ---- */
+  /* ---- GST bifurcation (B2 — reliable-fn coverage, docs/architecture/legacy-brain.md) ---- */
   {
     tool: "gst_bifurcation",
     fn: "get_gst_bifurcation",
@@ -1581,7 +1581,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     args: (cid) => ({ p_company_id: cid, p_limit: 20, p_offset: 0 }),
     digest: (rows) => ({ canonicals: [], rows: asRows(rows) }),
   },
-  /* ---- Inventory depth (B3 — reliable-fn coverage, CFO-BRAIN-PLAN §9) ---- */
+  /* ---- Inventory depth (B3 — reliable-fn coverage, docs/architecture/legacy-brain.md) ---- */
   {
     tool: "slow_stock",
     fn: "get_slow_moving_stock",
@@ -1712,7 +1712,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
       };
     },
   },
-  /* ---- Purchases & expense heads (B1 — reliable-fn coverage, CFO-BRAIN-PLAN §9) ---- */
+  /* ---- Purchases & expense heads (B1 — reliable-fn coverage, docs/architecture/legacy-brain.md) ---- */
   {
     tool: "purchase_total",
     fn: "get_purchase_total",
@@ -2410,7 +2410,7 @@ async function fallbackChat(question: string, companyId: number | string): Promi
   }
 }
 
-/* ---------- gap telemetry (CFO-BRAIN-PLAN §9, Phase A′) ---------- */
+/* ---------- gap telemetry (docs/architecture/legacy-brain.md, Phase A′) ---------- */
 
 type GapType = "known_gap" | "novel" | "entity_abandoned" | "empty_data" | "uncovered_aspect";
 

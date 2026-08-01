@@ -27,7 +27,7 @@ const PUBLIC_BASE = process.env.AGENT_PUBLIC_BASE ?? ""; // browser → service 
    the deliberate 503-vs-409 split. See that file for the contract. */
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  // Runtime kill switch (AGENT-DEV-CUTOVER D2). NEXT_PUBLIC_AGENT_CHAT is inlined at build
+  // Runtime kill switch (docs/architecture/agent-loop.md). NEXT_PUBLIC_AGENT_CHAT is inlined at build
   // time, so it cannot roll anything back without a rebuild. This one is read per-request:
   // set AGENT_CHAT_DISABLED=1 in the systemd drop-in + `systemctl restart riko` and every
   // card falls back to the legacy RikoBrainCard within seconds.
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // so a malformed client can't post an unbounded list; the service owns the shape.
   const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : undefined;
 
-  // company_id + user resolution (AGENT-DEV-CUTOVER D5). The client sends the active company
+  // company_id + user resolution (docs/architecture/agent-loop.md). The client sends the active company
   // as a HINT (body.companyId, from useLiveCompany) + the Cognito id token (x-riko-token);
   // resolveOwner honours the hint ONLY if the backend confirms membership, and returns the
   // 503 (backend unreachable) / 409 (no books) split rather than defaulting to any company.

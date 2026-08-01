@@ -2,7 +2,7 @@
 /* ═══════════════════════════════════════════════════════════════
    The migration runner — applies un-applied files and records them in agent.schema_migrations.
 
-   WHY THIS EXISTS: see 007_schema_migrations.sql and docs/MIGRATION-PIPELINE-TODO.md. Short
+   WHY THIS EXISTS: see 007_schema_migrations.sql and docs/operations/migrations.md. Short
    version: CI's migrate job once reported success having applied nothing, and the stop-gap guard
    that replaced it infers intent from git rather than asking the database. This runner plus the
    ledger lets the pipeline ask the database.

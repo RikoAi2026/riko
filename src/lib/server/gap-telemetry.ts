@@ -15,7 +15,7 @@ import {
    gap-telemetry (server-only) — the back-channel for questions the
    chat brain could NOT answer. Every honest decline (A2) emits one
    structured JSON record so the backlog of "what to build next"
-   grows from real usage (CFO-BRAIN-PLAN §9, Phase A′).
+   grows from real usage (docs/architecture/legacy-brain.md, Phase A′).
 
    TWO sinks, both fire-and-forget and fail-silent — telemetry must
    never slow or break a turn that already failed:
@@ -121,7 +121,7 @@ async function emit(sample: GapSample): Promise<void> {
           { Name: "GapType", Value: sample.gapType },
           // Which chat surface produced the gap. The riko-agent service writes
           // Surface="agent" into this same metric, so the two are directly comparable
-          // while both are live (AGENT-DEV-CUTOVER D6). NOTE: adding a dimension starts a
+          // while both are live (docs/architecture/legacy-brain.md). NOTE: adding a dimension starts a
           // NEW metric series — ChatGap history before the cutover lives on the 2-dim
           // series; annotate any dashboard that graphs it.
           { Name: "Surface", Value: "legacy" },

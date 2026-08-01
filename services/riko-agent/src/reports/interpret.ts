@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    The interpreter: (spec + chosen columns + primitive rows) → ReportDoc.
 
-   THE INVARIANT THIS FILE EXISTS TO HOLD (docs/REPORTS-ARCHITECTURE.md R1/R4): the model chooses
+   THE INVARIANT THIS FILE EXISTS TO HOLD (docs/features/reports.md): the model chooses
    the SHAPE — which columns, in what order, over what period — and this code fills every VALUE.
    Nothing here reads model output except a list of field names that has already been checked
    against the catalogue. There is no path by which a model-supplied string becomes a cell.

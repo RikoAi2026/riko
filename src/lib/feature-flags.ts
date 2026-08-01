@@ -32,7 +32,7 @@ export const IS_CLIENT_MODE = RIKO_MODE === "client";
 
 /* ─────────────────────────────────────────────────────────────────
    Agentic chat card (riko-agent). Default ON in dev mode, OFF in client mode
-   (AGENT-DEV-CUTOVER D1): the dev box and local get the agentic chat with no
+   (docs/features/chat.md): the dev box and local get the agentic chat with no
    build-env change, and the client box can never inherit it by accident — the
    master cutover flips client mode on deliberately (integration doc I10).
 

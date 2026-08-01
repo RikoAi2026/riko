@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
    Gap telemetry — the back-channel for questions the agent could NOT fully answer
-   (AGENT-DEV-CUTOVER D6/C4). Every honest shortfall emits one structured record, so the
+   (see docs/architecture/environments.md, telemetry grant). Every honest shortfall emits one structured record, so the
    "what to build next" backlog grows from real usage rather than from anecdote.
 
    Deliberately the SAME sinks as the legacy brain's src/lib/server/gap-telemetry.ts —

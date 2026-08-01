@@ -1,104 +1,83 @@
-# Riko — Lovable Build Prompts
+# Riko documentation index
 
-This folder is the single source of truth for rebuilding Riko in Lovable. Every `.md` is written as a **copy-pasteable prompt** — you drop it into Lovable, Lovable generates the page. No editing required.
+> Status: Living · Last verified: 2026-08-01
+> This is the **parent of every doc** — a doc not listed here doesn't exist. Each doc has
+> exactly one home below; cross-links between docs are "see also", never a second home.
+> Every doc opens with `Status / Last verified / Code:` — trust nothing past its date.
+> Truth order everywhere: **code → live registry (Admin → Agent) → docs**.
 
----
+## Start here
 
-## What is Riko
+- New teammate: repo [README](../README.md) → [architecture/agent-loop](architecture/agent-loop.md)
+  → the feature doc for whatever you're touching.
+- Debugging chat: [features/chat](features/chat.md) → Admin → Agent → Runs (the trajectory
+  view) → [architecture/agent-loop](architecture/agent-loop.md).
+- Provisioning / deploying: [operations/deploy](operations/deploy.md) and
+  [operations/migrations](operations/migrations.md) — read both **before** touching a box.
+- Agents: [/CLAUDE.md](../CLAUDE.md) (and `services/riko-agent/CLAUDE.md` in the service).
 
-Riko is an **AI CFO for Indian SMBs** that runs on top of **TallyPrime**. The founder (not an accountant) opens Riko on WhatsApp or the web, asks questions in plain English or Hinglish, and gets grounded answers backed by Tally vouchers + INFINI API (for GST / TDS filings) + bank statements.
+## Features — what each does, and where it stops
 
-**Tagline:** your books, answered.
+Every feature doc ends with a **Limitations** section. That section is the point.
 
-**Target audiences**
-| Persona | Revenue band | Top questions | Device |
-|---|---|---|---|
-| Founder / owner-operator | ₹1–50 Cr | Am I running out of money? Who owes me? What should I do this week? | Phone, 2–3× a day, between meetings |
-| CA / accounting firm | — | Which client needs attention right now? Are all filings on time? | Desktop, multiple clients/session |
-| Internal staff (sales, accounts, field-sales) | — | Scoped to their job via RBAC | Phone or desktop |
+| Doc | Covers (screens / surfaces) |
+|---|---|
+| [features/chat](features/chat.md) | Agentic chat card, streaming, credit gate, kill switch, legacy fallback |
+| [features/chat-history](features/chat-history.md) | Server-backed threads/turns, reload-rejoin, localStorage import |
+| [features/reports](features/reports.md) | Reports screen + in-chat statements (LLM shape, code values) |
+| [features/credits-billing](features/credits-billing.md) | Wallet, packs, tiers, Razorpay, Apple IAP, trial |
+| [features/outstandings-reminders](features/outstandings-reminders.md) | AR/AP, reminder emails, auto-nudge, shared statement links |
+| [features/books](features/books.md) | Dashboard, Sales, Inventory, Day Book, Ledger Report, Entries/Create Entry (WIP) |
+| [features/compliance](features/compliance.md) | GST, TDS, Bank Recon (all dev-only today) |
+| [features/auth-access](features/auth-access.md) | Cognito sign-in, forgot-password OTP, client-mode gating, RBAC (shadow) |
+| [features/admin-console](features/admin-console.md) | /admin: Agent tab (registry!), KB tab, Tools, platform-admin gate |
+| [features/knowledge-base](features/knowledge-base.md) | Bedrock KB stack: ingest, promote, retrieval in chat |
 
-**Core promise**
-1. **Tally data, live** — no CSVs, no copy-paste. Riko reads books directly.
-2. **AI that's grounded** — every answer cites the vouchers/filings it used.
-3. **One-click actions** — WhatsApp reminders, GSTR-1 file, payment recording. No screen-to-screen hopping.
-4. **Honest about what's automated vs blocked** — "File GSTR-3B" is a real button; "apply for LUT" is not.
+## Architecture — how the system works
 
----
+| Doc | Covers |
+|---|---|
+| [architecture/agent-loop](architecture/agent-loop.md) | The shipped agentic loop: run lifecycle, SSE journal, figure guard, fallback |
+| [architecture/tool-substrate](architecture/tool-substrate.md) | 5 Tally primitives + recipes + derive — the only way numbers are made |
+| [architecture/tally-data-model](architecture/tally-data-model.md) | How Tally maps to our Postgres mirror |
+| [architecture/rpc-semantics](architecture/rpc-semantics.md) | Settled body-level semantics of the 5 primitives (verified ground truth) |
+| [architecture/environments](architecture/environments.md) | Boxes, RDS, Cognito pools, KB ids, env vars, secrets layout — dev vs prod |
+| [architecture/legacy-brain](architecture/legacy-brain.md) | The pre-agent chat brain — still shipped as the runtime fallback |
 
-## How to use these docs
+Reference data: [architecture/tally-schema-2026-05-01.sql](architecture/tally-schema-2026-05-01.sql)
+(DDL snapshot of the mirror; the live schema on RDS is authoritative).
 
-Each file is a self-contained Lovable prompt. The order below is how to build the app (safest → riskiest):
+## Operations
 
-### 1. Read first — reference docs
-- [`DESIGN.md`](./DESIGN.md) — colors, typography, spacing, motion. **Paste this as your first Lovable message** so every subsequent prompt inherits the visual system.
-- [`DATA.md`](./DATA.md) — what Tally actually exposes. Every component is grounded against this surface. No invented fields.
-- [`RBAC.md`](./RBAC.md) — 8 roles × permissions × approval thresholds. Paste before building Settings or Entries.
+| Doc | Covers |
+|---|---|
+| [operations/deploy](operations/deploy.md) | Both pipelines job-by-job, remote scripts, rollback paths, box layout |
+| [operations/migrations](operations/migrations.md) | The migration ledger, runner commands, skip-listed files, fresh-DB bootstrap traps |
 
-### 2. Build order — sections (simplest → most complex)
-1. [`sections/settings.md`](./sections/settings.md) — team + RBAC preview. Foundation for gating everything else.
-2. [`sections/dashboard.md`](./sections/dashboard.md) — the home screen. Proves the visual system.
-3. [`sections/outstanding.md`](./sections/outstanding.md) — AR + AP. High value, simple data.
-4. [`sections/sales.md`](./sections/sales.md) — Overview / Customers / Products / Insights tabs.
-5. [`sections/inventory.md`](./sections/inventory.md) — stock + physical count reconciliation.
-6. [`sections/daybook.md`](./sections/daybook.md) — raw voucher feed.
-7. [`sections/gst.md`](./sections/gst.md) — reconciliation + filings (depends on INFINI).
-8. [`sections/tds.md`](./sections/tds.md) — deductions + challans.
-9. [`sections/reports.md`](./sections/reports.md) — MIS, P&L, board deck, WhatsApp share.
-10. [`sections/clients.md`](./sections/clients.md) — CA portfolio.
-11. [`sections/chat.md`](./sections/chat.md) — the 4-layer AI response pattern.
-12. [`sections/entries.md`](./sections/entries.md) — bulk voucher creation + approval chain.
-13. [`sections/bank-recon.md`](./sections/bank-recon.md) — bank statement matcher.
+## Proposals — designed, NOT built
 
-### 3. Prompt pattern
-Every section doc ends with a "Prompt for Lovable" block. Copy that block verbatim. It includes the section spec + pointers to the reference docs.
+| Doc | Status |
+|---|---|
+| [proposals/ledger-classification](proposals/ledger-classification.md) | Open. Would unlock EBITDA/EBIT/PBT, which the agent currently declines |
 
----
+## Product boundaries (durable truths)
 
-## Tech stack (expected)
+- **Not a Tally replacement** — Tally is the system of record; Riko reads (and, WIP,
+  writes back through the sync connector). **Not a GST portal** — filings go via INFINI.
+  **Not a bank** — no fund movement. **Not for enterprises** — sweet spot ₹1–50 Cr revenue.
+- No invented fields: if a number isn't derivable from Tally + INFINI + bank statements,
+  it isn't shown. Honest gaps over fake completeness, everywhere.
 
-- **Framework**: Next.js 16+ (App Router) with TypeScript
-- **Styling**: Tailwind CSS + CSS variables (dark theme baseline)
-- **Icons**: [Lucide](https://lucide.dev)
-- **Motion**: [Framer Motion](https://www.framer.com/motion/)
-- **Data**: Supabase (Postgres + RLS) reading from tables synced from Tally via INFINI API
-- **Real-time**: Supabase Realtime where needed (AR status updates, reminder sends)
-- **Mobile-first**: Primary target is 375px viewport; desktop enriches but never owns
-
----
-
-## Non-negotiables
-
-1. **Mobile-first.** Every page must work perfectly on a 375px phone. Desktop adds density, never removes mobile features.
-2. **No invented fields.** If a number isn't derivable from Tally + INFINI + bank statements, don't show it. (See `DATA.md`.)
-3. **No prescriptive AI prose.** "Review listing quality" / "negotiate lock-in contracts" etc. are fluff. Show the numbers; let the user decide.
-4. **WhatsApp-first comms.** Every party interaction has a WhatsApp option (reminders, report shares, confirmations). Email is secondary.
-5. **Hinglish is a first-class language.** Not in place of English — alongside it. Starter prompts, notifications, and CA-to-owner messages all support Hinglish toggles.
-6. **Cite sources.** Chat answers link to specific vouchers. GST numbers link to INFINI response payloads. No unsupported claims.
-7. **Honest build-phase chips.** If a feature is blocked on INFINI filing APIs (GSTR-1 submit, GSTR-3B file), say so with a visible "INFINI API pending" chip. Never pretend something works.
-
----
-
-## What this app is NOT
-
-- **Not a Tally replacement.** Tally is the system of record. Riko reads from Tally; it does not replace voucher entry UX.
-- **Not a GST portal alternative.** Filings go via INFINI to the real GSTN portal. Riko is the UX layer.
-- **Not a bank.** No fund movement, no payment rails. Riko can mark an invoice paid after matching a bank credit — nothing more.
-- **Not for enterprises.** Sweet spot is ₹1–50 Cr revenue. Above that, you need SAP / Zoho Books. Below that, Tally alone is enough.
-
----
-
-## Glossary (quick)
+## Glossary
 
 | Term | Meaning |
 |---|---|
-| **Voucher** | Tally's term for a transaction (sales, purchase, receipt, payment, journal, stock-journal). |
-| **Party** | Customer or vendor (Tally ledger under a debtor/creditor group). |
-| **HSN code** | 4–8 digit product classification used on GST invoices. |
-| **GSTIN** | 15-char GST registration number. First 2 digits = state code. |
-| **2B** | GSTR-2B — monthly auto-generated ITC statement from the GSTN portal. |
-| **3B** | GSTR-3B — monthly self-declared summary return. |
-| **ITC** | Input Tax Credit — GST you paid on purchases, offsetable against output GST. |
-| **MIS** | Management Information System — monthly P&L snapshot CAs send to owners. |
-| **TDS** | Tax Deducted at Source — buyer withholds part of payment, remits to govt. |
-| **FSI** | Floor Space Index — not applicable here. (Different project.) |
-| **INFINI** | Riko's integration partner for statutory filings (GST, TDS, e-way bills). |
+| Voucher | Tally's term for a transaction (sales, purchase, receipt, payment, journal…) |
+| Party | Customer or vendor — a ledger under a debtor/creditor group |
+| Nature | Tally's 4 top-level classifications: Assets, Liabilities, Income, Expenses |
+| GSTIN / 2B / 3B / ITC | GST registration no. · GSTR-2B ITC statement · GSTR-3B summary return · Input Tax Credit |
+| TDS | Tax Deducted at Source |
+| INFINI | Integration partner for statutory filings (GST, TDS, e-way bills) |
+| Primitive | One of the 5 core Tally RPCs the agent reads books through |
+| Recipe | A deterministic metric formula over primitives (e.g. current_ratio) |
+| Run / turn / thread | One agent answer · one chat message · one conversation |

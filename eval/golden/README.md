@@ -1,6 +1,6 @@
 # Golden eval — CFO answer regression guard
 
-Phase 0D groundwork for the CFO-grade RAG chat (see `docs/CFO-BRAIN-PLAN.md`,
+Phase 0D groundwork for the CFO-grade RAG chat (see `docs/architecture/legacy-brain.md`,
 §1, §3.2, §6 Phase 0 / Phase 2). This is a **typed seed set + a documented
 harness skeleton**, not a runnable end-to-end harness. v1 validation of CFO
 answers is **manual**; this directory is the scaffold the automated runner will

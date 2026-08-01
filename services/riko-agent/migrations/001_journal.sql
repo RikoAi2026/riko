@@ -1,4 +1,4 @@
--- Agent run journal (AGENTIC-CHAT-ARCHITECTURE §13.2).
+-- Agent run journal (docs/architecture/agent-loop.md).
 -- Refinement vs the doc's public.agent_runs/agent_events: an isolated `agent` schema,
 -- so the journal is clearly namespaced away from the Tally mirror on a shared DB.
 -- ADDITIVE ONLY — creates a new schema + tables, alters nothing existing.

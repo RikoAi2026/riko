@@ -1,6 +1,6 @@
 /* Shared types for the Tier-0 primitives and the Tier-1 recipe layer.
    Row shapes mirror the live RETURNS clauses of the 5 RPCs (verified on dev-RDS
-   2026-07-20 — see docs/backend/rpc-semantics-2026-07-20.md). */
+   2026-07-20 — see docs/architecture/rpc-semantics.md). */
 
 export type Unit = "currency" | "ratio" | "percent" | "count" | "days";
 

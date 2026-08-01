@@ -5,7 +5,7 @@
    The assertions below are real and run purely from a BrainTrace, but
    the `runBrain` ADAPTER that actually drives `askRikoBrain` against a
    live tenant with seeded data is NOT wired yet (deferred — see
-   CFO-BRAIN-PLAN §6 Phase 0 / Phase 2 and eval/golden/README.md).
+   docs/architecture/legacy-brain.md Phase 0 / Phase 2 and eval/golden/README.md).
 
    Why deferred: the brain runs in the browser against live company
    data + auth, so a true headless run is non-trivial. Rather than

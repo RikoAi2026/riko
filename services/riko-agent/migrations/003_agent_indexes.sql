@@ -1,4 +1,4 @@
--- Indexes the journal needs at scale (AGENT-DEV-CUTOVER S3, §2 item 16).
+-- Indexes the journal needs at scale (docs/operations/migrations.md, §2 item 16).
 -- Measured 2026-07-25: agent.runs had only runs_pkey + runs_thread_idx, so the two hottest
 -- non-thread access patterns were sequential scans. Invisible at 328 rows; both get painful
 -- at a million, and the first one sits on the STARTUP path.

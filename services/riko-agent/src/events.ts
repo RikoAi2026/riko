@@ -1,4 +1,4 @@
-/* The typed run-journal event vocabulary (AGENTIC-CHAT-ARCHITECTURE §6).
+/* The typed run-journal event vocabulary (docs/architecture/agent-loop.md).
    Every step of a run is one append-only event; the SSE stream is a cursor over them. */
 
 export type EventType =

@@ -1,4 +1,4 @@
--- Journal retention (AGENT-DEV-CUTOVER S3, §7.1).
+-- Journal retention (docs/operations/migrations.md, §7.1).
 --
 -- ⚠️ NOT APPLIED BY CI. The deploy pipeline's `migrate` job skips any file matching
 -- *retention* on purpose — a DELETE has no business running automatically on every push.

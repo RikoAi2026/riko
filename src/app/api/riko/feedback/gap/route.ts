@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
-   /api/riko/feedback/gap — the chat gap back-channel (CFO-BRAIN-PLAN
-   §9, Phase A′). The client-side brain POSTs here whenever it has to
+   /api/riko/feedback/gap — the chat gap back-channel (see
+   docs/architecture/legacy-brain.md). The client-side brain POSTs here whenever it has to
    decline a question (no tool / known gap). We forward the record to
    CloudWatch (structured log + count metric) so the "what to build
    next" backlog grows from real usage.

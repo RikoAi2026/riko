@@ -1,4 +1,4 @@
-/* The agent loop (AGENTIC-CHAT-ARCHITECTURE §13.4): iterate — narrate intent → call
+/* The agent loop (docs/architecture/agent-loop.md): iterate — narrate intent → call
    tool(s) → observe digests → repeat — until final_answer, a budget breach, or an
    ask_user pause. Tool errors are observations, not exceptions. Every step is journaled
    and streamed. Deterministic control flow; the model decides only the next tool. */

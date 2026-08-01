@@ -3,7 +3,7 @@
    the journal (`detail`), and control signals for ask_user / final_answer.
 
    Errors are NOT thrown to the loop — a failed core call is caught and returned as a
-   toolResult the model can see and route around (AGENTIC-CHAT-ARCHITECTURE §13.4). */
+   toolResult the model can see and route around (docs/architecture/agent-loop.md). */
 
 import type { CoreToolName, Unit } from "./types";
 import type { CellPool } from "../cells";
@@ -260,7 +260,7 @@ export async function executeTool(
 
     if (name === "build_report") {
       /* A statement, assembled deterministically. The model chose the report and the columns; every
-         cell below comes from the primitive via the interpreter. See REPORTS-ARCHITECTURE R1/R4. */
+         cell below comes from the primitive via the interpreter. See docs/features/reports.md. */
       const reportName = str(input.report) ?? "";
       const spec = ctx.resolveReport?.(reportName);
       if (!spec) {

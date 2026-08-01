@@ -44,7 +44,7 @@ const FALLBACK_URL =
     ? "http://3.6.36.123/chatprod/api/chat"    // client box → PROD data
     : "http://3.6.36.123/chattest/api/chat");  // dev / local → test data
 
-/* NO hardcoded default (AGENT-DEV-CUTOVER C7/D4). A live bearer token used to sit here as a
+/* NO hardcoded default (see docs/architecture/agent-loop.md — no default company). A live bearer token used to sit here as a
    fallback literal, which means it is in git history — it must be ROTATED upstream, not just
    deleted from source. With it unset we return a clean 503 rather than sending a stale
    bearer that would 401 anyway. Provision via RIKO_FALLBACK_API_TOKEN (Secrets Manager). */

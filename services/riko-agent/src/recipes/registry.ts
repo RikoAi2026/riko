@@ -1,5 +1,5 @@
-/* The Tier-1 metric catalog (CHAT-TOOL-ARCHITECTURE §7), corrected against the live
-   RPC semantics (docs/backend/rpc-semantics-2026-07-20.md):
+/* The Tier-1 metric catalog (docs/architecture/tool-substrate.md), corrected against the live
+   RPC semantics (docs/architecture/rpc-semantics.md):
      • bs_side terms call get_nature(grain='bs_side', nature=SIDE) then pick the group
        row — the doc's `get_nature(bs_side,'Current Assets')` was wrong (returns empty);
      • Income/Sales/creditor closings are Cr (negative) → negated to read positive;

@@ -3340,7 +3340,7 @@ export function ChatScreen({
   // here via onBusyChange; the InputBar reads agentBusy + calls agentStopRef.
   const [agentBusy, setAgentBusy] = useState(false);
   const agentStopRef = useRef<(() => void) | null>(null);
-  // Runtime rollback (AGENT-DEV-CUTOVER D2). AGENT_CHAT_ENABLED is baked into the bundle at
+  // Runtime rollback (docs/operations/deploy.md). AGENT_CHAT_ENABLED is baked into the bundle at
   // build time, so it can't turn the agent off without a redeploy. When the server reports
   // the kill switch (AGENT_CHAT_DISABLED=1 → 503 {code:"disabled"}), we latch it here and
   // every riko-brain message — this one included — re-renders with the legacy RikoBrainCard.

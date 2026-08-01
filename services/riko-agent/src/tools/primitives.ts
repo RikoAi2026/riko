@@ -1,9 +1,9 @@
 /* The 5 Tier-0 primitive tool specs, as Bedrock Converse toolSpecs the orchestrator
-   sees (CHAT-TOOL-ARCHITECTURE §2). Corrected to the live signatures + body semantics
-   (docs/backend/rpc-semantics-2026-07-20.md).
+   sees (docs/architecture/tool-substrate.md). Corrected to the live signatures + body semantics
+   (docs/architecture/rpc-semantics.md).
 
    ⚠️ p_company_id is deliberately ABSENT from every schema — it is injected
-   server-side from the session (AGENTIC-CHAT-ARCHITECTURE A9/§5). The model can never
+   server-side from the session (docs/architecture/agent-loop.md). The model can never
    supply it, so cross-tenant access is structurally impossible.
 
    Agent-facing arg names (nature/grain/mode/group_name/from_date/…) are mapped to the
