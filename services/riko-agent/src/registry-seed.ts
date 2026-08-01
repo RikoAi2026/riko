@@ -80,7 +80,7 @@ export function buildSeed(systemPromptTemplate: string): SeedItem[] {
   // ── report specs ─────────────────────────────────────────────────────────
   // Declarative, so they serialise as-is. A report of the "one primitive → projected columns →
   // optional totals" shape can then be added or retuned from the admin console with no redeploy;
-  // statements needing computed subtotals still need a code builder (REPORTS-ARCHITECTURE R3).
+  // statements needing computed subtotals still need a code builder (docs/features/reports.md).
   for (const r of REPORT_SPECS) {
     items.push({
       kind: "report", key: r.name,

@@ -75,7 +75,7 @@ import {
 } from "@/lib/procedures";
 import { RikoMark } from "@/components/ui/riko-mark";
 
-/** Proposal emoji → Lucide (per DESIGN.md — no emoji as icons). The emoji
+/** Proposal emoji → Lucide (per the app-wide icon rule (CLAUDE.md) — no emoji as icons). The emoji
  *  authored in AGENT_PROPOSALS act as semantic keys; we render the Lucide
  *  equivalent. FE0F variation selectors are stripped before lookup, and
  *  anything unmapped falls back to Sparkles — so no emoji ever renders. */
@@ -115,7 +115,7 @@ export const PROPOSAL_EMOJI_ICON: Record<string, LucideIcon> = {
 
 export interface AgentInResidenceConfig {
   /** Generic header — title + subtitle one-liner, no character name.
-   *  icon is a Lucide component (per DESIGN.md — no emoji for icons). */
+   *  icon is a Lucide component (per the app-wide icon rule (CLAUDE.md) — no emoji for icons). */
   header: { title: string; subtitle: string; icon?: LucideIcon };
   /** Optional custom body region rendered between the header and the
    *  proposals row. Used by Outstanding to host the reminder ON/OFF +

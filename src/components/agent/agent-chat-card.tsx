@@ -45,8 +45,9 @@ interface KbStep { kind: "kb"; titles: string[] }
 type TimelineItem = ToolStep | IntentStep | KbStep;
 type Status = "starting" | "running" | "awaiting_user" | "done" | "failed" | "historical";
 
-/* Why a run could not start. The API distinguishes these deliberately (AGENT-DEV-CUTOVER
-   D5/C3) because they need different words and different user actions:
+/* Why a run could not start. The API distinguishes these deliberately (see
+   docs/architecture/agent-loop.md, run lifecycle) because they need different words and
+   different user actions:
      • no_company          — signed in, but no Tally books linked. TERMINAL: retrying can't
                              help. Previously this silently served company 77's books.
      • backend_unavailable — we could not verify which company they may see. TRANSIENT.
@@ -104,7 +105,7 @@ function toAttachmentInput(a: SessionAttachmentSummary) {
 export function AgentChatCard({ question, initialResult, sessionAttachments, onResult, onBusyChange, onDisabled, historical = false, reattach }: { question: string; initialResult?: AgentCardResult | null; sessionAttachments?: SessionAttachmentSummary[]; onResult?: (r: AgentCardResult) => void; onBusyChange?: (busy: boolean, stop: (() => void) | null) => void; /** True when restoring a past turn: never auto-dispatch a billed run. */ historical?: boolean; /** A run still in flight for this thread: rejoin its stream instead of starting a second,
    *  separately billed one. Carries a FRESH token — the creation-time one expires in 10 min. */ reattach?: { runToken: string; eventsUrl: string; replyUrl: string; stopUrl: string } | null; /** The runtime kill switch is on server-side (AGENT_CHAT_DISABLED). Chat re-renders this
    *  message with the legacy RikoBrainCard instead — the user sees a normal answer, not an
-   *  error (AGENT-DEV-CUTOVER D2). */ onDisabled?: () => void }) {
+   *  error (docs/architecture/agent-loop.md). */ onDisabled?: () => void }) {
   /* Set when this card renders a turn restored from history rather than one the user just
      sent. Gates the auto-start above and switches the empty state from "starting…" to an
      explicit Retry. */

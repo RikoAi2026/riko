@@ -38,7 +38,7 @@ const bus = new EventEmitter();
 bus.setMaxListeners(0);
 const liveTopic = (runId: string) => `run:${runId}`;
 
-/* ── durable-payload cap (AGENT-DEV-CUTOVER C5) ─────────────────────────────
+/* ── durable-payload cap (docs/architecture/agent-loop.md, journal) ─────────────────────────────
    Measured on dev-RDS 2026-07-25: agent.events was 43 MB over 328 runs (~131 KB/run) with
    `tool_result` accounting for 88% of the bytes and one payload at 3.4 MB — unbounded,
    because we stringified whole result sets forever. At 1k runs/day that is ~48 GB/year on

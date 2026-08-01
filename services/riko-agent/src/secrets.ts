@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════
    Secrets bootstrap — the service's runtime secrets live in AWS Secrets Manager, NOT in
-   plaintext systemd Environment= lines (AGENT-DEV-CUTOVER D3/C2).
+   plaintext systemd Environment= lines (docs/architecture/environments.md, secrets asymmetry).
 
    APP_SECRETS_ARN points at the SAME JSON blob the Next app reads via
    src/lib/server/secrets.ts (one object, key per name), so dev and prod each have a single

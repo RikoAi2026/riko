@@ -1,4 +1,4 @@
-/* riko-agent HTTP surface (AGENTIC-CHAT-ARCHITECTURE §13.3).
+/* riko-agent HTTP surface (docs/architecture/agent-loop.md).
      POST /internal/runs           app→service loopback (X-Agent-Key), creates a run
      GET  /agent/runs/:id/events   SSE: replay from Last-Event-ID then live
      POST /agent/runs/:id/reply    answer an ask_user clarification, resume

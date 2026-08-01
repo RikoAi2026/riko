@@ -1,6 +1,6 @@
 -- The migration LEDGER: what this database has actually had applied.
 --
--- WHY THIS EXISTS (see docs/MIGRATION-PIPELINE-TODO.md item 1). Merging chat-history into dev
+-- WHY THIS EXISTS (see docs/operations/migrations.md). Merging chat-history into dev
 -- exposed that CI's `migrate` job reported success having applied nothing: agent.threads,
 -- agent.turns and turns.client_id did not exist on dev RDS while the service writing to them was
 -- live and looked healthy. Turn writes are best-effort by design, so every one failed silently and

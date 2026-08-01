@@ -1,4 +1,4 @@
-/* Tier-1 derived-metric recipes (CHAT-TOOL-ARCHITECTURE §3.1, D2).
+/* Tier-1 derived-metric recipes (docs/architecture/tool-substrate.md, D2).
 
    A recipe composes the 5 Tier-0 primitives deterministically:
      - each `term` resolves to ONE pre-aggregated value (a Cell) via a single
@@ -21,7 +21,7 @@ export type MetricFamily =
   | "capital-structure";
 
 /** When a term's figure is a point-in-time balance (BS / ratio) vs a period flow.
- *  point_in_time → executor uses from='1900-01-01', to=as_of (tally-architecture A11).
+ *  point_in_time → executor uses from='1900-01-01', to=as_of (docs/architecture/tally-data-model.md A11).
  *  period        → executor uses the question's from/to window.
  *  period_open   → the OPENING stock for a period (as-of the day before from). */
 export type TermWindow = "point_in_time" | "period" | "period_open";

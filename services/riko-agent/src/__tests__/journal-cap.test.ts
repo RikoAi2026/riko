@@ -1,4 +1,4 @@
-/* capPayload — the durable-copy cap for agent.events (AGENT-DEV-CUTOVER C5).
+/* capPayload — the durable-copy cap for agent.events (docs/architecture/agent-loop.md, journal).
    Guards the two properties that matter: small payloads are untouched (so nothing about
    normal events changes), and big ones shrink while staying explainable. */
 

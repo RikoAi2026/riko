@@ -1,5 +1,5 @@
 /* Service configuration from env (systemd drop-in in prod; .env locally). Fail fast on
-   missing secrets. See AGENTIC-CHAT-ARCHITECTURE §13.6. */
+   missing secrets. See docs/architecture/agent-loop.md. */
 
 import { loadRegistry, type RegistryConfig } from "./registry";
 

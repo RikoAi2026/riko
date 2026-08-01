@@ -3752,7 +3752,7 @@ export interface EntryTypeMeta {
   routesTo: string;             // 1-line approval routing hint
 }
 
-/* Note: per-type icons are Lucide components (per DESIGN.md — no emoji
+/* Note: per-type icons are Lucide components (per the app-wide icon rule (CLAUDE.md) — no emoji
  *  as functional iconography). The icon map lives in
  *  components/entries/new-entry-modal.tsx (VOUCHER_TYPE_ICON) where the
  *  rendering happens, keeping this data module React-free. */

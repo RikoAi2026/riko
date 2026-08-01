@@ -10,7 +10,7 @@
    To add a non-Bedrock model (e.g. GLM): add a MODELS entry with
    provider:"zai" + its env vars — no call-site changes.
 
-   Portable seam (Decision D1, see docs/CFO-BRAIN-PLAN.md §3.1): when
+   Portable seam (Decision D1, see docs/architecture/legacy-brain.md): when
    orchestration moves server-side, the lambda consumes this same
    registry, so today's client-side wiring lifts without a rewrite.
    ═══════════════════════════════════════════════════════════════ */
@@ -86,7 +86,7 @@ export type ModelRole = "router" | "synthesis" | "synthesisAttachment" | "extrac
    NOT a quality vote — the first key that returns text serves, and the trace
    records which one did.
 
-   Per docs/CFO-BRAIN-PLAN.md §4:
+   Per docs/architecture/legacy-brain.md:
      • synthesis → Nova Pro (lowest-cost in-region with decent reasoning),
        falling back to deepseek-r1 then nova-2-lite so an answer never
        dead-ends.

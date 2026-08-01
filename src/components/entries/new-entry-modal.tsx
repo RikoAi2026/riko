@@ -31,7 +31,7 @@ import {
   Send,
   CheckCircle2,
   Sparkles,
-  // Per-voucher-type icons (DESIGN.md: Lucide, never emoji)
+  // Per-voucher-type icons (app-wide icon rule, CLAUDE.md: Lucide, never emoji)
   Receipt,
   ShoppingCart,
   ArrowDownToLine,
@@ -73,7 +73,7 @@ import {
 import { useRbac } from "@/lib/rbac-context";
 
 /* Per-voucher-type Lucide icon. Lives here (not in data.ts) to keep
-   the data module React-free, and because DESIGN.md mandates Lucide
+   the data module React-free, and because the app-wide icon rule (CLAUDE.md) mandates Lucide
    icons with semantic colour — never emoji as functional iconography.
    Directional pairs (receipt ↓ / payment ↑, material +/-, etc) make
    the in/out semantics legible at icon size. */

@@ -10,7 +10,7 @@ import type { ReportSpec } from "./types";
  * Modelled on the Ledger Statement the app already produces (src/components/screens/ledger-report.tsx
  * and the sample PDF): a four-figure summary band, then Opening Balance → vouchers → Totals →
  * Closing Balance. Reproducing that exactly is the v1 acceptance test
- * (docs/REPORTS-ARCHITECTURE.md §6).
+ * (docs/features/reports.md).
  *
  * `offerable` is deliberately wider than `default`. The default five columns are the conventional
  * statement; the extra seven are what let the model answer a SPECIFIC question well — due_date and

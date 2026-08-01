@@ -1,6 +1,6 @@
 /* Model registry — named roles with ordered in-region fallback chains.
 
-   HARD residency rule (AGENTIC-CHAT-ARCHITECTURE A2): Indian financial data must not
+   HARD residency rule (docs/architecture/agent-loop.md, residency): Indian financial data must not
    leave India for inference. Verified 2026-07-15 that every `apac.*` / `global.*`
    Bedrock inference profile routes outside ap-south-1. So this registry REJECTS any
    model id carrying those prefixes — the lint throws at construction, before a single

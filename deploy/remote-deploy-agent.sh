@@ -5,7 +5,7 @@
 # build fails its health check, because unlike the app this service has no nginx-level
 # fallback — a dead :8787 means every chat run fails.
 #
-# Expects (provisioned once, see docs/AGENT-DEV-CUTOVER.md S4):
+# Expects (provisioned once, see docs/operations/deploy.md):
 #   • /etc/systemd/system/riko-agent.service         + its agent-env.conf drop-in
 #   • node on PATH (v22 verified on the dev box)
 set -euo pipefail
@@ -16,7 +16,7 @@ TS=$(date +%s)
 
 test -f "$BUNDLE"
 
-# The systemd unit is provisioned by hand, once (AGENT-DEV-CUTOVER S4). Until that happens
+# The systemd unit is provisioned by hand, once (docs/operations/deploy.md). Until that happens
 # there is nothing to deploy INTO — so skip cleanly instead of failing the pipeline. Merging
 # the branch must not turn dev's deploy red just because the box isn't provisioned yet; the
 # app side degrades to the legacy brain on its own (code:"not_configured").
@@ -24,7 +24,7 @@ test -f "$BUNDLE"
 if [ ! -f /etc/systemd/system/riko-agent.service ]; then
   echo "::warning::riko-agent.service is not installed on this box — skipping the service deploy."
   echo "The app falls back to the legacy chat until it is provisioned."
-  echo "To provision: follow S4 + S5 in docs/AGENT-DEV-CUTOVER.md (systemd unit, env drop-in, nginx /agent/ route)."
+  echo "To provision: follow S4 + S5 in docs/operations/deploy.md (systemd unit, env drop-in, nginx /agent/ route)."
   rm -f "$BUNDLE"
   exit 0
 fi

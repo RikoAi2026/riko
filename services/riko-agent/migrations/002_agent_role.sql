@@ -1,4 +1,4 @@
--- Least-privilege service identity for riko-agent (AGENT-DEV-CUTOVER S3).
+-- Least-privilege service identity for riko-agent (docs/operations/migrations.md).
 --
 -- ⚠️ NOT APPLIED BY CI. Needs a password (`-v agent_pw`), and handing CI the DB password
 -- would duplicate a secret that already lives in Secrets Manager. This is one-time infra

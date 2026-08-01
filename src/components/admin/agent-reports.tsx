@@ -7,7 +7,7 @@
    SHAPE of a statement — which primitive it reads, which columns the model may choose from, how the
    opening / totals / closing rows are built. It does NOT decide any value. Values come from the
    primitive and are assembled by the interpreter, which is why a column choice can never move a
-   total (docs/REPORTS-ARCHITECTURE.md R1/R4).
+   total (docs/features/reports.md).
 
    So the two things this screen has to make obvious are:
      • what the MODEL is allowed to vary per request  — the offerable columns, period, target, title

@@ -1,5 +1,5 @@
 /* Report spec + the document shape the interpreter produces.
-   See docs/REPORTS-ARCHITECTURE.md §3. */
+   See docs/features/reports.md. */
 
 import type { ColumnFormat } from "./columns";
 

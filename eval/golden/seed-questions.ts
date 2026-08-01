@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    golden / seed-questions — the typed seed set for the CFO golden eval.
 
-   Phase 0D groundwork (CFO-BRAIN-PLAN §6 Phase 0 / Phase 2). These are
+   Phase 0D groundwork (docs/architecture/legacy-brain.md Phase 0 / Phase 2). These are
    the canonical questions a CFO-grade RAG chat must answer correctly
    and repeatably. The first family wired in Phase 2 is Liquidity &
    runway, so most seeds below target that; a couple of general cases

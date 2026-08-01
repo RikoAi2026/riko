@@ -3,7 +3,7 @@
 
    Lives UI-side (not in data.ts) so the data module stays pure with
    no React/lucide imports — same split we use for voucher-type and
-   AgentInResidence icons. Per DESIGN.md: Lucide, never emoji.
+   AgentInResidence icons. Per the app-wide icon rule (CLAUDE.md): Lucide, never emoji.
    ═══════════════════════════════════════════════════════════════ */
 
 import {

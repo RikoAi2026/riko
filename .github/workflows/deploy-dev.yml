@@ -2,7 +2,7 @@ name: Deploy dev → dev box (13.204.168.132)
 
 # Any push to the dev branch tests, then builds and ships BOTH artifacts to the dev EC2 box:
 #   • the Next app           → riko.service
-#   • the riko-agent service → riko-agent.service   (agentic chat, AGENT-DEV-CUTOVER D7)
+#   • the riko-agent service → riko-agent.service   (agentic chat, docs/operations/deploy.md)
 # Structure: test → migrate → deploy-app + deploy-service (parallel) → verify.
 # The `test` gate is new: this pipeline previously shipped without running anything.
 on:
@@ -163,7 +163,7 @@ jobs:
         # from prod (riko-prod). Prod build omits this and defaults to the prod client.
         #
         # NEXT_PUBLIC_AGENT_CHAT is deliberately NOT set: AGENT_CHAT_ENABLED defaults ON in
-        # dev mode (feature-flags.ts, AGENT-DEV-CUTOVER D1). Rollback is the RUNTIME switch
+        # dev mode (feature-flags.ts, docs/operations/deploy.md). Rollback is the RUNTIME switch
         # AGENT_CHAT_DISABLED=1 on the box — not a rebuild through this pipeline.
         env:
           NEXT_PUBLIC_COGNITO_CLIENT_ID: 2rlfiqa2vubejifcqho9oufcer
@@ -266,13 +266,13 @@ jobs:
             set -e
             systemctl is-active riko
 
-            # The agent service is provisioned by hand, once (AGENT-DEV-CUTOVER S4). Before
+            # The agent service is provisioned by hand, once (docs/operations/deploy.md). Before
             # that, checking it would fail the pipeline for a box that is CORRECTLY in its
             # pre-cutover state — the app falls back to the legacy chat on its own. Skip,
             # loudly. After provisioning this branch never runs, so real breakage still fails.
             if [ ! -f /etc/systemd/system/riko-agent.service ]; then
               echo "::warning::riko-agent.service not installed — skipping agent health checks (pre-cutover state)."
-              echo "app is serving and falls back to the legacy chat. To go live: S1-S5 in docs/AGENT-DEV-CUTOVER.md"
+              echo "app is serving and falls back to the legacy chat. To go live: S1-S5 in docs/operations/deploy.md"
               exit 0
             fi
 
@@ -312,7 +312,7 @@ jobs:
             KEY=$(sudo systemctl show riko-agent -p Environment --no-pager \
                     | tr ' ' '\n' | sed -n 's/^AGENT_INTERNAL_KEY=//p' || true)
             if [ -z "$KEY" ]; then
-              echo "::warning::AGENT_INTERNAL_KEY not in the unit env (it comes from Secrets Manager) — skipping the smoke run. Run step 2 of AGENT-DEV-CUTOVER §4/S6 by hand."
+              echo "::warning::AGENT_INTERNAL_KEY not in the unit env (it comes from Secrets Manager) — skipping the smoke run. Run step 2 of docs/operations/deploy.md/S6 by hand."
               exit 0
             fi
             RUN=$(curl -sf -X POST http://127.0.0.1:8787/internal/runs \
@@ -340,4 +340,4 @@ jobs:
           echo "  sudo systemctl set-environment >/dev/null  # (see the drop-in below)"
           echo "  add 'Environment=AGENT_CHAT_DISABLED=1' to /etc/systemd/system/riko.service.d/agent-env.conf"
           echo "  sudo systemctl daemon-reload && sudo systemctl restart riko"
-          echo "Per-step rollback: docs/AGENT-DEV-CUTOVER.md §4"
+          echo "Per-step rollback: docs/operations/deploy.md"

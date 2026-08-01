@@ -3,10 +3,10 @@ name: Deploy master → app.rikoai.in (client box 13.204.101.4)
 # Any push to master tests, verifies the schema, then builds and ships BOTH artifacts to the
 # production EC2 box (riko-proto-client) that serves app.rikoai.in:
 #   • the Next app           → riko.service
-#   • the riko-agent service → riko-agent.service   (agentic chat, AGENT-PROD-CUTOVER P4)
+#   • the riko-agent service → riko-agent.service   (agentic chat, docs/operations/deploy.md)
 # Structure: test → migrate → deploy-app + deploy-service (parallel) → verify.
 #
-# Brought to parity with deploy-dev.yml (AGENT-PROD-CUTOVER P7 item 2). Before this, prod was a
+# Brought to parity with deploy-dev.yml (docs/operations/deploy.md item 2). Before this, prod was a
 # SINGLE build-and-deploy job: no test gate, no schema check, no way to ship the agent service,
 # and no proof a run completes. That meant every prod push was hand-gated, and the agent service
 # on prod could silently drift behind master for as long as nobody deployed it by hand.
@@ -119,7 +119,7 @@ jobs:
             | tr ' ' '\n' | sed -n 's/^AGENT_DATABASE_URL=//p')
           if [ -z "\$AGENT_DATABASE_URL" ]; then
             echo "::error::AGENT_DATABASE_URL is not set on riko-agent.service. On prod it is inline"
-            echo "::error::in /etc/systemd/system/riko-agent.service.d/agent-env.conf (AGENT-PROD-CUTOVER P4)."
+            echo "::error::in /etc/systemd/system/riko-agent.service.d/agent-env.conf (docs/operations/deploy.md)."
             exit 1
           fi
           node scripts/migrate.mjs status
@@ -142,7 +142,7 @@ jobs:
             echo ""
             echo "Owner password: Secrets Manager rds!db-8347bc0d-463e-40a3-ad28-5c70582e86e4."
             echo "NOTE: 002_agent_role.sql and 004_journal_retention.sql are skip-listed by design."
-            echo "See docs/AGENT-PROD-CUTOVER.md P2 — including the fresh-database bootstrap order,"
+            echo "See docs/operations/deploy.md — including the fresh-database bootstrap order,"
             echo "which migrate.mjs cannot do on its own."
             exit 1
           fi
@@ -171,7 +171,7 @@ jobs:
         # is baked into the bundle at build time so it reaches client components.
         env:
           NEXT_PUBLIC_RIKO_MODE: client
-          # THE CUTOVER (AGENT-PROD-CUTOVER P7). AGENT_CHAT_ENABLED defaults to
+          # THE CUTOVER (docs/operations/deploy.md). AGENT_CHAT_ENABLED defaults to
           # !IS_CLIENT_MODE, i.e. OFF in client mode, so the agentic chat needs this explicit
           # override to reach app.rikoai.in. It is build-time, which means it is NOT the
           # rollback path — a revert here costs a full rebuild.
@@ -267,7 +267,7 @@ jobs:
           [ "$code" = "200" ] || [ "$code" = "401" ]
 
       - name: The agent route is reachable through nginx
-        # Proves AGENT-PROD-CUTOVER P6 survived: `location ^~ /agent/` must reach the SERVICE.
+        # Proves docs/operations/deploy.md survived: `location ^~ /agent/` must reach the SERVICE.
         # An unauthenticated run id gets the service's own 401 JSON; nginx's own 404 (route
         # missing, so `location /` served the Next app instead) is the failure this catches.
         run: |
@@ -276,7 +276,7 @@ jobs:
           echo "body: $B"
           echo "$B" | grep -q '"error":"unauthorized"' || {
             echo "::error::/agent/ is NOT proxying to riko-agent — nginx route missing or broken."
-            echo "::error::Re-add the nginx location ^~ /agent/ block (AGENT-PROD-CUTOVER P6); backups are at /etc/nginx/nginx.conf.precutover.*"
+            echo "::error::Re-add the nginx location ^~ /agent/ block (docs/operations/deploy.md); backups are at /etc/nginx/nginx.conf.precutover.*"
             exit 1; }
 
       - name: Both units healthy on the box
@@ -296,7 +296,7 @@ jobs:
             # pre-cutover state to skip past.
             if [ ! -f /etc/systemd/system/riko-agent.service ]; then
               echo "::error::riko-agent.service is MISSING on the prod box. The agentic chat is live"
-              echo "::error::on app.rikoai.in, so this is a regression. Reprovision: AGENT-PROD-CUTOVER P4."
+              echo "::error::on app.rikoai.in, so this is a regression. Reprovision: docs/operations/deploy.md."
               exit 1
             fi
 
@@ -315,7 +315,7 @@ jobs:
       - name: Smoke a real run end-to-end
         # Asserts a run COMPLETES, not just that the port answers. This is the check that catches
         # what a status code cannot: the service booting cleanly while every run dies on bedrock
-        # AccessDenied (the instance-role gap — AGENT-PROD-CUTOVER P1).
+        # AccessDenied (the instance-role gap — docs/operations/deploy.md).
         #
         # companyId 3 = "Bandra Soap Pvt Ltd(2020-2024)", verified to exist on PROD and to carry
         # books. NOT 77 — company ids differ between environments and dev's 77 does not exist here.
@@ -336,7 +336,7 @@ jobs:
             # Dev's equivalent step exits 0 here, which is why dev's smoke run has never run.
             if [ -z "$KEY" ]; then
               echo "::error::AGENT_INTERNAL_KEY missing from riko-agent.service. On prod it is inline"
-              echo "::error::in the drop-in (AGENT-PROD-CUTOVER P3/P4). Refusing to skip the smoke run."
+              echo "::error::in the drop-in (docs/operations/deploy.md). Refusing to skip the smoke run."
               exit 1
             fi
             R=$(curl -sf -X POST http://127.0.0.1:8787/internal/runs \
@@ -371,4 +371,4 @@ jobs:
           echo "  add 'Environment=AGENT_CHAT_DISABLED=1' to /etc/systemd/system/riko.service.d/agent-env.conf"
           echo "  sudo systemctl daemon-reload && sudo systemctl restart riko"
           echo "  → /api/agent/runs short-circuits and every message falls back to the legacy brain."
-          echo "Per-step rollback: docs/AGENT-PROD-CUTOVER.md §7"
+          echo "Per-step rollback: docs/operations/deploy.md"
