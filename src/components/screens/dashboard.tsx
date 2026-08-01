@@ -256,16 +256,6 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
             </div>
           )}
 
-          {/* P&L waterfall — every stage is a COLUMN of
-              get_profit_and_loss_statement (revenue → COGS → gross profit →
-              indirect → net). No client-side P&L math: subtotals are the
-              fn's own gross_profit / net_profit fields. */}
-          {data.pnl && (
-            <div id="dash-pnl" style={{ scrollMarginTop: 16 }}>
-              <PnlWaterfall pnl={data.pnl} />
-            </div>
-          )}
-
           {/* Expense composition — get_expense_breakdown_by_ledger's
               breakdown jsonb: real ledger names + amounts. Share % is
               ledger ÷ the same fn's total_expense (display only). */}
@@ -633,86 +623,6 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--red)" }} />Money out</span>
         <span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "var(--blue)" }} />Net for the month</span>
       </p>
-    </div>
-  );
-}
-
-/** Floating waterfall over the P&L fn's own columns. */
-function PnlWaterfall({ pnl }: { pnl: NonNullable<LiveDashboard["pnl"]> }) {
-  const rev = num2(pnl.total_revenue);
-  const cogs = num2(pnl.total_cogs);
-  const gp = num2(pnl.gross_profit);
-  const ind = num2(pnl.indirect_expenses);
-  const net = num2(pnl.net_profit);
-  // Bar spans: abs bars run 0→value; delta bars float from the running total.
-  const steps = [
-    { label: "Sales", from: 0, to: rev, color: "var(--blue)", bold: true, value: rev },
-    { label: "− COGS", from: rev, to: rev - cogs, color: "var(--red)", bold: false, value: -cogs },
-    { label: "= Gross profit", from: 0, to: gp, color: "var(--green)", bold: true, value: gp },
-    { label: "− Indirect expenses", from: gp, to: gp - ind, color: "var(--red)", bold: false, value: -ind },
-    { label: "= Net result", from: 0, to: net, color: net >= 0 ? "var(--green)" : "var(--red)", bold: true, value: net },
-  ];
-  const minV = Math.min(0, ...steps.map((s) => Math.min(s.from, s.to)));
-  const maxV = Math.max(1, ...steps.map((s) => Math.max(s.from, s.to)));
-  const W = 760, H = 250, padL = 8, top = 26, bottom = 44;
-  const plotH = H - top - bottom;
-  const y = (v: number) => top + ((maxV - v) / (maxV - minV)) * plotH;
-  const colW = (W - padL * 2) / steps.length;
-  const barW = Math.min(86, colW * 0.6);
-  const { wrapRef, tip, show, clear } = useChartTip();
-  return (
-    <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-      <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Where the money went (window P&amp;L)</p>
-      <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
-        {fnCite("get_profit_and_loss_statement — ")}each step is the fn&apos;s own column; revenue is voucher-gross (labeled caveat)
-      </p>
-      <div ref={wrapRef} className="relative">
-      <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[640px] sm:min-w-0" role="img" aria-label="Profit and loss waterfall" onMouseLeave={clear}>
-        <line x1={padL} x2={W - padL} y1={y(0)} y2={y(0)} stroke="var(--border)" strokeWidth="1" />
-        {steps.map((s, i) => {
-          const cx = padL + colW * i + colW / 2;
-          const yTop = Math.min(y(s.from), y(s.to));
-          const h = Math.max(2, Math.abs(y(s.from) - y(s.to)));
-          const next = steps[i + 1];
-          const rows: ChartTipRow[] = [{ label: "Amount", value: lakh(s.value), color: s.color, swatch: s.color }];
-          if (!s.bold) rows.push({ label: "Running total", value: lakh(s.to), color: "var(--text-2)" });
-          if (s.label === "= Net result") rows.push({ label: "Net margin", value: `${num2(pnl.net_margin_percent).toFixed(1)}%`, color: "var(--text-4)" });
-          return (
-            <g key={s.label}>
-              <rect
-                x={cx - barW / 2} y={yTop} width={barW} height={h} rx="3"
-                fill={s.color} opacity={s.bold ? 0.92 : 0.75}
-                className="transition-all duration-200 ease-out hover:brightness-110"
-                onMouseMove={(e) => show(e, s.label, rows)}
-              />
-              {next && (
-                <line
-                  x1={cx + barW / 2}
-                  x2={padL + colW * (i + 1) + colW / 2 - barW / 2}
-                  y1={y(s.to)}
-                  y2={y(s.to)}
-                  stroke="var(--text-4)"
-                  strokeWidth="0.8"
-                  strokeDasharray="3 3"
-                />
-              )}
-              <text x={cx} y={yTop - 5} textAnchor="middle" fontSize="10" fontWeight="700" fill={s.color}>
-                {lakh(s.value)}
-              </text>
-              <text x={cx} y={H - 26} textAnchor="middle" fontSize="10" fontWeight={s.bold ? 700 : 400} fill="var(--text-3)">
-                {s.label}
-              </text>
-            </g>
-          );
-        })}
-        <text x={padL + colW * 4 + colW / 2} y={H - 12} textAnchor="middle" fontSize="9" fill="var(--text-4)">
-          {`${num2(pnl.net_margin_percent).toFixed(1)}% net margin`}
-        </text>
-      </svg>
-      </div>
-      <ChartTip tip={tip} />
-      </div>
     </div>
   );
 }
