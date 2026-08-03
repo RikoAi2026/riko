@@ -108,8 +108,13 @@ export function BottomNav({ activeTab, onTabChange, onOpenMore }: BottomNavProps
       style={{
         background: "var(--bg-secondary)",
         borderTop: "1px solid var(--border)",
-        paddingBottom: "env(safe-area-inset-bottom)",
-        height: 60,
+        // Sit above the device/system nav bar. max(...) keeps a little breathing
+        // room even when the Android webview (Median wrapper) reports a 0 inset,
+        // so the labels never tuck under the system buttons.
+        paddingBottom: "max(env(safe-area-inset-bottom), 8px)",
+        // minHeight (not a fixed height) so the icon + label always fit — a
+        // hard 60px clipped the icons once the safe-area padding was added.
+        minHeight: 60,
       }}
     >
       {quickTabIds.map((id) => {

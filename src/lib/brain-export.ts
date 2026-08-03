@@ -11,6 +11,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import type { BrainResultDetail } from "@/components/ui/brain-visuals";
+import { blockIfLocked } from "./subscription-lock";
 
 /** Did the user ask to export the PRIOR answer, and in which format?
  *  Needs an export verb + a format noun. "create a sales invoice" / "make a
@@ -219,6 +220,7 @@ ${tables.length ? `<h2>Detail</h2>${tablesHtml(tables)}` : ""}
 }
 
 function downloadHtmlBlob(html: string, filename: string, mime: string): string {
+  if (blockIfLocked()) return "";
   const blob = new Blob(["﻿", html], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

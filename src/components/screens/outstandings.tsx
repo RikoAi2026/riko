@@ -69,10 +69,11 @@ const ChartRenderer = dynamic(
 );
 import { useLiveCompany, useLiveCompanyName } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
-import { useAutoReminderNudgeDispatch } from "@/lib/auto-reminder-nudge-dispatch";
 import { useAutoReminderEnabled, usePartyEnrollmentMap, isPartyAutoReminderOn } from "@/lib/use-auto-reminder";
 import { useLiveReminderEnabledSet } from "@/lib/reminders-live";
 import { usePartyFollowUpMap, resolveFollowUp } from "@/lib/use-party-followup";
+import { useFollowUpDueDispatch } from "@/lib/followup-reminder-dispatch";
+import { useAutoReminderNudgeDispatch } from "@/lib/auto-reminder-nudge-dispatch";
 import { usePartyPriorityMap, PRIORITY_OPTIONS, type Priority } from "@/lib/use-party-priority";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
@@ -1110,14 +1111,24 @@ export default function OutstandingsScreen() {
   // mock data so user edits survive a refresh.
   const [followUpTarget, setFollowUpTarget] = useState<string | null>(null);
   const [followUpMap, setFollowUp] = usePartyFollowUpMap();
-  // Weekly "turn on Auto-Reminders" nudge to operators who HAVEN'T enabled the
-  // feature. Client-triggered send (send-batch → MSG91); fires at most once per
-  // 7 days while the app is open when auto-reminders are off and there are
-  // outstanding receivables. CTA deep-links to the Outstanding tab
-  // (?tab=outstanding, handled in app/page.tsx). Inert in mock mode (liveCid 0).
-  // See auto-reminder-nudge-dispatch.ts.
+  // Day-before follow-up email nudge to the operator. Reuses the auto-reminder
+  // "Send now" client path (send-batch → MSG91); fires while the app is open
+  // when any party's follow-up date is tomorrow. No backend/DB changes — see
+  // followup-reminder-dispatch.ts. Inert in mock mode (liveCid 0).
   const liveCompanyName = useLiveCompanyName();
   const { user } = useAuth();
+  useFollowUpDueDispatch({
+    companyId: liveCid,
+    companyName: liveCompanyName,
+    userEmail: user?.email,
+    receivables: RECEIVABLES,
+    followUpMap,
+  });
+  // Weekly "turn on Auto-Reminders" nudge to operators who HAVEN'T enabled the
+  // feature. Same client-triggered send path (send-batch → MSG91); fires at
+  // most once per 7 days while the app is open when auto-reminders are off and
+  // there are overdue receivables. CTA deep-links back to this screen. See
+  // auto-reminder-nudge-dispatch.ts. Inert in mock mode (liveCid 0).
   useAutoReminderNudgeDispatch({
     companyId: liveCid,
     companyName: liveCompanyName,
@@ -1445,6 +1456,26 @@ export default function OutstandingsScreen() {
               <p className="text-xs font-semibold mb-3" style={{ color: "var(--text-2)" }}>
                 Aging Analysis
               </p>
+              {agingDetailed.length === 0 ? (
+                /* Mirrors the payables card: without Tally's bill-wise trail every
+                   receivable is days=0, so an ageing split would be guesswork. Say
+                   so instead of rendering an empty grid (or "0-30d 100%"). */
+                <div
+                  className="rounded-lg p-3 text-[12px] leading-relaxed"
+                  style={{
+                    background: "color-mix(in srgb, var(--blue) 6%, var(--bg-secondary))",
+                    border: "1px solid color-mix(in srgb, var(--blue) 22%, transparent)",
+                    color: "var(--text-3)",
+                  }}
+                >
+                  <span className="font-semibold" style={{ color: "var(--text-2)" }}>
+                    Bill-level aging unavailable.
+                  </span>{" "}
+                  Tally&apos;s bill-wise receivable breakup isn&apos;t in this extract, so
+                  Riko can&apos;t age these receivables — the totals are real ledger
+                  balances, but the 0-30 / 30-90 / 90+ split would be guesswork.
+                </div>
+              ) : (
               <div className="grid grid-cols-4 gap-3">
                 {agingDetailed.map((a) => (
                   <div
@@ -1481,6 +1512,7 @@ export default function OutstandingsScreen() {
                   </div>
                 ))}
               </div>
+              )}
             </motion.div>
 
             {/* Auto-reminder hero — own row, accent border, real CTA.
@@ -1781,6 +1813,25 @@ export default function OutstandingsScreen() {
                             {/* Oldest Due (renamed from "Days"). Aging color. */}
                             <td className={`${DENSITY_PY[density]} px-3 text-right`}>
                               {(() => {
+                                /* Ageing comes from get_billwise_*_summary. When that
+                                   returns no row for a party, `days` falls back to 0 —
+                                   and a green "0d" then asserts "nothing is overdue"
+                                   when the truth is "ageing unknown" (the ledger has no
+                                   Tally bill references to age). Show an em dash, like
+                                   Last Payment / Avg Collection already do for missing
+                                   data. A party WITH bills whose oldest is genuinely not
+                                   yet due still has bills > 0, so it correctly shows 0d. */
+                                if (!r.bills) {
+                                  return (
+                                    <span
+                                      className="text-[12px]"
+                                      style={{ color: "var(--text-4)" }}
+                                      title="No bill-wise ageing for this party — this ledger has no Tally bill references, so days overdue can't be computed."
+                                    >
+                                      —
+                                    </span>
+                                  );
+                                }
                                 const ag = agingColor5(r.days);
                                 return (
                                   <span
@@ -2183,7 +2234,13 @@ export default function OutstandingsScreen() {
                         className="grid grid-cols-4 gap-1.5 mb-2.5 pb-2.5"
                         style={{ borderBottom: "1px solid var(--border)" }}
                       >
-                        <MobileMetric label="Oldest Due" value={`${r.days}d`} valueColor={ag.fg} />
+                        {/* "—" when there's no bill-wise ageing — see the desktop
+                            Oldest Due cell for why 0d would be a false claim. */}
+                        <MobileMetric
+                          label="Oldest Due"
+                          value={r.bills ? `${r.days}d` : "—"}
+                          valueColor={r.bills ? ag.fg : "var(--text-4)"}
+                        />
                         <MobileMetric
                           label="Avg Coll."
                           value={r.avgPayDays != null ? `${Math.round(r.avgPayDays)}d` : "—"}

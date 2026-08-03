@@ -1,6 +1,7 @@
 "use client";
 
 import { formatINR } from "./data";
+import { blockIfLocked } from "./subscription-lock";
 import {
   addDays,
   iso,
@@ -138,6 +139,7 @@ ${first ? `<h2>${esc(first.name)}</h2><table>${headHtml(first.columns)}${first.r
 }
 
 function downloadBlob(html: string, filename: string, mime: string): string {
+  if (blockIfLocked()) return "";
   const blob = new Blob(["\ufeff", html], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

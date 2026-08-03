@@ -25,7 +25,9 @@
        outstanding_amount is the per-party column.
    - get_monthly_profit_breakdown(p_year, p_company_id) — called for
        each calendar year the window spans, filtered to the window
-   - get_comprehensive_cash_flow(start_date, end_date, p_period)
+   - get_voucher_total_amount('Receipt'/'Payment', month range) — the
+       cash-flow chart sums Receipts (inflow) and Payments (outflow)
+       per month, client-side, in place of get_comprehensive_cash_flow
    - get_expense_breakdown_by_ledger(start_date, end_date) — the
        `breakdown` jsonb carries REAL per-ledger rows (ledger_name,
        total_amount, transaction_count…) → the expense-composition
@@ -153,8 +155,9 @@ export interface LiveDashboard {
   /** Σ get_payables_from_ledger.outstanding_amount + party count. */
   payablesTotal: number | null;
   payableParties: number | null;
-  /** Drill tiles: Purchase − Debit Note (get_drill_purchase_total), and money
-   *  in/out over the window (get_voucher_total_amount Receipt/Payment). */
+  /** Drill tiles: GROSS purchases — all 'Purchase' vouchers over the window
+   *  (get_voucher_total_amount 'Purchase', before Debit-Note returns), and
+   *  money in/out over the window (get_voucher_total_amount Receipt/Payment). */
   purchasesTotal: number | null;
   receiptsTotal: number | null;
   paymentsTotal: number | null;
@@ -169,7 +172,8 @@ export interface LiveDashboard {
   totalVouchers: number | null;
   /** get_monthly_profit_breakdown rows inside the window, in order. */
   profitMonths: ProfitMonthRow[];
-  /** get_comprehensive_cash_flow monthly rows. */
+  /** Per-month cash flow: inflow = Σ Receipt vouchers, outflow = Σ Payment
+   *  vouchers over each month in the window (get_voucher_total_amount). */
   cashFlow: CashFlowRow[];
   expenses: { total: number; direct: number; indirect: number } | null;
   /** Per-ledger rows from the fn's breakdown jsonb, largest first. */
@@ -193,6 +197,11 @@ interface State {
    switching the dashboard window fetches + caches each period separately
    (re-selecting a window you've seen before is instant). */
 const cache = new Map<string, LiveDashboard>();
+// When each cache entry was written — powers a stale-while-revalidate refetch so
+// a dashboard re-visited via SPA navigation picks up newly-synced vouchers
+// instead of serving the first-fetched snapshot for the whole session.
+const cachedAt = new Map<string, number>();
+const CACHE_TTL_MS = 30_000;
 const errors = new Map<string, string>();
 const pending = new Set<string>();
 const subs = new Set<() => void>();
@@ -285,12 +294,15 @@ function buildLiveProposals(d: Omit<LiveDashboard, "liveProposals">): LiveStripP
   const negMonths = d.cashFlow.filter((c) => num(c.net_cash_flow) < 0);
   if (negMonths.length > 0) {
     const worst = [...negMonths].sort((a, b) => num(a.net_cash_flow) - num(b.net_cash_flow))[0];
+    // cashFlow buckets are per-FY ("FY 24-25") for wide windows, per-month
+    // ("YYYY-MM") otherwise.
+    const cfUnit = d.cashFlow[0] && !/^\d{4}-\d{2}$/.test(String(d.cashFlow[0].period)) ? "year" : "month";
     out.push({
       id: "live-dash-negative-months",
       urgency: negMonths.length >= 6 ? "urgent" : "high",
       icon: "📉",
-      headline: `${negMonths.length} of ${d.cashFlow.length} months burned cash`,
-      subtitle: `Worst: ${worst.period} at ${fmtAmt(num(worst.net_cash_flow))} net${fnCite(" (get_comprehensive_cash_flow)")}`,
+      headline: `${negMonths.length} of ${d.cashFlow.length} ${cfUnit}s burned cash`,
+      subtitle: `Worst: ${worst.period} at ${fmtAmt(num(worst.net_cash_flow))} net${fnCite(` (Receipts − Payments per ${cfUnit})`)}`,
       ask: "Break down my monthly cash flow and show which months were cash-negative.",
       askMode: "brain",
     });
@@ -328,8 +340,12 @@ async function fetchLiveDashboard(force = false): Promise<void> {
   if (!company) return;
   const cid = company.id;
   const key = keyOf(cid);
-  if (!force && (cache.has(key) || pending.has(key))) return;
-  if (pending.has(key)) return;
+  if (pending.has(key)) return; // a fetch for this key is already in flight
+  // Serve the cache only while fresh. Once stale, fall through and refetch —
+  // the old value keeps rendering (no loading flash) until the new one lands, so
+  // returning to the dashboard reflects vouchers added since the first load.
+  const fresh = cache.has(key) && Date.now() - (cachedAt.get(key) ?? 0) < CACHE_TTL_MS;
+  if (!force && fresh) return;
   pending.add(key);
   errors.delete(key);
   try {
@@ -386,25 +402,99 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       }
     };
 
+    // Cash-flow bars are built HERE, client-side, not from
+    // get_comprehensive_cash_flow: inflow = Σ Receipt vouchers, outflow = Σ
+    // Payment vouchers over the window (get_voucher_total_amount — the same
+    // scalar fn the receipts/payments tiles use).
+    //
+    // Granularity mirrors ProfitChart: a window of ≤ 15 months renders one
+    // bucket per MONTH; a wider one (a multi-year range / a full FY picked as
+    // "yearly" / "All time") rolls up to one bucket per calendar YEAR — so the
+    // two charts share the same time buckets, and a wide window neither fans out
+    // to hundreds of RPC calls nor slices to the most-recent 12 months (which
+    // would blank out every earlier year's data). Each bucket is clamped to the
+    // window edges so a partial first/last period only counts vouchers inside it.
+    const windowMonthSpan =
+      (Number(windowTo.slice(0, 4)) - Number(windowFrom.slice(0, 4))) * 12
+      + (Number(windowTo.slice(5, 7)) - Number(windowFrom.slice(5, 7))) + 1;
+    const cashFlowByYear = windowMonthSpan > 15;
+    const clampFrom = (d: string) => (d < windowFrom ? windowFrom : d);
+    const clampTo = (d: string) => (d > windowTo ? windowTo : d);
+    // Yearly buckets follow the Indian FINANCIAL year (Apr–Mar), NOT the
+    // calendar year — so the "FY 24-25" bar sums exactly the same range as the
+    // FY 24-25 receipts/payments tiles (a calendar-2024 bucket would instead
+    // straddle two FYs and never match any tile). FY start-years are derived
+    // from the sales months on the books that overlap the window.
+    const fyStartsWithData = (() => {
+      const set = new Set<number>();
+      for (const x of parsed) {
+        const d = x.p.end;
+        const fy = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+        if (`${fy + 1}-03-31` >= windowFrom && `${fy}-04-01` <= windowTo) set.add(fy);
+      }
+      if (set.size === 0) {
+        const fyOf = (s: string) => (Number(s.slice(5, 7)) >= 4 ? Number(s.slice(0, 4)) : Number(s.slice(0, 4)) - 1);
+        set.add(fyOf(windowFrom));
+        set.add(fyOf(windowTo));
+      }
+      return [...set].sort((a, b) => a - b);
+    })();
+    const cashFlowBuckets: { key: string; from: string; to: string }[] = cashFlowByYear
+      ? fyStartsWithData.map((fy) => ({
+          key: `FY ${String(fy).slice(2)}-${String(fy + 1).slice(2)}`,
+          from: clampFrom(`${fy}-04-01`),
+          to: clampTo(`${fy + 1}-03-31`),
+        }))
+      : (() => {
+          const out: { key: string; from: string; to: string }[] = [];
+          let y = Number(windowFrom.slice(0, 4));
+          let m = Number(windowFrom.slice(5, 7));
+          const endY = Number(windowTo.slice(0, 4));
+          const endM = Number(windowTo.slice(5, 7));
+          while (y < endY || (y === endY && m <= endM)) {
+            const mm = String(m).padStart(2, "0");
+            const lastDay = String(new Date(y, m, 0).getDate()).padStart(2, "0");
+            out.push({ key: `${y}-${mm}`, from: clampFrom(`${y}-${mm}-01`), to: clampTo(`${y}-${mm}-${lastDay}`) });
+            m += 1;
+            if (m > 12) { m = 1; y += 1; }
+          }
+          return out;
+        })();
+    const cashFlowFromReceiptsPayments = (): Promise<CashFlowRow[]> =>
+      Promise.all(
+        cashFlowBuckets.map(async (b): Promise<CashFlowRow> => {
+          const [rcpt, paid] = await Promise.all([
+            safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Receipt", p_start_date: b.from, p_end_date: b.to })),
+            safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Payment", p_start_date: b.from, p_end_date: b.to })),
+          ]);
+          const total_inflows = rcpt.length ? num(rcpt[0]) : 0;
+          const total_outflows = paid.length ? num(paid[0]) : 0;
+          return { period: b.key, total_inflows, total_outflows, net_cash_flow: total_inflows - total_outflows };
+        }),
+      );
+
     const [pnl, salesTotal, cashRows, recvSum, paySum, profitYears, cashFlow, expenses, forecast, purchTot, rcptTot, payTot,
            prevSales, prevPurch, prevRcpt, prevPay, prevPnl, cashBankAccts,
            soTot, poTot, prevSo, prevPo, vchCount, prevVchCount, jrnlTot] =
       await Promise.all([
         safe(rpc<PnlRow>("get_profit_and_loss_statement", { start_date: windowFrom, end_date: windowTo, p_company_id: cid })),
-        safe(rpc<{ total_sales: number; record_count: number }>("get_sales_total", { p_company_id: cid, p_start_date: windowFrom, p_end_date: windowTo })),
+        // LOCAL EXPERIMENT: Sales via get_voucher_total_amount('Sales') instead of
+        // get_sales_total — comparing outputs. Revert to get_sales_total for prod.
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Sales", p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<CashRow>("get_cash_bank_breakdown", { p_company_id: cid })),
         // Per-party rows — the one-call summary fns are NULL at source.
         safe(rpc<LedgerRecvRow>("get_receivables_from_ledger", { p_company_id: cid })),
         safe(rpc<LedgerPayRow>("get_payables_from_ledger", { p_company_id: cid })),
         Promise.all(years.map((y) => safe(rpc<ProfitMonthRow>("get_monthly_profit_breakdown", { p_year: y, p_company_id: cid })))),
-        safe(rpc<CashFlowRow>("get_comprehensive_cash_flow", { p_company_id: cid, start_date: windowFrom, end_date: windowTo, p_period: "month" })),
+        safe(cashFlowFromReceiptsPayments()),
         safe(rpc<ExpenseRow>("get_expense_breakdown_by_ledger", { p_company_id: cid, start_date: windowFrom, end_date: windowTo })),
         safe(rpc<ForecastRow>("forecast_cash_flow", { p_company_id: cid, p_months_ahead: 3 })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Purchase", p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Receipt", p_start_date: windowFrom, p_end_date: windowTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Payment", p_start_date: windowFrom, p_end_date: windowTo })),
         // Prior-year same-window scalars (for the YoY deltas on the tiles).
-        safe(rpc<{ total_sales: number }>("get_sales_total", { p_company_id: cid, p_start_date: prevFrom, p_end_date: prevTo })),
+        // LOCAL EXPERIMENT: prior-year Sales via get_voucher_total_amount('Sales').
+        safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Sales", p_start_date: prevFrom, p_end_date: prevTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Purchase", p_start_date: prevFrom, p_end_date: prevTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Receipt", p_start_date: prevFrom, p_end_date: prevTo })),
         safe(rpc<number>("get_voucher_total_amount", { p_company_id: cid, p_voucher_type: "Payment", p_start_date: prevFrom, p_end_date: prevTo })),
@@ -462,7 +552,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       windowFrom,
       windowTo,
       prev: {
-        salesTotal: prevSales[0] ? num(prevSales[0].total_sales) : null,
+        salesTotal: prevSales.length ? num(prevSales[0]) : null, // LOCAL: get_voucher_total_amount scalar
         purchasesTotal: prevPurch.length ? num(prevPurch[0]) : null,
         receiptsTotal: prevRcpt.length ? num(prevRcpt[0]) : null,
         paymentsTotal: prevPay.length ? num(prevPay[0]) : null,
@@ -475,7 +565,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
         to: prevTo,
       },
       pnl: pnl[0] ?? null,
-      salesTotal: salesTotal[0] ? num(salesTotal[0].total_sales) : null,
+      salesTotal: salesTotal.length ? num(salesTotal[0]) : null, // LOCAL: get_voucher_total_amount scalar
       cash: cashRows[0]
         ? { total: num(cashRows[0].total_cash_bank), inHand: num(cashRows[0].cash_in_hand), bank: num(cashRows[0].bank_accounts) }
         : null,
@@ -504,6 +594,7 @@ async function fetchLiveDashboard(force = false): Promise<void> {
       topCreditor: topOf(paySum),
     };
     cache.set(key, { ...base, liveProposals: buildLiveProposals(base) });
+    cachedAt.set(key, Date.now());
     notify();
   } catch (e) {
     errors.set(key, e instanceof Error ? e.message : "Live dashboard fetch failed");

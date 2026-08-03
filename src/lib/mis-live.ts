@@ -29,6 +29,7 @@ import {
   parseMonthLabel,
   resolveLiveCompany,
 } from "./founder-briefing-live";
+import { blockIfLocked } from "./subscription-lock";
 import { formatINR } from "./data";
 import { clientSafe } from "./feature-flags";
 import {
@@ -626,6 +627,7 @@ ${section("Here's what I assumed", liveMisAssumptions(m).map((a) => row([a])).jo
 }
 
 function downloadBlob(html: string, filename: string, mime: string): string {
+  if (blockIfLocked()) return "";
   const blob = new Blob(["﻿", html], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -646,6 +648,7 @@ export function downloadMisWorkbook(m: LiveMis): string {
 
 /** Trigger a real browser download of the MIS as a Word-openable .doc. */
 export function downloadMisReport(m: LiveMis): string {
+  if (blockIfLocked()) return "";
   const filename = `${m.companyName.replace(/[^a-z0-9]+/gi, "-")}-Monthly-MIS-${(m.anchorLabel ?? "report").replace(/\s+/g, "-")}.doc`;
   const blob = new Blob(["﻿", buildMisReportHtml(m)], { type: "application/msword" });
   const url = URL.createObjectURL(blob);

@@ -23,6 +23,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { rpc, num, iso, resolveLiveCompany } from "./founder-briefing-live";
+import { blockIfLocked } from "./subscription-lock";
 import { formatINR } from "./data";
 import { clientSafe } from "./feature-flags";
 
@@ -353,6 +354,7 @@ ${d.scenarios.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.lever)}</td><td
 }
 
 function downloadHtmlBlob(html: string, filename: string, mime: string): string {
+  if (blockIfLocked()) return "";
   const blob = new Blob(["﻿", html], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

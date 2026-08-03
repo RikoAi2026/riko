@@ -332,3 +332,42 @@ select:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .riko-skeleton { animation: none; }
 }
+
+/* ── Dashboard KPI tiles ───────────────────────────────────────────────
+   Every tile carries --kpi-accent (its metric colour). The accent paints a
+   hairline rail down the left edge, so the grid reads as a set of typed
+   metrics instead of undifferentiated boxes. Drillable tiles additionally
+   lift on hover — the class was referenced by dashboard.tsx with no CSS
+   behind it, so drill-in tiles previously had NO hover affordance at all. */
+.riko-kpi {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+.riko-kpi::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--kpi-accent, transparent);
+  opacity: 0.5;
+  transition: opacity 160ms ease;
+}
+.riko-kpi-clickable:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--kpi-accent, var(--green)) 45%, var(--border));
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--kpi-accent, var(--green)) 40%, transparent);
+}
+.riko-kpi-clickable:hover::before { opacity: 1; }
+.riko-kpi-clickable:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--kpi-accent, var(--green)) 70%, transparent);
+  outline-offset: 2px;
+}
+/* A metric with nothing in it shouldn't compete with live figures. */
+.riko-kpi-empty .riko-kpi-value { opacity: 0.45; }
+@media (prefers-reduced-motion: reduce) {
+  .riko-kpi,
+  .riko-kpi-clickable:hover { transition: none; transform: none; }
+}

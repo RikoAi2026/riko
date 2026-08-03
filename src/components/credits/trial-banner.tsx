@@ -1,7 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { useSubscriptionStatus } from "@/lib/credits";
+import { useCredits, useSubscriptionStatus } from "@/lib/credits";
+import { startPayment } from "@/billing";
+
+const toast = (message: string) =>
+  window.dispatchEvent(new CustomEvent("riko:toast", { detail: { message } }));
 
 function tonePalette(days: number, ended: boolean) {
   if (ended) return { bg: "var(--red)", text: "#fff", border: "var(--red)", dateColor: "#fff", btnBg: "#fff", btnText: "var(--red)", btnBorder: "rgba(255,255,255,0.3)" };
@@ -22,6 +27,8 @@ function fmtDate(iso: string): string {
 export function TrialBanner() {
   const { user } = useAuth();
   const { status, loading } = useSubscriptionStatus(user?.id ?? null);
+  const credits = useCredits(user?.id ?? null);
+  const [paying, setPaying] = useState(false);
   if (loading || !status || status.planType !== "trial") return null;
 
   const days = status.daysRemaining;
@@ -32,7 +39,40 @@ export function TrialBanner() {
     ? <>Your Riko AI trial has <strong>ended</strong>. Subscribe to continue using all features.</>
     : <>Your Riko AI trial ends on{" "}<strong style={{ color: palette.dateColor }}>{status.endDate ? fmtDate(status.endDate) : `${days} day${days === 1 ? "" : "s"}`}</strong>. Subscribe to avoid interruption.</>;
 
-  const go = () => window.dispatchEvent(new CustomEvent("riko:navigate", { detail: "credits" }));
+  // Subscribe → open the SAME Razorpay checkout the Credits screen uses for the
+  // Yearly plan (startPayment with planId "yearly"), rather than routing to the
+  // Credits screen first. On success we flip the account to the paid plan and
+  // fire the shared payment-success celebration.
+  const go = async () => {
+    if (paying) return;
+    if (!user?.id) {
+      toast("Please sign in to subscribe.");
+      return;
+    }
+    setPaying(true);
+    try {
+      const res = await startPayment({ planId: "yearly", userId: user.id, email: user.email });
+      switch (res.status) {
+        case "success":
+          await credits.setPlan("yearly");
+          window.dispatchEvent(new CustomEvent("riko:payment-success", {
+            detail: { message: "You're on Yearly now!" },
+          }));
+          break;
+        case "pending":
+          toast("Payment pending — we'll switch your plan once it's confirmed.");
+          break;
+        case "cancelled":
+          toast("Payment cancelled.");
+          break;
+        case "failed":
+          toast(res.error);
+          break;
+      }
+    } finally {
+      setPaying(false);
+    }
+  };
 
   return (
     <div
@@ -47,14 +87,15 @@ export function TrialBanner() {
       <div className="flex items-center gap-2 flex-shrink-0">
         <button
           onClick={go}
-          className="text-[12px] font-semibold px-3 py-1 rounded-md cursor-pointer"
+          disabled={paying}
+          className="text-[12px] font-semibold px-3 py-1 rounded-md cursor-pointer disabled:opacity-60 disabled:cursor-wait"
           style={{
             background: palette.btnBg,
             color: palette.btnText,
             border: `1px solid ${palette.btnBorder}`,
           }}
         >
-          Subscribe
+          {paying ? "Opening…" : "Subscribe"}
         </button>
       </div>
     </div>

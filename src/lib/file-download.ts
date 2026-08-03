@@ -7,6 +7,8 @@
    the iOS fix — lives in exactly one place.
    ═══════════════════════════════════════════════════════════════ */
 
+import { blockIfLocked } from "./subscription-lock";
+
 /** iOS (incl. iPadOS, which reports as MacIntel with a touch screen). */
 export function isIOS(): boolean {
   if (typeof navigator === "undefined") return false;
@@ -20,6 +22,7 @@ export function isIOS(): boolean {
  *  iOS Safari reads the blob lazily when the user saves/shares it, so an early
  *  revoke (jsPDF's pdf.save default) leaves them with an EMPTY file. */
 export function saveBlob(blob: Blob, filename: string): void {
+  if (blockIfLocked()) return;
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -40,6 +43,7 @@ export function saveBlob(blob: Blob, filename: string): void {
  *  type. Falls back to the plain download if the Web Share API isn't usable
  *  (e.g. the user gesture lapsed). */
 export async function deliverFile(blob: Blob, filename: string, mime: string): Promise<void> {
+  if (blockIfLocked()) return;
   const nav = navigator as Navigator & {
     share?: (d: { title?: string; files?: File[] }) => Promise<void>;
     canShare?: (d: { files?: File[] }) => boolean;

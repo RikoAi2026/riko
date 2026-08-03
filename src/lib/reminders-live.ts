@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getValidIdToken } from "./auth-context";
+import { blockIfLocked, isSubscriptionLocked, LOCK_MESSAGE } from "./subscription-lock";
 
 interface Envelope {
   success?: boolean;
@@ -181,6 +182,9 @@ export function useLiveReminder(
   const setEnabled = useCallback(
     async (next: boolean) => {
       if (!active) return;
+      // Trial/subscription lapsed → can't turn auto-reminders ON (turning them
+      // OFF is always allowed). Toasts the re-subscribe message.
+      if (next && blockIfLocked()) return;
       const freq = stRef.current.frequencyDays || DEFAULT_FREQUENCY_DAYS;
       setSt((s) => ({ ...s, enabled: next, saving: true, error: null })); // optimistic
       try {
@@ -244,6 +248,8 @@ export function useLiveReminder(
     async (opts?: { companyName?: string }): Promise<{ ok: boolean; error?: string }> => {
       if (!active) return { ok: false, error: "No party selected." };
       if (!stRef.current.email) return { ok: false, error: "Add an email first." };
+      // Reminder sends are gated when the subscription has lapsed.
+      if (isSubscriptionLocked()) return { ok: false, error: LOCK_MESSAGE };
       setSendingNow(true);
       try {
         const token = await getValidIdToken().catch(() => null);

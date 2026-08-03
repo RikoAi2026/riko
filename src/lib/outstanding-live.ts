@@ -164,6 +164,10 @@ export function computeOutstandingStats(
   isLive: boolean,
   evidence?: Record<string, BillEvidence>,
   payAgingAvailable: boolean = true,
+  /** Receivables counterpart of payAgingAvailable. False when
+   *  get_billwise_receivables_summary returned no rows for this company, so every
+   *  receivable carries days=0 and any ageing split would be fabricated. */
+  recvAgingAvailable: boolean = true,
 ): OutstandingStats {
   const totalOutstanding = recv.reduce((s, r) => s + r.amount, 0);
 
@@ -181,18 +185,28 @@ export function computeOutstandingStats(
     b.amount += r.amount;
   }
   const tot = Math.max(1, buckets.reduce((s, b) => s + b.amount, 0));
-  const aging = buckets.map((b) => ({
-    label: b.label,
-    pct: Math.round((b.amount / tot) * 100),
-    color: b.color,
-  }));
-  const agingDetailed = buckets.map((b) => ({
-    label: b.det,
-    amount: lakh(b.amount),
-    pct: Math.round((b.amount / tot) * 100),
-    color: b.color,
-    border: b.color,
-  }));
+  // Gated for the same reason as agingDetailed below — without the bill-wise
+  // trail this summary bar would read "0-30d 100%" for the entire balance.
+  const aging = recvAgingAvailable
+    ? buckets.map((b) => ({
+        label: b.label,
+        pct: Math.round((b.amount / tot) * 100),
+        color: b.color,
+      }))
+    : [];
+  // Same honesty rule the payables buckets already apply: receivables ageing
+  // needs the bill-wise trail. Without it every row is days=0, so these buckets
+  // would claim the entire balance is "0-30 days" (i.e. all fresh) when the real
+  // answer is "ageing unknown" — render NA (empty) instead.
+  const agingDetailed = recvAgingAvailable
+    ? buckets.map((b) => ({
+        label: b.det,
+        amount: lakh(b.amount),
+        pct: Math.round((b.amount / tot) * 100),
+        color: b.color,
+        border: b.color,
+      }))
+    : [];
 
   const byAmount = [...recv].sort((a, b) => b.amount - a.amount);
   const byAge = [...recv].sort((a, b) => b.days - a.days);
@@ -691,6 +705,9 @@ interface LiveOutstanding {
    *  payable aging can't be computed (every payable shows days=0) → the
    *  screen renders aging as NA instead of fabricating 0-30d buckets. */
   payAgingAvailable: boolean;
+  /** Same for the bill-wise RECEIVABLE trail. False → agingDetailed is empty
+   *  rather than claiming the whole balance sits in 0-30d. */
+  recvAgingAvailable: boolean;
 }
 
 const cache = new Map<number, LiveOutstanding>();
@@ -917,7 +934,18 @@ async function fetchLiveOutstanding(): Promise<void> {
       );
       const t12 = num(rev[0]?.total_revenue);
       const totalRecv = receivables.reduce((s, r) => s + r.amount, 0);
-      if (t12 > 0) dso = Math.round(totalRecv / (t12 / 365));
+      if (t12 > 0) {
+        const d = Math.round(totalRecv / (t12 / 365));
+        /* DSO is "days of SALES outstanding", so it only means anything while the
+           trailing-12-month revenue is a sensible denominator. On books with
+           almost no sales in the window (e.g. receivables 13× annual revenue) the
+           ratio explodes — one company here computed 4,820 days, which reads as a
+           data error rather than a collection metric. Past a full year of sales
+           the number no longer measures collection speed, so report it as
+           unavailable (null → "NA") instead of printing a misleading figure. The
+           underlying balances are still shown in full elsewhere. */
+        dso = d > 365 ? null : d;
+      }
     }
 
     const evidence: Record<string, BillEvidence> = {};
@@ -925,7 +953,14 @@ async function fetchLiveOutstanding(): Promise<void> {
       if (v.oldestBill) evidence[k] = v.oldestBill;
     });
 
-    cache.set(cid, { receivables, payables, dso, evidence, payAgingAvailable: payBills.size > 0 });
+    cache.set(cid, {
+      receivables,
+      payables,
+      dso,
+      evidence,
+      payAgingAvailable: payBills.size > 0,
+      recvAgingAvailable: recvBills.size > 0,
+    });
     notify();
   } finally {
     pending.delete(cid);
@@ -1010,6 +1045,8 @@ export function useOutstandingData(): {
   // Live with no bill-wise payable trail → aging is NA (don't fabricate).
   // Mock keeps its hand-authored aging story.
   const payAgingAvailable = isLive ? data?.payAgingAvailable ?? true : true;
+  // Same for receivables — no bill-wise trail → don't fabricate an ageing split.
+  const recvAgingAvailable = isLive ? data?.recvAgingAvailable ?? true : true;
   const stats = computeOutstandingStats(
     receivables,
     payables,
@@ -1017,6 +1054,7 @@ export function useOutstandingData(): {
     isLive,
     data?.evidence,
     payAgingAvailable,
+    recvAgingAvailable,
   );
   // Live mode but no data cached for this company yet → still fetching.
   const loading = isLive && !data;

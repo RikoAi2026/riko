@@ -21,6 +21,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { rpc } from "./founder-briefing-live";
+import { isSubscriptionLocked, LOCK_MESSAGE } from "./subscription-lock";
 
 /** One row of get_company_ledgers — the ledger dropdown option. */
 export interface LedgerOption {
@@ -302,6 +303,9 @@ export async function listAppCreatedRecords(
  *  p_lines travels as a JSON STRING — the gateway casts it to jsonb; a raw
  *  JS array would be mangled into a Postgres array literal by node-pg. */
 export async function createVoucher(input: CreateVoucherInput): Promise<CreateVoucherResult> {
+  // Push-to-Tally is gated when the subscription has lapsed. Throw the
+  // re-subscribe message — the Create Entry screen surfaces it inline.
+  if (isSubscriptionLocked()) throw new Error(LOCK_MESSAGE);
   const stock = input.stockLines ?? [];
   const rows = await rpc<CreateVoucherResult>("create_voucher", {
     p_company_id: input.companyId,

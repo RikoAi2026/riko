@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { MessageCircle, X, Send, Check } from "lucide-react";
 import { WHATSAPP_TEMPLATES } from "@/lib/data";
@@ -99,11 +100,15 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95, y: 4 }}
       transition={{ duration: 0.22, ease: "easeOut" }}
-      className="w-full max-w-md rounded-md overflow-hidden"
+      className="w-full max-w-md rounded-md overflow-hidden flex flex-col"
       style={{
         background: "var(--bg-surface)",
         border: "1px solid var(--border)",
         boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
+        // Never taller than the viewport — the body scrolls, the footer with
+        // the "Open in WhatsApp" button stays pinned and visible (was clipped
+        // under the bottom nav on short Android screens).
+        maxHeight: "calc(100dvh - 32px)",
       }}
       onClick={(e) => e.stopPropagation()}
       role="dialog"
@@ -112,7 +117,7 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
     >
       {/* Header ---------------------------------------------- */}
       <div
-        className="flex items-center justify-between px-4 py-3"
+        className="flex items-center justify-between px-4 py-3 shrink-0"
         style={{ borderBottom: "1px solid var(--border)" }}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -168,7 +173,7 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
       </div>
 
       {/* Body ------------------------------------------------ */}
-      <div className="px-4 py-4">
+      <div className="px-4 py-4 overflow-y-auto flex-1 min-h-0">
         {!sent ? (
           <>
             {/* Preview card mimicking WhatsApp */}
@@ -222,46 +227,6 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
               Send. Nothing is sent automatically.
             </p>
 
-            {/* Actions row ------------------------------------ */}
-            <div className="flex items-center justify-end gap-2 mt-4">
-              <button
-                type="button"
-                onClick={onClose}
-                className="text-xs font-semibold px-3 py-2 rounded-md transition-colors"
-                style={{
-                  color: "var(--text-3)",
-                  background: "transparent",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "var(--bg-hover)";
-                  e.currentTarget.style.color = "var(--text-1)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "transparent";
-                  e.currentTarget.style.color = "var(--text-3)";
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSend}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-md transition-opacity"
-                style={{
-                  color: "#fff",
-                  background: WA_GREEN,
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.opacity = "0.9";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.opacity = "1";
-                }}
-              >
-                <Send size={13} strokeWidth={2.25} />
-                Open in WhatsApp
-              </button>
-            </div>
           </>
         ) : (
           <motion.div
@@ -305,6 +270,47 @@ function ModalBody({ onClose, partyName, amount, days, phone }: ModalBodyProps) 
           </motion.div>
         )}
       </div>
+
+      {/* Footer — pinned below the scrollable body so the primary action is
+          always on-screen (was clipped under the bottom nav on Android). */}
+      {!sent && (
+        <div
+          className="flex items-center justify-end gap-2 px-4 py-3 shrink-0"
+          style={{ borderTop: "1px solid var(--border)" }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs font-semibold px-3 py-2 rounded-md transition-colors"
+            style={{ color: "var(--text-3)", background: "transparent" }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = "var(--bg-hover)";
+              e.currentTarget.style.color = "var(--text-1)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "transparent";
+              e.currentTarget.style.color = "var(--text-3)";
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSend}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-md transition-opacity"
+            style={{ color: "#fff", background: WA_GREEN }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.opacity = "0.9";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.opacity = "1";
+            }}
+          >
+            <Send size={13} strokeWidth={2.25} />
+            Open in WhatsApp
+          </button>
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -317,7 +323,13 @@ export function WhatsAppModal({
   days,
   phone,
 }: WhatsAppModalProps) {
-  return (
+  // Render into document.body (portal) so the overlay's z-index is compared at
+  // the ROOT stacking context. Rendered inline, the modal lives inside the
+  // screen's scrolling container, so its z-[60] is trapped below the root-level
+  // fixed BottomNav (z-50) — which then paints over the modal's footer and hides
+  // the Send button on Android. A portal lifts it above the nav.
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -326,8 +338,13 @@ export function WhatsAppModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(2px)" }}
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+          style={{
+            background: "rgba(0,0,0,0.5)",
+            backdropFilter: "blur(2px)",
+            // Keep the pinned footer clear of the Android system gesture/nav bar.
+            paddingBottom: "max(env(safe-area-inset-bottom), 16px)",
+          }}
           onClick={onClose}
         >
           <ModalBody
@@ -339,6 +356,7 @@ export function WhatsAppModal({
           />
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

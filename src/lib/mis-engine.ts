@@ -13,6 +13,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { iso } from "./founder-briefing-live";
+import { blockIfLocked } from "./subscription-lock";
 import { formatINR } from "./data";
 import { slicePeriod, yoyRange, type ReportPeriodRange } from "./period-utils";
 import { CAPABILITIES, supportsDimension, type MetricHandler } from "./mis-capability";
@@ -376,6 +377,7 @@ ${unsupported}
 }
 
 function downloadBlob(html: string, filename: string, mime: string): string {
+  if (blockIfLocked()) return "";
   const blob = new Blob(["\ufeff", html], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

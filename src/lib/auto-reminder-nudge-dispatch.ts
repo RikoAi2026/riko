@@ -42,6 +42,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useRef } from "react";
+import { isSubscriptionLocked } from "./subscription-lock";
 import { getValidIdToken } from "./auth-context";
 
 /** localStorage ledger: { [companyId]: lastSentIso }. */
@@ -127,6 +128,8 @@ export function useAutoReminderNudgeDispatch({
   useEffect(() => {
     // Live + identified only — mock mode has no email backend (send-batch 503s).
     if (!(companyId > 0) || !userEmail) return;
+    // Subscription lapsed → no automatic emails of any kind.
+    if (isSubscriptionLocked()) return;
     // If auto-reminders are already on, there is nothing to nudge.
     if (autoReminderEnabled) return;
     if (runningRef.current) return;

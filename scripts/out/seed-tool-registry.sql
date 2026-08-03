@@ -30,6 +30,7 @@ UPDATE ai_tool_definitions t
    SET surfaces = v.surfaces,
        updated_at = now()
   FROM (VALUES
+  ('activate_yearly_subscription', 'Activate yearly subscription.', ARRAY['credits']::text[]),
   ('claim_bonus_reward', 'Claim bonus reward.', ARRAY['credits']::text[]),
   ('create_ledger', 'Create ledger.', ARRAY['create-entry']::text[]),
   ('create_stock_item', 'Create stock item.', ARRAY['create-entry']::text[]),
@@ -53,7 +54,7 @@ UPDATE ai_tool_definitions t
   ('get_company_stock_groups', 'Company stock groups.', ARRAY['create-entry']::text[]),
   ('get_company_stock_items', 'Company stock items.', ARRAY['create-entry']::text[]),
   ('get_company_units', 'Company units.', ARRAY['create-entry']::text[]),
-  ('get_comprehensive_cash_flow', 'Comprehensive cash flow — used by chat, dashboard.', ARRAY['chat','dashboard']::text[]),
+  ('get_comprehensive_cash_flow', 'Comprehensive cash flow — used by chat, dashboard.', ARRAY['chat']::text[]),
   ('get_credit_note_total', 'Returns a SINGLE number: total credit note amount in a date range. Credit notes represent sales returns or customer credits issued. Use for: "sales returns", "credit notes issued", "customer credits", "returns from customers". FIDELITY: Render the returned scalar EXACTLY as provided. Do NOT back-ca…', ARRAY['chat','sales']::text[]),
   ('get_credit_notes_by_party_date_range', 'Use when the user asks to list/show credit notes raised against a specific party within a date range, e.g. ''list all credit notes raised against Amazon in FY 2024-25'', ''show credit notes for Flipkart between Apr and Jun 2025'', ''credit notes for party X from 2025-04-01 to 2025-06-30''. Returns one ro…', ARRAY['chat']::text[]),
   ('get_customer_sales_metrics', 'Customer sales metrics.', ARRAY['sales']::text[]),
@@ -129,7 +130,7 @@ UPDATE ai_tool_definitions t
   ('get_sales_invoices_list', 'Fetch a list of active, non-cancelled sales invoices for a specific company. Returns invoice number, date, customer name, and total amount, ordered chronologically from newest to oldest.', ARRAY['chat']::text[]),
   ('get_sales_order_total', 'Returns a SINGLE number: total sales order amount in a date range (open + closed). Use for: "sales orders", "SO value", "order book from customers", "orders received". This is order value, NOT invoiced sales (use get_sales_total) and NOT cash collected (use query_total_receipts). FIDELITY: Render t…', ARRAY['chat']::text[]),
   ('get_sales_summary_with_breakdown', 'Returns Sales voucher summary: total invoice count, total sales amount, average voucher value, and monthly breakdown (invoice_count/total_sales/average_voucher_value per month). Source: voucher table where voucher_type_name=''Sales''; months grouped by invoice_date. Optional date range filter.', ARRAY['chat']::text[]),
-  ('get_sales_total', 'Returns a SINGLE number: total INVOICED sales (sales voucher amount) for the company in a date range. Use for: "total sales", "revenue", "turnover", "how much did we sell", "sales value". This is billed sales — NOT cash collected (use query_total_receipts), NOT orders received (use query_total_sale…', ARRAY['chat','dashboard','metric-drill-sheet','sales','work']::text[]),
+  ('get_sales_total', 'Returns a SINGLE number: total INVOICED sales (sales voucher amount) for the company in a date range. Use for: "total sales", "revenue", "turnover", "how much did we sell", "sales value". This is billed sales — NOT cash collected (use query_total_receipts), NOT orders received (use query_total_sale…', ARRAY['chat','metric-drill-sheet','sales','work']::text[]),
   ('get_sales_voucher_by_name', 'Use when the user asks to view/show/fetch a specific sales voucher by its name/number, e.g. ''show me sales voucher Riko1'', ''get voucher INV-1023'', ''details of voucher 5''. Returns voucher metadata (date, number, voucher type, party, GSTIN, place of supply, remarks), each line item (stock item, qty,…', ARRAY['chat']::text[]),
   ('get_shared_party_bills', 'Shared party bills.', ARRAY['page']::text[]),
   ('get_shared_voucher_invoice', 'Shared voucher invoice.', ARRAY['dashboard']::text[]),
@@ -143,6 +144,7 @@ UPDATE ai_tool_definitions t
   ('get_stock_movement', 'Stock item movement over a user-supplied period. Use for questions like "movement of item X in FY 2024-25", "stock inward/outward last quarter", or "item movement from date A to date B". Pass start_date/end_date as YYYY-MM-DD. If omitted, the RPC defaults to current FY-to-date.', ARRAY['chat']::text[]),
   ('get_stock_summary', 'Voucher-derived stock summary for Tally stock items as of a user-supplied date. Use for "stock summary", "inventory summary", "stock as of today", and item/godown-filtered summaries. Pass as_of_date as normalized YYYY-MM-DD. Uses inventory movement rows for quantity and product accounting allocatio…', ARRAY['chat']::text[]),
   ('get_stock_valuation_summary', 'Fetch current stock items valuation summary for a company, including stock group categories, item names, closing quantities, unit of measurements (UOM), unit rates, and total closing values. Excludes items that have zero closing balance and zero closing value.', ARRAY['chat']::text[]),
+  ('get_subscription_status', 'Subscription status.', ARRAY['credits']::text[]),
   ('get_supplier_purchase_summary', 'Get supplier performance metrics.', ARRAY['chat']::text[]),
   ('get_tds_summary', 'Returns all TDS ledgers (ledger_group ILIKE ''%tds%'' under primary_group ''Duties & Taxes'') with opening_balance, total_debit, total_credit, and closing_balance computed as opening + credit - debit. Use for any TDS tax paid, TDS calculation, TDS liability, or TDS payable question. Pass start_date and…', ARRAY['chat','work']::text[]),
   ('get_top_customers_by_sales', 'Returns top N customers ranked by sales revenue in a date range. Each row: customer/party name and total sales amount. Use for: "top customers", "best customers by revenue", "biggest buyers", "who buys the most from us". Default limit 10. Do NOT use for outstanding/receivables (those are query_rece…', ARRAY['chat','sales','work']::text[]),
@@ -179,6 +181,7 @@ INSERT INTO ai_tool_definitions
   (tool_name, rpc_function_name, description, input_schema, is_active, source, is_manual_written, surfaces)
 SELECT v.fn, v.fn, v.description, '{}'::jsonb, true, 'sweep', true, v.surfaces
   FROM (VALUES
+  ('activate_yearly_subscription', 'Activate yearly subscription.', ARRAY['credits']::text[]),
   ('claim_bonus_reward', 'Claim bonus reward.', ARRAY['credits']::text[]),
   ('create_ledger', 'Create ledger.', ARRAY['create-entry']::text[]),
   ('create_stock_item', 'Create stock item.', ARRAY['create-entry']::text[]),
@@ -202,7 +205,7 @@ SELECT v.fn, v.fn, v.description, '{}'::jsonb, true, 'sweep', true, v.surfaces
   ('get_company_stock_groups', 'Company stock groups.', ARRAY['create-entry']::text[]),
   ('get_company_stock_items', 'Company stock items.', ARRAY['create-entry']::text[]),
   ('get_company_units', 'Company units.', ARRAY['create-entry']::text[]),
-  ('get_comprehensive_cash_flow', 'Comprehensive cash flow — used by chat, dashboard.', ARRAY['chat','dashboard']::text[]),
+  ('get_comprehensive_cash_flow', 'Comprehensive cash flow — used by chat, dashboard.', ARRAY['chat']::text[]),
   ('get_credit_note_total', 'Returns a SINGLE number: total credit note amount in a date range. Credit notes represent sales returns or customer credits issued. Use for: "sales returns", "credit notes issued", "customer credits", "returns from customers". FIDELITY: Render the returned scalar EXACTLY as provided. Do NOT back-ca…', ARRAY['chat','sales']::text[]),
   ('get_credit_notes_by_party_date_range', 'Use when the user asks to list/show credit notes raised against a specific party within a date range, e.g. ''list all credit notes raised against Amazon in FY 2024-25'', ''show credit notes for Flipkart between Apr and Jun 2025'', ''credit notes for party X from 2025-04-01 to 2025-06-30''. Returns one ro…', ARRAY['chat']::text[]),
   ('get_customer_sales_metrics', 'Customer sales metrics.', ARRAY['sales']::text[]),
@@ -278,7 +281,7 @@ SELECT v.fn, v.fn, v.description, '{}'::jsonb, true, 'sweep', true, v.surfaces
   ('get_sales_invoices_list', 'Fetch a list of active, non-cancelled sales invoices for a specific company. Returns invoice number, date, customer name, and total amount, ordered chronologically from newest to oldest.', ARRAY['chat']::text[]),
   ('get_sales_order_total', 'Returns a SINGLE number: total sales order amount in a date range (open + closed). Use for: "sales orders", "SO value", "order book from customers", "orders received". This is order value, NOT invoiced sales (use get_sales_total) and NOT cash collected (use query_total_receipts). FIDELITY: Render t…', ARRAY['chat']::text[]),
   ('get_sales_summary_with_breakdown', 'Returns Sales voucher summary: total invoice count, total sales amount, average voucher value, and monthly breakdown (invoice_count/total_sales/average_voucher_value per month). Source: voucher table where voucher_type_name=''Sales''; months grouped by invoice_date. Optional date range filter.', ARRAY['chat']::text[]),
-  ('get_sales_total', 'Returns a SINGLE number: total INVOICED sales (sales voucher amount) for the company in a date range. Use for: "total sales", "revenue", "turnover", "how much did we sell", "sales value". This is billed sales — NOT cash collected (use query_total_receipts), NOT orders received (use query_total_sale…', ARRAY['chat','dashboard','metric-drill-sheet','sales','work']::text[]),
+  ('get_sales_total', 'Returns a SINGLE number: total INVOICED sales (sales voucher amount) for the company in a date range. Use for: "total sales", "revenue", "turnover", "how much did we sell", "sales value". This is billed sales — NOT cash collected (use query_total_receipts), NOT orders received (use query_total_sale…', ARRAY['chat','metric-drill-sheet','sales','work']::text[]),
   ('get_sales_voucher_by_name', 'Use when the user asks to view/show/fetch a specific sales voucher by its name/number, e.g. ''show me sales voucher Riko1'', ''get voucher INV-1023'', ''details of voucher 5''. Returns voucher metadata (date, number, voucher type, party, GSTIN, place of supply, remarks), each line item (stock item, qty,…', ARRAY['chat']::text[]),
   ('get_shared_party_bills', 'Shared party bills.', ARRAY['page']::text[]),
   ('get_shared_voucher_invoice', 'Shared voucher invoice.', ARRAY['dashboard']::text[]),
@@ -292,6 +295,7 @@ SELECT v.fn, v.fn, v.description, '{}'::jsonb, true, 'sweep', true, v.surfaces
   ('get_stock_movement', 'Stock item movement over a user-supplied period. Use for questions like "movement of item X in FY 2024-25", "stock inward/outward last quarter", or "item movement from date A to date B". Pass start_date/end_date as YYYY-MM-DD. If omitted, the RPC defaults to current FY-to-date.', ARRAY['chat']::text[]),
   ('get_stock_summary', 'Voucher-derived stock summary for Tally stock items as of a user-supplied date. Use for "stock summary", "inventory summary", "stock as of today", and item/godown-filtered summaries. Pass as_of_date as normalized YYYY-MM-DD. Uses inventory movement rows for quantity and product accounting allocatio…', ARRAY['chat']::text[]),
   ('get_stock_valuation_summary', 'Fetch current stock items valuation summary for a company, including stock group categories, item names, closing quantities, unit of measurements (UOM), unit rates, and total closing values. Excludes items that have zero closing balance and zero closing value.', ARRAY['chat']::text[]),
+  ('get_subscription_status', 'Subscription status.', ARRAY['credits']::text[]),
   ('get_supplier_purchase_summary', 'Get supplier performance metrics.', ARRAY['chat']::text[]),
   ('get_tds_summary', 'Returns all TDS ledgers (ledger_group ILIKE ''%tds%'' under primary_group ''Duties & Taxes'') with opening_balance, total_debit, total_credit, and closing_balance computed as opening + credit - debit. Use for any TDS tax paid, TDS calculation, TDS liability, or TDS payable question. Pass start_date and…', ARRAY['chat','work']::text[]),
   ('get_top_customers_by_sales', 'Returns top N customers ranked by sales revenue in a date range. Each row: customer/party name and total sales amount. Use for: "top customers", "best customers by revenue", "biggest buyers", "who buys the most from us". Default limit 10. Do NOT use for outstanding/receivables (those are query_rece…', ARRAY['chat','sales','work']::text[]),

@@ -9,6 +9,8 @@
    dynamically imported so they only load when the user exports.
    ═══════════════════════════════════════════════════════════════ */
 
+import { blockIfLocked } from "@/lib/subscription-lock";
+
 /** Resolve a CSS custom property to a concrete color off the document root. */
 function resolveCssVar(name: string, fallback: string): string {
   if (typeof window === "undefined") return fallback;
@@ -113,6 +115,7 @@ export async function downloadChartsAsPdf(
     doc.addImage(img.dataUrl, "PNG", x, y, w, h);
   });
 
+  if (blockIfLocked()) return false;
   doc.save(filename);
   return true;
 }
@@ -252,6 +255,7 @@ export async function downloadTableAsPdf(
     y = drawTablePdf(doc, table, { M, availW, PH, startY: y });
   });
 
+  if (blockIfLocked()) return false;
   doc.save(filename);
   return true;
 }
@@ -261,6 +265,7 @@ export async function downloadTableAsPdf(
  *  support direct image attachment, so we open with text. The user can
  *  paste the downloaded PNG after. */
 export function shareToWhatsApp(message: string) {
+  if (blockIfLocked()) return;
   const encoded = encodeURIComponent(message);
   // wa.me works on both web and native (deeplinks into the app on mobile)
   const url = `https://wa.me/?text=${encoded}`;

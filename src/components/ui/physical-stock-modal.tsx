@@ -23,6 +23,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { blockIfLocked } from "@/lib/subscription-lock";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Download,
@@ -115,6 +116,7 @@ function csvCell(v: string | number): string {
 }
 
 function triggerDownload(content: string, fileName: string, mime: string) {
+  if (blockIfLocked()) return;
   const blob = new Blob([content], { type: `${mime};charset=utf-8;` });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

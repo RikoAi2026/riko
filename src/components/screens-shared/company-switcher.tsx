@@ -15,6 +15,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useState } from "react";
+import { CircleSlash } from "lucide-react";
 import {
   useLiveMode,
   useLiveCompany,
@@ -22,6 +23,9 @@ import {
   useRpc,
   type LiveCompanyRow,
 } from "@/lib/live-data";
+import { useAuth } from "@/lib/auth-context";
+import { useSubscriptionStatus } from "@/lib/credits";
+import { setSubscriptionLocked } from "@/lib/subscription-lock";
 
 /* The connector stamps tally_sync_state.last_synced_at (TRUE UTC) on every
    successful extract; get_last_sync_time returns the most-recent one for the
@@ -49,6 +53,17 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
   const live = useLiveMode();
   const cid = useLiveCompany();
   const companies = useRpc<LiveCompanyRow>("get_user_companies", live ? {} : null);
+
+  // Subscription lock: get_subscription_status.is_locked flips true once
+  // end_subscription_date has passed (trial or paid). When locked the connector
+  // stops pulling fresh books, so the header must say "Sync stopped" rather than
+  // an ever-staler "Synced Nd ago" that implies it's still live.
+  const { user } = useAuth();
+  const { status } = useSubscriptionStatus(user?.id ?? null);
+  const locked = status?.isLocked === true;
+  // Publish the lock state to the module store so non-React gated actions
+  // (downloads, push-to-tally, reminder sends) can read it.
+  useEffect(() => { setSubscriptionLocked(locked); }, [locked]);
 
   // Connector's last sync time for the selected company (header indicator).
   const sync = useRpc<SyncRow>(
@@ -120,6 +135,20 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
       {(() => {
         const row = sync.data?.[0];
         const f = formatSync(row?.last_synced_at);
+        // Subscription lapsed → the connector is paused; say so plainly instead
+        // of a stale "Synced Nd ago". Wins over the normal / stale sync labels.
+        if (locked) {
+          return (
+            <p
+              className="text-[10px] md:text-[11px] mt-0.5 truncate flex items-center gap-1"
+              style={{ color: "var(--red)" }}
+              title={`Tally sync paused — subscription ended. Subscribe to resume.${f ? ` Last synced ${f.abs}.` : ""}`}
+            >
+              <CircleSlash size={11} className="flex-shrink-0" />
+              Sync stopped
+            </p>
+          );
+        }
         if (!f) return null;
         const stale = row?.last_status && row.last_status !== "success";
         return (

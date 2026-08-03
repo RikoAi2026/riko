@@ -53,6 +53,7 @@ import { detectExportIntent, downloadBrainExport, buildBrainWorkbookHtml, buildB
 import { useLiveMode, useLiveCompanyName, useLiveCompany } from "@/lib/live-data";
 import { useAuth } from "@/lib/auth-context";
 import { useCredits, CREDIT_COSTS, trackEngagementAction } from "@/lib/credits";
+import { blockIfLocked } from "@/lib/subscription-lock";
 import {
   Send,
   Square,
@@ -3043,6 +3044,7 @@ function ExportPreviewPanel({
   onClose: () => void;
 }) {
   const download = () => {
+    if (blockIfLocked()) return;
     const mime = preview.format === "xlsx" ? "application/vnd.ms-excel" : "application/msword";
     const blob = new Blob(["﻿", preview.html], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -3491,6 +3493,9 @@ export function ChatScreen({
     // block the send, toast, and bounce to Credits so the user tops up.
     const NAV_ONLY = /^(open in (entries|day ?book|bank ?recon)|upload another)/i;
     if (!NAV_ONLY.test(text)) {
+      // Subscription gate — a lapsed trial/plan blocks real AI chat (free
+      // cross-tab nav shortcuts above still work). Toasts the re-subscribe message.
+      if (blockIfLocked()) return;
       if (!credits.hasEnough(CREDIT_COSTS.AI_CHAT)) {
         window.dispatchEvent(
           new CustomEvent("riko:toast", {

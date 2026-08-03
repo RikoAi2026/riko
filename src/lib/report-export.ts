@@ -13,6 +13,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { deliverFile } from "./file-download";
+import { blockIfLocked } from "./subscription-lock";
 
 /** Fire the "first report export" engagement bonus if that subsystem exists
  *  on this branch. Loaded dynamically (not a static named import) so this
@@ -292,6 +293,7 @@ export function reportSummaryText(doc: ReportDoc): string {
  *  old browsers): open WhatsApp Web with a text summary so it still switches
  *  to WhatsApp rather than doing nothing. */
 export async function shareReportOnWhatsapp(doc: ReportDoc): Promise<void> {
+  if (blockIfLocked()) return;
   const filename = `${slug(doc.title)}-${slug(doc.periodLabel)}.pdf`;
   const pdf = await buildReportPdf(doc);
   const blob = pdf.output("blob") as Blob;

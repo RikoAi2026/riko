@@ -3,16 +3,13 @@
 /* ═══════════════════════════════════════════════════════════════
    AuthScreen — the real Cognito login / signup gate.
 
-   Five states in one card: sign in · sign up · confirm email code ·
-   forgot password · reset password. Sign up emails a 6-digit code
-   (Cognito), the confirm step verifies it, then we auto-sign-in. New
-   accounts get a trial wallet (5/day) provisioned in RDS by the
+   Three states in one card: sign in · sign up · confirm email code.
+   Sign up emails a 6-digit code (Cognito) and the confirm step verifies
+   it, then auto-signs-in. A mobile number is still collected at signup
+   and stored on the account, but is no longer verified with an SMS OTP.
+   New accounts get a trial wallet (5/day) provisioned in RDS by the
    PostConfirmation trigger. Full cutover — no demo bypass; everyone is
    a real Cognito user.
-
-   Forgot password uses Cognito's native flow: ForgotPassword emails a
-   code, ConfirmForgotPassword sets the new password — then we sign in
-   with it. No MSG91/backend dependency; Cognito delivers the code.
    ═══════════════════════════════════════════════════════════════ */
 
 import { useState, useEffect } from "react";
@@ -53,6 +50,17 @@ export function AuthScreen() {
 
   const isSignup = mode === "signup";
 
+  /** Establish the session with the password still in state. On success the
+   *  AuthProvider swaps this screen out; on failure fall back to sign-in. */
+  const finishSignIn = async (fallbackNotice: string) => {
+    const signedIn = await signIn(email, password);
+    setBusy(false);
+    if (!signedIn.ok) {
+      setMode("signin");
+      setNotice(fallbackNotice);
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -84,13 +92,7 @@ export function AuthScreen() {
         setError(res.error ?? "Couldn't reset your password.");
         return;
       }
-      const signedIn = await signIn(email, password);
-      setBusy(false);
-      if (!signedIn.ok) {
-        setMode("signin");
-        setNotice("Password updated — please sign in.");
-      }
-      // on success the AuthProvider sets the session → this screen unmounts
+      await finishSignIn("Password updated — please sign in.");
       return;
     }
 
@@ -101,14 +103,9 @@ export function AuthScreen() {
         setError(res.error ?? "Couldn't verify that code.");
         return;
       }
-      // Verified → auto sign-in with the password still in state.
-      const signedIn = await signIn(email, password);
-      setBusy(false);
-      if (!signedIn.ok) {
-        setMode("signin");
-        setNotice("Email verified — please sign in.");
-      }
-      // on success the AuthProvider sets the session → this screen unmounts
+      // Email is verified → straight into the app (the mobile number was
+      // collected at signup and stored, no separate SMS verification step).
+      await finishSignIn("Email verified — please sign in.");
       return;
     }
 
@@ -201,6 +198,7 @@ export function AuthScreen() {
         <form onSubmit={submit} className="px-6 pb-2 flex flex-col gap-2.5">
           {mode === "confirm" || mode === "reset" ? (
             <>
+              {/* Shows WHICH email the Cognito code went to. */}
               <div
                 className="flex items-center gap-2 text-[12px] px-3 py-2 rounded-md"
                 style={{ background: "var(--bg-primary)", border: "1px solid var(--border)", color: "var(--text-3)" }}
@@ -418,6 +416,8 @@ export function AuthScreen() {
             </p>
           )}
 
+          {/* Only on sign-in / sign-up — offering "try the demo" mid-verification
+              or mid-password-reset would derail a flow the user has nearly finished. */}
           {(mode === "signin" || mode === "signup") && !WIP_TABS_HIDDEN && (
             <>
               <div className="flex items-center gap-2 py-0.5">

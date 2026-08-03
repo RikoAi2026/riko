@@ -15,9 +15,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   X, Loader2, AlertTriangle, Mail, KeyRound, CheckCircle2, Smartphone,
-  Building2, Activity, CreditCard, Receipt, Clock, Copy, Send,
+  Building2, Activity, CreditCard, Receipt, Clock, Copy, Send, RotateCcw,
 } from "lucide-react";
-import { getUserDetail, getUserWallet, getUserPurchasedCredits, sendWelcomeEmail, resetUserPassword, availableCredits, type UserDetail, type AdminUserWallet } from "@/lib/admin-live";
+import { getUserDetail, getUserWallet, getUserPurchasedCredits, sendWelcomeEmail, resetUserPassword, resetUserTrial, availableCredits, type UserDetail, type AdminUserWallet } from "@/lib/admin-live";
 
 const toast = (m: string) =>
   typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("riko:toast", { detail: m }));
@@ -65,9 +65,12 @@ export function UserDetailDrawer({
   const [purchasedTotal, setPurchasedTotal] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"" | "welcome" | "reset">("");
+  const [busy, setBusy] = useState<"" | "welcome" | "reset" | "trial">("");
   const [pwOpen, setPwOpen] = useState(!!initialReset);
   const [pw, setPw] = useState(() => (initialReset ? genPassword() : ""));
+  // Bumped after a plan override to re-pull the detail + wallet so the Current
+  // plan / Credits section reflect the new state.
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -83,7 +86,7 @@ export function UserDetailDrawer({
     void getUserWallet(userId).then((w) => { if (alive) setWallet(w); });
     void getUserPurchasedCredits(userId).then((n) => { if (alive) setPurchasedTotal(n); });
     return () => { alive = false; };
-  }, [userId]);
+  }, [userId, reloadKey]);
 
   const maxFeat = useMemo(() => Math.max(1, ...(d?.usage_by_feature ?? []).map((f) => f.events)), [d]);
   const maxDay = useMemo(() => Math.max(1, ...(d?.usage_by_day ?? []).map((x) => x.events)), [d]);
@@ -108,7 +111,32 @@ export function UserDetailDrawer({
     }
   }
 
+  async function resetToTrial() {
+    if (!window.confirm(`Move ${userEmail} to a fresh 7-day trial?`)) return;
+    setBusy("trial");
+    const r = await resetUserTrial(userId);
+    setBusy("");
+    if (r.ok) {
+      const ends = r.data?.end_subscription_date ? ` · ends ${fmtDate(r.data.end_subscription_date)}` : "";
+      toast(`${userEmail} → 7-day trial${ends}`);
+      setReloadKey((k) => k + 1);
+    } else {
+      const e = (r.error ?? "").toLowerCase();
+      // NOTE: don't match a bare "admin" — the RPC name contains it, so an
+      // "unknown function admin_reset_user_trial" would look like a role error.
+      const notDeployed = e.includes("non-allowlisted") || e.includes("not-allowlisted")
+        || e.includes("unknown") || e.includes("not found") || e.includes("not_found");
+      const noRole = e.includes("platform admin") || e.includes("admin role") || e.includes("forbidden");
+      toast(notDeployed
+        ? "Not live yet — admin_reset_user_trial isn't deployed to the backend"
+        : noRole
+          ? "Needs the admin role on the backend for your account"
+          : `Reset failed: ${r.error ?? "unavailable"}`);
+    }
+  }
+
   const p = d?.profile;
+  const currentPlan = (wallet?.planType ?? d?.credits?.plan_type ?? p?.subscription_status) || "—";
 
   return (
     <>
@@ -138,6 +166,30 @@ export function UserDetailDrawer({
             style={{ background: "color-mix(in srgb, var(--text-1) 8%, transparent)", color: "var(--text-2)" }}>
             <KeyRound size={14} /> Reset Password
           </button>
+        </div>
+
+        {/* Plan override (admin test tooling) — writes user_credits in RDS via
+            admin_reset_user_trial. Lets staff put an account back on a fresh
+            trial to exercise the trial-banner / expiry-lock states. */}
+        <div className="px-4 py-3 space-y-2" style={{ borderBottom: "1px solid var(--border)" }}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[12px] uppercase tracking-wider font-semibold flex items-center gap-1.5" style={{ color: "var(--text-3)" }}>
+              <CreditCard size={12} style={{ color: "var(--text-4)" }} /> Plan
+            </p>
+            <span className="text-[12px]" style={{ color: "var(--text-3)" }}>
+              Current: <strong className="capitalize" style={{ color: "var(--text-1)" }}>{currentPlan}</strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={resetToTrial} disabled={busy !== ""} title="Reset to a fresh 7-day trial from today"
+              className="text-[12.5px] font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50"
+              style={{ background: "color-mix(in srgb, var(--text-1) 8%, transparent)", color: "var(--text-2)" }}>
+              {busy === "trial" ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Reset to 7-day Trial
+            </button>
+          </div>
+          <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>
+            Reset = a fresh 7-day trial from today. Writes <code className="text-[11px]">user_credits</code> in RDS (admin only).
+          </p>
         </div>
 
         {/* Reset password panel */}

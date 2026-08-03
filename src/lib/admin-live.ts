@@ -218,6 +218,40 @@ export function resetUserPassword(userEmail: string, newPassword: string) {
   return adminAction("admin/reset-user-password", { userEmail, newPassword });
 }
 
+/* ---------- plan overrides (admin test tooling) ----------
+   Two admin-only RPCs that write a target user's user_credits row directly, so
+   staff can move an account onto Yearly or back onto a fresh trial without a
+   Razorpay round-trip (used to exercise the trial banner / expiry-lock states).
+
+   Both are admin_*-named on purpose: the /api/riko proxy staff-gates every
+   admin_* rpc (platform-admin only), and the RDS functions themselves re-check
+   has_role('admin') on the caller. A self-scoped equivalent must NOT be
+   catalogued — it would let any signed-in browser grant itself Yearly or
+   re-roll its own trial for free (the reason activate_yearly_subscription is
+   deliberately kept out of the gateway catalog). See
+   docs/backend/admin-plan-override-rpcs.md for the SQL + deploy steps. */
+
+export interface AdminPlanResult {
+  plan_type: string | null;
+  end_subscription_date: string | null;
+  is_trial_active?: boolean | null;
+  /** Upfront credits granted by admin_set_user_yearly (900, mirrors a real
+   *  yearly purchase). Absent on reset-to-trial. */
+  credits_granted?: number | null;
+}
+
+/** Move a user onto the Yearly plan: plan_type='yearly', is_trial_active=false,
+ *  end_subscription_date = now + 1 year. */
+export function setUserYearly(userId: string) {
+  return adminRpc<AdminPlanResult>("admin_set_user_yearly", { p_user_id: userId });
+}
+
+/** Reset a user to a FRESH 7-day trial: plan_type='trial', is_trial_active=true,
+ *  trial_start_date=now, trial_end_date / end_subscription_date = now + 7 days. */
+export function resetUserTrial(userId: string) {
+  return adminRpc<AdminPlanResult>("admin_reset_user_trial", { p_user_id: userId });
+}
+
 /* ---------- Tools board (ai_tool_definitions CRUD, admin only) ---------- */
 
 export interface AdminToolDef {

@@ -108,6 +108,21 @@ async function proxy(
   // party + figures the signed-in user already has access to.
   const isSendReminderNow =
     method === "POST" && (joined === "reminders/send-payment" || joined === "reminders/send-batch");
+  /* Phone (SMS) OTP for signup verification. PUBLIC by design — the backend
+     route has no authorizer because the caller may not have a session yet, and
+     the signup phone step runs before the user is fully onboarded. Safe to
+     expose: the handler is rate limited (5 sends/hour per email), caps verify
+     attempts, and only ever sends a freshly generated code to the phone/email
+     supplied. Nothing here reads company data.
+       send   → issue an OTP   { email, phone, name?, channel:"sms", only?:true }
+       resend → re-issue        (same body; invalidates the previous code)
+       verify → check it        { email, otp }
+     Delivery is MSG91's DLT flow API (template "Login OTP"). */
+  const isLoginOtp =
+    method === "POST" &&
+    (joined === "auth/login-otp/send" ||
+      joined === "auth/login-otp/resend" ||
+      joined === "auth/login-otp/verify");
 
   /* STANDALONE OCR pipeline (riko-ocr-dev stack) — entirely separate
      infra from the fleet. Forwards to its own Function URL with its own
@@ -254,7 +269,7 @@ async function proxy(
     }
   }
 
-  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment && !isBillingGet && !isSendReminderNow) {
+  if (!isFinanceGet && !isAllowedRpc && !isBedrockChat && !isPayment && !isBillingGet && !isSendReminderNow && !isLoginOtp) {
     return NextResponse.json({ error: `Path not allowed: ${method} ${joined}` }, { status: 403 });
   }
 

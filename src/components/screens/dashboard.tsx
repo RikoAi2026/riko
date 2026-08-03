@@ -171,7 +171,7 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
         <StateCard
           icon={<RefreshCw size={14} className="animate-spin" style={{ color: "var(--green)" }} />}
           title="Reading the books…"
-          body={clientSafe("get_profit_and_loss_statement · get_sales_total · get_cash_bank_breakdown · summaries · get_monthly_profit_breakdown · get_comprehensive_cash_flow", "Live from your Tally books · read-only")}
+          body={clientSafe("get_profit_and_loss_statement · get_sales_total · get_cash_bank_breakdown · summaries · get_monthly_profit_breakdown · get_voucher_total_amount", "Live from your Tally books · read-only")}
         />
       )}
       {error && (
@@ -246,7 +246,8 @@ export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}
               windows. Styled hover tooltip lives in the component. */}
           {data.profitMonths.length > 0 && <ProfitChart profitMonths={data.profitMonths} />}
 
-          {/* Cash flow by month — get_comprehensive_cash_flow(window, month).
+          {/* Cash flow by month — inflow = Σ Receipt vouchers, outflow = Σ
+              Payment vouchers per month (get_voucher_total_amount).
               Mirrored bars: inflow up (green), outflow down (red), net line
               across month centers — same chart grammar as the old 6-week
               forecast, but every bar is a REAL month from the books. */}
@@ -540,11 +541,16 @@ function ProfitChart({ profitMonths }: { profitMonths: LiveDashboard["profitMont
   );
 }
 
-/** Inflow up / outflow down mirrored bars + net line. SVG, no chart lib. */
+/** Inflow up / outflow down mirrored bars + net line. SVG, no chart lib.
+ *  Buckets are per-month ("YYYY-MM") for narrow windows and per-year ("YYYY")
+ *  for wide ones — the data layer picks the granularity (mirrors ProfitChart's
+ *  >15-month yearly rollup), and this chart renders whatever periods it gets. */
 function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
-  const months = [...rows]
-    .sort((a, b) => String(a.period).localeCompare(String(b.period)))
-    .slice(-12);
+  const months = [...rows].sort((a, b) => String(a.period).localeCompare(String(b.period)));
+  // Monthly buckets carry a "YYYY-MM" period; yearly buckets carry an FY label
+  // ("FY 24-25"). Anything that isn't a bare year-month is a yearly bucket.
+  const byYear = months.length > 0 && !/^\d{4}-\d{2}$/.test(String(months[0].period));
+  const unit = byYear ? "year" : "month";
   const W = 760, H = 240, padL = 8, padR = 8, yZero = 118, span = 92;
   const max = Math.max(1, ...months.map((m) => Math.max(num2(m.total_inflows), num2(m.total_outflows), Math.abs(num2(m.net_cash_flow)))));
   const colW = (W - padL - padR) / months.length;
@@ -562,9 +568,9 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
   };
   return (
     <div className="rounded-md p-4 mb-5" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
-      <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Cash flow by month</p>
+      <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-2)" }}>Cash flow by {unit}</p>
       <p className="text-[12px] mb-2" style={{ color: "var(--text-4)" }}>
-        {fnCite("get_comprehensive_cash_flow · ")}inflows up, outflows down, line = net per month
+        {fnCite(`Receipts − Payments per ${unit} · `)}inflows (receipts) up, outflows (payments) down, line = net
       </p>
       {/* Mobile: keep SVG text readable by letting the chart scroll
           sideways instead of shrinking to ~50%. */}
@@ -621,7 +627,7 @@ function CashFlowChart({ rows }: { rows: LiveDashboard["cashFlow"] }) {
       <p className="text-[12px] mt-1 flex gap-3 flex-wrap" style={{ color: "var(--text-4)" }}>
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--green)" }} />Money in</span>
         <span><span className="inline-block w-2 h-2 rounded-sm mr-1" style={{ background: "var(--red)" }} />Money out</span>
-        <span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "var(--blue)" }} />Net for the month</span>
+        <span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "var(--blue)" }} />Net for the {unit}</span>
       </p>
     </div>
   );

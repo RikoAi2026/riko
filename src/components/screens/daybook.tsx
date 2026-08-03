@@ -38,6 +38,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { usePendingEntries } from "@/lib/use-pending-entries";
+import { blockIfLocked } from "@/lib/subscription-lock";
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { clientSafe } from "@/lib/feature-flags";
 import {
@@ -1565,6 +1566,9 @@ export function VoucherInvoice({
     await deliverFile(blob, `${fileBase}.pdf`, "application/pdf");
   };
   const onShare = async () => {
+    // Sharing the invoice (file-share or WhatsApp link) is gated when locked —
+    // guard here so nav.share / window.open never fire past the lapse.
+    if (blockIfLocked()) return;
     const [{ buildInvoicePdf }, { saveBlob }] = await Promise.all([
       import("@/lib/invoice-pdf"),
       import("@/lib/file-download"),

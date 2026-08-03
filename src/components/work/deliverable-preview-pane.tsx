@@ -64,6 +64,7 @@ import {
   requiredApproverForAmount,
 } from "@/lib/rbac";
 import { addPendingEntry } from "@/lib/use-pending-entries";
+import { blockIfLocked } from "@/lib/subscription-lock";
 import { InvoiceDocument, invoiceEntryFields } from "@/components/work/invoice-document";
 import { StatementDocument } from "@/components/work/statement-document";
 import { DocxDocument } from "@/components/work/docx-document";
@@ -612,6 +613,8 @@ export function DeliverablePreviewPane({
                     label="Share"
                     active={shareOpen}
                     onClick={() => {
+                      // Sharing a public link is gated when the subscription lapsed.
+                      if (blockIfLocked()) return;
                       setSearchOpen(false);
                       setShareOpen((o) => !o);
                     }}
