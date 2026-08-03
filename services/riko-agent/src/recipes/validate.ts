@@ -20,7 +20,8 @@ import type { Expr, ExtractSpec, GuardRule } from "./spec";
 import { CORE_TOOL_NAMES } from "../tools/primitives";
 
 const EXTRACT_KINDS = new Set<ExtractSpec["kind"]>([
-  "sum_closing", "sum_closing_neg", "nature_closing", "nature_closing_neg",
+  "sum_closing", "sum_closing_neg", "sum_period_net", "sum_period_net_neg",
+  "nature_closing", "nature_closing_neg",
   "bs_side_group", "bs_side_group_abs", "bs_side_groups_sum", "stock_closing", "cash_bank_closing",
 ]);
 const KINDS_NEEDING_GROUP = new Set(["bs_side_group", "bs_side_group_abs"]);

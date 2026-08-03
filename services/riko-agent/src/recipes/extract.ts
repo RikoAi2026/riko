@@ -21,6 +21,39 @@ export function sumClosingNeg(rows: PrimitiveRow[]): number {
   return -sumClosing(rows);
 }
 
+/* ── period FLOW, for P&L terms ────────────────────────────────────────────────
+   `closing` is a running balance: ledger opening + EVERY posting up to to_date. For a
+   balance-sheet figure that is exactly right. For a P&L figure over a window it is not —
+   it silently answers "since the books began" to a question about one year. On a book
+   holding six financial years (dev co-77) net sales for FY24-25 came back as ₹9.23Cr,
+   the 2020→2025 total, against ₹62.5L actually posted that year.
+
+   The window-only movement is what a P&L means, and both primitives expose it:
+   get_nature returns `period_net` (Dr − Cr inside the window); get_group returns the two
+   sides. Dr-positive, so an Income/Sales flow is negative and gets negated below —
+   the same convention as sumClosing/sumClosingNeg.
+
+   These agree with the closing-based figures whenever the window spans the whole book,
+   which is why the change is invisible on single-FY tenants. */
+
+/** One row's period movement, Dr-positive. Prefers the RPC's own `period_net` and falls
+ *  back to the debit/credit pair, so it reads get_nature and get_group rows alike. */
+function periodNet(r: PrimitiveRow): number {
+  const own = (r as { period_net?: unknown }).period_net;
+  return own === null || own === undefined ? num(r.period_debit) - num(r.period_credit) : num(own);
+}
+
+/** Σ the period movement (Dr-positive) — for Dr-natured P&L flows (Expenses, Purchases). */
+export function sumPeriodNet(rows: PrimitiveRow[]): number {
+  return rows.reduce((s, r) => s + periodNet(r), 0);
+}
+
+/** Σ the period movement, negated — for Cr-natured P&L flows (Income, Sales) so the
+ *  metric reads positive. */
+export function sumPeriodNetNeg(rows: PrimitiveRow[]): number {
+  return -sumPeriodNet(rows);
+}
+
 /** The `closing` of the single row matching a nature_of_group (case-insensitive).
  *  For nature-grain P&L totals (Expenses is Dr → positive; sign handled by caller). */
 export function natureClosing(nature: string): (rows: PrimitiveRow[]) => number {

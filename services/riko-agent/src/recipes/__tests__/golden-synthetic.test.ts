@@ -121,12 +121,13 @@ describe("golden recipe snapshot (synthetic books)", () => {
     for (const r of METRIC_RECIPES) await evaluateRecipe(r, SYNTH_PERIOD, rt, resolve);
     // Pinned so a recipe that starts reading a DIFFERENT primitive/grain fails loudly here.
     expect([...seen].sort()).toEqual([
+      // Revenue reads the Sales Accounts GROUP (get_group), not a Nature — see registry.ts T.netSales.
+      "get_group|summary|sales accounts|closing",
       "get_nature|bs_side|assets|closing",
       "get_nature|bs_side|liabilities|closing",
       "get_nature|nature|expenses|closing",
       "get_nature|nature|income|closing",
       "get_nature|nature|purchase accounts|closing",
-      "get_nature|nature|sales accounts|closing",
       "get_nature|primary_group|assets|closing",
       "get_nature|primary_group|assets|opening",
       "get_nature|primary_group|current tax|closing",

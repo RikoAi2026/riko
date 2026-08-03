@@ -52,8 +52,6 @@ const CLOSING = {
   capitalAccount: 4_000_000,
   loans: 3_000_000,
   sundryCreditors: 1_200_000,
-  currentTax: 150_000,
-  indirectExpenses: 3_000_000,
 } as const;
 
 /** The same books one day BEFORE the period opens. Cash is higher, so the period shows a burn. */
@@ -64,15 +62,30 @@ const OPENING = {
   fixedAssets: 5_200_000,
 } as const;
 
-/* P&L flows. `opening` is 0 so the cumulative closing balance EQUALS the period flow — that
-   removes any ambiguity about whether a recipe is reading a period figure or a running total,
-   which is a genuine subtlety in the underlying RPCs and not something a snapshot should bake in.
-   Income and Sales close CREDIT, hence negative. */
+/* P&L flows — the movement INSIDE SYNTH_PERIOD. Dr-positive, so Income and Sales are negative.
+   Every P&L recipe must read these and not the closing balances built from them below. */
 const FLOWS = {
   income: -10_000_000,
   salesAccounts: -8_000_000,
   expenses: 7_000_000,
-  purchaseAccounts: -0 + 4_500_000,
+  purchaseAccounts: 4_500_000,
+  currentTax: 150_000,
+  indirectExpenses: 3_000_000,
+} as const;
+
+/* Balances brought forward from BEFORE the period — the books hold earlier years too.
+   This is the whole point of these numbers: they make `closing` (= opening + flow) DIFFER
+   from the flow, so the golden snapshot can tell the two apart. The fixture used to set
+   opening = 0, which made them identical and left the difference untestable — and a
+   recipe reading the running balance where it meant the period's movement shipped exactly
+   that way, reporting six years of sales as one year's revenue on a multi-FY book. */
+const BROUGHT_FORWARD = {
+  income: -6_000_000,
+  salesAccounts: -5_000_000,
+  expenses: 4_000_000,
+  purchaseAccounts: 2_500_000,
+  currentTax: 90_000,
+  indirectExpenses: 1_800_000,
 } as const;
 
 /** Dr row (assets, expenses): positive closing. */
@@ -83,9 +96,30 @@ const dr = (primary_group: string, closing: number): PrimitiveRow =>
 const cr = (primary_group: string, closing: number): PrimitiveRow =>
   ({ primary_group, closing: -Math.abs(closing), balance_type: "Cr" }) as unknown as PrimitiveRow;
 
-/** A P&L nature row whose period flow equals its closing balance (opening 0). */
-const flow = (nature_of_group: string, closing: number): PrimitiveRow =>
-  ({ nature_of_group, opening: 0, closing, period_net: closing }) as unknown as PrimitiveRow;
+/** A get_nature P&L row: `closing` is the RUNNING balance (brought-forward + this period's
+ *  movement), `period_net` is the movement alone. Mirrors the RPC's own arithmetic. */
+const flow = (key: keyof typeof FLOWS, groupKey: "nature_of_group" | "primary_group", name: string): PrimitiveRow =>
+  ({
+    [groupKey]: name,
+    opening: BROUGHT_FORWARD[key],
+    period_net: FLOWS[key],
+    closing: BROUGHT_FORWARD[key] + FLOWS[key],
+  }) as unknown as PrimitiveRow;
+
+/** A get_group summary row: ONE synthesized TOTAL for the subtree. get_group has no
+ *  `period_net` column — the flow has to be read off the debit/credit pair, which is the
+ *  other half of the extractor this fixture needs to exercise. */
+const groupTotal = (key: keyof typeof FLOWS, label: string): PrimitiveRow => {
+  const net = FLOWS[key];   // Dr-positive
+  return {
+    party_name: label,
+    opening: BROUGHT_FORWARD[key],
+    period_debit: net > 0 ? net : 0,
+    period_credit: net < 0 ? -net : 0,
+    closing: BROUGHT_FORWARD[key] + net,
+    period_net: null,       // absent on get_group rows, exactly as the RPC returns them
+  } as unknown as PrimitiveRow;
+};
 
 const stockRow = (closing_stock: number): PrimitiveRow =>
   ({ closing_stock, signed_amount: -closing_stock, source: "ledger_closing_balance" }) as unknown as PrimitiveRow;
@@ -116,17 +150,17 @@ export const SYNTH = {
   sundryDebtorsOpening: [dr("Sundry Debtors", OPENING.sundryDebtors)],
   sundryCreditors: [cr("Sundry Creditors", CLOSING.sundryCreditors)],
   // Current Tax is the P&L tax-expense group, NOT a balance-sheet provision — so it is a Dr
-  // (positive) row. Modelling it as a credit liability made pbt come out BELOW pat, which is what
+  // (positive) FLOW, not a balance. Modelling it as a credit liability made pbt come out BELOW pat, which is what
   // gave it away on a read-through of the computed values. Worth knowing: the invariant checker
   // would NOT have caught it, because `pbt >= pat` is guarded on a positive tax charge (a real
   // refund inverts it legitimately) and the pbt identity still held. Sign errors on a single
   // source group remain a gap that only per-company validation against Tally closes.
-  currentTax: [dr("Current Tax", CLOSING.currentTax)],
-  indirectExpenses: [dr("Indirect Expenses", CLOSING.indirectExpenses)],
-  income: [flow("Income", FLOWS.income)],
-  salesAccounts: [flow("Sales Accounts", FLOWS.salesAccounts)],
-  expenses: [flow("Expenses", FLOWS.expenses)],
-  purchaseAccounts: [flow("Purchase Accounts", FLOWS.purchaseAccounts)],
+  currentTax: [flow("currentTax", "primary_group", "Current Tax")],
+  indirectExpenses: [flow("indirectExpenses", "primary_group", "Indirect Expenses")],
+  income: [flow("income", "nature_of_group", "Income")],
+  salesAccounts: [groupTotal("salesAccounts", "TOTAL — Sales Accounts (4 ledgers)")],
+  expenses: [flow("expenses", "nature_of_group", "Expenses")],
+  purchaseAccounts: [flow("purchaseAccounts", "nature_of_group", "Purchase Accounts")],
   stockClosing: [stockRow(CLOSING.stockInHand)],
   stockOpening: [stockRow(OPENING.stockInHand)],
 };
@@ -163,12 +197,24 @@ export function syntheticRunTool(seen?: Set<string>): RunTool {
     const nature = String(args.nature ?? "").toLowerCase();
     const grain = String(args.grain ?? "");
     const asOf = String(args.as_of ?? "");
+    // get_group names its subject `group_name`, get_nature names it `nature`. Both are "which
+    // slice of the books" — fold them into one key so the pinned call set stays readable.
+    const subject = nature || String(args.group_name ?? "").toLowerCase();
     // period_open resolves as_of to the day before the period starts; that is how an OPENING
     // balance is requested, and it is the only way to tell the two windows apart here.
     const isOpening = asOf === openingAsOf;
-    seen?.add(`${tool}|${grain}|${nature}|${isOpening ? "opening" : "closing"}`);
+    // get_group has no grain; its mode is the equivalent "which shape of rows" knob. Only
+    // get_group substitutes it, so get_stock's key stays `get_stock|||…` as before.
+    const shape = tool === "get_group" ? String(args.mode ?? "") : grain;
+    seen?.add(`${tool}|${shape}|${subject}|${isOpening ? "opening" : "closing"}`);
 
     if (tool === "get_stock") return isOpening ? SYNTH.stockOpening : SYNTH.stockClosing;
+
+    // get_group summary returns ONE synthesized TOTAL row for the whole subtree, so the fixture
+    // models it the same way a single-row group total behaves: Σclosing over one row.
+    if (tool === "get_group") {
+      if (subject === "sales accounts") return SYNTH.salesAccounts;
+    }
 
     if (tool === "get_nature") {
       if (grain === "bs_side") {
@@ -191,7 +237,7 @@ export function syntheticRunTool(seen?: Set<string>): RunTool {
     }
 
     throw new Error(
-      `synthetic fixture has no rows for ${tool} grain=${grain || "-"} nature=${nature || "-"} ` +
+      `synthetic fixture has no rows for ${tool} grain=${grain || "-"} subject=${subject || "-"} ` +
         `(${isOpening ? "opening" : "closing"}). A recipe is asking for data this fixture does not ` +
         `model — add it here deliberately rather than letting the call return [] and compute as 0.`,
     );

@@ -24,7 +24,7 @@ export const CORE_TOOL_SPECS: ToolSpec[] = [
       "Trial-balance / P&L / Balance-Sheet engine. Returns signed, pre-aggregated balances for a group/nature/side at a chosen grain. USE FOR: balance sheet, trial balance, P&L totals, revenue, expense heads, group/side totals.\n" +
       "• grain='bs_side' is THE grain that ties to Tally's Balance Sheet (rolls up by true top-level ancestry, places each group by the sign of its balance, swaps in computed closing stock, adds the P&L A/c line). ⚠️ At grain='bs_side', `nature` is the SIDE — pass 'Assets' or 'Liabilities' (NOT a group name like 'Current Assets'); then read the row whose primary_group is the group you want. Assets-side rows are +Dr, Liabilities-side rows are −Cr.\n" +
       "• grain='nature' = one signed total per Nature (Income/Expenses/Assets/Liabilities) — the clean single-value source for P&L totals.\n" +
-      "• REVENUE = get_nature('Sales Accounts', grain='nature'); its closing is Cr (negative) so revenue is −closing. NEVER use get_voucher('Sales') for revenue (that is ~10× smaller transaction value).\n" +
+      "• REVENUE is NOT read here: 'Sales Accounts' is a GROUP, and this tool resolves a group only by its NAME text, so it can miss ledgers whose group is set by id. Use compute_metric('net_sales'), or get_group('Sales Accounts', mode='summary') for the raw total (Cr → revenue is −closing). NEVER use get_voucher('Sales') for revenue (that is ~10× smaller transaction value).\n" +
       "• For a whole-group total prefer this (a single value) over summing get_group leaf rows.",
     inputSchema: {
       json: {
@@ -45,7 +45,7 @@ export const CORE_TOOL_SPECS: ToolSpec[] = [
     description:
       "One group's subtree, with balances + ageing (open_bills, max_days_overdue, total_open, on_account).\n" +
       "• mode='detail' → the PER-PARTY leaf rows, one per ledger, ordered by balance (respects `limit`). USE THIS for receivables/payables LISTS ('who owes me money', 'top N debtors' → group_name='Sundry Debtors', mode='detail'), supplier balances, any per-ledger breakdown.\n" +
-      "• mode='summary' (default) → a SINGLE synthesized TOTAL row for the whole group (Dr-only for Sundry Debtors / Cr-only for Sundry Creditors; opposite-sign parties are excluded and noted in party_name). Use for a quick group total; for a clean single total value prefer compute_metric.\n" +
+      "• mode='summary' (default) → a SINGLE synthesized TOTAL row for the whole group (Dr-only for Sundry Debtors / Cr-only for Sundry Creditors; opposite-sign parties are excluded and noted in party_name). Use for a quick group total; for a clean single total value prefer compute_metric. This is also the tool for a P&L group total such as REVENUE — get_group('Sales Accounts', mode='summary'), whose closing is Cr, so revenue is −closing.\n" +
       "Never hand-add the detail rows — use mode='summary', compute_metric, or get_nature for a total.",
     inputSchema: {
       json: {
@@ -92,7 +92,7 @@ export const CORE_TOOL_SPECS: ToolSpec[] = [
       "The transaction/document stream. USE FOR: sales/purchase REGISTERS, day book, monthly/quarterly TRENDS (group_by), GST on sales (mode='aggregate' → gst_amount, which is header cgst+sgst+igst), invoice lookup (ref), cost-centre splits (mode='cost_centre').\n" +
       "• group_by ∈ none|party|state|type|month|quarter|year — trends & breakdowns.\n" +
       "• Omit voucher_type for all ACCOUNTING vouchers (Orders/Notes excluded, no double-count).\n" +
-      "⚠️ total_value is TRANSACTION value, NOT P&L revenue — for revenue use get_nature('Sales Accounts').",
+      "⚠️ total_value is TRANSACTION value, NOT P&L revenue — for revenue use compute_metric('net_sales') or get_group('Sales Accounts', mode='summary').",
     inputSchema: {
       json: {
         type: "object",

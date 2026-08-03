@@ -75,7 +75,11 @@ describe("metric registry — structural invariants", () => {
         { primary_group: "Profit & Loss A/c", closing: 20135431.47 }, // accumulated loss
       ],
     };
-    // P&L / group-grain single-value closings (Cr negative as Tally stores).
+    /* P&L / group-grain single values, Dr-positive (Cr negative as Tally stores). Served as the
+       PERIOD MOVEMENT, which is what every P&L term reads — `closing` is a running balance and
+       means something else (see extract.ts). The `closing` below is a deliberate decoy at double
+       the flow: a term that regresses to the running balance fails here instead of silently
+       changing every P&L answer. */
     const PL: Record<string, number[]> = {
       "Current Tax": [746830.34],
       "Indirect Expenses": [99822194.91],
@@ -84,7 +88,7 @@ describe("metric registry — structural invariants", () => {
     };
     const runTool: RunTool = async (_tool, args) => {
       if (args.grain === "bs_side") return BS[String(args.nature)] ?? [];
-      return (PL[String(args.nature ?? "")] ?? []).map((closing) => ({ closing }));
+      return (PL[String(args.nature ?? "")] ?? []).map((period_net) => ({ period_net, closing: period_net * 2 }));
     };
     const val = async (name: string) => (await evaluateRecipe(recipeByName(name)!, period, runTool)).value;
 

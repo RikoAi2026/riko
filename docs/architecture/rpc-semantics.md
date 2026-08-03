@@ -1,7 +1,11 @@
 # RPC body-level semantics — the 5 Tally primitives (settled 2026-07-20)
 
-> Status: Living (verified reference) · Last verified: 2026-07-20 against dev-RDS company 77,
-> re-confirmed in use 2026-07-31 (prod cutover found all 5 primitives byte-identical dev↔prod)
+> Status: Living (verified reference) · Last verified: 2026-08-03 — `get_nature` and
+> `get_group` re-read live off dev-RDS (`pg_get_functiondef`); the aggregation logic below is
+> unchanged, but both now carry extra params the 2026-07-20 reading did not have
+> (`p_filters` on both, `p_max_amount` / `p_min_days_overdue` on `get_group`), so the SQL
+> artifacts committed in `riko-aws-migration/aws-backend/*_FNS_20260710.sql` are STALE — read
+> the DB, not those files. Prod not re-checked on this date.
 > · Code: the RPC bodies themselves (`pg_get_functiondef` on RDS is authoritative)
 > Parent: [tool-substrate](tool-substrate.md). ⚠️ Most-missed fact: `get_nature`'s `bs_side`
 > takes `p_nature` = the SIDE (Assets/Liabilities), NOT a group name.
@@ -19,7 +23,8 @@
 | BS Assets total | **₹2,84,64,364.34** (exact) | `Σ closing` of `get_nature(77,…,'Assets','bs_side')` |
 | BS Assets rows | P&L A/c 2.01Cr · Branch/Divisions 63.7L · Current Assets 19.39L · Fixed Assets 19.8k · Suspense 0 | bs_side Assets side |
 | Closing stock | **₹3,10,266** (exact) | `get_stock(...,'value').closing_stock`, source `ledger_closing_balance` |
-| Net sales FY24-25 | **₹9,23,31,101.25** | `−closing` from *both* `get_nature('Sales Accounts','nature')` and `get_group('Sales Accounts')` |
+| Sales, inception → 31-Mar-2025 | **₹9,23,31,101.25** | `−closing` from *both* `get_nature('Sales Accounts','nature')` and `get_group('Sales Accounts')`. ⚠️ Labelled "Net sales FY24-25" before 2026-08-03 — it is the CUMULATIVE total; FY24-25 alone posted **₹62,53,902.01** (see below) |
+| Net sales FY24-25 | **₹62,53,902.01** | `period_credit − period_debit` of `get_group('Sales Accounts')` over 2024-04-01 → 2025-03-31. Ties to a Σ over the raw postings by FY |
 | Current Assets | ₹19,39,478.27 | bs_side Assets row `primary_group='Current Assets'` |
 | Current Liabilities | ₹31,90,287.35 | bs_side Liabilities row (abs) **==** `−Σ get_group('Current Liabilities')` — both exact |
 | **Current ratio** | **0.6079 ≈ 0.61** | CA / CL |
@@ -82,9 +87,51 @@ Liabilities side negative (Cr) — a Liabilities figure like CL is `abs(closing)
 `−closing`). Non-bs_side grains (`nature`/`primary_group`/`ledger`) still filter
 `p_nature` by group/nature name as the doc says — the side-filter is bs_side-only.
 
-**Revenue sign:** Income is stored Cr → `get_nature('Sales Accounts','nature').closing`
-is negative; `net_sales = −closing`. `get_voucher('Sales')` is the ~10× smaller
-transaction/register value (GST/registers) — **never** revenue.
+**Revenue sign:** Income is stored Cr, so the Sales Accounts closing is negative and
+`net_sales = −closing`. `get_voucher('Sales')` is the ~10× smaller transaction/register
+value (GST/registers) — **never** revenue.
+
+## Revenue reads `get_group`, not `get_nature` (changed 2026-08-03)
+
+`net_sales` is `get_group('Sales Accounts', mode='summary')` → `−Σ closing`. Both
+primitives return the same figure on every dev company holding sales data (74/76/77/87/
+91/92, single-FY and whole-book windows, verified 2026-08-03), but they select the
+subtree's ledgers by **different rules**, and get_group's is a strict superset:
+
+| | how it finds the ledgers under a group |
+|---|---|
+| `get_nature(p_nature=…)` | `primary_group`/`ledger_group` **name text** ilike, plus a recursion on `parent_name` |
+| `get_group(p_group_name=…)` | all of the above **plus `ledger_group_id in (recursive parent_id tree)`** |
+
+A tenant whose `ledger` rows carry a stale or empty `ledger_group` string but a correct
+`ledger_group_id` is invisible to `get_nature` and reports **zero revenue, silently**.
+get_group cannot find less. It is also no slower here (423 ms vs 797 ms on co-77).
+`net_sales` feeds `net_margin_pct`, `gross_profit` and `gross_margin_pct`, so all four moved.
+
+## A P&L figure is the period's FLOW, never `closing` (changed 2026-08-03)
+
+⚠️ **`closing` is cumulative-to-date.** In both primitives
+`closing = ledger opening + every posting before from_date + the window's movement`. For a
+balance-sheet figure that is exactly right. For a P&L figure it silently answers "since the
+books began" to a question about one year — on co-77 (six FYs in one company file) FY24-25
+net sales came back as **₹9,23,31,101.25**, the 2020→2025 total, against **₹62,53,902.01**
+actually posted that year. A 15× overstatement, with nothing in the output to show for it.
+
+The window-only movement is `period_net` (get_nature) or `period_credit − period_debit`
+(get_group, which has no `period_net` column). All six period terms in the recipe registry
+— income, netSales, expenses, purchases, taxExp, indirectExp — now read the flow via the
+`sum_period_net` / `sum_period_net_neg` extracts; point-in-time terms still read `closing`,
+which is correct for them. Sales ledgers carry no master opening balance on any dev company
+(checked 2026-08-03), so nothing is dropped by ignoring `opening`.
+
+**The two agree whenever the window spans the whole book**, which is why single-FY tenants
+see no change: co-76 FY24-25 is ₹7,69,38,814 before and after, and co-77 asked for
+1900-01-01 → 2025-03-31 still returns the ₹9,23,31,101.25 above. Only a window narrower
+than the book moves — which is exactly where the old figure was wrong.
+
+The digest applies the same rule for RAW tool reads: it derives `period_net` onto get_group
+rows and shows it alongside `closing`, so the model can both see and quote the flow (the
+provenance pool is harvested from the digest, so an unshown figure is also an unquotable one).
 
 *See [tool-substrate](tool-substrate.md) (the live recipe catalog is in Admin → Agent) and
 [agent-loop](agent-loop.md). Re-verify if the backend re-syncs or the RPCs

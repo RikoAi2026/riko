@@ -28,8 +28,8 @@ export interface Digest {
 
 /** Columns worth showing the model, per primitive (keeps the payload tight). */
 const KEY_COLS: Record<CoreToolName, string[]> = {
-  get_nature: ["nature_of_group", "primary_group", "ledger_name", "closing", "balance_type"],
-  get_group: ["party_name", "closing", "open_bills", "max_days_overdue", "total_open"],
+  get_nature: ["nature_of_group", "primary_group", "ledger_name", "closing", "period_net", "balance_type"],
+  get_group: ["party_name", "closing", "period_net", "open_bills", "max_days_overdue", "total_open"],
   get_ledger: ["row_kind", "txn_date", "voucher_type", "ref", "amount", "running_balance", "closing"],
   get_voucher: ["grp", "voucher_count", "total_value", "gst_amount", "receivable"],
   get_stock: ["source", "closing_stock", "as_of_date"],
@@ -105,10 +105,25 @@ function headline(tool: CoreToolName, rows: PrimitiveRow[], agg: ReturnType<type
   return head + (overdue ? `, oldest ${overdue}d` : "");
 }
 
+/* A P&L figure for a window IS the period movement; `closing` is the running balance since the
+   books began, and on a multi-FY company file the two differ by years (dev co-77: ₹9.23Cr vs the
+   ₹62.5L actually posted in FY24-25). get_nature returns `period_net` outright, get_group returns
+   only the two sides of it — so derive it wherever it is missing and show the model both numbers.
+   Two things depend on this: the model can SEE the flow rather than inferring it from a running
+   balance, and — because execute.ts harvests this digest into the provenance pool — the flow is a
+   quotable figure at all. Deriving it here rather than in the RPC keeps the UI's tables and
+   exports exactly as the primitive returned them. */
+const withPeriodNet = (rows: PrimitiveRow[]): PrimitiveRow[] =>
+  rows.map((r) =>
+    r.period_net == null && (r.period_debit != null || r.period_credit != null)
+      ? { ...r, period_net: num(r.period_debit) - num(r.period_credit) }
+      : r);
+
 /** Digest a primitive's rows: aggregates over the measure, plus a sample the model can act on.
  *  `tableId` makes every shown row addressable as `t3.r7`, which is what lets `derive` do
  *  arithmetic over real rows instead of the model doing it in its head. */
-export function digestRows(tool: CoreToolName, rows: PrimitiveRow[], tableId?: string, maxRows = MAX_MODEL_ROWS): Digest {
+export function digestRows(tool: CoreToolName, tool_rows: PrimitiveRow[], tableId?: string, maxRows = MAX_MODEL_ROWS): Digest {
+  const rows = withPeriodNet(tool_rows);
   const cols = KEY_COLS[tool] ?? Object.keys(rows[0] ?? {});
   const limit = Math.max(1, Math.floor(maxRows));
   const truncated = rows.length > limit;

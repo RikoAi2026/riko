@@ -23,23 +23,41 @@ const EQUITY_GROUPS = ["Capital Account", "Reserves & Surplus", "Profit & Loss A
    divide-based recipe declares notComputable; this builds the user-facing reason. */
 
 
-/* ── reusable term specs ─────────────────────────────────────────── */
+/* ── reusable term specs ─────────────────────────────────────────────────────
+   Every `window: "period"` term below reads the period FLOW (sum_period_net*), not
+   `closing`. `closing` is a running balance — ledger opening plus every posting up to
+   to_date — so a P&L term built on it answers "since the books began" no matter what
+   window was asked for. On dev co-77 (six FYs in one company file) that reported FY24-25
+   net sales as ₹9.23Cr, the 2020→2025 total, against ₹62.5L actually posted that year.
+   The two agree whenever the window spans the whole book, so single-FY tenants are
+   unaffected. Point-in-time terms (balance sheet, ratios) still read `closing`, which is
+   correct for them. See extract.ts and docs/architecture/rpc-semantics.md. */
 const T = {
   income: {
     tool: "get_nature", fixedArgs: { nature: "Income", grain: "nature" },
-    window: "period", extract: { kind: "sum_closing_neg" },
+    window: "period", extract: { kind: "sum_period_net_neg" },
   } satisfies TermSpec,
+  /* Revenue comes from get_group, not get_nature (changed 2026-08-03).
+     "Sales Accounts" is a GROUP, not a Nature, and the two primitives select the ledgers
+     under it by different rules. get_nature matches on group-name TEXT only
+     (`primary_group`/`ledger_group` ilike, plus a parent_NAME recursion); get_group also
+     matches `ledger_group_id in (recursive parent_ID tree)`. So a tenant whose ledger rows
+     carry a stale or empty `ledger_group` string but a correct `ledger_group_id` is invisible
+     to get_nature and reported as zero revenue — silently. get_group's predicate is a strict
+     superset, so this can only ever find MORE of the subtree, never less.
+     Verified value-identical on every dev company holding sales data (74/76/77/87/91/92),
+     over both a single-FY and a whole-book window, 2026-08-03. */
   netSales: {
-    tool: "get_nature", fixedArgs: { nature: "Sales Accounts", grain: "nature" },
-    window: "period", extract: { kind: "sum_closing_neg" },
+    tool: "get_group", fixedArgs: { group_name: "Sales Accounts", mode: "summary" },
+    window: "period", extract: { kind: "sum_period_net_neg" },
   } satisfies TermSpec,
   expenses: {
     tool: "get_nature", fixedArgs: { nature: "Expenses", grain: "nature" },
-    window: "period", extract: { kind: "sum_closing" },
+    window: "period", extract: { kind: "sum_period_net" },
   } satisfies TermSpec,
   purchases: {
     tool: "get_nature", fixedArgs: { nature: "Purchase Accounts", grain: "nature" },
-    window: "period", extract: { kind: "sum_closing" },
+    window: "period", extract: { kind: "sum_period_net" },
   } satisfies TermSpec,
   openStock: {
     tool: "get_stock", fixedArgs: { mode: "value" },
@@ -66,11 +84,11 @@ const T = {
   //    dev-RDS 2026-07-23; Cr groups negated to read positive) ──────────────
   taxExp: {
     tool: "get_nature", fixedArgs: { nature: "Current Tax", grain: "primary_group" },
-    window: "period", extract: { kind: "sum_closing" }, // Dr → positive
+    window: "period", extract: { kind: "sum_period_net" }, // Dr → positive
   } satisfies TermSpec,
   indirectExp: {
     tool: "get_nature", fixedArgs: { nature: "Indirect Expenses", grain: "primary_group" },
-    window: "period", extract: { kind: "sum_closing" },
+    window: "period", extract: { kind: "sum_period_net" },
   } satisfies TermSpec,
   // Equity spans both balance-sheet sides (retained earnings flips side by profit/loss),
   // so we read the equity groups off EACH side and the recipe negates the total once.

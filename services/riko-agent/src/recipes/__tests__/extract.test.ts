@@ -15,6 +15,8 @@ import {
   stockClosing,
   sumClosing,
   sumClosingNeg,
+  sumPeriodNet,
+  sumPeriodNetNeg,
 } from "../extract";
 import { SYNTH, SYNTH_EXPECT } from "./synthetic-company";
 
@@ -24,8 +26,24 @@ describe("extract — pure row→value pickers", () => {
     expect(sumClosing(SYNTH.bsAssets)).toBeCloseTo(SYNTH_EXPECT.balanceSheetSize, 2);
   });
 
-  it("sumClosingNeg negates a Cr total (net sales reads positive)", () => {
-    expect(sumClosingNeg(SYNTH.salesAccounts)).toBeCloseTo(8_000_000, 2);
+  it("sumClosingNeg negates a Cr total (Sundry Creditors reads positive)", () => {
+    expect(sumClosingNeg(SYNTH.sundryCreditors)).toBeCloseTo(1_200_000, 2);
+  });
+
+  /* The closing/flow distinction is the one that produced a real wrong answer, so it is
+     asserted on the SAME rows: net sales must be the period's 8,000,000, never the
+     13,000,000 running balance that includes 5,000,000 brought forward. */
+  it("sumPeriodNetNeg reads the PERIOD flow, not the running balance", () => {
+    expect(sumPeriodNetNeg(SYNTH.salesAccounts)).toBeCloseTo(8_000_000, 2);
+    expect(sumClosingNeg(SYNTH.salesAccounts)).toBeCloseTo(13_000_000, 2); // what it must NOT report
+  });
+
+  it("sumPeriodNet reads period_net when present, else period_debit − period_credit", () => {
+    // get_nature rows carry period_net directly …
+    expect(sumPeriodNet(SYNTH.expenses)).toBeCloseTo(7_000_000, 2);
+    // … get_group rows do not, so the debit/credit pair has to be used instead.
+    expect(sumPeriodNet(SYNTH.salesAccounts)).toBeCloseTo(-8_000_000, 2);
+    expect(sumPeriodNet([])).toBe(0);
   });
 
   it("bsSideGroup picks a bs_side row by primary_group, signed as returned", () => {
@@ -46,8 +64,11 @@ describe("extract — pure row→value pickers", () => {
   });
 
   it("natureClosing / natureClosingNeg filter by nature_of_group", () => {
-    expect(natureClosing("Expenses")(SYNTH.expenses)).toBeCloseTo(7_000_000, 2);
-    expect(natureClosingNeg("Income")(SYNTH.income)).toBeCloseTo(10_000_000, 2);
+    // Running balances: the period flow (7,000,000 / 10,000,000) plus what was brought forward.
+    expect(natureClosing("Expenses")(SYNTH.expenses)).toBeCloseTo(11_000_000, 2);
+    expect(natureClosingNeg("Income")(SYNTH.income)).toBeCloseTo(16_000_000, 2);
+    // The filter must exclude a row of a different nature rather than sum everything.
+    expect(natureClosing("Expenses")(SYNTH.income)).toBe(0);
   });
 
   it("stockClosing reads closing_stock (≥ 0) from the first row", () => {

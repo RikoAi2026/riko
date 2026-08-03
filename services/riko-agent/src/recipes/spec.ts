@@ -31,6 +31,8 @@ import {
   stockClosing,
   sumClosing,
   sumClosingNeg,
+  sumPeriodNet,
+  sumPeriodNetNeg,
 } from "./extract";
 
 /* ── extract: which rows of a primitive result become the term's single number ──
@@ -39,6 +41,10 @@ import {
 export type ExtractSpec =
   | { kind: "sum_closing" }
   | { kind: "sum_closing_neg" }
+  /* P&L flows: the movement INSIDE the window, not the running balance. A period metric
+     that reads `closing` answers "since inception" — see extract.ts. */
+  | { kind: "sum_period_net" }
+  | { kind: "sum_period_net_neg" }
   | { kind: "nature_closing"; nature: string }
   | { kind: "nature_closing_neg"; nature: string }
   | { kind: "bs_side_group"; group: string }
@@ -54,6 +60,8 @@ export function resolveExtract(spec: ExtractSpec): ExtractFn {
   switch (spec.kind) {
     case "sum_closing": return sumClosing;
     case "sum_closing_neg": return sumClosingNeg;
+    case "sum_period_net": return sumPeriodNet;
+    case "sum_period_net_neg": return sumPeriodNetNeg;
     case "nature_closing": return natureClosing(spec.nature);
     case "nature_closing_neg": return natureClosingNeg(spec.nature);
     case "bs_side_group": return bsSideGroup(spec.group);

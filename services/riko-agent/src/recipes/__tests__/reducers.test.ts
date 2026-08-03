@@ -42,6 +42,14 @@ const distressed: RunTool = async (tool: CoreToolName, args): Promise<PrimitiveR
   const nature = String(args.nature ?? "").toLowerCase();
   const grain = String(args.grain ?? "");
   if (tool === "get_stock") return [{ closing_stock: 50_000 }];
+  // Revenue is a GROUP total (get_group summary → one synthesized TOTAL row), not a Nature, and
+  // it is a period FLOW — get_group has no period_net, so it comes off the debit/credit pair.
+  // `closing` is a decoy: it carries prior years too, and reading it here would report 900,000.
+  if (tool === "get_group" && String(args.group_name ?? "").toLowerCase() === "sales accounts")
+    return [{
+      party_name: "TOTAL — Sales Accounts (3 ledgers)",
+      period_debit: 0, period_credit: 500_000, closing: -900_000,
+    }] as unknown as PrimitiveRow[];
   if (tool === "get_nature" && grain === "bs_side") {
     if (nature === "assets") return [
       { primary_group: "Current Assets", closing: 200_000, balance_type: "Dr" },
@@ -54,11 +62,12 @@ const distressed: RunTool = async (tool: CoreToolName, args): Promise<PrimitiveR
       { primary_group: "Capital Account", closing: -200_000, balance_type: "Cr" },
     ] as unknown as PrimitiveRow[];
   }
+  // P&L natures are period FLOWS (period_net); `closing` is the running balance and is set
+  // higher here on purpose, so a term reading the wrong field fails rather than drifts.
   if (tool === "get_nature" && grain === "nature") {
-    if (nature === "income") return [{ nature_of_group: "Income", closing: -600_000 }] as unknown as PrimitiveRow[];
-    if (nature === "expenses") return [{ nature_of_group: "Expenses", closing: 900_000 }] as unknown as PrimitiveRow[];
-    if (nature === "sales accounts") return [{ nature_of_group: "Sales Accounts", closing: -500_000 }] as unknown as PrimitiveRow[];
-    if (nature === "purchase accounts") return [{ nature_of_group: "Purchase Accounts", closing: 300_000 }] as unknown as PrimitiveRow[];
+    if (nature === "income") return [{ nature_of_group: "Income", period_net: -600_000, closing: -1_000_000 }] as unknown as PrimitiveRow[];
+    if (nature === "expenses") return [{ nature_of_group: "Expenses", period_net: 900_000, closing: 1_400_000 }] as unknown as PrimitiveRow[];
+    if (nature === "purchase accounts") return [{ nature_of_group: "Purchase Accounts", period_net: 300_000, closing: 500_000 }] as unknown as PrimitiveRow[];
   }
   if (tool === "get_nature" && grain === "primary_group") {
     if (nature === "sundry debtors") return [{ primary_group: "Sundry Debtors", closing: 120_000 }] as unknown as PrimitiveRow[];
@@ -107,9 +116,9 @@ describe("cogs / gross_profit — Δstock arithmetic (focused stub, open ≠ clo
   // purchases 100, opening stock 40, closing stock 10 → cogs = 100 + 40 − 10 = 130
   const stub: RunTool = async (tool: CoreToolName, args): Promise<PrimitiveRow[]> => {
     if (tool === "get_nature" && String(args.nature).toLowerCase() === "purchase accounts")
-      return [{ closing: 100 }];
-    if (tool === "get_nature" && String(args.nature).toLowerCase() === "sales accounts")
-      return [{ closing: -500 }]; // net sales 500
+      return [{ period_net: 100, closing: 175 }];
+    if (tool === "get_group" && String(args.group_name).toLowerCase() === "sales accounts")
+      return [{ period_debit: 0, period_credit: 500, closing: -880 }]; // net sales 500 this period
     if (tool === "get_stock") {
       // period_open → to_date is the day before PERIOD.from; period → PERIOD.to
       return String(args.to_date) < PERIOD.from ? [{ closing_stock: 40 }] : [{ closing_stock: 10 }];
