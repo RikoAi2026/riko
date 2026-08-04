@@ -21,7 +21,6 @@ import {
 import {
   startPayment, restorePurchases, detectPaymentRuntime, type PaymentRuntime,
 } from "@/billing";
-import { PaymentCelebration } from "@/components/credits/payment-celebration";
 
 const toast = (message: string) =>
   window.dispatchEvent(new CustomEvent("riko:toast", { detail: { message } }));
@@ -37,7 +36,9 @@ const COST_ROWS: { feature: keyof typeof CREDIT_COSTS; label: string; icon: type
 
 const PLANS: { id: PlanType; name: string; price: string; blurb: string; perks: string[] }[] = [
   { id: "trial", name: "Trial", price: "Free", blurb: "Try Riko, no card needed", perks: [`${TIER_LIMITS.TRIAL.dailyCredits} credits/day`, `Up to ${TIER_LIMITS.TRIAL.totalCap} banked`, "Resets every 12h"] },
-  { id: "yearly", name: "Yearly", price: "₹4,999/yr", blurb: "Best value", perks: [`${TIER_LIMITS.YEARLY.purchasedUpfront} credits upfront`, "2 months free", "Priority support"] },
+  // Base + GST shown explicitly (₹5,000 + 18% GST). The Razorpay order amount is
+  // set backend-side and must equal the GST-inclusive total (₹5,900 = 590000 paise).
+  { id: "yearly", name: "Yearly", price: "₹5,000 + 18% GST", blurb: "Best value", perks: [`${TIER_LIMITS.YEARLY.purchasedUpfront} credits upfront`, "2 months free", "Priority support"] },
 ];
 
 const BONUS_ICONS: Record<string, typeof Zap> = {
@@ -178,7 +179,6 @@ export function CreditsScreen() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 md:px-6 py-5 flex flex-col gap-4 pb-24">
-      <PaymentCelebration />
       {/* Header */}
       <div>
         <p className="text-[12px] uppercase tracking-wider font-semibold" style={{ color: "var(--text-4)" }}>

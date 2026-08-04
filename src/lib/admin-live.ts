@@ -153,6 +153,38 @@ export async function getUserWallet(userId: string): Promise<AdminUserWallet | n
     return null;
   }
 }
+
+export interface AdminUserSubscription {
+  /** Live plan_type from get_subscription_status (trial / monthly / yearly / …). */
+  planType: string | null;
+  isLocked: boolean;
+  endDate: string | null;
+  daysRemaining: number;
+}
+
+/** A user's live subscription via get_subscription_status — the SAME source the
+ *  trial banner / badge use. Self-scoped, so fetched AS that user through the
+ *  staff-gated x-riko-admin-user impersonation header (see the /api/riko proxy). */
+export async function getUserSubscription(userId: string): Promise<AdminUserSubscription | null> {
+  const token = await getValidIdToken().catch(() => null);
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-riko-admin-user": userId };
+    if (token) headers["x-riko-token"] = token;
+    const res = await fetch(`/api/riko/rpc/get_subscription_status`, { method: "POST", headers, body: "{}" });
+    const j = (await res.json().catch(() => ({}))) as { success?: boolean; data?: unknown };
+    if (!res.ok || j.success === false) return null;
+    const r = (Array.isArray(j.data) ? j.data[0] : j.data) as Record<string, unknown> | undefined;
+    if (!r) return null;
+    return {
+      planType: r.plan_type == null ? null : String(r.plan_type),
+      isLocked: r.is_locked === true,
+      endDate: r.end_subscription_date == null ? null : String(r.end_subscription_date),
+      daysRemaining: Number(r.days_remaining ?? 0) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
 export interface UserDetail {
   profile: {
     id: string; email: string; full_name: string | null; phone: string | null;
@@ -246,10 +278,20 @@ export function setUserYearly(userId: string) {
   return adminRpc<AdminPlanResult>("admin_set_user_yearly", { p_user_id: userId });
 }
 
-/** Reset a user to a FRESH 7-day trial: plan_type='trial', is_trial_active=true,
- *  trial_start_date=now, trial_end_date / end_subscription_date = now + 7 days. */
-export function resetUserTrial(userId: string) {
-  return adminRpc<AdminPlanResult>("admin_reset_user_trial", { p_user_id: userId });
+/** Reset a user to a FRESH trial: plan_type='trial', is_trial_active=true,
+ *  trial_start_date=now, trial_end_date / end_subscription_date = now + `days`.
+ *  `days` is admin-chosen (slider, 1–30); the RDS function clamps + defaults to
+ *  7 when p_days is absent, so older callers stay valid. */
+export function resetUserTrial(userId: string, days = 7) {
+  return adminRpc<AdminPlanResult>("admin_reset_user_trial", { p_user_id: userId, p_days: days });
+}
+
+/** Extend a user's end_subscription_date by `months` (1–24), from the LATER of
+ *  now and the existing end date — so extending never shortens access. Keeps
+ *  trial_end_date in sync while the account is still on trial. Does NOT change
+ *  plan_type. Returns the new end date. */
+export function extendSubscription(userId: string, months = 1) {
+  return adminRpc<AdminPlanResult>("admin_extend_subscription", { p_user_id: userId, p_months: months });
 }
 
 /* ---------- Tools board (ai_tool_definitions CRUD, admin only) ---------- */

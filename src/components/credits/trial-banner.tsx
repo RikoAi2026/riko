@@ -95,7 +95,7 @@ export function TrialBanner() {
             border: `1px solid ${palette.btnBorder}`,
           }}
         >
-          {paying ? "Opening…" : "Subscribe"}
+          {paying ? "Opening…" : "Upgrade"}
         </button>
       </div>
     </div>

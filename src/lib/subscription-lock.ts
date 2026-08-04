@@ -27,13 +27,15 @@ export function isSubscriptionLocked(): boolean {
   return locked;
 }
 
-/** Gate a gated action: if the account is locked, toast the re-subscribe
- *  message and return true (the caller should abort). Returns false when the
- *  account is active, so the caller proceeds normally. */
+/** Gate a gated action: if the account is locked, surface the full-screen
+ *  upgrade paywall (TrialEndedModal listens for `riko:trial-locked`) and return
+ *  true (the caller should abort). Returns false when the account is active, so
+ *  the caller proceeds normally. Replaces the old re-subscribe toast so there is
+ *  ONE consistent lock surface — the pop-up, not a transient toast. */
 export function blockIfLocked(): boolean {
   if (!locked) return false;
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("riko:toast", { detail: { message: LOCK_MESSAGE } }));
+    window.dispatchEvent(new CustomEvent("riko:trial-locked"));
   }
   return true;
 }

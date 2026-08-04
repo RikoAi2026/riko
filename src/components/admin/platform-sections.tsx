@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { StatCard, type StatCardData } from "@/components/ui/stat-card";
 import {
-  listAdminUsers, getPlatformStats, getUserWallet, sendWelcomeEmail,
+  listAdminUsers, getPlatformStats, getUserWallet, getUserSubscription, sendWelcomeEmail,
   type AdminUser, type PlatformStats,
 } from "@/lib/admin-live";
 import { UserDetailDrawer } from "./user-detail-drawer";
@@ -40,6 +40,14 @@ function fmtDate(iso: string | null): string {
   return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 const fmtNum = (n: number) => n.toLocaleString("en-IN");
+
+/** Badge tone for a live plan_type: paid plans gold, trial blue, free/other neutral. */
+function planTone(plan: string): "green" | "blue" | "gold" | "neutral" {
+  const p = plan.toLowerCase();
+  if (p === "yearly" || p === "monthly") return "gold";
+  if (p === "trial") return "blue";
+  return "neutral";
+}
 
 /* Shared "can't reach the RPC" panel — same message for live-off + non-staff. */
 function NotLive({ error }: { error: string }) {
@@ -134,6 +142,10 @@ export function UsersOrgs() {
   // user's own app header shows). The roster RPC's credits_remaining uses a
   // broken total−used formula, so the Credits column reads this map instead.
   const [wallets, setWallets] = useState<Record<string, number | null>>({});
+  // Live plan_type per user from get_subscription_status (the same source the
+  // trial banner/badge use). The roster's subscription_status is a stale profile
+  // field that reads "free" for everyone, so the Plan column reads this instead.
+  const [plans, setPlans] = useState<Record<string, string | null>>({});
 
   async function quickWelcome(u: AdminUser, e: React.MouseEvent) {
     e.stopPropagation();
@@ -157,9 +169,15 @@ export function UsersOrgs() {
       const BATCH = 6;
       for (let i = 0; i < list.length && alive; i += BATCH) {
         await Promise.all(list.slice(i, i + BATCH).map(async (u) => {
-          const w = await getUserWallet(u.id).catch(() => null);
+          // Credits from the wallet RPC; plan from get_subscription_status — both
+          // fetched AS the target user via the admin impersonation header.
+          const [w, sub] = await Promise.all([
+            getUserWallet(u.id).catch(() => null),
+            getUserSubscription(u.id).catch(() => null),
+          ]);
           if (!alive) return;
           setWallets((prev) => ({ ...prev, [u.id]: w ? w.total : null }));
+          setPlans((prev) => ({ ...prev, [u.id]: sub ? sub.planType : null }));
         }));
       }
     });
@@ -274,7 +292,13 @@ export function UsersOrgs() {
                           : <span title="Live wallet unreachable — roster estimate">≈ {fmtNum(u.credits_remaining)}</span>
                         : <Loader2 size={11} className="animate-spin inline" />}
                     </td>
-                    <td className="px-3 py-2.5 align-top"><Badge label={u.subscription_status} tone={u.subscription_status === "free" || u.subscription_status === "none" ? "neutral" : "gold"} /></td>
+                    <td className="px-3 py-2.5 align-top">
+                      {u.id in plans
+                        ? plans[u.id]
+                          ? <Badge label={plans[u.id] as string} tone={planTone(plans[u.id] as string)} />
+                          : <span title="Live plan unreachable — roster value"><Badge label={u.subscription_status} tone="neutral" /></span>
+                        : <Loader2 size={11} className="animate-spin inline" style={{ color: "var(--text-4)" }} />}
+                    </td>
                     <td className="px-3 py-2.5 align-top whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
                         <button onClick={(e) => quickWelcome(u, e)} title="Send welcome email" aria-label="Send welcome email"

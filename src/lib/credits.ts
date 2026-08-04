@@ -85,9 +85,7 @@ export const ENGAGEMENT_BONUSES: EngagementBonus[] = [
   { actionKey: "connect_tally", name: "Connect Tally", description: "Connect your Tally ERP system", creditsReward: 20, actionType: "one_time", targetCount: 1, icon: "Link" },
   { actionKey: "enable_whatsapp", name: "Enable WhatsApp", description: "Enable WhatsApp notifications", creditsReward: 10, actionType: "one_time", targetCount: 1, icon: "Phone" },
   { actionKey: "export_first_report", name: "Export First Report", description: "Export your first financial report", creditsReward: 5, actionType: "one_time", targetCount: 1, icon: "Download" },
-  { actionKey: "daily_5_chats", name: "Daily Chats", description: "Have 5 AI conversations in a day", creditsReward: 2, actionType: "daily", targetCount: 5, icon: "MessageCircle" },
-  { actionKey: "daily_dashboard_visit", name: "Daily Dashboard", description: "Visit your dashboard", creditsReward: 1, actionType: "daily", targetCount: 1, icon: "LayoutDashboard" },
-  { actionKey: "weekly_power_user", name: "Power User", description: "Use Riko 5 days in a week", creditsReward: 10, actionType: "weekly", targetCount: 5, icon: "Zap" },
+  { actionKey: "daily_dashboard_visit", name: "Daily Dashboard", description: "Visit your dashboard", creditsReward: 5, actionType: "daily", targetCount: 1, icon: "LayoutDashboard" },
 ];
 
 export interface UsageEntry {
@@ -408,6 +406,24 @@ async function fetchBonuses(userId: string): Promise<BonusState[]> {
   });
 }
 
+/** Durable server-side claimed flags for the 4 one-time challenges
+ *  (get_challenge_claims → user_challenge_claims table). Server-authoritative:
+ *  once a flag is true it never reverts, so a claimed challenge cannot reappear
+ *  on a storage-clear / different Cognito sub / new device. Self-scoped (the
+ *  gateway forces _user_id to the caller). Returns null when the RPC isn't
+ *  reachable/deployed yet → the caller falls back to the local claimed ledger. */
+async function fetchChallengeClaims(userId: string): Promise<Record<string, boolean> | null> {
+  const rows = await rikoRpc("get_challenge_claims", { _user_id: userId });
+  const r = rows?.[0];
+  if (!r) return null;
+  return {
+    first_ai_chat: r.first_ai_chat === true,
+    connect_tally: r.connect_tally === true,
+    enable_whatsapp: r.enable_whatsapp === true,
+    export_first_report: r.export_first_report === true,
+  };
+}
+
 /** The signals we use to retroactively unlock challenges. Two sources:
  *   - usedLifetime  → admin_user_detail's "Used (lifetime)" (e.g. 861), keyed on
  *     the ledger id (legacy_id) since get_user_credit_balance is self-scoped.
@@ -564,6 +580,15 @@ function writeLocalPlan(userId: string, plan: PlanType): void {
   } catch {
     /* ignore quota */
   }
+}
+
+/** Whether this user has a locally-persisted PAID plan override (set by setPlan
+ *  after a verified switch). On dev the backend keeps plan_type='trial' /
+ *  is_locked=true even after a successful pack payment, so always-mounted paywall
+ *  chrome (the trial-ended modal) must consult this to stay dismissed across
+ *  reloads once the user has actually paid. */
+export function hasLocalPaidPlan(userId: string | null): boolean {
+  return !!userId && readLocalPlan(userId) != null;
 }
 
 /* Local record of engagement actions the user has actually performed on this
@@ -887,6 +912,10 @@ export function useCredits(userId: string | null) {
   // Client-side claim ledger (action_key → reward granted) for challenges whose
   // server RPCs are down. Added to the shown balance; keeps rows Claimed.
   const [claimed, setClaimed] = useState<Record<string, number>>({});
+  // Server-side claim flags (get_challenge_claims). A one-time challenge that's
+  // true here has ALREADY been granted into the real wallet (referral pool), so
+  // we must NOT also add its reward client-side (would double-count).
+  const [serverClaims, setServerClaims] = useState<Record<string, boolean>>({});
   // Running total granted from recurring (daily/weekly) claims — they repeat, so
   // it accumulates rather than being a per-key flag. Also added to the balance.
   const [recurringGrant, setRecurringGrant] = useState(0);
@@ -924,11 +953,29 @@ export function useCredits(userId: string | null) {
     const claimedNow = readClaimedBonuses(userId);
     // Skip the extra admin lookup once every client challenge is already claimed.
     const needSignals = Object.keys(CLIENT_CHALLENGES).some((k) => claimedNow[k] == null);
-    const [bal, ref, bon, pur, sig, sub] = await Promise.all([
+    const [bal, ref, bon, pur, sig, sub, srvClaims] = await Promise.all([
       fetchBalance(userId), fetchReferral(userId), fetchBonuses(userId), fetchPurchasedTotal(ledgerId),
       needSignals ? fetchChallengeSignals(ledgerId) : Promise.resolve<ChallengeSignals | null>(null),
       fetchSubscription(userId),
+      fetchChallengeClaims(userId),
     ]);
+    // Server claims are authoritative + durable: a DB-true one-time challenge is
+    // folded into the local map (renders Claimed, never reappears) and its reward
+    // is already in the real wallet (referral pool), so it drops out of the
+    // client-side count below. A locally-claimed challenge the server doesn't know
+    // yet (claimed before this table existed) stays counted client-side and
+    // migrates to the server the next time it's actually claimed — we never flip
+    // the server flag without a grant, so no reward is ever lost.
+    if (srvClaims) {
+      for (const k of Object.keys(CLIENT_CHALLENGES)) {
+        if (srvClaims[k] && claimedNow[k] == null) {
+          const reward = ENGAGEMENT_BONUSES.find((b) => b.actionKey === k)?.creditsReward ?? 0;
+          claimedNow[k] = reward;
+          writeClaimedBonus(userId, k, reward);
+        }
+      }
+    }
+    setServerClaims(srvClaims ?? {});
     if (bal) {
       setBalance(bal);
       setLive(true);
@@ -997,11 +1044,17 @@ export function useCredits(userId: string | null) {
     [userId, refresh, broadcastRefresh, balance.total],
   );
 
-  // Locally-granted challenge rewards are added on top of the server wallet so the
-  // shown "credits left" reflects claims immediately and across reloads, even
-  // though the server claim RPC is unavailable: one-time claims (`claimed`) plus
-  // the accumulated recurring (daily/weekly) grants.
-  const localGrant = claimedTotal(claimed) + recurringGrant;
+  // Locally-granted challenge rewards added on top of the server wallet so the
+  // shown "credits left" reflects a claim immediately. One-time rewards are only
+  // counted here while the server hasn't yet granted them (serverClaims false) —
+  // once claim_challenge has run, the reward lives in the real wallet (referral
+  // pool, already in balance.total), so counting it again would double it.
+  // Recurring (daily/weekly) grants stay purely client-side.
+  const oneTimeCosmetic = Object.entries(claimed).reduce(
+    (s, [k, v]) => s + (serverClaims[k] ? 0 : Number(v) || 0),
+    0,
+  );
+  const localGrant = oneTimeCosmetic + recurringGrant;
   // The user's effective plan is the more-privileged of the server plan_type and
   // the locally-persisted paid plan, so a verified upgrade shows immediately (and
   // survives reloads) even while the backend still reports "trial", and a genuine
@@ -1115,13 +1168,21 @@ export function useCredits(userId: string | null) {
         if (claimed[actionKey] != null) {
           return { success: false, remaining: shownBalance.total, error: "Already claimed." };
         }
+        // Optimistic local write: renders Claimed instantly + counts the reward
+        // client-side until the server grant lands (serverClaims still false).
         const next = writeClaimedBonus(userId, actionKey, reward);
         setClaimed(next);
         setBonuses((prev) =>
           prev.map((b) => (b.actionKey === actionKey ? { ...b, claimed: true, eligible: false } : b)),
         );
-        window.dispatchEvent(new Event("riko:credits-changed"));
-        return { success: true, remaining: balance.total + claimedTotal(next) };
+        // Durably flip the flag AND grant the reward into the real wallet
+        // (claim_challenge → referral pool). Idempotent + self-scoped, so it can
+        // NEVER reappear or double-grant. Await + refresh so the wallet + server
+        // flag reflect it (which then supersedes the client-side count above).
+        // Best-effort: if the RPC isn't deployed the claim still works locally.
+        await rikoRpc("claim_challenge", { _user_id: userId, _challenge: actionKey });
+        await broadcastRefresh();
+        return { success: true, remaining: shownBalance.total };
       }
       if (!bonusId) return { success: false, remaining: shownBalance.total, error: "Not eligible yet." };
       const rows = await rikoRpc("claim_bonus_reward", { _user_id: userId, _bonus_id: bonusId });

@@ -3506,11 +3506,8 @@ export function ChatScreen({
         return;
       }
       credits.spendFeature("AI_CHAT");
-      // Engagement bonuses — a real AI question counts toward First AI Chat and
-      // Daily Chats; Power User counts distinct days, so it's once-per-day.
+      // Engagement bonus — a real AI question counts toward First AI Chat.
       void trackEngagementAction("first_ai_chat");
-      void trackEngagementAction("daily_5_chats");
-      void trackEngagementAction("weekly_power_user", true);
     }
     // A new question closes any export preview that was open in the canvas
     // (the export gate below re-opens it for an export request).

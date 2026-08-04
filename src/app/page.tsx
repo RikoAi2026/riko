@@ -47,6 +47,8 @@ import { CreditsScreen as Credits } from "@/components/screens/credits";
 import { CreditBadge } from "@/components/credits/credit-badge";
 import { TrialBadge } from "@/components/credits/trial-badge";
 import { TrialBanner } from "@/components/credits/trial-banner";
+import { TrialEndedModal } from "@/components/credits/trial-ended-modal";
+import { PaymentCelebration } from "@/components/credits/payment-celebration";
 import { ArrowLeft } from "lucide-react";
 
 export default function Home() {
@@ -430,6 +432,15 @@ export default function Home() {
           onSignOut={signOut}
         />
       )}
+
+      {/* Full-screen paywall the moment a trial lapses (get_subscription_status
+          is_locked). Blocks the app until the user upgrades (Yearly Razorpay
+          checkout) or signs out. */}
+      <TrialEndedModal />
+
+      {/* Payment-success confetti — global so it fires from the Credits switch,
+          the trial banner AND the trial-ended modal alike. */}
+      <PaymentCelebration />
 
       {/* Global toast host — renders every `riko:toast` event (save to
           Drive, post to Tally, skill edits, …). */}

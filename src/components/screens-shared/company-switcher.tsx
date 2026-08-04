@@ -87,8 +87,21 @@ export function CompanySwitcher({ fallback }: { fallback: React.ReactNode }) {
     }
   }, [companies.data, cid]);
 
-  // Mock build (live off) → the static demo identity is fine.
-  if (live !== true) return <>{fallback}</>;
+  // Live mode still resolving (checkLiveMode is async, starts null) → a neutral
+  // skeleton, NEVER the static mock identity. Otherwise the mock company name
+  // (e.g. "Bandra Soap") flashes in the header on every refresh in the LIVE app,
+  // before get_user_companies loads the user's real company.
+  if (live === null) {
+    return (
+      <div className="min-w-0" aria-hidden>
+        <div className="h-4 w-28 rounded animate-pulse" style={{ background: "var(--bg-hover)" }} />
+        <div className="h-2.5 w-16 rounded animate-pulse mt-1" style={{ background: "var(--bg-hover)" }} />
+      </div>
+    );
+  }
+  // Confirmed mock build (live off, e.g. the pure Vercel demo) → the static demo
+  // identity is fine.
+  if (live === false) return <>{fallback}</>;
 
   // Live, but this user owns NO company → show a neutral header, NEVER a
   // hardcoded/third-party company. (The onboarding gate normally routes these
