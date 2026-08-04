@@ -57,3 +57,63 @@ describe("capPayload", () => {
     }
   });
 });
+
+/* The DEV-only LLM trace is the one event whose bulk is NOT `detail`, so the row/byte caps
+   above cannot touch it: it carries the system prompt plus the whole transcript, re-sent
+   every iteration. Left alone, one dev run would durably store O(iters²) of prompt text on
+   the same RDS instance as the Tally mirror. */
+describe("capPayload — llm_call (dev LLM trace)", () => {
+  const trace = (systemChars = 12_000, nMessages = 20) => ({
+    iter: 7,
+    model: "zai.glm-5",
+    ms: 4210,
+    request: {
+      model: "zai.glm-5",
+      max_tokens: 4096,
+      system: "S".repeat(systemChars),
+      messages: Array.from({ length: nMessages }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: [{ text: "M".repeat(4000) }] })),
+      tools: ["get_ledger", "compute_metric", "final_answer"],
+    },
+    response: {
+      text: "Working through receivables…",
+      stop_reason: "tool_use",
+      tool_uses: [{ name: "get_ledger", input: { ledger_name: "Sales" } }],
+      usage: { inputTokens: 24_500, outputTokens: 180 },
+    },
+  });
+
+  it("drops the prompt bodies but records their size", () => {
+    const out = capPayload(trace(), "llm_call");
+    const req = out.request as Record<string, unknown>;
+    expect(req.system).toBeUndefined();
+    expect(req.messages).toBeUndefined();
+    expect(req.system_chars).toBe(12_000);
+    expect(req.message_count).toBe(20);
+    expect(req.message_chars).toBeGreaterThan(80_000);
+    expect(req.bodies_dropped).toBe(true);
+  });
+
+  it("keeps everything a replayed run can still explain itself with", () => {
+    const t = trace();
+    const out = capPayload(t, "llm_call");
+    expect(out.iter).toBe(7);
+    expect(out.model).toBe("zai.glm-5");
+    expect(out.ms).toBe(4210);
+    // the response is bounded by max_tokens, so it survives whole — including the tool calls,
+    // which are the actual decision the turn made.
+    expect(out.response).toEqual(t.response);
+    expect((out.request as Record<string, unknown>).tools).toEqual(t.request.tools);
+  });
+
+  it("stays far under the payload budget even for a late, huge iteration", () => {
+    // iteration 18 of a long run: ~40 transcript messages behind a 20k-char system prompt.
+    const big = trace(20_000, 40);
+    expect(JSON.stringify(big).length).toBeGreaterThan(180_000);
+    expect(JSON.stringify(capPayload(big, "llm_call")).length).toBeLessThan(2_000);
+  });
+
+  it("is inert for every other event type", () => {
+    const p = { tool: "get_ledger", detail: rows(3) };
+    expect(capPayload(p, "tool_result")).toEqual(p);
+  });
+});

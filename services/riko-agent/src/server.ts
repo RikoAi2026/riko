@@ -150,7 +150,7 @@ app.get("/health", (c) => {
 /* ── app→service: create a run (loopback only, shared-key) ─────────── */
 app.post("/internal/runs", async (c) => {
   if (c.req.header("X-Agent-Key") !== cfg.internalKey) return c.json({ error: "forbidden" }, 403);
-  const body = await c.req.json<{ threadId: string; companyId: number; userId: string; question: string; model?: string; attachments?: unknown }>();
+  const body = await c.req.json<{ threadId: string; companyId: number; userId: string; question: string; model?: string; attachments?: unknown; trace?: boolean }>();
   if (!body?.question || !body?.companyId) return c.json({ error: "bad request" }, 400);
 
   // Files the user attached in the thread (OCR'd app-side). Coerced + bounded here since
@@ -172,7 +172,10 @@ app.post("/internal/runs", async (c) => {
   const exp = Math.floor(Date.now() / 1000) + 600; // 10 min
   const runToken = mintRunToken(runId, exp, cfg.tokenSecret);
 
-  void launch(runId, threadId, { userId: body.userId ?? "unknown", companyId: body.companyId }, body.question, modelOverride, attachments);
+  /* DEV-only LLM trace. Asked for per-run by the CALLER, never by the browser: /api/agent/runs
+     sets it from the app's own build mode (!IS_CLIENT_MODE), and this endpoint is loopback +
+     shared-key, so a client build cannot opt itself in. Default off. */
+  void launch(runId, threadId, { userId: body.userId ?? "unknown", companyId: body.companyId }, body.question, modelOverride, attachments, body.trace === true);
   return c.json({ runId, runToken });
 });
 
@@ -808,7 +811,7 @@ app.patch("/internal/threads/:id", async (c) => {
 });
 
 /* ── build ctx + kick off the loop ────────────────────────────────── */
-async function launch(runId: string, threadId: string, owner: { userId: string; companyId: number }, question: string, modelOverride?: string, attachments: AttachmentInput[] = []): Promise<void> {
+async function launch(runId: string, threadId: string, owner: { userId: string; companyId: number }, question: string, modelOverride?: string, attachments: AttachmentInput[] = [], llmTrace = false): Promise<void> {
   const { companyId } = owner;
   /* Durable transcript. The SERVICE writes both turns,
      not the browser: `void launch(...)` below detaches this loop from the SSE stream, so the
@@ -884,6 +887,7 @@ async function launch(runId: string, threadId: string, owner: { userId: string; 
     reportNames: [...reportLoad.byName.keys()],
     shouldStop: () => aborts.has(runId),
     question, // carried for gap telemetry only (C4)
+    llmTrace, // DEV-only: journal the raw model exchange per iteration (loop.ts LlmTrace)
   };
   await journal.append(runId, "run_started", {
     question, company_id: companyId,

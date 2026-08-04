@@ -5,7 +5,7 @@
 
 import type { Message } from "@aws-sdk/client-bedrock-runtime";
 import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
-import { streamConverse, type ToolUse } from "./bedrock";
+import { streamConverse, type ToolUse, type TurnResult } from "./bedrock";
 import type { Journal } from "./journal";
 import { buildToolConfig } from "./tools/catalog";
 import { executeTool, type ToolContext, type FinalAnswer } from "./tools/execute";
@@ -73,6 +73,82 @@ export interface LoopDeps {
   metricNames?: string[];
   /** Live report names — build_report's enum, so a registry-added report is selectable. */
   reportNames?: string[];
+  /** DEV ONLY: journal an `llm_call` event per model turn carrying the FULL request
+   *  (system prompt + transcript + tool specs) and response. Set per-run by the app from
+   *  `!IS_CLIENT_MODE`, so the client build can never turn it on — see the header of
+   *  `llmTraceOf` for why it is gated rather than always on. */
+  llmTrace?: boolean;
+}
+
+/* ── DEV-only LLM trace ──────────────────────────────────────────────────────────────────
+   What actually went to Bedrock and what came back, per iteration, so "Why this answer" can
+   show the exchange instead of only its distilled outcome. Every debugging session on a
+   wrong answer starts with "what did the model actually SEE" — the intents, tool calls and
+   digests are all downstream of that, and reconstructing the prompt by reading prompt.ts +
+   the registry + the digest code is exactly the guesswork this removes.
+
+   Gated per-run rather than always-on for two reasons, both about cost, not secrecy:
+   the request grows with the transcript (~20–35k input tokens per run, re-sent whole every
+   iteration), so journaling it is O(iters²) bytes on the same RDS instance as the Tally
+   mirror; and prod's card never renders it (the panel is !IS_CLIENT_MODE), so prod would
+   pay SSE + storage for something no one can see. */
+export interface LlmTrace {
+  iter: number;
+  model: string;
+  ms: number;
+  request: {
+    model: string;
+    max_tokens: number;
+    system: string;
+    messages: unknown[];
+    /** Tool NAMES only — the full specs are large, static per run, and steering text is
+     *  already inspectable in Admin → Agent. */
+    tools: string[];
+  };
+  response: {
+    text: string;
+    stop_reason: string;
+    tool_uses: Array<{ name: string; input: unknown }>;
+    usage: { inputTokens: number; outputTokens: number };
+  };
+}
+
+function toolNamesOf(toolConfig: unknown): string[] {
+  const tools = (toolConfig as { tools?: Array<{ toolSpec?: { name?: string } }> })?.tools ?? [];
+  return tools.map((t) => t.toolSpec?.name ?? "?").filter(Boolean);
+}
+
+/** Snapshot one exchange. `messages` is DEEP-COPIED: the loop pushes the assistant turn and
+ *  tool results onto the same array moments later, and a live reference would show the reader
+ *  a request containing its own answer. */
+function llmTraceOf(
+  iter: number,
+  modelId: string,
+  system: string,
+  messages: Message[],
+  toolConfig: unknown,
+  maxTokens: number,
+  turn: TurnResult,
+  ms: number,
+): LlmTrace {
+  return {
+    iter,
+    model: modelId,
+    ms,
+    request: {
+      model: modelId,
+      max_tokens: maxTokens,
+      system,
+      messages: JSON.parse(JSON.stringify(messages)) as unknown[],
+      tools: toolNamesOf(toolConfig),
+    },
+    response: {
+      text: turn.text,
+      stop_reason: turn.stopReason,
+      tool_uses: turn.toolUses.map((t) => ({ name: t.name, input: t.input })),
+      usage: turn.usage,
+    },
+  };
 }
 
 /** Per-model token/cost accumulation for a run (dev cost line + journal, I11). */
@@ -135,18 +211,29 @@ async function callChain(
   deps: LoopDeps,
   messages: Message[],
   onText: (d: string) => void,
-): Promise<{ turn: Awaited<ReturnType<typeof streamConverse>>; modelId: string }> {
+  iter = 0,
+): Promise<{ turn: Awaited<ReturnType<typeof streamConverse>>; modelId: string; trace?: LlmTrace }> {
   const chain = deps.modelOverride ? [deps.modelOverride] : chainFor("orchestrator", deps.cfg);
+  // Hoisted out of the retry loop: identical on every attempt, and the trace has to report the
+  // toolConfig that was actually sent rather than a second copy built for the log.
+  const toolConfig = buildToolConfig(deps.toolDescriptions, deps.metricNames, deps.reportNames);
+  const maxTokens = deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall;
   let lastErr: unknown;
   for (const modelId of chain) {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const t0 = Date.now();
       try {
         const turn = await streamConverse(
           deps.client,
-          { modelId, system: deps.system, messages, toolConfig: buildToolConfig(deps.toolDescriptions, deps.metricNames, deps.reportNames), maxTokens: deps.budgets?.maxTokensPerCall ?? DEFAULT_BUDGETS.maxTokensPerCall },
+          { modelId, system: deps.system, messages, toolConfig, maxTokens },
           onText,
         );
-        return { turn, modelId };
+        return {
+          turn, modelId,
+          trace: deps.llmTrace
+            ? llmTraceOf(iter, modelId, deps.system, messages, toolConfig, maxTokens, turn, Date.now() - t0)
+            : undefined,
+        };
       } catch (e) {
         lastErr = e;
         const err = e as { name?: string; message?: string };
@@ -198,9 +285,9 @@ export async function runLoop(
     }
 
     let intent = "";
-    let turn, modelId: string;
+    let turn, modelId: string, trace: LlmTrace | undefined;
     try {
-      ({ turn, modelId } = await callChain(deps, messages, (d) => { intent += d; }));
+      ({ turn, modelId, trace } = await callChain(deps, messages, (d) => { intent += d; }, iter));
     } catch (e) {
       await journal.append(runId, "run_failed", { reason: (e as Error).message });
       await journal.finish(runId, "failed", null);
@@ -213,6 +300,9 @@ export async function runLoop(
     }
 
     lastModel = modelId;
+    /* Emitted BEFORE the events it produced (step_intent, tool_call…) so the trace reads in
+       causal order: here is the exchange, here is what came out of it. */
+    if (trace) await journal.append(runId, "llm_call", trace as unknown as Record<string, unknown>);
     // Registry rate wins over the code table so a price change needs no redeploy.
     const rate = deps.rates?.[modelId];
     if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }

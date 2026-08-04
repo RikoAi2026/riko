@@ -55,8 +55,33 @@ const liveTopic = (runId: string) => `run:${runId}`;
 const MAX_DETAIL_ROWS = 200;
 const MAX_PAYLOAD_BYTES = 256 * 1024;
 
+/* The DEV-only `llm_call` trace (loop.ts LlmTrace) is the one payload the `detail` cap above
+   cannot touch: its bulk is the system prompt + the whole transcript, re-sent every iteration,
+   so a single run would durably store O(iters²) of prompt text. The LIVE copy keeps everything
+   — that is the point of the trace — and the durable copy keeps the shape plus the response
+   (bounded by max_tokens) and records the sizes it dropped, so a replayed run says
+   "bodies_dropped" rather than silently showing an empty request. */
+function capLlmCall(payload: Record<string, unknown>): Record<string, unknown> {
+  const req = (payload.request ?? {}) as Record<string, unknown>;
+  const messages = Array.isArray(req.messages) ? req.messages : [];
+  return {
+    ...payload,
+    request: {
+      model: req.model,
+      max_tokens: req.max_tokens,
+      tools: req.tools,
+      system_chars: typeof req.system === "string" ? req.system.length : 0,
+      message_count: messages.length,
+      message_chars: JSON.stringify(messages).length,
+      bodies_dropped: true,
+    },
+  };
+}
+
 /** Shrink one event payload for storage. Pure + exported for unit tests. */
-export function capPayload(payload: Record<string, unknown>): Record<string, unknown> {
+export function capPayload(payload: Record<string, unknown>, type?: EventType): Record<string, unknown> {
+  if (type === "llm_call") return capLlmCall(payload);
+
   let out = payload;
 
   const detail = payload.detail;
@@ -226,7 +251,7 @@ export class Journal {
       `insert into agent.events (run_id, seq, type, payload)
        values ($1,$2,$3,$4) returning ts`,
       // Stored copy is capped (see capPayload); the live event below carries the full payload.
-      [runId, seq, type, JSON.stringify(capPayload(payload))],
+      [runId, seq, type, JSON.stringify(capPayload(payload, type))],
     );
     const evt: AgentEvent = { seq, ts: String(res.rows[0].ts), type, payload };
     bus.emit(liveTopic(runId), evt);

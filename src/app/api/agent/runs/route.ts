@@ -14,6 +14,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { resolveOwner } from "@/lib/server/agent-owner";
+import { IS_CLIENT_MODE } from "@/lib/feature-flags";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +78,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const res = await fetch(`${INTERNAL_URL}/internal/runs`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Agent-Key": INTERNAL_KEY },
-    body: JSON.stringify({ question, threadId: body.threadId ?? `t-${Date.now()}`, companyId, userId, attachments }),
+    /* `trace` asks the service to journal the raw LLM request/response per iteration, which the
+       card renders under "Why this answer" — the same panel, and therefore the same gate:
+       !IS_CLIENT_MODE. Derived here rather than passed by the browser so a client build can
+       never opt in (and prod pays no SSE/journal cost for a panel it doesn't render). */
+    body: JSON.stringify({ question, threadId: body.threadId ?? `t-${Date.now()}`, companyId, userId, attachments, trace: !IS_CLIENT_MODE }),
   });
   if (!res.ok) {
     return NextResponse.json({ error: `agent service error ${res.status}` }, { status: 502 });

@@ -231,3 +231,47 @@ describe("repeat-call suppression", () => {
     expect(jf.ev("tool_result").some((e) => String(e.payload.summary).includes("(repeat)"))).toBe(true);
   });
 });
+
+/* ── the DEV-only LLM trace ───────────────────────────────────────── */
+
+describe("llmTrace journals the raw model exchange", () => {
+  it("emits nothing unless the run asked for it", async () => {
+    script(turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t1", [{ role: "user", content: [{ text: "q" }] }], deps);
+    expect(jf.ev("llm_call")).toHaveLength(0);
+  });
+
+  it("emits one event per model turn carrying the request AND the response", async () => {
+    script(turn([{ name: "get_voucher", input: { mode: "aggregate" } }]), turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 4, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t2", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    const calls = jf.ev("llm_call");
+    expect(calls).toHaveLength(2);
+    const first = calls[0].payload as Record<string, any>;
+    expect(first.iter).toBe(0);
+    expect(first.model).toBe("test-model");
+    expect(first.request.system).toBe("sys");            // the prompt as sent, verbatim
+    expect(first.request.max_tokens).toBe(4096);
+    expect(first.request.tools).toContain("final_answer"); // the tool specs the turn was offered
+    expect(first.response.stop_reason).toBe("tool_use");
+    expect(first.response.tool_uses).toEqual([{ name: "get_voucher", input: { mode: "aggregate" } }]);
+    expect(first.response.usage).toEqual({ inputTokens: 10, outputTokens: 5 });
+  });
+
+  /* The whole point of the panel is "what did the model SEE on this turn". `messages` is
+     mutated in place — the loop appends the assistant turn and tool results moments later — so
+     a live reference would show every turn holding the FINAL transcript, including replies it
+     had not received yet. */
+  it("snapshots the transcript as sent, not as it later became", async () => {
+    script(turn([{ name: "get_voucher", input: {} }]), turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 4, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t3", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    const [a, b] = jf.ev("llm_call").map((e) => (e.payload as Record<string, any>).request.messages as unknown[]);
+    expect(a).toHaveLength(1);                       // just the question
+    expect(b).toHaveLength(3);                       // + assistant turn + tool results
+    expect(JSON.stringify(a[0])).toContain("\"q\"");
+  });
+});
