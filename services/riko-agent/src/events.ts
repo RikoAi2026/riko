@@ -8,6 +8,7 @@ export type EventType =
   | "tool_result"     // {summary, rows_ref}
   | "figure"          // {label, value, unit, display} — a figure materialized (live numbers)
   | "kb_retrieval"    // {query, doc_titles}
+  | "llm_call"        // DEV-ONLY {iter, model, ms, request, response} — the raw model exchange
   | "clarification"   // {question, options?} — run paused
   | "verification"    // {checks, pass}
   | "report"          // {doc} — a built statement (ReportDoc); rendered in the side panel

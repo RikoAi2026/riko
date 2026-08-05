@@ -90,11 +90,9 @@ function DashboardPeriodPicker() {
 export default function DashboardScreen({ onAskRiko }: DashboardScreenProps = {}) {
   void onAskRiko;
   const { data, loading, error, isLive } = useDashboardData();
-  // Engagement bonuses — a dashboard visit counts once per day toward Daily
-  // Dashboard, and toward Power User (5 distinct days in a week).
+  // Engagement bonus — a dashboard visit counts once per day toward Daily Dashboard.
   useEffect(() => {
     void trackEngagementAction("daily_dashboard_visit", true);
-    void trackEngagementAction("weekly_power_user", true);
   }, []);
   // Connect Tally — in this build the books ARE the Tally connection: the
   // moment live data answers, the connection exists, so complete the bonus

@@ -78,6 +78,7 @@ import { usePartyPriorityMap, PRIORITY_OPTIONS, type Priority } from "@/lib/use-
 import { AgentInResidence } from "@/components/screens-shared/agent-in-residence";
 import { RunDropdown as SharedRunDropdown, askRiko } from "@/components/screens-shared/run-dropdown";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
+import { blockIfLocked } from "@/lib/subscription-lock";
 
 /** Party name search bar — sits on top of the receivables/payables table.
  *  Module-level (not defined inside the screen) so it keeps focus across
@@ -205,6 +206,8 @@ function RunDropdown({ partyName }: { partyName: string }) {
   return (
     <SharedRunDropdown
       entityName={partyName}
+      // Locked trial → surface the upgrade paywall instead of opening the menu.
+      interceptOpen={() => blockIfLocked()}
       options={[
         {
           icon: FileText,
@@ -1971,6 +1974,7 @@ export default function OutstandingsScreen() {
                               }
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (blockIfLocked()) return;
                                 setAutoReminderTarget(r.name);
                               }}
                               title={autoOn ? "Auto-reminders are ON for this party — click to adjust" : "Configure auto-reminders for this party"}
@@ -1997,6 +2001,7 @@ export default function OutstandingsScreen() {
                               }}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (blockIfLocked()) return;
                                 setWhatsappTarget({ name: r.name, amount: fmt(r.amount), days: r.days, phone: getPartyContact(r.name).phone });
                               }}
                             >

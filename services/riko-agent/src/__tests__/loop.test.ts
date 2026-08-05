@@ -231,3 +231,99 @@ describe("repeat-call suppression", () => {
     expect(jf.ev("tool_result").some((e) => String(e.payload.summary).includes("(repeat)"))).toBe(true);
   });
 });
+
+/* ── the DEV-only LLM trace ───────────────────────────────────────── */
+
+describe("llmTrace journals the raw model exchange", () => {
+  it("emits nothing unless the run asked for it", async () => {
+    script(turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t1", [{ role: "user", content: [{ text: "q" }] }], deps);
+    expect(jf.ev("llm_call")).toHaveLength(0);
+  });
+
+  it("emits one event per model turn carrying the request AND the response", async () => {
+    script(turn([{ name: "get_voucher", input: { mode: "aggregate" } }]), turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 4, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t2", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    const calls = jf.ev("llm_call");
+    expect(calls).toHaveLength(2);
+    const first = calls[0].payload as Record<string, any>;
+    expect(first.iter).toBe(0);
+    expect(first.model).toBe("test-model");
+    expect(first.request.system).toBe("sys");            // the prompt as sent, verbatim
+    expect(first.request.max_tokens).toBe(4096);
+    expect(first.request.tools).toContain("final_answer"); // the tool specs the turn was offered
+    expect(first.response.stop_reason).toBe("tool_use");
+    expect(first.response.tool_uses).toEqual([{ name: "get_voucher", input: { mode: "aggregate" } }]);
+    expect(first.response.usage).toEqual({ inputTokens: 10, outputTokens: 5 });
+  });
+
+  /* The whole point of the panel is "what did the model SEE on this turn". `messages` is
+     mutated in place — the loop appends the assistant turn and tool results moments later — so
+     a live reference would show every turn holding the FINAL transcript, including replies it
+     had not received yet. */
+  it("snapshots the transcript as sent, not as it later became", async () => {
+    script(turn([{ name: "get_voucher", input: {} }]), turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 4, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t3", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    const [a, b] = jf.ev("llm_call").map((e) => (e.payload as Record<string, any>).request.messages as unknown[]);
+    expect(a).toHaveLength(1);                       // just the question
+    expect(b).toHaveLength(3);                       // + assistant turn + tool results
+    expect(JSON.stringify(a[0])).toContain("\"q\"");
+  });
+});
+
+/* A call that never returned is the run you most need to inspect, so it must appear in the
+   trace too — throttled-then-succeeded, and the total failure. */
+describe("llmTrace covers FAILED model calls, not just successful ones", () => {
+  it("journals the throttled attempt AND the retry that succeeded", async () => {
+    let n = 0;
+    streamConverse.mockImplementation(async () => {
+      if (n++ === 0) { const e = new Error("Rate exceeded"); e.name = "ThrottlingException"; throw e; }
+      return turn([FINAL("All quiet.")]);
+    });
+
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t4", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    const calls = jf.ev("llm_call").map((e) => e.payload as Record<string, any>);
+    expect(calls).toHaveLength(2);
+    // the failed one carries the request it tried plus why it failed
+    expect(calls[0].error).toMatchObject({ name: "ThrottlingException", attempt: 0, retriable: true });
+    expect(calls[0].response.stop_reason).toBe("error");
+    expect(calls[0].request.system).toBe("sys");
+    // the retry is a normal traced turn
+    expect(calls[1].error).toBeUndefined();
+    expect(calls[1].response.stop_reason).toBe("tool_use");
+  });
+
+  it("still shows the request when EVERY model call fails and the run dies", async () => {
+    streamConverse.mockImplementation(async () => { const e = new Error("no capacity"); e.name = "ServiceUnavailableException"; throw e; });
+
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    const out = await runLoop("t5", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    expect(out.status).toBe("failed");
+    expect(jf.ev("run_failed")).toHaveLength(1);
+    // Before this, a run that died on the model call produced NO exchange at all.
+    const calls = jf.ev("llm_call");
+    expect(calls.length).toBeGreaterThan(0);
+    expect((calls[0].payload as Record<string, any>).request.system).toBe("sys");
+  });
+
+  it("a trace write failure never changes the run's outcome", async () => {
+    script(turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    // journal.append throws only for llm_call — the run must still complete.
+    const realAppend = jf.j.append;
+    (deps.journal as any).append = async (r: string, t: string, p: Record<string, unknown>) => {
+      if (t === "llm_call") throw new Error("events table missing");
+      return realAppend(r, t, p);
+    };
+    const out = await runLoop("t6", [{ role: "user", content: [{ text: "q" }] }], deps);
+    expect(out.status).toBe("completed");
+  });
+});

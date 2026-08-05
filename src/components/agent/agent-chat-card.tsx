@@ -15,7 +15,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { useEffect, useRef, useState } from "react";
-import { Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2, ShieldCheck, HelpCircle, PanelRight, AlertTriangle, Lightbulb, ArrowRight, X, Coins, ScanSearch } from "lucide-react";
+import { Database, BookOpen, ChevronRight, ChevronDown, Check, Loader2, ShieldCheck, HelpCircle, PanelRight, AlertTriangle, Lightbulb, ArrowRight, X, Coins, ScanSearch, Copy } from "lucide-react";
 import { publishBrainResult, BRAIN_OPEN_PANEL_EVENT, type BrainResultDetail } from "@/components/ui/brain-visuals";
 import type { ReportDoc } from "@/lib/report-export";
 import { IS_CLIENT_MODE } from "@/lib/feature-flags";
@@ -43,6 +43,17 @@ interface ToolStep { kind: "tool"; label: string; summary?: string }
 interface IntentStep { kind: "intent"; text: string }
 interface KbStep { kind: "kb"; titles: string[] }
 type TimelineItem = ToolStep | IntentStep | KbStep;
+/** One raw model exchange (service `llm_call` event — loop.ts LlmTrace). DEV only. */
+interface LlmCall {
+  iter: number;
+  model: string;
+  ms: number;
+  request: { model: string; max_tokens: number; system: string; messages: unknown[]; tools: string[] };
+  response: { text: string; stop_reason: string; tool_uses: Array<{ name: string; input: unknown }>; usage: { inputTokens: number; outputTokens: number } };
+  /** Set instead of a normal response when the call itself failed (throttle, capacity,
+   *  socket reset, hard error). `stop_reason` carries "error"; see loop.ts callChain. */
+  error?: { name: string; message: string; attempt: number; retriable: boolean };
+}
 type Status = "starting" | "running" | "awaiting_user" | "done" | "failed" | "historical";
 
 /* Why a run could not start. The API distinguishes these deliberately (see
@@ -122,6 +133,16 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
   const [followUps, setFollowUps] = useState<string[]>(initialResult?.followUps ?? []);
   const [usage, setUsage] = useState<Usage | null>(initialResult?.usage ?? null);
   const [elapsedMs, setElapsedMs] = useState<number>(initialResult?.elapsedMs ?? 0);
+  /* The raw model exchanges for this run (DEV only — the service journals `llm_call` events
+     solely when /api/agent/runs asked for them). Deliberately NOT in `items`/AgentCardResult:
+     those are persisted to chat history in localStorage, and one run's prompts + transcripts
+     are hundreds of KB. So the trace lives for as long as the card is mounted, which is what
+     a debugging session needs, and a reload simply doesn't have it. */
+  const [llmCalls, setLlmCalls] = useState<LlmCall[]>([]);
+  /* Turns replayed from the journal rather than received live. Their durable copy has the
+     prompt bodies stripped (journal.capPayload), so they cannot be shown — counted instead
+     of dropped silently, which would read as "this run made fewer model calls than it did". */
+  const [replayedTurns, setReplayedTurns] = useState(0);
   const [clarify, setClarify] = useState<{ question: string; options?: string[] } | null>(null);
   const [trailOpen, setTrailOpen] = useState(false);
   const [provOpen, setProvOpen] = useState(false);
@@ -221,6 +242,14 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
         });
         on("figure", (d) => setNumbers((p) => (p.some((n) => n.label === d.label) ? p : [...p, { label: d.label, display: d.display }])));
         on("kb_retrieval", (d) => push({ kind: "kb", titles: d.doc_titles ?? [] }));
+        /* The raw exchange with the model, one event per loop iteration (plus one per FAILED
+           attempt). Only ever emitted for a dev-mode run; a REPLAYED run carries the capped
+           copy (request.bodies_dropped), which has no `system`/`messages` — count those rather
+           than render an empty request. */
+        on("llm_call", (d) => {
+          if (!d?.request || typeof d.request.system !== "string") { setReplayedTurns((n) => n + 1); return; }
+          setLlmCalls((p) => [...p, d as LlmCall]);
+        });
         on("clarification", (d) => { setClarify({ question: d.question, options: d.options ?? undefined }); setStatus("awaiting_user"); });
         on("answer_delta", (d) => { answerRef.current = d.markdown ?? ""; setAnswer(answerRef.current); });
         on("run_completed", (d) => {
@@ -414,22 +443,31 @@ export function AgentChatCard({ question, initialResult, sessionAttachments, onR
             </div>
           )}
 
-          {/* Why this answer — DEV ONLY (rich trace, old-card parity): what Riko did,
-              how each figure was derived, knowledge consulted, the figure guard, and
-              the token/cost line (I11). Hidden in client mode — the top verified badge
-              is the client-facing trust signal. */}
-          {!IS_CLIENT_MODE && (figures.length > 0 || items.length > 0 || usage) && (
-            <div className="mt-3">
-              <button onClick={() => setProvOpen((o) => !o)} className="flex items-center gap-1 text-[12px] font-semibold" style={{ color: "var(--text-3)" }}>
-                {provOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Why this answer{elapsedMs ? ` · ${elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(1)}s`}` : ""}
-              </button>
-              {provOpen && <WhyThisAnswer items={items} figures={figures} guarded={guarded} usage={usage} />}
-            </div>
-          )}
         </>
       )}
 
       {error && <div className="flex items-center gap-1.5 text-[12px]" style={{ color: "var(--red)" }}><AlertTriangle size={14} /> {error}</div>}
+
+      {/* Why this answer — DEV ONLY (rich trace, old-card parity): what Riko did,
+          how each figure was derived, knowledge consulted, the figure guard, the
+          token/cost line (I11), and the raw model exchange. Hidden in client mode —
+          the top verified badge is the client-facing trust signal.
+
+          Deliberately OUTSIDE the `{answer && …}` block. It used to live inside it, so a
+          run that FAILED — no answer_delta — rendered the bare red error line and nothing
+          else, discarding the trace for the turns that did happen. That is precisely the
+          run you need to inspect: what was sent, what came back, where it stopped. Sits
+          after the error line so a failure reads "what went wrong" then "here's the
+          exchange"; on a successful run there is no error line, so the position on screen
+          is unchanged. */}
+      {!IS_CLIENT_MODE && (figures.length > 0 || items.length > 0 || usage || llmCalls.length > 0 || replayedTurns > 0) && (
+        <div className="mt-3">
+          <button onClick={() => setProvOpen((o) => !o)} className="flex items-center gap-1 text-[12px] font-semibold" style={{ color: "var(--text-3)" }}>
+            {provOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Why this answer{elapsedMs ? ` · ${elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(1)}s`}` : ""}
+          </button>
+          {provOpen && <WhyThisAnswer items={items} figures={figures} guarded={guarded} usage={usage} llmCalls={llmCalls} replayedTurns={replayedTurns} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -455,7 +493,7 @@ const fmtTok = (n: number) => n.toLocaleString("en-US");
 /* DEV-only "Why this answer": what Riko did (the full trail), how each figure was
    derived, the figure guard, and the token/cost line. Old-card parity, adapted to the
    agent (the trail replaces the planner-plan trace). */
-function WhyThisAnswer({ items, figures, guarded, usage }: { items: TimelineItem[]; figures: Figure[]; guarded: string[]; usage: Usage | null }) {
+function WhyThisAnswer({ items, figures, guarded, usage, llmCalls, replayedTurns }: { items: TimelineItem[]; figures: Figure[]; guarded: string[]; usage: Usage | null; llmCalls: LlmCall[]; replayedTurns: number }) {
   return (
     <div className="mt-2 space-y-3 rounded-lg p-3" style={{ background: "var(--bg-primary)", border: "1px solid var(--border)" }}>
       {items.length > 0 && (
@@ -508,6 +546,112 @@ function WhyThisAnswer({ items, figures, guarded, usage }: { items: TimelineItem
           )}
           <p className="ml-[20px] mt-0.5 text-[11px]" style={{ color: "var(--text-4)" }}>ap-south-1 (Mumbai) on-demand rates</p>
         </section>
+      )}
+      {(llmCalls.length > 0 || replayedTurns > 0) && <LlmExchange calls={llmCalls} replayedTurns={replayedTurns} />}
+    </div>
+  );
+}
+
+/* ── DEV-only raw model exchange ─────────────────────────────────────────────────────────
+   The literal Bedrock request (system prompt · transcript · tool names) and response
+   (prose · tool calls · usage) for every loop iteration, so a wrong answer can be read
+   against what the model was actually given rather than what we assume it was given.
+
+   Only present when the service journalled `llm_call` events, which /api/agent/runs asks
+   for from !IS_CLIENT_MODE — the same gate as this whole panel. Last in the panel because
+   it is by far the bulkiest, and collapsed per call because one run is ~18 of them. */
+function LlmExchange({ calls, replayedTurns }: { calls: LlmCall[]; replayedTurns: number }) {
+  const failed = calls.filter((c) => c.error).length;
+  return (
+    <section>
+      <div className="flex items-center justify-between gap-2">
+        <TraceHead>Model exchange · dev only</TraceHead>
+        <CopyBtn text={JSON.stringify(calls, null, 2)} label="copy all" />
+      </div>
+      <p className="text-[11.5px] mb-1.5" style={{ color: "var(--text-4)" }}>
+        {calls.length} call{calls.length === 1 ? "" : "s"} to the model — exactly what was sent and what came back, one per loop iteration
+        {failed > 0 && <>, including <span style={{ color: "var(--red)" }}>{failed} that failed</span></>}.
+      </p>
+      {/* Replay can't show bodies (they are not stored — see journal.capPayload). Say so, because
+          a silently shorter list would misrepresent how many calls the run actually made. */}
+      {replayedTurns > 0 && (
+        <p className="text-[11.5px] mb-1.5" style={{ color: "var(--text-4)" }}>
+          {replayedTurns} earlier turn{replayedTurns === 1 ? "" : "s"} replayed from the journal — the request/response bodies aren&apos;t stored, so they can only be read live. Re-ask to capture them.
+        </p>
+      )}
+      <div className="flex flex-col gap-1">
+        {calls.map((c, i) => <LlmCallRow key={`${c.iter}-${i}`} call={c} idx={i} />)}
+      </div>
+    </section>
+  );
+}
+
+function CopyBtn({ text, label = "copy" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }); }}
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] shrink-0 cursor-pointer"
+      style={{ border: "1px solid var(--border)", color: "var(--text-3)" }}
+    >
+      {done ? <Check size={10} style={{ color: "var(--green)" }} /> : <Copy size={10} />} {done ? "copied" : label}
+    </button>
+  );
+}
+
+/* One labelled payload. Scrolls INSIDE its own box (never widens the chat column) and wraps
+   long lines, because a system prompt has no line breaks a <pre> can rely on. */
+function RawBlock({ label, body }: { label: string; body: string }) {
+  return (
+    <div className="mt-1.5">
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <span className="text-[10.5px] font-bold uppercase tracking-wide" style={{ color: "var(--text-4)" }}>
+          {label} · {body.length.toLocaleString("en-IN")} chars
+        </span>
+        <CopyBtn text={body} />
+      </div>
+      <pre
+        className="text-[10.5px] leading-[1.45] font-mono overflow-auto rounded p-2 whitespace-pre-wrap break-words"
+        style={{ maxHeight: 260, background: "var(--bg-secondary)", border: "1px solid var(--border)", color: "var(--text-2)" }}
+      >{body}</pre>
+    </div>
+  );
+}
+
+function LlmCallRow({ call, idx }: { call: LlmCall; idx: number }) {
+  const [open, setOpen] = useState(false);
+  const { request: req, response: res } = call;
+  return (
+    <div className="rounded-md" style={{ border: "1px solid var(--border)" }}>
+      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-1.5 px-2 py-1.5 text-[11.5px] cursor-pointer text-left" style={{ color: "var(--text-2)" }}>
+        {open ? <ChevronDown size={12} style={{ flexShrink: 0 }} /> : <ChevronRight size={12} style={{ flexShrink: 0 }} />}
+        <span className="font-semibold">#{idx + 1}</span>
+        <span className="font-mono truncate" style={{ color: "var(--text-3)" }}>{call.model}</span>
+        <span className="ml-auto tabular-nums whitespace-nowrap" style={{ color: call.error ? "var(--red)" : "var(--text-4)" }}>
+          {call.error
+            ? `${call.error.name} · ${(call.ms / 1000).toFixed(1)}s · ${call.error.retriable ? "retried" : "gave up"}`
+            : `${fmtTok(res.usage.inputTokens)}/${fmtTok(res.usage.outputTokens)} tok · ${(call.ms / 1000).toFixed(1)}s · ${res.stop_reason}`}
+        </span>
+      </button>
+      {open && (
+        <div className="px-2 pb-2">
+          {call.error && <RawBlock label={`response · ERROR (attempt ${call.error.attempt + 1})`} body={`${call.error.name}: ${call.error.message}`} />}
+          <RawBlock label="request · system prompt" body={req.system} />
+          <RawBlock label={`request · messages (${req.messages.length})`} body={JSON.stringify(req.messages, null, 2)} />
+          <RawBlock label={`request · tools offered (${req.tools.length}) · max_tokens ${req.max_tokens}`} body={req.tools.join(", ")} />
+          {/* A failed call has no response to show — the ERROR block above is the response.
+              Rendering the usual empty "(none)" blocks would read as "the model returned
+              nothing", which is a different bug from "the call never landed". */}
+          {!call.error && (
+            <>
+              <RawBlock label="response · text" body={res.text || "(no prose — tool calls only)"} />
+              <RawBlock
+                label={`response · tool calls (${res.tool_uses.length})`}
+                body={res.tool_uses.length ? JSON.stringify(res.tool_uses, null, 2) : "(none)"}
+              />
+            </>
+          )}
+        </div>
       )}
     </div>
   );

@@ -222,7 +222,9 @@ export function buildAgentTurn(
       default:
         // run_started / figure / clarification / verification carry nothing the transcript
         // needs: `figure` events only drive the live numbers strip (the durable figures come
-        // from run_completed), and the rest are in-flight UI or audit detail.
+        // from run_completed), and the rest are in-flight UI or audit detail. `llm_call` lands
+        // here too and MUST stay here — the dev LLM trace is a live debugging surface, not
+        // part of the answer a restored thread replays.
         break;
     }
   }

@@ -44,6 +44,10 @@ interface RunDropdownProps {
   triggerLabel?: string;
   /** Override accent colour for the trigger pill. Defaults to green. */
   accentColor?: string;
+  /** Optional gate run when the trigger is clicked. Return true to SUPPRESS the
+   *  menu (the interceptor handled the click — e.g. a locked account opened the
+   *  upgrade paywall instead). Returning false/undefined opens the menu as usual. */
+  interceptOpen?: () => boolean;
 }
 
 export function RunDropdown({
@@ -52,6 +56,7 @@ export function RunDropdown({
   options,
   triggerLabel = "Run",
   accentColor = "var(--green)",
+  interceptOpen,
 }: RunDropdownProps) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -79,6 +84,9 @@ export function RunDropdown({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
+          // A gate (e.g. subscription lock) may claim the click — if it does,
+          // don't open the menu.
+          if (!open && interceptOpen?.()) return;
           setOpen((v) => !v);
         }}
         className="inline-flex items-center gap-1 text-[12px] font-semibold px-2 py-1 rounded-md transition-all cursor-pointer"

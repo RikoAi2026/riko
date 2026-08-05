@@ -1,6 +1,6 @@
 # The agentic chat loop
 
-> Status: Living · Last verified: 2026-08-01 · Code: `services/riko-agent/src/{server,loop,digest,prompt,journal}.ts`, `src/app/api/agent/runs/route.ts`, `src/components/agent/agent-chat-card.tsx`
+> Status: Living · Last verified: 2026-08-04 · Code: `services/riko-agent/src/{server,loop,digest,prompt,journal}.ts`, `src/app/api/agent/runs/route.ts`, `src/components/agent/agent-chat-card.tsx`
 > Live in production since 2026-07-31. Supersedes the plan-once pipeline
 > ([legacy-brain](legacy-brain.md)), which remains the runtime fallback.
 
@@ -36,6 +36,19 @@ browser → GET  /agent/runs/:id/events?token=…            SSE: replay from se
 answer_delta → run_completed`. This single stream serves three consumers: the live SSE
 card, reload-reattach (replay then live), and the Admin → Runs trajectory view. `agent.runs`
 keeps the per-run audit row (status, model, tokens, `cost_usd`, `final` JSONB).
+
+**`llm_call` — the DEV-only raw exchange.** One event per model turn carrying the literal
+Bedrock request (system prompt · full transcript · tool names · `max_tokens`) and response
+(prose · tool calls · usage · stop reason). The card renders it at the bottom of "Why this
+answer", so a wrong answer can be read against what the model was actually given.
+
+Two things make it safe to ship in one codebase. It is asked for **per run** by
+`/api/agent/runs` from `!IS_CLIENT_MODE` — the same gate as the panel that displays it — so a
+client build neither requests it nor could render it, and the browser cannot opt itself in
+(`/internal/runs` is loopback + shared-key). And `capPayload` strips the prompt bodies from
+the **durable** copy, keeping sizes plus the (max_tokens-bounded) response: the live SSE copy
+is whole, but the request grows with the transcript and is re-sent every iteration, so storing
+it would be O(iters²) of prompt text per run on the Tally mirror's own RDS instance.
 
 ## The answer contract (`final_answer` tool)
 

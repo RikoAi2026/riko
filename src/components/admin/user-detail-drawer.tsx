@@ -15,9 +15,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   X, Loader2, AlertTriangle, Mail, KeyRound, CheckCircle2, Smartphone,
-  Building2, Activity, CreditCard, Receipt, Clock, Copy, Send, RotateCcw,
+  Building2, Activity, CreditCard, Receipt, Clock, Copy, Send, RotateCcw, CalendarPlus,
 } from "lucide-react";
-import { getUserDetail, getUserWallet, getUserPurchasedCredits, sendWelcomeEmail, resetUserPassword, resetUserTrial, availableCredits, type UserDetail, type AdminUserWallet } from "@/lib/admin-live";
+import { getUserDetail, getUserWallet, getUserPurchasedCredits, getUserSubscription, sendWelcomeEmail, resetUserPassword, resetUserTrial, extendSubscription, availableCredits, type UserDetail, type AdminUserWallet, type AdminUserSubscription } from "@/lib/admin-live";
 
 const toast = (m: string) =>
   typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("riko:toast", { detail: m }));
@@ -63,11 +63,19 @@ export function UserDetailDrawer({
   // Total ever purchased, summed from credit_transactions
   // (admin_user_purchased_credits) — the source-of-truth purchased figure.
   const [purchasedTotal, setPurchasedTotal] = useState<number | null>(null);
+  // Live subscription (get_subscription_status), fetched AS this user via the
+  // admin-impersonation header — carries the authoritative end date.
+  const [sub, setSub] = useState<AdminUserSubscription | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"" | "welcome" | "reset" | "trial">("");
+  const [busy, setBusy] = useState<"" | "welcome" | "reset" | "trial" | "extend">("");
   const [pwOpen, setPwOpen] = useState(!!initialReset);
   const [pw, setPw] = useState(() => (initialReset ? genPassword() : ""));
+  // Admin-chosen trial length (days) for the Reset-to-trial action. Default 7,
+  // clamped 1–30 (matches the RDS function's own clamp).
+  const [trialDays, setTrialDays] = useState(7);
+  // Admin-chosen months to extend the subscription end date by (1/3/6/12).
+  const [extendMonths, setExtendMonths] = useState(1);
   // Bumped after a plan override to re-pull the detail + wallet so the Current
   // plan / Credits section reflect the new state.
   const [reloadKey, setReloadKey] = useState(0);
@@ -77,6 +85,7 @@ export function UserDetailDrawer({
     setLoading(true);
     setWallet(null);
     setPurchasedTotal(null);
+    setSub(null);
     void getUserDetail(userId).then((r) => {
       if (!alive) return;
       if (r.ok && r.data) setD(r.data);
@@ -85,6 +94,7 @@ export function UserDetailDrawer({
     });
     void getUserWallet(userId).then((w) => { if (alive) setWallet(w); });
     void getUserPurchasedCredits(userId).then((n) => { if (alive) setPurchasedTotal(n); });
+    void getUserSubscription(userId).then((s) => { if (alive) setSub(s); });
     return () => { alive = false; };
   }, [userId, reloadKey]);
 
@@ -112,13 +122,13 @@ export function UserDetailDrawer({
   }
 
   async function resetToTrial() {
-    if (!window.confirm(`Move ${userEmail} to a fresh 7-day trial?`)) return;
+    if (!window.confirm(`Move ${userEmail} to a fresh ${trialDays}-day trial?`)) return;
     setBusy("trial");
-    const r = await resetUserTrial(userId);
+    const r = await resetUserTrial(userId, trialDays);
     setBusy("");
     if (r.ok) {
       const ends = r.data?.end_subscription_date ? ` · ends ${fmtDate(r.data.end_subscription_date)}` : "";
-      toast(`${userEmail} → 7-day trial${ends}`);
+      toast(`${userEmail} → ${trialDays}-day trial${ends}`);
       setReloadKey((k) => k + 1);
     } else {
       const e = (r.error ?? "").toLowerCase();
@@ -132,6 +142,27 @@ export function UserDetailDrawer({
         : noRole
           ? "Needs the admin role on the backend for your account"
           : `Reset failed: ${r.error ?? "unavailable"}`);
+    }
+  }
+
+  async function extendPlan() {
+    setBusy("extend");
+    const r = await extendSubscription(userId, extendMonths);
+    setBusy("");
+    if (r.ok) {
+      const ends = r.data?.end_subscription_date ? ` → ends ${fmtDate(r.data.end_subscription_date)}` : "";
+      toast(`${userEmail} extended +${extendMonths} month${extendMonths === 1 ? "" : "s"}${ends}`);
+      setReloadKey((k) => k + 1);
+    } else {
+      const e = (r.error ?? "").toLowerCase();
+      const notDeployed = e.includes("non-allowlisted") || e.includes("not-allowlisted")
+        || e.includes("unknown") || e.includes("not found") || e.includes("not_found") || e.includes("does not exist");
+      const noRole = e.includes("platform admin") || e.includes("admin role") || e.includes("forbidden");
+      toast(notDeployed
+        ? "Not live yet — admin_extend_subscription isn't deployed to the backend"
+        : noRole
+          ? "Needs the admin role on the backend for your account"
+          : `Extend failed: ${r.error ?? "unavailable"}`);
     }
   }
 
@@ -180,16 +211,64 @@ export function UserDetailDrawer({
               Current: <strong className="capitalize" style={{ color: "var(--text-1)" }}>{currentPlan}</strong>
             </span>
           </div>
+          {/* Trial length picker — sets how many days the fresh trial runs. */}
+          <div className="flex items-center gap-3 pt-0.5">
+            <input
+              type="range" min={1} max={30} step={1} value={trialDays}
+              onChange={(e) => setTrialDays(Number(e.target.value))}
+              disabled={busy !== ""}
+              aria-label="Trial length in days"
+              className="flex-1 cursor-pointer disabled:opacity-50"
+              style={{ accentColor: "var(--green)" }}
+            />
+            <span className="text-[12.5px] font-semibold tabular-nums w-16 text-right flex-shrink-0" style={{ color: "var(--text-1)" }}>
+              {trialDays} day{trialDays === 1 ? "" : "s"}
+            </span>
+          </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={resetToTrial} disabled={busy !== ""} title="Reset to a fresh 7-day trial from today"
+            <button onClick={resetToTrial} disabled={busy !== ""} title={`Reset to a fresh ${trialDays}-day trial from today`}
               className="text-[12.5px] font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50"
               style={{ background: "color-mix(in srgb, var(--text-1) 8%, transparent)", color: "var(--text-2)" }}>
-              {busy === "trial" ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Reset to 7-day Trial
+              {busy === "trial" ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Reset to {trialDays}-day Trial
             </button>
           </div>
           <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>
-            Reset = a fresh 7-day trial from today. Writes <code className="text-[11px]">user_credits</code> in RDS (admin only).
+            Reset = a fresh {trialDays}-day trial from today. Writes <code className="text-[11px]">user_credits</code> in RDS (admin only).
           </p>
+
+          {/* Extend subscription — pushes end_subscription_date out by N months
+              from the later of now / the current end date (never shortens). */}
+          <div className="pt-2 mt-1 space-y-2" style={{ borderTop: "1px dashed var(--border)" }}>
+            <p className="text-[12px] font-semibold flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
+              <CalendarPlus size={12} style={{ color: "var(--text-4)" }} /> Extend subscription
+            </p>
+            <div className="flex items-center gap-1.5">
+              {[1, 3, 6, 12].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setExtendMonths(m)}
+                  disabled={busy !== ""}
+                  className="text-[12px] font-semibold px-2.5 py-1 rounded-md cursor-pointer disabled:opacity-50 transition-colors"
+                  style={
+                    extendMonths === m
+                      ? { background: "color-mix(in srgb, var(--green) 14%, transparent)", color: "var(--green)", border: "1px solid color-mix(in srgb, var(--green) 35%, transparent)" }
+                      : { background: "transparent", color: "var(--text-3)", border: "1px solid var(--border)" }
+                  }
+                >
+                  {m} mo
+                </button>
+              ))}
+            </div>
+            <button onClick={extendPlan} disabled={busy !== ""} title={`Extend end date by ${extendMonths} month(s)`}
+              className="text-[12.5px] font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-md cursor-pointer disabled:opacity-50"
+              style={{ background: "var(--green)", color: "#fff" }}>
+              {busy === "extend" ? <Loader2 size={14} className="animate-spin" /> : <CalendarPlus size={14} />}
+              Extend by {extendMonths} month{extendMonths === 1 ? "" : "s"}
+            </button>
+            <p className="text-[11.5px]" style={{ color: "var(--text-4)" }}>
+              Pushes <code className="text-[11px]">end_subscription_date</code> out by {extendMonths} month{extendMonths === 1 ? "" : "s"} (from the later of today / current end). Never shortens.
+            </p>
+          </div>
         </div>
 
         {/* Reset password panel */}
@@ -221,7 +300,19 @@ export function UserDetailDrawer({
               <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px]">
                 <Field label="Phone" value={p?.phone || "—"} />
                 <Field label="Signed up" value={fmtDate(p?.created_at ?? null)} />
-                <Field label="Subscription" value={p?.subscription_status ?? "none"} />
+                {/* Live plan from get_subscription_status (trial / monthly / yearly …);
+                    falls back to the profile's static status until the RPC returns. */}
+                <Field label="Subscription" value={sub?.planType ?? p?.subscription_status ?? "none"} />
+                {/* Live subscription end (get_subscription_status.end_subscription_date),
+                    with days-remaining when the RPC returns it. */}
+                <Field
+                  label="Subscription ends"
+                  value={
+                    sub?.endDate
+                      ? `${fmtDate(sub.endDate)}${sub.daysRemaining > 0 ? ` · ${sub.daysRemaining}d left` : ""}`
+                      : "—"
+                  }
+                />
                 <Field label="Last active" value={fmtDate(p?.last_activity_date ?? null)} />
                 <Field label="Onboarded" value={p?.onboarding_completed ? "Yes" : "No"} />
                 <Field label="Tally connected" value={p?.tally_connected ? "Yes" : "No"} />
