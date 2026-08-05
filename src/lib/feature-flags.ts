@@ -111,6 +111,9 @@ export const WIP_TABS_HIDDEN: boolean =
 export const DEV_VISIBLE_WIP_TABS: ReadonlySet<string> = new Set<string>([
   // "reports" graduated to clients (removed from CLIENT_HIDDEN_TABS).
   "create-entry", // push-to-tally voucher creation — reviewable on dev, hidden from clients
+  "access",       // RBAC admin — backend is applied on dev (migrations 003/004, gateway
+                  // enforcement behind RBAC_ENFORCE, currently off). Reviewable on dev;
+                  // stays in CLIENT_HIDDEN_TABS so the client box keeps hiding it.
 ]);
 
 /** Is a nav tab / screen visible right now? Tabs outside the WIP set are
