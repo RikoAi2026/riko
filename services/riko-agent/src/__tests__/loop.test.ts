@@ -275,3 +275,55 @@ describe("llmTrace journals the raw model exchange", () => {
     expect(JSON.stringify(a[0])).toContain("\"q\"");
   });
 });
+
+/* A call that never returned is the run you most need to inspect, so it must appear in the
+   trace too — throttled-then-succeeded, and the total failure. */
+describe("llmTrace covers FAILED model calls, not just successful ones", () => {
+  it("journals the throttled attempt AND the retry that succeeded", async () => {
+    let n = 0;
+    streamConverse.mockImplementation(async () => {
+      if (n++ === 0) { const e = new Error("Rate exceeded"); e.name = "ThrottlingException"; throw e; }
+      return turn([FINAL("All quiet.")]);
+    });
+
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    await runLoop("t4", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    const calls = jf.ev("llm_call").map((e) => e.payload as Record<string, any>);
+    expect(calls).toHaveLength(2);
+    // the failed one carries the request it tried plus why it failed
+    expect(calls[0].error).toMatchObject({ name: "ThrottlingException", attempt: 0, retriable: true });
+    expect(calls[0].response.stop_reason).toBe("error");
+    expect(calls[0].request.system).toBe("sys");
+    // the retry is a normal traced turn
+    expect(calls[1].error).toBeUndefined();
+    expect(calls[1].response.stop_reason).toBe("tool_use");
+  });
+
+  it("still shows the request when EVERY model call fails and the run dies", async () => {
+    streamConverse.mockImplementation(async () => { const e = new Error("no capacity"); e.name = "ServiceUnavailableException"; throw e; });
+
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    const out = await runLoop("t5", [{ role: "user", content: [{ text: "q" }] }], deps);
+
+    expect(out.status).toBe("failed");
+    expect(jf.ev("run_failed")).toHaveLength(1);
+    // Before this, a run that died on the model call produced NO exchange at all.
+    const calls = jf.ev("llm_call");
+    expect(calls.length).toBeGreaterThan(0);
+    expect((calls[0].payload as Record<string, any>).request.system).toBe("sys");
+  });
+
+  it("a trace write failure never changes the run's outcome", async () => {
+    script(turn([FINAL("All quiet.")]));
+    const { deps, jf } = makeDeps({ llmTrace: true, budgets: { maxIters: 3, wallClockMs: 60_000, maxTokensPerCall: 4096 } });
+    // journal.append throws only for llm_call — the run must still complete.
+    const realAppend = jf.j.append;
+    (deps.journal as any).append = async (r: string, t: string, p: Record<string, unknown>) => {
+      if (t === "llm_call") throw new Error("events table missing");
+      return realAppend(r, t, p);
+    };
+    const out = await runLoop("t6", [{ role: "user", content: [{ text: "q" }] }], deps);
+    expect(out.status).toBe("completed");
+  });
+});

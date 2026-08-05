@@ -111,6 +111,10 @@ export interface LlmTrace {
     tool_uses: Array<{ name: string; input: unknown }>;
     usage: { inputTokens: number; outputTokens: number };
   };
+  /** Present ONLY on a call that never returned (throttle, capacity, socket reset, hard
+   *  error). `response.stop_reason` is "error" and the response fields are empty — the card
+   *  renders the error in their place. `attempt` is 0-based within the retry loop. */
+  error?: { name: string; message: string; attempt: number; retriable: boolean };
 }
 
 function toolNamesOf(toolConfig: unknown): string[] {
@@ -208,6 +212,7 @@ function backoffMs(attempt: number): number {
  *  `modelOverride` (eval/bake-off) pins a single residency-safe model instead of the
  *  registry's orchestrator chain. */
 async function callChain(
+  runId: string,
   deps: LoopDeps,
   messages: Message[],
   onText: (d: string) => void,
@@ -237,7 +242,23 @@ async function callChain(
       } catch (e) {
         lastErr = e;
         const err = e as { name?: string; message?: string };
-        if (!isRetriable(err.name ?? "", err.message ?? "")) break; // hard error → next model
+        const retriable = isRetriable(err.name ?? "", err.message ?? "");
+        /* Journal the FAILED attempt too. Without this the trace showed only calls that
+           returned, so a throttled retry was invisible and a run that died on the model call
+           produced no exchange at all — the one run you most need to inspect. Best-effort:
+           a trace write must never mask the underlying model error. */
+        if (deps.llmTrace) {
+          try {
+            const failedTrace: LlmTrace = {
+              ...llmTraceOf(iter, modelId, deps.system, messages, toolConfig, maxTokens,
+                { text: "", stopReason: "error", toolUses: [], usage: { inputTokens: 0, outputTokens: 0 } },
+                Date.now() - t0),
+              error: { name: err.name ?? "Error", message: err.message ?? String(e), attempt, retriable },
+            };
+            await deps.journal.append(runId, "llm_call", failedTrace as unknown as Record<string, unknown>);
+          } catch { /* trace is diagnostics — never let it change control flow */ }
+        }
+        if (!retriable) break; // hard error → next model
         if (attempt < MAX_ATTEMPTS - 1) await new Promise((r) => setTimeout(r, backoffMs(attempt)));
       }
     }
@@ -287,7 +308,7 @@ export async function runLoop(
     let intent = "";
     let turn, modelId: string, trace: LlmTrace | undefined;
     try {
-      ({ turn, modelId, trace } = await callChain(deps, messages, (d) => { intent += d; }, iter));
+      ({ turn, modelId, trace } = await callChain(runId, deps, messages, (d) => { intent += d; }, iter));
     } catch (e) {
       await journal.append(runId, "run_failed", { reason: (e as Error).message });
       await journal.finish(runId, "failed", null);
@@ -301,8 +322,19 @@ export async function runLoop(
 
     lastModel = modelId;
     /* Emitted BEFORE the events it produced (step_intent, tool_call…) so the trace reads in
-       causal order: here is the exchange, here is what came out of it. */
-    if (trace) await journal.append(runId, "llm_call", trace as unknown as Record<string, unknown>);
+       causal order: here is the exchange, here is what came out of it.
+
+       Wrapped, like its counterpart on the failure path in callChain: this is a DEV diagnostic,
+       and it must never be the reason a run dies. An unguarded write here would have propagated
+       out of runLoop and failed the run — turning "the debug panel is unavailable" into "the
+       answer is unavailable", which is strictly worse than having no trace at all. */
+    if (trace) {
+      try {
+        await journal.append(runId, "llm_call", trace as unknown as Record<string, unknown>);
+      } catch (e) {
+        console.error(`run ${runId}: llm_call trace write failed (continuing):`, (e as Error).message);
+      }
+    }
     // Registry rate wins over the code table so a price change needs no redeploy.
     const rate = deps.rates?.[modelId];
     if (!modelRecorded) { await journal.setModel(runId, modelId); modelRecorded = true; }
