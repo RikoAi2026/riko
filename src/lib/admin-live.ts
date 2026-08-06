@@ -207,6 +207,19 @@ export function getUserDetail(userId: string) {
   return adminRpc<UserDetail>("admin_user_detail", { p_user_id: userId });
 }
 
+/** Tally serial numbers for a batch of company ids, from the sparse
+ *  company_profiles table (most companies have no row at all — see
+ *  docs/architecture/environments.md). Returns only companies that have one;
+ *  callers should treat a missing key as "no serial on file". */
+export async function getCompanyTallySerials(companyIds: number[]): Promise<Record<number, string>> {
+  if (companyIds.length === 0) return {};
+  const r = await adminRpc<Record<string, string>>("admin_company_tally_serials", { p_company_ids: companyIds });
+  if (!r.ok || !r.data) return {};
+  const out: Record<number, string> = {};
+  for (const [k, v] of Object.entries(r.data)) if (v) out[Number(k)] = v;
+  return out;
+}
+
 /** Total credits the user has EVER purchased — summed from credit_transactions
  *  (the purchase ledger), the source of truth, via admin_user_purchased_credits.
  *  Returns null if the RPC isn't deployed yet (caller falls back to the pool). */
