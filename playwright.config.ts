@@ -20,6 +20,17 @@ import { defineConfig, devices } from "@playwright/test";
 
 const REMOTE_BASE_URL = process.env.PLAYWRIGHT_BASE_URL;
 
+// dev.rikoai.in sits behind an nginx basic-auth gate in front of the whole site
+// (docs/architecture/environments.md) — separate from the app's own Cognito sign-in.
+// Without this, every test hangs the full test timeout waiting for a "Sign in" button
+// that can never appear, because the browser never gets past the native auth challenge
+// to reach the actual app (confirmed live — see e2e-smoke-dev.yml's history). Unset
+// locally/whenever both env vars aren't present.
+const BASIC_AUTH =
+  process.env.DEV_BASIC_AUTH_USER && process.env.DEV_BASIC_AUTH_PASS
+    ? { username: process.env.DEV_BASIC_AUTH_USER, password: process.env.DEV_BASIC_AUTH_PASS }
+    : undefined;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 90_000, // the Stop→Send revert alone can legitimately take up to ~35s (see chat-stop.spec.ts)
@@ -42,6 +53,7 @@ export default defineConfig({
   reporter: [["list"], ["json", { outputFile: "e2e/.results/latest.json" }], ["html", { open: "never" }]],
   use: {
     baseURL: REMOTE_BASE_URL ?? "http://localhost:3000",
+    httpCredentials: BASIC_AUTH,
     // "on", not "retain-on-failure" — a PASSING run needs a replayable record too, e.g. as
     // proof it actually exercised the real app rather than trusting a green checkmark.
     trace: "on",
