@@ -1,0 +1,182 @@
+name: E2E smoke — chat + downloads (dev box)
+
+# WHAT THIS DOES
+#   Runs a small, hand-picked slice of the Playwright e2e suite (e2e/*.spec.ts) against
+#   the already DEPLOYED dev box (https://dev.rikoai.in) — a real browser driving the
+#   real app, the same as a QA person's browser would. It does NOT boot a local stack
+#   and does NOT open its own DB tunnel: no DB password or app secret ever reaches the
+#   runner.
+#
+#   FIRST TRIAL SCOPE (intentionally narrow — expand once this is proven green):
+#     chat-e2e:      chat-stop.spec.ts (Stop/Send button swap) +
+#                    chat-attach-menu.spec.ts (file upload menu)
+#     downloads-e2e: the real-file-producing tests in ledger-download.spec.ts and
+#                    reports-export.spec.ts (PDF + Excel), via --grep -i download —
+#                    that file also has a WhatsApp-share test with no file, excluded.
+#
+# WHY THIS SHAPE (see deploy-dev.yml's `migrate` job for the same philosophy)
+#   deploy-dev.yml deliberately never puts DB/app secrets in GitHub — it SSHes onto
+#   the box and runs checks there, using the box's OWN Secrets Manager access. This
+#   workflow follows the same rule from a different angle: instead of SSHing in, it
+#   just points playwright.config.ts's baseURL at the box (PLAYWRIGHT_BASE_URL below),
+#   which skips the local webServer entirely. The only secret this needs is a real,
+#   working test-account login (E2E_TEST_EMAIL / E2E_TEST_PASSWORD) — the same class
+#   of secret as any QA account, not an infra credential.
+#
+# TWO JOBS, NOT ONE
+#   chat-e2e and downloads-e2e show up as two independent checks. downloads-e2e
+#   `needs: chat-e2e` purely to SERIALIZE — both hit the same shared dev box + single
+#   riko-agent instance, and playwright.config.ts already runs workers:1 for exactly
+#   this contention reason. `if: always()` on downloads-e2e means a chat failure
+#   doesn't hide the download signal.
+#
+# REPORT PUBLISHING
+#   publish-report runs after both test jobs (if: always(), so a failure still gets a
+#   page) and deploys a small combined static site to GitHub Pages: one landing page
+#   linking to the chat report and the downloads report, each the full interactive
+#   Playwright HTML report with trace viewer — no download/unzip step needed. Each run
+#   overwrites the same URL. Requires GitHub Pages enabled once, Settings → Pages →
+#   Source: GitHub Actions (Pages on a private repo needs GitHub Pro/Team/Enterprise).
+#
+# TRIGGER
+#   Manual (Actions tab → Run workflow), automatically after a dev deploy finishes (only
+#   when that deploy actually succeeded, so this never runs against a half-broken box),
+#   or on push to dev — that last one exists only because workflow_dispatch/workflow_run
+#   require the workflow file to already be on the default branch (master here) to be
+#   discoverable/triggerable via the UI. Push doesn't have that restriction.
+
+on:
+  workflow_dispatch: {}
+  workflow_run:
+    workflows: ["Deploy dev → dev box (13.204.168.132)"]
+    types: [completed]
+  push:
+    branches: [dev]
+
+concurrency:
+  group: e2e-smoke-dev
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_BASE_URL: https://dev.rikoai.in
+
+jobs:
+  chat-e2e:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run chat e2e against dev.rikoai.in
+        env:
+          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+        run: npx playwright test e2e/chat-stop.spec.ts e2e/chat-attach-menu.spec.ts
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-e2e-report
+          path: playwright-report/
+          retention-days: 7
+
+  downloads-e2e:
+    needs: chat-e2e
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      # reports-export.spec.ts also has a WhatsApp-share test that produces no file —
+      # --grep -i download selects only the tests whose title contains "download"
+      # (PDF + Excel), same filter verified against the full suite earlier.
+      - name: Run download e2e against dev.rikoai.in
+        env:
+          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+        run: npx playwright test e2e/ledger-download.spec.ts e2e/reports-export.spec.ts --grep -i download
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: downloads-e2e-report
+          path: playwright-report/
+          retention-days: 7
+
+  publish-report:
+    needs: [chat-e2e, downloads-e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download chat report
+        uses: actions/download-artifact@v4
+        with:
+          name: chat-e2e-report
+          path: site/chat
+        continue-on-error: true
+
+      - name: Download downloads report
+        uses: actions/download-artifact@v4
+        with:
+          name: downloads-e2e-report
+          path: site/downloads
+        continue-on-error: true
+
+      - name: Build landing page
+        run: |
+          cat > site/index.html <<'HTML'
+          <!doctype html>
+          <html><head><meta charset="utf-8"><title>Riko e2e smoke — dev box</title>
+          <style>body{font-family:system-ui,sans-serif;max-width:640px;margin:64px auto;padding:0 16px}
+          a{display:block;padding:16px;margin:12px 0;border:1px solid #ccc;border-radius:8px;text-decoration:none;color:#111}
+          a:hover{background:#f5f5f5}</style></head>
+          <body>
+          <h1>Riko e2e smoke — dev box</h1>
+          <p>Latest run against <code>https://dev.rikoai.in</code>. Click through to the full interactive
+          Playwright report — pass/fail list, screenshots, and the trace viewer for every test.</p>
+          <a href="chat/index.html">💬 Chat e2e report</a>
+          <a href="downloads/index.html">📄 Downloads e2e report</a>
+          </body></html>
+          HTML
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
