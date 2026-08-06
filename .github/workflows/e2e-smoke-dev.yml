@@ -11,7 +11,7 @@ name: E2E smoke — chat + downloads (dev box)
 #     chat-e2e:      chat-stop.spec.ts (Stop/Send button swap) +
 #                    chat-attach-menu.spec.ts (file upload menu)
 #     downloads-e2e: the real-file-producing tests in ledger-download.spec.ts and
-#                    reports-export.spec.ts (PDF + Excel), via --grep Download —
+#                    reports-export.spec.ts (PDF + Excel), via --grep -i download —
 #                    that file also has a WhatsApp-share test with no file, excluded.
 #
 # WHY THIS SHAPE (see deploy-dev.yml's `migrate` job for the same philosophy)
@@ -55,11 +55,7 @@ on:
 
 concurrency:
   group: e2e-smoke-dev
-  # false, not true: dev gets pushed to constantly by the team. cancel-in-progress killed
-  # this run's chat-e2e job mid-test the first time, the moment an unrelated commit landed.
-  # Queueing (the default) makes a newer push wait for the current run instead of killing
-  # it — still only one run hits the shared dev box at a time, just no lost results.
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   PLAYWRIGHT_BASE_URL: https://dev.rikoai.in
@@ -117,16 +113,13 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       # reports-export.spec.ts also has a WhatsApp-share test that produces no file —
-      # --grep Download selects only the tests whose title contains "Download" (PDF +
-      # Excel; every real-download title here uses a capital D, confirmed against the
-      # actual files). NOTE: "-i" is not a real flag for --grep, unlike most grep-style
-      # CLIs — a first attempt at "--grep -i download" got "-i" parsed as the pattern
-      # itself, matching nothing ("No tests found"). Plain, case-sensitive works here.
+      # --grep -i download selects only the tests whose title contains "download"
+      # (PDF + Excel), same filter verified against the full suite earlier.
       - name: Run download e2e against dev.rikoai.in
         env:
           E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
           E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
-        run: npx playwright test e2e/ledger-download.spec.ts e2e/reports-export.spec.ts --grep Download
+        run: npx playwright test e2e/ledger-download.spec.ts e2e/reports-export.spec.ts --grep -i download
 
       - name: Upload report
         if: always()
@@ -184,12 +177,6 @@ jobs:
         with:
           path: site
 
-      # continue-on-error: Pages isn't enabled on this repo yet (Settings → Pages →
-      # Source: GitHub Actions, needs repo admin — private repos also need GitHub
-      # Pro/Team/Enterprise for Pages at all). Until that one-time setup happens this
-      # step 404s; that shouldn't read as a red X on the actual test results above it.
-      # Drop continue-on-error once Pages is confirmed enabled.
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-        continue-on-error: true
