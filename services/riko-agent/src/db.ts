@@ -13,28 +13,31 @@ import type { RunTool } from "./recipes/evaluate";
 /** agent arg name → RPC param name, per tool. Only these keys are ever forwarded;
  *  anything else the model sends is dropped (allowlist). p_company_id is NOT here —
  *  it is injected separately and can never be model-supplied. */
-const ARG_MAP: Record<CoreToolName, Record<string, string>> = {
+export const ARG_MAP: Record<CoreToolName, Record<string, string>> = {
   get_nature: {
     nature: "p_nature", grain: "p_grain", mode: "p_mode",
     from_date: "p_from_date", to_date: "p_to_date",
   },
   get_group: {
     group_name: "p_group_name", party_name: "p_party_name", min_amount: "p_min_amount",
+    max_amount: "p_max_amount", min_days_overdue: "p_min_days_overdue",
     as_of: "p_as_of", limit: "p_limit", mode: "p_mode",
     from_date: "p_from_date", to_date: "p_to_date",
   },
   get_ledger: {
     ledger_name: "p_ledger_name", group: "p_group", mode: "p_mode", only_open: "p_only_open",
-    limit: "p_limit", offset: "p_offset", ledger_id: "p_ledger_id", as_of: "p_as_of",
+    text: "p_text", limit: "p_limit", offset: "p_offset", ledger_id: "p_ledger_id", as_of: "p_as_of",
     from_date: "p_from_date", to_date: "p_to_date",
   },
   get_voucher: {
     voucher_type: "p_voucher_type", group_by: "p_group_by", party_name: "p_party_name",
-    state_name: "p_state_name", mode: "p_mode", ref: "p_ref", limit: "p_limit",
+    state_name: "p_state_name", mode: "p_mode", ref: "p_ref", text: "p_text",
+    min_amount: "p_min_amount", max_amount: "p_max_amount", limit: "p_limit",
     offset: "p_offset", from_date: "p_from_date", to_date: "p_to_date",
   },
   get_stock: {
-    mode: "p_mode", item: "p_item", limit: "p_limit",
+    mode: "p_mode", item: "p_item", party_name: "p_party_name", stock_group: "p_stock_group",
+    group_by: "p_group_by", days: "p_days", limit: "p_limit",
     from_date: "p_from_date", to_date: "p_to_date",
   },
 };

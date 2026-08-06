@@ -35,6 +35,131 @@ const KEY_COLS: Record<CoreToolName, string[]> = {
   get_stock: ["source", "closing_stock", "as_of_date"],
 };
 
+/* ── the jsonb payload the model never saw ─────────────────────────────────────
+   Three primitives return their mode-specific content in a jsonb column — get_stock in
+   `detail`, get_voucher in `document`, get_ledger in `detail` — and KEY_COLS above lists only
+   the scalar columns, so ALL of it was dropped before the model ever read a row.
+
+   That is why "top 10 items sold" came back without item NAMES: get_stock(top_sold) puts the
+   name in `detail.item`, the digest kept `source`/`closing_stock`, and the model could not name
+   a single item it had just ranked. Same shape of hole on a day book (party/date/type live in
+   `document`) and on a statement line (the counter-account — a Tally statement's "Particulars"
+   — lives in `detail.particulars`).
+
+   So hoist the scalars OUT of the payload onto the row. Curated per tool rather than "every
+   key", for two reasons: the payload budget (get_voucher's `document` carries ~20 header fields
+   and whole child arrays, which would crowd out reasoning), and provenance — execute.ts harvests
+   this digest into the guard pool, so every NUMBER lifted here becomes a figure the model may
+   legitimately quote. Both are deliberate calls, not accidents of the list.
+
+   Emitted column name == source key, so this list is also exactly what may appear on a row. */
+const HOIST: Partial<Record<CoreToolName, { col: string; keys: string[] }>> = {
+  get_stock: {
+    col: "detail",
+    // Generous on purpose: get_stock has 8 modes and everything item-level is in `detail`,
+    // but only ~6 keys exist per mode, so a row stays small.
+    keys: [
+      "item", "party", "stock_group",
+      "qty", "value", "qty_sold", "value_sold", "qty_purchased", "value_purchased",
+      "closing_qty", "closing_value",
+      "avg_rate", "last_rate", "min_rate", "max_rate", "standard_selling_price", "master_mrp_rate",
+      "units_sold", "sales_lines", "purchase_lines",
+      "last_sold", "days_since_sold", "total_stock_items",
+      "note", "error",
+    ],
+  },
+  get_voucher: {
+    col: "document",
+    // list mode: who/when/what — without these a day-book digest is invoice numbers and amounts
+    // with no party. `matched_on` explains WHY a text search hit. `lines` = the invoice's items.
+    keys: ["date", "type", "party", "state", "reference", "narration", "party_gstin",
+           "counts_in_totals", "matched_on", "lines"],
+  },
+  get_ledger: {
+    col: "detail",
+    keys: [
+      "particulars", "narration", "reference",        // transactions: what the line was FOR
+      "txn_count", "other_matches",                   // summary: incl. the fuzzy-match warning
+      "bill_count", "distinct_bills", "distinct_parties", "outstanding_net", "oldest_days", "note",
+      "ledger_group", "primary_group",                // list: browse context
+    ],
+  },
+};
+
+/** Long free text (a narration, a particulars list) is context, not a payload — cap it. */
+const CAP = 160;
+const capped = (s: string) => (s.length <= CAP ? s : s.slice(0, CAP - 1) + "…");
+
+/** An invoice's inventory lines, trimmed to what answers "what was on this document".
+ *
+ *  Structured rather than a formatted string, on purpose: execute.ts harvests this digest into the
+ *  provenance pool, and harvestRaw walks numbers — a string like "Boxes ×510 @9 = 4590" harvests
+ *  NOTHING (Number() of it is NaN), so the model could see a line amount and then have it stripped
+ *  from its own answer as unproven. Numbers in fields are quotable; numbers in prose are not.
+ *
+ *  ⚠️ `amount` reads debit/credit, NEVER gross_cost. On dev co-77 two lines of the same item carry
+ *  gross_cost 3000.00 while their real amounts are 1825.00 and 4050.00 — and 4050 = 500 × 8.10,
+ *  i.e. debit ties to qty × rate and gross_cost does not tie to anything. Preferring it would have
+ *  put a confident wrong figure in front of the model. */
+const MAX_LINES = 6;
+
+function lineItems(lines: unknown): Record<string, unknown>[] | undefined {
+  if (!Array.isArray(lines) || !lines.length) return undefined;
+  const out = lines.slice(0, MAX_LINES).map((l) => {
+    const r = (l ?? {}) as Record<string, unknown>;
+    const qty = num(r.billed_qty) || num(r.actual_qty) || undefined;
+    const amount = num(r.debit) || num(r.credit) || undefined;
+    return {
+      item: capped(String(r.stock_item_name ?? "(unnamed item)")),
+      ...(qty !== undefined ? { qty } : {}),
+      ...(r.unit_name ? { unit: String(r.unit_name) } : {}),
+      ...(num(r.rate) ? { rate: num(r.rate) } : {}),
+      ...(amount !== undefined ? { amount } : {}),
+    };
+  });
+  if (lines.length > out.length) out.push({ item: `(+${lines.length - out.length} more line(s) not shown)` });
+  return out;
+}
+
+/** "irn = 22ABC… (exact)" — which field a `text` search matched, and how well. */
+function matchSummary(m: Record<string, unknown>): string {
+  const col = String(m.column ?? "?");
+  const q = m.quality ? ` (${m.quality})` : "";
+  return m.value != null ? capped(`${col} = ${String(m.value)}${q}`) : capped(`${col}${q}${m.note ? ` — ${m.note}` : ""}`);
+}
+
+/** Lift the curated scalars out of a primitive's jsonb payload onto the row itself.
+ *  Applied in execute.ts BEFORE the table registry is built, so a hoisted column is also
+ *  addressable by `derive` as t3.r7.value_sold and bindable by a chart — not just visible. */
+export function hoistJson(tool: CoreToolName, rows: PrimitiveRow[]): PrimitiveRow[] {
+  const cfg = HOIST[tool];
+  if (!cfg) return rows;
+  return rows.map((row) => {
+    const payload = row[cfg.col];
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return row;
+    const src = payload as Record<string, unknown>;
+    const out = { ...row };
+    for (const key of cfg.keys) {
+      // Never shadow a real column the primitive already returned.
+      if (src[key] == null || out[key] !== undefined) continue;
+      const v = src[key];
+      if (key === "lines") {
+        const items = lineItems(v);
+        if (items) out.lines = items;
+      } else if (key === "matched_on") {
+        if (typeof v === "object" && !Array.isArray(v)) out.matched_on = matchSummary(v as Record<string, unknown>);
+      } else if (typeof v === "string") {
+        out[key] = capped(v);
+      } else if (typeof v === "number" || typeof v === "boolean") {
+        out[key] = v;
+      }
+      // objects/arrays other than the two handled above stay in the payload — the journal keeps
+      // the raw row, so nothing is lost, it just isn't spent on context.
+    }
+    return out;
+  });
+}
+
 /* The column whose MAGNITUDE ranks a row, per primitive — first one actually present wins.
    This is the fix for the defect that made "what caused the large cash inflow?" unanswerable:
    the digest used to hand the model `rows.slice(0, 12)` in the primitive's own order, which for
@@ -48,13 +173,21 @@ const RANK_COLS: Record<CoreToolName, string[]> = {
   get_group: ["closing", "total_open"],
   get_ledger: ["amount", "debit", "credit", "closing"],
   get_voucher: ["total_value", "receivable", "gst_amount"],
-  get_stock: ["closing_stock"],
+  /* The hoisted measures come FIRST. get_stock parks whatever the mode measures in the scalar
+     `closing_stock` column, so ranking was already right but every headline read "Σclosing_stock"
+     — on a top_sold call that names a sales figure after a balance-sheet one. Preferring the
+     semantic column makes the aggregate, the ranking note and the row_ref hint the model is given
+     (`t1.r4.value_sold`) all say what the number actually is. */
+  get_stock: ["value_sold", "value_purchased", "value", "closing_value", "closing_stock"],
 };
 
-/** Identity columns that must survive into a ranked row so the model can NAME the driver. */
+/** Identity columns that must survive into a ranked row so the model can NAME the driver.
+ *  `item`/`party`/`stock_group` are hoisted out of jsonb (see HOIST) — without them a ranked
+ *  get_stock sample is a list of amounts with nothing to call them. */
 const ID_COLS = [
   "ledger_name", "party_name", "grp", "ref", "txn_date", "voucher_type",
   "primary_group", "nature_of_group", "row_kind", "source",
+  "item", "party", "stock_group",
 ];
 
 function pick(row: PrimitiveRow, cols: string[]): PrimitiveRow {
@@ -81,13 +214,32 @@ function aggregates(rows: PrimitiveRow[], col: string) {
   };
 }
 
+/** The `source` values that mean "this row is a company-wide stock VALUATION" — the 5-tier
+ *  cascade plus its no-data outcome (docs/architecture/rpc-semantics.md §4). Any other source
+ *  is an analysis mode returning item/party rows. */
+const STOCK_VALUATION_SOURCES = new Set([
+  "ledger_closing_balance", "computed_fy_avg", "financial_snapshot", "stock_items", "ledger_master", "none",
+]);
+
 /** A one-line headline that reflects what the rows ACTUALLY hold.
  *  Previously every non-voucher tool summed `closing`, so a ledger statement — whose rows carry
  *  debit/credit/amount and no `closing` at all — always read "Σclosing ₹0", i.e. "this account
  *  is empty", on a 416-row month. */
 function headline(tool: CoreToolName, rows: PrimitiveRow[], agg: ReturnType<typeof aggregates>): string {
   if (!rows.length) return "no rows";
-  if (tool === "get_stock") return `closing stock ${inr(num(rows[0].closing_stock))} (${rows[0].source})`;
+  if (tool === "get_stock") {
+    /* `source` names either the tier that produced a VALUATION or the analysis mode that produced
+       item rows — and only the first kind is a closing-stock figure. Every other mode parks its own
+       measure in the same `closing_stock` column (top_sold puts sales value there), so the old
+       one-liner announced a top seller's revenue, a dead item's holding value or a selling price
+       as "closing stock ₹X" — a wrong label on a right number, for 7 of the 8 modes. */
+    const source = String(rows[0].source ?? "");
+    if (STOCK_VALUATION_SOURCES.has(source)) return `closing stock ${inr(num(rows[0].closing_stock))} (${source})`;
+    if (source === "item_count") return `${num(rows[0].stock_ledger_count)} stock item(s) in the master`;
+    return agg
+      ? `${source}: ${rows.length} row(s), Σ${agg.measure} ${inr(agg.sum)}`
+      : `${source}: ${rows.length} row(s)`;
+  }
   if (tool === "get_voucher") {
     const total = rows.reduce((s, r) => s + num(r.total_value), 0);
     const count = rows.reduce((s, r) => s + num(r.voucher_count), 0);
@@ -124,7 +276,11 @@ const withPeriodNet = (rows: PrimitiveRow[]): PrimitiveRow[] =>
  *  arithmetic over real rows instead of the model doing it in its head. */
 export function digestRows(tool: CoreToolName, tool_rows: PrimitiveRow[], tableId?: string, maxRows = MAX_MODEL_ROWS): Digest {
   const rows = withPeriodNet(tool_rows);
-  const cols = KEY_COLS[tool] ?? Object.keys(rows[0] ?? {});
+  /* Hoisted columns join KEY_COLS, read off HOIST rather than duplicated into it — one list to
+     keep in step with the SQL instead of two. Only keys the rows actually carry are added, so a
+     `value` call still shows three columns while a `top_sold` call shows the item and its sales. */
+  const hoisted = (HOIST[tool]?.keys ?? []).filter((k) => rows.some((r) => r[k] !== undefined));
+  const cols = [...(KEY_COLS[tool] ?? Object.keys(rows[0] ?? {})), ...hoisted];
   const limit = Math.max(1, Math.floor(maxRows));
   const truncated = rows.length > limit;
   const mcol = measureCol(tool, rows);

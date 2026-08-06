@@ -13,7 +13,7 @@ import { harvestRaw, harvestByUnit } from "../provenance";
 import type { RunTool, PeriodContext } from "../recipes/evaluate";
 import { evaluateRecipe, widenForRate } from "../recipes/evaluate";
 import { recipeByName } from "../recipes/registry";
-import { digestMetric, digestRows } from "../digest";
+import { digestMetric, digestRows, hoistJson } from "../digest";
 import { CORE_TOOL_NAME_SET } from "./catalog";
 import { computeDerive, formatDerived, deriveFormula, labelContradictsOp, DeriveError, type DeriveOp } from "../derive";
 
@@ -114,7 +114,14 @@ export async function executeTool(
       };
     }
     if (CORE_TOOL_NAME_SET.has(name)) {
-      const rows = await ctx.runTool(name as CoreToolName, input);
+      const raw = await ctx.runTool(name as CoreToolName, input);
+      /* Lift the jsonb payload's scalars onto the rows BEFORE the table registry sees them —
+         get_stock's item names, get_voucher's party/date, get_ledger's particulars all live in
+         `detail`/`document` (see digest.ts HOIST). Doing it here rather than inside digestRows
+         means a hoisted column is not merely visible but ADDRESSABLE: `derive` can cite
+         t3.r7.value_sold and a chart can bind to it. `detail` is deliberately left on the row, so
+         the journal and the UI's raw table keep exactly what the primitive returned. */
+      const rows = hoistJson(name as CoreToolName, raw);
       const table = ctx.tables.add(name, rows);
       const d = digestRows(name as CoreToolName, rows, table.id, ctx.digestMaxRows);
       /* Harvest the DIGEST, not the raw rowset. The pool's whole meaning is "numbers the model has
@@ -130,7 +137,9 @@ export async function executeTool(
          rounded "₹2.85Cr" still matches 28,496,533, and tightening it would reject honest prose.) */
       harvestRaw(ctx.pool, d.model);
       const model = { ...(d.model as object), table: table.id, columns: table.columns };
-      const out: ToolExecResult = { model, ui: d.ui, detail: rows };
+      // The journal keeps the UNhoisted rows: "Why this answer" and the exports should show
+      // exactly what the RPC returned, not this layer's reshaping of it.
+      const out: ToolExecResult = { model, ui: d.ui, detail: raw };
       if (memoKey) ctx.callCache?.set(memoKey, out);
       return out;
     }
