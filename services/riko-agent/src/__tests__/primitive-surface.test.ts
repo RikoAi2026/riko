@@ -17,6 +17,7 @@ import { ARG_MAP, mapCall } from "../db";
 import { compareSignatures, parseParamNames } from "../tools/signature-lint";
 import { digestRows, hoistJson } from "../digest";
 import { emptyPools, harvestRaw } from "../provenance";
+import { TableRegistry, columnUnit } from "../tables";
 import type { CoreToolName, PrimitiveRow } from "../tools/types";
 
 /** The live signatures as read from dev-RDS on 2026-08-06 (pg_get_function_arguments). */
@@ -260,5 +261,40 @@ describe("jsonb payload hoisting", () => {
     const rows: PrimitiveRow[] = [{ party_name: "Acme", closing: 100 }];
     expect(hoistJson("get_group", rows)).toEqual(rows);
     expect(hoistJson("get_nature", rows)).toEqual(rows);
+  });
+});
+
+/* Hoisting makes these columns citable in `derive` (the digest tells the model to do exactly that),
+   and columnUnit defaults everything to currency — so an un-classified quantity would come back
+   formatted as rupees and land in the rupee guard pool. */
+describe("hoisted columns carry the right unit", () => {
+  it("classifies quantities and tallies as counts, ageing as days, rates as money", () => {
+    for (const c of ["qty_sold", "qty_purchased", "closing_qty", "units_sold", "bill_count",
+      "distinct_parties", "sales_lines", "total_stock_items", "txn_count"]) {
+      expect(columnUnit(c), `${c} should not be money`).toBe("count");
+    }
+    for (const c of ["days_since_sold", "oldest_days"]) expect(columnUnit(c)).toBe("days");
+    for (const c of ["value_sold", "closing_value", "rate", "avg_rate", "standard_selling_price"]) {
+      expect(columnUnit(c), `${c} is money`).toBe("currency");
+    }
+  });
+
+  it("resolves a hoisted measure as a derive operand, and refuses a non-numeric one", () => {
+    const tables = new TableRegistry();
+    const t = tables.add("get_stock", hoistJson("get_stock", [{
+      source: "top_sold", closing_stock: 86_856,
+      detail: { item: "Sticker", qty_sold: 7238, value_sold: 86_856 },
+    }]));
+    expect(tables.resolveRef(`${t.id}.r0.value_sold`)).toMatchObject({ value: 86_856, unit: "currency" });
+    expect(tables.resolveRef(`${t.id}.r0.qty_sold`)).toMatchObject({ value: 7238, unit: "count" });
+    expect(tables.resolveRef(`${t.id}.r0.item`)).toBeUndefined();          // a name is not an operand
+  });
+
+  it("does not let an invoice's line array be used as a number", () => {
+    const tables = new TableRegistry();
+    const t = tables.add("get_voucher", hoistJson("get_voucher", [{
+      grp: "INV-1", document: { lines: [{ stock_item_name: "Soap", billed_qty: 2, debit: 300 }] },
+    }]));
+    expect(tables.resolveRef(`${t.id}.r0.lines`)).toBeUndefined();
   });
 });

@@ -27,8 +27,23 @@ export function parseTableRef(id: string): TableRef | null {
 /* A column's unit, so a derived figure lands in the right guard pool and formats correctly.
    Everything a primitive returns that isn't explicitly a day-count or an entity count is money —
    these RPCs have no other numeric kind. */
-const DAY_COLS = new Set(["max_days_overdue", "days_overdue"]);
-const COUNT_COLS = new Set(["open_bills", "voucher_count", "stock_ledger_count", "total_count", "row_count"]);
+const DAY_COLS = new Set([
+  "max_days_overdue", "days_overdue",
+  // hoisted out of jsonb (digest.ts HOIST)
+  "days_since_sold", "oldest_days", "newest_days",
+]);
+/* Quantities and tallies. The hoisted entries matter as much as the original ones: the digest now
+   invites the model to cite a row column in `derive` ("t1.r4.value_sold"), so an inventory QUANTITY
+   or a bill COUNT is reachable as an operand — and everything not listed here falls through to
+   currency, which would format 7,238 units sold as ₹7,238 and file it in the rupee guard pool.
+   Rates (rate, avg_rate, standard_selling_price, master_mrp_rate…) are money and belong there. */
+const COUNT_COLS = new Set([
+  "open_bills", "voucher_count", "stock_ledger_count", "total_count", "row_count",
+  // hoisted out of jsonb (digest.ts HOIST)
+  "qty", "qty_sold", "qty_purchased", "closing_qty", "units_sold",
+  "sales_lines", "purchase_lines", "total_stock_items",
+  "bill_count", "distinct_bills", "distinct_parties", "txn_count", "other_matches",
+]);
 
 export function columnUnit(column: string): Unit {
   if (DAY_COLS.has(column)) return "days";
