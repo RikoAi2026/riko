@@ -1,6 +1,6 @@
 # The tool substrate — how numbers get made
 
-> Status: Living · Last verified: 2026-08-01 · Code: `services/riko-agent/src/{db,derive}.ts`, `src/recipes/`, `src/reports/`, `src/tools/`
+> Status: Living · Last verified: 2026-08-06 · Code: `services/riko-agent/src/{db,derive,digest}.ts`, `src/recipes/`, `src/reports/`, `src/tools/`
 > The substrate predates the agent loop and is unchanged by it — it is exactly the
 > surface the loop calls. Decision **D1** governs everything here.
 
@@ -25,8 +25,27 @@ Five Postgres RPCs are the **only** read path into a company's books:
 Enforcement is layered: `db.ts` `ARG_MAP` allowlists args per tool and force-injects
 `p_company_id` from the run; the DB role `agent_svc` has EXECUTE on exactly these 5 and
 **no direct table access** — even a crafted SQL string cannot reach the books. Settled
-body-level semantics (signs, windows, ordering, the `bs_side` gotcha):
-[rpc-semantics](rpc-semantics.md).
+body-level semantics (signs, windows, ordering, the `bs_side` gotcha) and the full live
+signatures: [rpc-semantics](rpc-semantics.md).
+
+**These five deploy separately from the service** (`riko-aws-migration`, applied per
+environment), so the tool schemas in `tools/primitives.ts` and `ARG_MAP` are a hand-kept mirror
+of them — and they drifted 15 params and 4 modes behind before anyone noticed. Two guards now
+hold them together:
+
+- **`tools/signature-lint.ts` runs at boot** and reads the live signatures from `pg_catalog`
+  (readable by `agent_svc`; table access on `public` still is not). It is **fatal** when the
+  agent would forward a param the deployed function lacks — mapCall uses named-param notation,
+  so such a call ERRORS rather than degrading — and fatal when a schema property has no ARG_MAP
+  entry (offered to the model, silently dropped). Live params we *don't* expose are logged, so a
+  capability gap shows up in the boot log instead of needing another audit.
+- **The digest hoists the jsonb payload.** Three primitives return their mode-specific content in
+  a `detail`/`document` jsonb column, and the digest used to drop it — which is why "top 10 items
+  sold" answered with amounts and no item **names**. `digest.ts` `HOIST` lifts curated scalars
+  onto the row before the table registry is built, so they are addressable by `derive`
+  (`t3.r7.value_sold`) and not merely visible. Note the D1 consequence: a number hoisted here
+  enters the provenance pool and becomes quotable — which is the point, and the reason the list
+  is curated rather than "every key".
 
 ## Layer 2 — recipes (deterministic metrics)
 

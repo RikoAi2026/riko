@@ -1,11 +1,12 @@
 # RPC body-level semantics — the 5 Tally primitives (settled 2026-07-20)
 
-> Status: Living (verified reference) · Last verified: 2026-08-03 — `get_nature` and
-> `get_group` re-read live off dev-RDS (`pg_get_functiondef`); the aggregation logic below is
-> unchanged, but both now carry extra params the 2026-07-20 reading did not have
-> (`p_filters` on both, `p_max_amount` / `p_min_days_overdue` on `get_group`), so the SQL
-> artifacts committed in `riko-aws-migration/aws-backend/*_FNS_20260710.sql` are STALE — read
-> the DB, not those files. Prod not re-checked on this date.
+> Status: Living (verified reference) · Last verified: 2026-08-06 — ALL FIVE re-read live off
+> dev-RDS (`pg_get_functiondef` / `pg_get_function_arguments`). The aggregation logic below is
+> unchanged; the signatures are now recorded in full in §Signatures, because the agent's tool
+> schemas had drifted 15 params and 4 modes behind them. The SQL artifacts committed in
+> `riko-aws-migration/aws-backend/*_FNS_20260710.sql` are STALE — read the DB, not those files.
+> **Prod not re-checked on this date** — and prod RPC bodies have lagged dev before, so verify
+> before shipping a schema that names a new param (a missing one makes the call ERROR).
 > · Code: the RPC bodies themselves (`pg_get_functiondef` on RDS is authoritative)
 > Parent: [tool-substrate](tool-substrate.md). ⚠️ Most-missed fact: `get_nature`'s `bs_side`
 > takes `p_nature` = the SIDE (Assets/Liabilities), NOT a group name.
@@ -29,6 +30,59 @@
 | Current Liabilities | ₹31,90,287.35 | bs_side Liabilities row (abs) **==** `−Σ get_group('Current Liabilities')` — both exact |
 | **Current ratio** | **0.6079 ≈ 0.61** | CA / CL |
 | Quick ratio | 0.5107 | (CA − stock) / CL |
+
+## Signatures — the full live surface (read 2026-08-06, dev-RDS)
+
+`p_company_id bigint` is first on every one and is **injected server-side** (`db.ts` mapCall);
+it is absent from every tool schema by design. Recorded here because these five functions deploy
+separately from the service, and the drift between them was invisible until it was audited.
+
+| Primitive | Params after `p_company_id` |
+|---|---|
+| `get_nature` | `p_from_date`, `p_to_date`, `p_nature`, `p_grain`, `p_mode`, `p_filters` |
+| `get_group` | `p_group_name`, `p_from_date`, `p_to_date`, `p_party_name`, `p_min_amount`, `p_as_of`, `p_limit`, `p_mode`, `p_max_amount`, `p_min_days_overdue`, `p_filters` |
+| `get_ledger` | `p_ledger_name`, `p_group`, `p_from_date`, `p_to_date`, `p_as_of`, `p_mode`, `p_only_open`, `p_limit`, `p_ledger_id`, `p_offset`, `p_text`, `p_filters` |
+| `get_voucher` | `p_voucher_type`, `p_from_date`, `p_to_date`, `p_group_by`, `p_party_name`, `p_state_name`, `p_mode`, `p_limit`, `p_ref`, `p_offset`, `p_min_amount`, `p_max_amount`, `p_text`, `p_filters` |
+| `get_stock` | `p_from_date`, `p_to_date`, `p_mode`, `p_limit` (default 10), `p_item`, `p_party_name`, `p_group_by`, `p_days` (default 180), `p_stock_group`, `p_filters` |
+
+Modes and grains, exhaustively:
+
+| Primitive | Modes | Other enums |
+|---|---|---|
+| `get_nature` | `balances`, `tree` | `p_grain` ∈ `ledger`, `primary_group`, `nature`, `bs_side` |
+| `get_group` | `detail`, `summary` | — |
+| `get_ledger` | `summary`, `transactions`, `billwise`, **`bill_summary`**, `master`, `list` | — |
+| `get_voucher` | `aggregate`, `list`, `detail`, `cost_centre`, **`types`** | `p_group_by` ∈ `none`, `party`, `state`, `type`, **`week`**, `month`, `quarter`, `year` |
+| `get_stock` | `value`, `count`, **`list`**, **`negative`**, `dead`, `top_sold`, **`top_purchased`**, `price` | `p_group_by` ∈ `item`, `party`, `group` |
+
+- **`p_filters`** (all five) is a `{"column": value}` jsonb spec resolved by
+  `riko_filter_ids(company, table, filters)` against `voucher` / `ledger` / `stock_items`.
+  `riko_filter_bad_keys` rejects unknown columns and always refuses `company_id`,
+  `is_cancelled`, `is_deleted`, `is_optional`; a rejected key returns a diagnostic row rather
+  than silently empty results. A `null` value means IS NULL. **Not exposed to the agent yet** —
+  the boot lint reports it as the one remaining unexposed param on each tool.
+- **`get_ledger` `bill_summary`** (added 2026-07-30): bill counts + values per `bill_type` ×
+  ageing bucket (0-90 / 91-180 / 181-365 / 365+), scoped to one ledger or a whole `p_group`,
+  bounded to ~types × 4 rows. It exists because ageing previously needed one `billwise` call per
+  party, which exceeds the loop's iteration budget. ⚠️ Bills Tally sends with no `bill_type`
+  surface as `(untyped)`, contribute 0 to every outstanding figure, and are returned regardless
+  of `p_only_open` — report them as missing bill typing, never as settled.
+- **`get_stock` non-`value` modes** park their own measure in the scalar `closing_stock` column
+  and everything identifying in `detail` jsonb (`item`, `qty_sold`/`value_sold`,
+  `closing_qty`/`closing_value`, `last_sold`, `days_since_sold`, price stats, `party`,
+  `stock_group`). `source` names the mode (`top_sold`, `dead_stock`, `item_list`,
+  `negative_stock`, `selling_price`, `item_count`) or, in `value` mode, the valuation tier.
+- **`get_voucher` `p_text`** is a two-tier needle sweep (exact/prefix first, then contains) over
+  the voucher header plus child records — batch, stock item, posting, bill ref, cost centre,
+  address, ledger master. In `list` mode each row's `document.matched_on` names the column that
+  matched and the quality. A `p_text` search in `list` mode deliberately **lifts the
+  Orders/Notes exclusion** so a document can be found; those rows carry
+  `counts_in_totals=false` and must never enter a sales or purchase total.
+- ⚠️ **`voucher_inventory_entries.gross_cost` does not tie to anything.** On co-77 two lines of
+  the same item carry `gross_cost` 3000.00 while their true amounts are 1825.00 and 4050.00, and
+  `4050 = 500 × 8.10 = debit`. A line's amount is `debit`/`credit`, never `gross_cost`.
+- `p_limit` is **not** honoured by `get_ledger` `mode='transactions'` (a 5-limit call returned
+  50 rows on co-77); the digest's ranking, not the RPC's limit, is what bounds that result.
 
 ## Settled semantics
 

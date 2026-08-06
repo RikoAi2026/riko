@@ -14,6 +14,7 @@ import { loadConfig } from "./config";
 import { loadSecretsIntoEnv } from "./secrets";
 import { assertResidencySafe } from "./registry";
 import { makePool, makeRunTool, companyLabel } from "./db";
+import { assertToolSignatures } from "./tools/signature-lint";
 import { Journal } from "./journal";
 import { ThreadStore } from "./threads";
 import type { TurnPayload } from "./snapshot";
@@ -115,6 +116,17 @@ try {
 } catch (e) {
   console.error("[registry] FATAL: could not load agent.registry —", (e as Error).message);
   console.error("Refusing to start rather than serve stale/default content. Run migration 008_agent_registry.sql.");
+  process.exit(1);
+}
+
+/* The tool schemas mirror five separately-deployed SQL signatures, and drifted from them badly
+   before (see tools/signature-lint.ts). A mismatch in the dangerous direction makes every call
+   naming that parameter fail, so refuse to boot on it — the same reasoning as the registry above:
+   a service that looks healthy while a tool is broken costs far more than one that will not start. */
+try {
+  await assertToolSignatures(pool);
+} catch (e) {
+  console.error("[tools] FATAL:", (e as Error).message);
   process.exit(1);
 }
 
