@@ -44,8 +44,9 @@ Every feature doc ends with a **Limitations** section. That section is the point
 | [architecture/environments](architecture/environments.md) | Boxes, RDS, Cognito pools, KB ids, env vars, secrets layout — dev vs prod |
 | [architecture/legacy-brain](architecture/legacy-brain.md) | The pre-agent chat brain — still shipped as the runtime fallback |
 
-Reference data: [architecture/tally-schema-2026-05-01.sql](architecture/tally-schema-2026-05-01.sql)
-(DDL snapshot of the mirror; the live schema on RDS is authoritative).
+Reference data: [architecture/tally-schema-2026-08-06.sql](architecture/tally-schema-2026-08-06.sql)
+(DDL snapshot of the mirror taken from dev, annotated with accounting semantics and prod
+deltas; the live schema on RDS is authoritative).
 
 ## Operations
 
