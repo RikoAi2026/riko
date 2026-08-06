@@ -1,7 +1,8 @@
 # Tally — architecture & data model
 
-> Status: Living · Last verified: 2026-08-01 (header; body grounded in the 2026-05-01 DDL
-> snapshot beside this file) · Code: the mirror schema on RDS (authoritative), read only
+> Status: Living · Last verified: 2026-08-06 (body grounded in the 2026-08-06 DDL
+> snapshot beside this file, regenerated from live dev and cross-checked against prod) ·
+> Code: the mirror schema on RDS (authoritative), read only
 > through the 5 primitives — see [tool-substrate](tool-substrate.md) and
 > [rpc-semantics](rpc-semantics.md).
 >
@@ -13,7 +14,7 @@
 > - **Part A — Tally the product.** Tally's own conceptual architecture, independent of our
 >   pipeline. Facts here are true of Tally (Prime / ERP 9) generally.
 > - **Part B — Our Postgres representation.** The synced mirror the RPCs read — grounded in
->   [tally-schema-2026-05-01.sql](tally-schema-2026-05-01.sql). This is *our* mapping of
+>   [tally-schema-2026-08-06.sql](tally-schema-2026-08-06.sql). This is *our* mapping of
 >   Tally, not Tally itself. The live schema on dev/prod RDS is authoritative over both.
 > - **Part C — Open questions.** What remains genuinely unconfirmed — mostly *semantics
 >   behind columns* (enum values, valuation method, FY carry, sync transport).
@@ -217,7 +218,7 @@ master (B). **TDS** is flagged at the ledger master (`is_tds_applicable`, `tds_d
 
 ---
 
-# Part B — Our Postgres representation (schema snapshot 2026-05-01)
+# Part B — Our Postgres representation (schema snapshot 2026-08-06)
 
 > How the Part-A concepts are realized in the synced Postgres schema the RPC tools read.
 > Everything below is grounded in the actual DDL. The sync *transport* that populates it is
@@ -230,15 +231,22 @@ master (B). **TDS** is flagged at the ledger master (`is_tds_applicable`, `tds_d
 - Rows carry **`tally_id`** — the object's own id inside its Tally company. The natural key for
   masters and voucher headers is **`(tally_id, company_id)`** (unique constraints on `voucher`,
   `ledger`, `stock_items`, `ledger_groups`). Child/line tables reference the parent by this
-  composite key with `ON DELETE CASCADE`.
+  composite key with `ON DELETE CASCADE`. ⚠️ As of 2026-08-06 **prod is missing this FK on 4
+  allocation tables** (`voucher_bill_allocations`, `voucher_batch_allocations`,
+  `voucher_category_allocations`, `voucher_cost_centre_allocations`) — deleted vouchers can
+  orphan bill allocations there (outstandings risk); a fix is in flight.
 - ⚠️ **Two id spaces for ledgers.** The `ledger` master's identity is the integer `tally_id`,
   but line tables (`voucher_ledger_entries`, `voucher_accounting_allocations`) reference a ledger
   by a **`varchar(50)` `ledger_id`** (a Tally GUID-style id), and the voucher header has both a
   `party_id varchar` and a `party_ledger_id integer`. Joining a line back to the ledger master
   may require the GUID→`tally_id` mapping — see **Part C §C2**.
-- `created_at` / `updated_at` (Asia/Kolkata) + an `update_updated_at_column` trigger; upserts key
+- `created_at` / `updated_at` (Asia/Kolkata) + an updated-at trigger (dev:
+  `tally_set_updated_at_ist()`; prod still `update_updated_at_column()`); upserts key
   on `(tally_id, company_id)`. So the store is an **upsert-based mirror** of Tally, not an
-  append-only log. `entered_by` records the Tally user.
+  append-only log. `entered_by` records the Tally user. Sync bookkeeping columns (`alter_id`,
+  `synced_at`, `is_deleted`/`deleted_at`) live on `voucher`/`ledger`/`ledger_groups`/`stock_items`;
+  dev additionally carries app-write provenance (`pushed_to_tally`, `created_via_app`,
+  `created_by`) pending the push-to-Tally rollout.
 
 ## B1. Table inventory
 
@@ -400,7 +408,7 @@ mostly **semantics behind columns** and **pipeline behavior**. Nothing above ans
 ### C2. Identity mapping
 4. The **GUID↔integer ledger id** split (B0): how does a line's `ledger_id varchar` /
    `party_id varchar` map to `ledger.tally_id integer`? Is there a lookup table or a deterministic
-   rule? Same question for `stock_items` (`voucher_inventory_entries.item_id bigint` vs
+   rule? Same question for `stock_items` (`voucher_inventory_entries.item_id integer` vs
    `stock_items.tally_id integer`).
 
 ### C3. Voucher lifecycle & the double-post
