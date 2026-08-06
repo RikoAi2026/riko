@@ -10,7 +10,15 @@ import { defineConfig, devices } from "@playwright/test";
    Compound chat questions can take up to ~30s (per
    AGENT-CHAT-QA-HANDOVER.md) — timeouts here are set generously so a
    real agent run isn't mistaken for a hang.
+
+   PLAYWRIGHT_BASE_URL: set only by the GitHub Actions e2e-smoke-dev.yml job, which
+   points this at the already-deployed dev box (https://dev.rikoai.in) instead of a
+   local stack — that box already has its own tunnel + riko-agent + Next running, so
+   there's nothing for webServer to boot and no DB/app secrets need to reach the
+   runner. Unset (every local run), behavior is unchanged.
    ═══════════════════════════════════════════════════════════════ */
+
+const REMOTE_BASE_URL = process.env.PLAYWRIGHT_BASE_URL;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -33,19 +41,22 @@ export default defineConfig({
   // single file, so this is the real way to page through every test's trace.
   reporter: [["list"], ["json", { outputFile: "e2e/.results/latest.json" }], ["html", { open: "never" }]],
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: REMOTE_BASE_URL ?? "http://localhost:3000",
     // "on", not "retain-on-failure" — a PASSING run needs a replayable record too, e.g. as
     // proof it actually exercised the real app rather than trusting a green checkmark.
     trace: "on",
     screenshot: "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: "npm run dev:agent",
-    url: "http://localhost:3000",
-    reuseExistingServer: true, // if you already have it running, use that instead of restarting
-    timeout: 90_000, // tunnel + agent service + Next dev, cold, per scripts/dev-agent.sh
-    stdout: "pipe",
-    stderr: "pipe",
-  },
+  // undefined when targeting a remote box — nothing to boot, it's already running there.
+  webServer: REMOTE_BASE_URL
+    ? undefined
+    : {
+        command: "npm run dev:agent",
+        url: "http://localhost:3000",
+        reuseExistingServer: true, // if you already have it running, use that instead of restarting
+        timeout: 90_000, // tunnel + agent service + Next dev, cold, per scripts/dev-agent.sh
+        stdout: "pipe",
+        stderr: "pipe",
+      },
 });

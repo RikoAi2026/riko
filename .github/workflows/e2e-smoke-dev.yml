@@ -1,0 +1,112 @@
+name: E2E smoke — chat + downloads (dev box)
+
+# WHAT THIS DOES
+#   Runs two slices of the Playwright e2e suite (e2e/*.spec.ts) against the already
+#   DEPLOYED dev box (https://dev.rikoai.in) — a real browser driving the real app,
+#   the same as a QA person's browser would. It does NOT boot a local stack and does
+#   NOT open its own DB tunnel: no DB password or app secret ever reaches the runner.
+#
+# WHY THIS SHAPE (see deploy-dev.yml's `migrate` job for the same philosophy)
+#   deploy-dev.yml deliberately never puts DB/app secrets in GitHub — it SSHes onto
+#   the box and runs checks there, using the box's OWN Secrets Manager access. This
+#   workflow follows the same rule from a different angle: instead of SSHing in, it
+#   just points playwright.config.ts's baseURL at the box (PLAYWRIGHT_BASE_URL below),
+#   which skips the local webServer entirely. The only secret this needs is a real,
+#   working test-account login (E2E_TEST_EMAIL / E2E_TEST_PASSWORD) — the same class
+#   of secret as any QA account, not an infra credential.
+#
+# TWO JOBS, NOT ONE
+#   chat-e2e and downloads-e2e show up as two independent checks. downloads-e2e
+#   `needs: chat-e2e` purely to SERIALIZE — both hit the same shared dev box + single
+#   riko-agent instance, and playwright.config.ts already runs workers:1 for exactly
+#   this contention reason. `if: always()` on downloads-e2e means a chat failure
+#   doesn't hide the download signal.
+#
+# TRIGGER
+#   Manual (Actions tab → Run workflow) or automatically after a dev deploy finishes —
+#   but only when that deploy actually succeeded, so this never runs against a
+#   half-broken box.
+
+on:
+  workflow_dispatch: {}
+  workflow_run:
+    workflows: ["Deploy dev → dev box (13.204.168.132)"]
+    types: [completed]
+
+concurrency:
+  group: e2e-smoke-dev
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT_BASE_URL: https://dev.rikoai.in
+
+jobs:
+  chat-e2e:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run chat e2e against dev.rikoai.in
+        env:
+          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+        run: npx playwright test e2e/chat-*.spec.ts
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-e2e-report
+          path: playwright-report/
+          retention-days: 7
+
+  downloads-e2e:
+    needs: chat-e2e
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      # File-level selection doesn't fit here: several spec files mix a real-download
+      # test with an unrelated test (e.g. reports-export.spec.ts also has a WhatsApp-
+      # share test that produces no file). Every genuine download test's title contains
+      # the word "download" (case varies) — verified against e2e/*.spec.ts — so --grep
+      # picks exactly the 6 real-file tests and nothing else.
+      - name: Run download e2e against dev.rikoai.in
+        env:
+          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+        run: npx playwright test --grep -i download
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: downloads-e2e-report
+          path: playwright-report/
+          retention-days: 7
