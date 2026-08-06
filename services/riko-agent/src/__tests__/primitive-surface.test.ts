@@ -14,7 +14,7 @@
 import { describe, it, expect } from "vitest";
 import { CORE_TOOL_SPECS } from "../tools/primitives";
 import { ARG_MAP, mapCall } from "../db";
-import { compareSignatures, parseParamNames } from "../tools/signature-lint";
+import { compareSignatures, parseParamNames, pruneMissing } from "../tools/signature-lint";
 import { digestRows, hoistJson } from "../digest";
 import { emptyPools, harvestRaw } from "../provenance";
 import { TableRegistry, columnUnit } from "../tables";
@@ -112,6 +112,83 @@ describe("tool surface matches the deployed SQL", () => {
   it("still drops an argument no tool declares", () => {
     const { sql } = mapCall("get_stock", { mode: "value", drop_table: "x" }, 77);
     expect(sql).not.toContain("drop_table");
+  });
+});
+
+/* Drift is a fact of life here: the 5 RPCs deploy per-environment and prod has lagged dev before.
+   The response must be to shed the unsupported capability and keep serving — never to refuse to
+   boot, which would fail the deploy's health gate and roll back the whole release. */
+describe("signature drift degrades gracefully", () => {
+  /** dev's live signatures minus get_voucher's newest params — i.e. an older environment. */
+  const stale = new Map(Object.entries({
+    ...LIVE,
+    get_voucher: LIVE.get_voucher.filter((p) => !["p_text", "p_min_amount", "p_max_amount"].includes(p)),
+  }));
+
+  it("reports exactly which forwarded params the older function cannot accept", () => {
+    const r = compareSignatures(stale);
+    expect(r.missing).toEqual([{ tool: "get_voucher", params: ["p_max_amount", "p_min_amount", "p_text"] }]);
+    expect(r.absent).toEqual([]);
+    // the other four are untouched by this environment's staleness
+    expect(r.missing.map((m) => m.tool)).not.toContain("get_stock");
+  });
+
+  it("notices a function that is missing altogether rather than crashing", () => {
+    const r = compareSignatures(new Map(Object.entries({ ...LIVE, get_stock: undefined as never })));
+    expect(r.absent).toEqual(["get_stock"]);
+  });
+
+  it("never reports drift against the signatures this build targets", () => {
+    const r = compareSignatures(liveMap);
+    expect(r.missing).toEqual([]);
+    expect(r.absent).toEqual([]);
+  });
+
+  /* Prunes COPIES — pruneMissing mutates the surface it is given, and the live singletons are
+     shared by every other test in this file. */
+  it("prunes the unsupported args from the schema and the ARG_MAP, and keeps the rest", () => {
+    const specs = structuredClone(CORE_TOOL_SPECS);
+    const argMap = structuredClone(ARG_MAP) as Record<string, Record<string, string>>;
+    const pruned = pruneMissing(compareSignatures(stale).missing, specs, argMap);
+
+    expect(pruned).toEqual([{ tool: "get_voucher", args: ["text", "min_amount", "max_amount"] }]);
+    const voucher = specs.find((s) => s.name === "get_voucher")!;
+    const props = (voucher.inputSchema.json as { properties: Record<string, unknown> }).properties;
+    for (const gone of ["text", "min_amount", "max_amount"]) {
+      expect(props[gone], `${gone} must not be offered to the model`).toBeUndefined();
+      expect(argMap.get_voucher[gone], `${gone} must not be forwardable`).toBeUndefined();
+    }
+    // the capabilities the older function DOES support survive
+    expect(props.voucher_type).toBeDefined();
+    expect(props.group_by).toBeDefined();
+    expect(argMap.get_voucher.mode).toBe("p_mode");
+    // ...and the other tools are untouched
+    expect(argMap.get_stock.days).toBe("p_days");
+    expect(argMap.get_group.min_days_overdue).toBe("p_min_days_overdue");
+  });
+
+  it("keeps a pruned arg out of `required`, so a legal call is still formable", () => {
+    const specs = structuredClone(CORE_TOOL_SPECS);
+    const argMap = structuredClone(ARG_MAP) as Record<string, Record<string, string>>;
+    // mode is REQUIRED on get_voucher; pretend this environment's function has no p_mode at all
+    pruneMissing([{ tool: "get_voucher", params: ["p_mode"] }], specs, argMap);
+    const json = specs.find((s) => s.name === "get_voucher")!.inputSchema.json as
+      { properties: Record<string, unknown>; required: string[] };
+    expect(json.properties.mode).toBeUndefined();
+    expect(json.required).not.toContain("mode");
+  });
+
+  it("a pruned arg is no longer sent even if the model asks for it", () => {
+    // mapCall reads the live ARG_MAP, so prune it here and restore straight after.
+    const saved = { ...ARG_MAP.get_voucher };
+    try {
+      pruneMissing([{ tool: "get_voucher", params: ["p_text"] }]);
+      const { sql } = mapCall("get_voucher", { mode: "list", text: "anything" }, 77);
+      expect(sql).not.toContain("p_text");
+      expect(sql).toContain("p_mode => $");
+    } finally {
+      ARG_MAP.get_voucher = saved;
+    }
   });
 });
 

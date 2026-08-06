@@ -14,7 +14,7 @@ import { loadConfig } from "./config";
 import { loadSecretsIntoEnv } from "./secrets";
 import { assertResidencySafe } from "./registry";
 import { makePool, makeRunTool, companyLabel } from "./db";
-import { assertToolSignatures } from "./tools/signature-lint";
+import { reconcileToolSignatures } from "./tools/signature-lint";
 import { Journal } from "./journal";
 import { ThreadStore } from "./threads";
 import type { TurnPayload } from "./snapshot";
@@ -119,16 +119,13 @@ try {
   process.exit(1);
 }
 
-/* The tool schemas mirror five separately-deployed SQL signatures, and drifted from them badly
-   before (see tools/signature-lint.ts). A mismatch in the dangerous direction makes every call
-   naming that parameter fail, so refuse to boot on it — the same reasoning as the registry above:
-   a service that looks healthy while a tool is broken costs far more than one that will not start. */
-try {
-  await assertToolSignatures(pool);
-} catch (e) {
-  console.error("[tools] FATAL:", (e as Error).message);
-  process.exit(1);
-}
+/* The tool schemas mirror five separately-deployed SQL signatures and have drifted from them before
+   (see tools/signature-lint.ts). Unlike the registry above this is deliberately NOT fatal: an older
+   RPC body costs individual tool calls, which the loop already hands back to the model to route
+   around, whereas refusing to boot would fail the health gate, self-roll-back the deploy and take
+   the whole release with it. So reconcile instead — prune what this environment cannot accept, shout
+   about it, and serve. `drift` is on /health so it is visible without reading the journal. */
+const toolDrift = await reconcileToolSignatures(pool);
 
 // paused runs (ask_user) keep their transcript in-process for resume (P1; journal-based
 // resume across restart is a P5 item).
@@ -156,7 +153,17 @@ app.get("/health", (c) => {
   // `stale` is surfaced, never hidden — a registry that silently stopped refreshing is the
   // failure mode this whole design exists to avoid.
   const s = registry.snapshot();
-  return c.json({ ok: true, registry: { generatedAt: s.generatedAt, stale: s.stale } });
+  /* Same reasoning for `drift`: the service is HEALTHY on a reduced tool surface (ok stays true —
+     this must not fail a deploy's health gate), but a monitor and the deploy log can both see that
+     this environment's RPC bodies are behind the build. `degraded` is the one field to alert on. */
+  return c.json({
+    ok: true,
+    registry: { generatedAt: s.generatedAt, stale: s.stale },
+    tools: {
+      degraded: toolDrift.pruned.length > 0 || toolDrift.absent.length > 0 || !toolDrift.checked,
+      ...toolDrift,
+    },
+  });
 });
 
 /* ── app→service: create a run (loopback only, shared-key) ─────────── */

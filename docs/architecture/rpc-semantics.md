@@ -5,8 +5,10 @@
 > unchanged; the signatures are now recorded in full in §Signatures, because the agent's tool
 > schemas had drifted 15 params and 4 modes behind them. The SQL artifacts committed in
 > `riko-aws-migration/aws-backend/*_FNS_20260710.sql` are STALE — read the DB, not those files.
-> **Prod not re-checked on this date** — and prod RPC bodies have lagged dev before, so verify
-> before shipping a schema that names a new param (a missing one makes the call ERROR).
+> **Prod not re-checked on this date** — and prod RPC bodies have lagged dev before. A missing param
+> makes that call ERROR, so the agent reconciles at boot and PRUNES what an environment cannot
+> accept (`tools/signature-lint.ts`); check `tools.degraded` on the service's `/health` to see
+> whether an environment is running a reduced surface.
 > · Code: the RPC bodies themselves (`pg_get_functiondef` on RDS is authoritative)
 > Parent: [tool-substrate](tool-substrate.md). ⚠️ Most-missed fact: `get_nature`'s `bs_side`
 > takes `p_nature` = the SIDE (Assets/Liabilities), NOT a group name.

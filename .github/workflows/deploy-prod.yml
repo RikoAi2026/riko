@@ -309,6 +309,16 @@ jobs:
               journalctl -u riko-agent -n 30 --no-pager
               exit 1
             fi
+            # Tool-surface drift: prod RPC bodies are older than this build, so the agent pruned what
+            # it cannot call (tools/signature-lint.ts). Deliberately a WARNING, not an error: prod's
+            # swap self-rolls-back, so failing here would revert the whole release — including changes
+            # that have nothing to do with the RPCs — when the real cost is a few degraded questions.
+            if curl -sf --max-time 10 http://127.0.0.1:8787/health | grep -q "\"degraded\":true"; then
+              echo "::warning::agent tool-surface DRIFT on PROD — some primitive params were pruned or"
+              echo "::warning::unverifiable. Chat works with a reduced surface. Deploy the current RPC"
+              echo "::warning::bodies to prod RDS (docs/architecture/rpc-semantics.md), restart riko-agent."
+              journalctl -u riko-agent --since "5 min ago" --no-pager | grep -E "^\[tools\]" | tail -20 || true
+            fi
             echo "both units OK"
           '
 

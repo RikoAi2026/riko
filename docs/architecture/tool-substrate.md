@@ -33,12 +33,18 @@ environment), so the tool schemas in `tools/primitives.ts` and `ARG_MAP` are a h
 of them — and they drifted 15 params and 4 modes behind before anyone noticed. Two guards now
 hold them together:
 
-- **`tools/signature-lint.ts` runs at boot** and reads the live signatures from `pg_catalog`
-  (readable by `agent_svc`; table access on `public` still is not). It is **fatal** when the
-  agent would forward a param the deployed function lacks — mapCall uses named-param notation,
-  so such a call ERRORS rather than degrading — and fatal when a schema property has no ARG_MAP
-  entry (offered to the model, silently dropped). Live params we *don't* expose are logged, so a
-  capability gap shows up in the boot log instead of needing another audit.
+- **`tools/signature-lint.ts` reconciles at boot** — reads the live signatures from `pg_catalog`
+  (readable by `agent_svc`; table access on `public` still is not) and **adapts rather than
+  refuses to start**. A param the deployed function lacks would make every call naming it error
+  (mapCall uses named-param notation), so it is **pruned** from both the schema the model sees and
+  the ARG_MAP — that one capability degrades and the rest of the tool keeps working. Nothing here
+  is fatal, including a failure of the check itself: this service boots behind a health gate that
+  self-rolls-back, so a hard failure would take the whole release with it, which is far worse than
+  a reduced surface. Loudness carries the signal instead — a banner in the boot log and
+  `tools.degraded` + `tools.pruned` on `/health` (`ok` stays true, so monitoring alerts while the
+  deploy still passes). Live params we don't expose are logged too, so a capability gap shows up
+  without another audit. The schema-property-with-no-ARG_MAP-entry case is environment-independent
+  and is a unit test, not a runtime check.
 - **The digest hoists the jsonb payload.** Three primitives return their mode-specific content in
   a `detail`/`document` jsonb column, and the digest used to drop it — which is why "top 10 items
   sold" answered with amounts and no item **names**. `digest.ts` `HOIST` lifts curated scalars
