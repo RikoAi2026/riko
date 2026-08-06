@@ -788,6 +788,7 @@ function IntegrationsTab() {
           {integrations.map((intg, i) => (
             <motion.div
               key={intg.id}
+              data-testid={`integration-card-${intg.id}`}
               initial={{ opacity: 0, y: 10 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.2 }}

@@ -5,13 +5,16 @@
  * source of truth that seeds ai_tool_definitions.surfaces and that the drift test
  * checks the codebase against. rbac_* / admin_* are deliberately excluded (console
  * plumbing, not governable product tools).
- * 140 functions.
+ * 142 functions.
  */
 export const TOOL_REGISTRY: Record<string, string[]> = {
   "activate_yearly_subscription": [
     "credits"
   ],
   "claim_bonus_reward": [
+    "credits"
+  ],
+  "claim_challenge": [
     "credits"
   ],
   "create_ledger": [
@@ -63,6 +66,9 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
     "chat",
     "today",
     "work"
+  ],
+  "get_challenge_claims": [
+    "credits"
   ],
   "get_closing_stock_value": [
     "chat"
@@ -397,6 +403,7 @@ export const TOOL_REGISTRY: Record<string, string[]> = {
     "chat"
   ],
   "get_subscription_status": [
+    "admin",
     "credits"
   ],
   "get_supplier_purchase_summary": [

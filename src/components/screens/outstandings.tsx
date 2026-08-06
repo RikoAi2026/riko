@@ -1743,6 +1743,7 @@ export default function OutstandingsScreen() {
                         >
                           <button
                             type="button"
+                            data-testid="party-row-name"
                             onClick={(e) => {
                               e.stopPropagation();
                               openParty(r.name);
@@ -2189,6 +2190,7 @@ export default function OutstandingsScreen() {
                       <div className="flex items-center justify-between mb-2 gap-2">
                         <button
                           type="button"
+                          data-testid="party-row-name"
                           onClick={() => openParty(r.name)}
                           className="text-[13px] font-semibold truncate flex-1 text-left cursor-pointer transition-colors"
                           style={{ color: "var(--text-1)" }}
@@ -2967,6 +2969,7 @@ export default function OutstandingsScreen() {
                           >
                             <button
                               type="button"
+                              data-testid="party-row-name"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openParty(p.name, "payable");
@@ -3240,6 +3243,7 @@ export default function OutstandingsScreen() {
                       <div className="flex items-center justify-between mb-1.5 gap-2">
                         <button
                           type="button"
+                          data-testid="party-row-name"
                           onClick={() => openParty(p.name, "payable")}
                           className="text-xs font-medium truncate flex-1 text-left cursor-pointer transition-colors"
                           style={{ color: "var(--text-2)" }}

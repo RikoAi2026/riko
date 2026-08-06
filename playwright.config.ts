@@ -17,11 +17,21 @@ export default defineConfig({
   timeout: 90_000, // the Stop→Send revert alone can legitimately take up to ~35s (see chat-stop.spec.ts)
   expect: { timeout: 45_000 }, // an agent run legitimately takes up to ~30s
   fullyParallel: false, // one shared dev stack — parallel runs would race the same chat session
+  // Multiple workers meant multiple signed-in browsers hammering the same dev-RDS
+  // tunnel + single riko-agent instance at once; Dashboard's own KPI fan-out (10
+  // concurrent RPCs per load) is heavy enough that under that contention its own
+  // fetch timeout (founder-briefing-live.ts) tripped for real, intermittently
+  // failing dashboard/settings/day-book tests that pass every time alone. One
+  // worker trades wall-clock time for a stack that isn't racing itself.
+  workers: 1,
   retries: 0,
   // "list" for the terminal; "json" also writes a machine-readable file that
   // /debug/e2e-results reads, so a run's outcome shows up in the actual app UI,
-  // not just this terminal.
-  reporter: [["list"], ["json", { outputFile: "e2e/.results/latest.json" }]],
+  // not just this terminal; "html" (open: never — we launch it ourselves via
+  // `npx playwright show-report`) is one browsable page listing every test,
+  // each with its own inline trace viewer — `show-trace` itself only takes a
+  // single file, so this is the real way to page through every test's trace.
+  reporter: [["list"], ["json", { outputFile: "e2e/.results/latest.json" }], ["html", { open: "never" }]],
   use: {
     baseURL: "http://localhost:3000",
     // "on", not "retain-on-failure" — a PASSING run needs a replayable record too, e.g. as

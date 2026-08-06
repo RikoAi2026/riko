@@ -1172,6 +1172,7 @@ export function ReportsScreen() {
         <label className="flex items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-4)" }}>Report</span>
           <select
+            data-testid="report-select"
             value={selectedReport}
             onChange={(e) => setSelectedReport(e.target.value)}
             className="text-base px-3 py-2 rounded-lg cursor-pointer"

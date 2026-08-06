@@ -17,7 +17,7 @@ import {
   X, Loader2, AlertTriangle, Mail, KeyRound, CheckCircle2, Smartphone,
   Building2, Activity, CreditCard, Receipt, Clock, Copy, Send, RotateCcw, CalendarPlus,
 } from "lucide-react";
-import { getUserDetail, getUserWallet, getUserPurchasedCredits, getUserSubscription, sendWelcomeEmail, resetUserPassword, resetUserTrial, extendSubscription, availableCredits, type UserDetail, type AdminUserWallet, type AdminUserSubscription } from "@/lib/admin-live";
+import { getUserDetail, getUserWallet, getUserPurchasedCredits, getUserSubscription, getCompanyTallySerials, sendWelcomeEmail, resetUserPassword, resetUserTrial, extendSubscription, availableCredits, type UserDetail, type AdminUserWallet, type AdminUserSubscription } from "@/lib/admin-live";
 
 const toast = (m: string) =>
   typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("riko:toast", { detail: m }));
@@ -66,6 +66,7 @@ export function UserDetailDrawer({
   // Live subscription (get_subscription_status), fetched AS this user via the
   // admin-impersonation header — carries the authoritative end date.
   const [sub, setSub] = useState<AdminUserSubscription | null>(null);
+  const [tallySerials, setTallySerials] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"" | "welcome" | "reset" | "trial" | "extend">("");
@@ -86,11 +87,14 @@ export function UserDetailDrawer({
     setWallet(null);
     setPurchasedTotal(null);
     setSub(null);
+    setTallySerials({});
     void getUserDetail(userId).then((r) => {
       if (!alive) return;
       if (r.ok && r.data) setD(r.data);
       else setError(r.error ?? "unavailable");
       setLoading(false);
+      const ids = r.ok && r.data ? r.data.companies.map((c) => c.id) : [];
+      void getCompanyTallySerials(ids).then((m) => { if (alive) setTallySerials(m); });
     });
     void getUserWallet(userId).then((w) => { if (alive) setWallet(w); });
     void getUserPurchasedCredits(userId).then((n) => { if (alive) setPurchasedTotal(n); });
@@ -360,7 +364,10 @@ export function UserDetailDrawer({
               {d.companies.length === 0 ? <p className="text-[12px]" style={{ color: "var(--text-4)" }}>None connected.</p> : (
                 <div className="flex flex-wrap gap-1">
                   {d.companies.map((c) => (
-                    <span key={c.id} className="text-[12px] px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--text-1) 7%, transparent)", color: "var(--text-2)" }}>{c.name}</span>
+                    <span key={c.id} className="text-[12px] px-1.5 py-0.5 rounded" style={{ background: "color-mix(in srgb, var(--text-1) 7%, transparent)", color: "var(--text-2)" }}>
+                      {c.name}
+                      {tallySerials[c.id] && <span className="ml-1 font-mono" style={{ color: "var(--text-4)" }}>· {tallySerials[c.id]}</span>}
+                    </span>
                   ))}
                 </div>
               )}

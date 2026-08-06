@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { StatCard, type StatCardData } from "@/components/ui/stat-card";
 import {
-  listAdminUsers, getPlatformStats, getUserWallet, getUserSubscription, sendWelcomeEmail,
+  listAdminUsers, getPlatformStats, getUserWallet, getUserSubscription, getCompanyTallySerials, sendWelcomeEmail,
   type AdminUser, type PlatformStats,
 } from "@/lib/admin-live";
 import { UserDetailDrawer } from "./user-detail-drawer";
@@ -146,6 +146,9 @@ export function UsersOrgs() {
   // trial banner/badge use). The roster's subscription_status is a stale profile
   // field that reads "free" for everyone, so the Plan column reads this instead.
   const [plans, setPlans] = useState<Record<string, string | null>>({});
+  // Tally serial numbers per company id, from the sparse company_profiles
+  // table — fetched once the roster's company list is known.
+  const [tallySerials, setTallySerials] = useState<Record<number, string>>({});
 
   async function quickWelcome(u: AdminUser, e: React.MouseEvent) {
     e.stopPropagation();
@@ -203,6 +206,13 @@ export function UsersOrgs() {
     }
     return [...map.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.users - a.users);
   }, [users]);
+
+  useEffect(() => {
+    if (companies.length === 0) return;
+    let alive = true;
+    void getCompanyTallySerials(companies.map((c) => c.id)).then((m) => { if (alive) setTallySerials(m); });
+    return () => { alive = false; };
+  }, [companies]);
 
   return (
     <div className="space-y-4">
@@ -328,6 +338,7 @@ export function UsersOrgs() {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Building2 size={14} style={{ color: "var(--text-4)" }} className="flex-shrink-0" />
                       <span className="text-[12.5px] truncate" style={{ color: "var(--text-1)" }}>{c.name}</span>
+                      {tallySerials[c.id] && <span className="text-[11.5px] font-mono flex-shrink-0" style={{ color: "var(--text-4)" }}>SN {tallySerials[c.id]}</span>}
                       {c.erp && <Badge label={c.erp} tone={c.erp.toLowerCase().includes("connect") && !c.erp.toLowerCase().includes("not") ? "green" : "neutral"} />}
                     </div>
                     <span className="text-[12px] tabular-nums flex-shrink-0" style={{ color: "var(--text-4)" }}>{c.users} {c.users === 1 ? "user" : "users"}</span>

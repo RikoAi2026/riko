@@ -714,6 +714,7 @@ function Kpi({
   return (
     <div
       onClick={onClick}
+      data-testid={`kpi-tile-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
       onKeyDown={

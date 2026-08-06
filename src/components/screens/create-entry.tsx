@@ -180,6 +180,7 @@ export function CreateEntryScreen() {
 
       {/* Tab bar (same idiom as Entries) */}
       <div
+        data-testid="create-entry-tabs"
         className="flex items-center gap-1 overflow-x-auto -mx-4 px-4 pb-1"
         style={{ borderBottom: "1px solid var(--border)" }}
       >
