@@ -317,7 +317,9 @@ jobs:
               echo "::warning::agent tool-surface DRIFT on PROD — some primitive params were pruned or"
               echo "::warning::unverifiable. Chat works with a reduced surface. Deploy the current RPC"
               echo "::warning::bodies to prod RDS (docs/architecture/rpc-semantics.md), restart riko-agent."
-              journalctl -u riko-agent --since "5 min ago" --no-pager | grep -E "^\[tools\]" | tail -20 || true
+              # NOT anchored: journald prefixes every line with "<date> <host> node[pid]: ",
+              # so "^\[tools\]" matches nothing and the annotation would carry no detail.
+              journalctl -u riko-agent --since "5 min ago" --no-pager | grep -E "\[tools\]" | tail -20 || true
             fi
             echo "both units OK"
           '
