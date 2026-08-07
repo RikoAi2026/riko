@@ -41,25 +41,20 @@ name: E2E smoke — chat + downloads (dev box)
 #   setup doesn't read as a red X on the actual e2e results.
 #
 # TRIGGER
-#   Manual (Actions tab → Run workflow), automatically after a dev deploy finishes (only
-#   when that deploy actually succeeded, so this never runs against a half-broken box),
-#   or on push to automated-test — that last one exists only because workflow_dispatch/
-#   workflow_run require the workflow file to already be on the default branch (master
-#   here) to be discoverable/triggerable via the UI, which automated-test isn't. Push
-#   doesn't have that restriction, so it's the way to get a real, visible run for now.
+#   Manual ONLY (Actions tab → Run workflow) — deliberately no push/deploy-linked
+#   trigger. Every chat test sends a real question to the real agent on dev.rikoai.in,
+#   which deducts real credits from the test account each time — auto-firing on every
+#   push (or every dev deploy) would burn those constantly with nobody asking for it.
+#   Run it by hand only, when you actually want a result.
 
 on:
   workflow_dispatch: {}
-  workflow_run:
-    workflows: ["Deploy dev → dev box (13.204.168.132)"]
-    types: [completed]
-  push:
-    branches: [automated-test]
 
 concurrency:
   group: e2e-smoke-dev
-  # false, not true: a newer push should QUEUE behind the current run, not kill it —
-  # still only one run ever hits the shared dev box at a time, just no lost results.
+  # false, not true: if this gets manually triggered again while a run is still going,
+  # the newer one queues behind it instead of killing it — still only one run ever hits
+  # the shared dev box at a time, just no lost results (and no doubled credit spend).
   cancel-in-progress: false
 
 env:
@@ -67,7 +62,6 @@ env:
 
 jobs:
   chat-e2e:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -102,7 +96,7 @@ jobs:
 
   downloads-e2e:
     needs: chat-e2e
-    if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.conclusion == 'success')
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
