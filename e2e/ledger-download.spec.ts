@@ -14,11 +14,15 @@ import type { Page } from "@playwright/test";
    reached by drilling into any party from AR/AP — the same component reports.tsx
    and daybook.tsx use, so this one test covers all of them.
 
-   party-row-name is a data-testid I added to outstandings.tsx — TWO places
-   (desktop table row + the separate `sm:hidden` mobile card render, a genuinely
-   different code path, not just a CSS-hidden duplicate of the same button).
-   Before that, there was no way to reach "some party's name" without hardcoding
-   one from live data that can change.
+   The party-name button has no fixed accessible name (it renders each party's own,
+   arbitrary, live-data name) and no stable testid deployed everywhere this suite
+   runs — so it's targeted structurally instead: it's the first <button> inside
+   <tbody> on desktop (a real <table>, confirmed via outstandings.tsx — the
+   checkbox cell next to it is a plain <div>, not a button, and any sortable-
+   column buttons live in <thead>, excluded by scoping to tbody) or inside the
+   `sm:hidden` mobile card wrapper on a narrow viewport — a genuinely different
+   code path, not just a CSS-hidden duplicate of the same button. `:visible`
+   plus `.first()` resolves to whichever layout is actually rendered.
    ═══════════════════════════════════════════════════════════════ */
 
 async function openFirstPartyLedger(page: Page): Promise<void> {
@@ -26,7 +30,7 @@ async function openFirstPartyLedger(page: Page): Promise<void> {
   await dismissWelcomeModal(page);
   await clickNav(page, "AR/AP");
 
-  await page.locator('[data-testid="party-row-name"]:visible').first().click();
+  await page.locator("tbody button:visible, div.sm\\:hidden button:visible").first().click();
   await page.getByRole("button", { name: "Ledger", exact: true }).click();
   await expect(page.getByRole("button", { name: "Download" })).toBeVisible({ timeout: 15_000 });
 }

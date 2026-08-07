@@ -26,7 +26,12 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
   await dismissWelcomeModal(page);
   await clickNav(page, "Reports");
-  await expect(page.locator('[data-testid="report-select"]')).toHaveValue("profit_and_loss", { timeout: 15_000 });
+  // getByLabel("Report") is unreliable here — the implicit label (a <span> sibling
+  // inside the same <label>, reports.tsx) doesn't compute a clean accessible name
+  // across engines, and a loose match also collides with the "Reports" nav button.
+  // This <select> is simply the first one rendered on the Reports screen (the report
+  // picker; the period picker is a second, later control) — no testid needed.
+  await expect(page.locator("select").first()).toHaveValue("profit_and_loss", { timeout: 15_000 });
 });
 
 test("Reports Download → Excel produces a real file", async ({ page }) => {
