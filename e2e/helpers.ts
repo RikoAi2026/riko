@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Download, type Page } from "@playwright/test";
 
 /* ═══════════════════════════════════════════════════════════════
    Shared helpers — kept in one place so a subtle fix (like the two below)
@@ -65,4 +65,33 @@ export async function dismissWelcomeModal(page: Page): Promise<void> {
  *  silently grab the hidden one and hang forever waiting for it to become clickable. */
 export async function clickNav(page: Page, label: string): Promise<void> {
   await page.locator("button:visible", { hasText: label }).first().click();
+}
+
+/** Reads back a real downloaded file and asserts it's a genuine, non-trivial CSV —
+ *  not just "some bytes survived download" (a corrupted-but-non-empty file would
+ *  still pass a bare size-greater-than-zero check). Doesn't assume a strict
+ *  header-row-first table: report-export.ts's docCsv leads with single-column
+ *  title/meta lines before any real tabular data, so this checks for enough real
+ *  lines overall AND at least one genuinely multi-column (comma-separated) row
+ *  somewhere in the file, wherever it lands. */
+export async function assertRealCsv(download: Download): Promise<void> {
+  const path = await download.path();
+  expect(path).toBeTruthy();
+  const fs = await import("node:fs");
+  const content = fs.readFileSync(path!, "utf-8");
+  const lines = content.trim().split(/\r?\n/).filter((l) => l.length > 0);
+  expect(lines.length).toBeGreaterThan(2);
+  expect(lines.some((l) => l.split(",").length > 1)).toBe(true);
+}
+
+/** Reads back a real downloaded file and asserts it's a structurally intact PDF —
+ *  starts with the real `%PDF-` file signature and ends with `%%EOF` — not just
+ *  bytes with a .pdf name. */
+export async function assertRealPdf(download: Download): Promise<void> {
+  const path = await download.path();
+  expect(path).toBeTruthy();
+  const fs = await import("node:fs");
+  const buf = fs.readFileSync(path!);
+  expect(buf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  expect(buf.subarray(-32).toString("latin1")).toContain("%%EOF");
 }

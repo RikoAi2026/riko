@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { signIn, dismissWelcomeModal, clickNav } from "./helpers";
+import { signIn, dismissWelcomeModal, clickNav, assertRealCsv } from "./helpers";
 
 /* ═══════════════════════════════════════════════════════════════
    Inventory → "Reconcile physical stock" (physical-stock-modal.tsx) — a
@@ -29,6 +29,7 @@ test("physical stock reconciliation: template download → sample count → vari
     page.getByRole("button", { name: /Download & continue/ }).click(),
   ]);
   expect(templateDownload.suggestedFilename()).toMatch(/\.csv$/i);
+  await assertRealCsv(templateDownload);
 
   // Step 2 — Upload: the deterministic sample path (no fixture file needed).
   await page.getByRole("button", { name: "Try with sample count" }).click();
@@ -45,6 +46,7 @@ test("physical stock reconciliation: template download → sample count → vari
     page.getByRole("button", { name: "Export variance report" }).click(),
   ]);
   expect(varianceDownload.suggestedFilename()).toMatch(/\.csv$/i);
+  await assertRealCsv(varianceDownload);
   await expect(page.getByRole("button", { name: "Re-download report" })).toBeVisible();
 
   await page.getByRole("button", { name: "Done" }).click();

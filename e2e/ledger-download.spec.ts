@@ -1,5 +1,5 @@
 import { test, expect, devices } from "@playwright/test";
-import { signIn, dismissWelcomeModal, clickNav } from "./helpers";
+import { signIn, dismissWelcomeModal, clickNav, assertRealCsv } from "./helpers";
 import type { Page } from "@playwright/test";
 
 /* ═══════════════════════════════════════════════════════════════
@@ -46,21 +46,18 @@ test("ledger Download → Excel produces a real file (desktop)", async ({ page }
 
   // Real file assertions, not just "an event fired": a real name (report-export.ts's
   // exportReportXlsx names it `${slug(title)}-${slug(period)}.csv` — labelled Excel, but a
-  // real CSV, per the commit that replaced the old HTML-table-as-.xls trick), and real bytes.
+  // real CSV, per the commit that replaced the old HTML-table-as-.xls trick), and real,
+  // parseable content — a corrupted-but-non-empty file would still pass a bare size check.
   expect(download.suggestedFilename()).toMatch(/\.csv$/i);
-  const streamPath = await download.path();
-  expect(streamPath).toBeTruthy();
-  const fs = await import("node:fs");
-  const stats = fs.statSync(streamPath!);
-  expect(stats.size).toBeGreaterThan(0);
+  await assertRealCsv(download);
 });
 
 test("ledger Download → Excel works on a real mobile viewport (iPhone 13)", async ({ browser }) => {
   // A manual context here, not a config `projects` entry — this is the one flow that was
   // EXPLICITLY called out as needing per-device coverage; the chat-stop test doesn't need
   // to run twice across a device matrix. Confirmed by hand first that AR/AP's mobile layout
-  // is a genuinely different render (`sm:hidden` cards), not just a scaled-down desktop table
-  // — party-row-name is on both, but they are not the same DOM nodes.
+  // is a genuinely different render (`sm:hidden` cards), not just a scaled-down desktop
+  // table — the party-name button exists in both, but they are not the same DOM nodes.
   const context = await browser.newContext({ ...devices["iPhone 13"] });
   const page = await context.newPage();
   await openFirstPartyLedger(page);
@@ -72,11 +69,7 @@ test("ledger Download → Excel works on a real mobile viewport (iPhone 13)", as
   ]);
 
   expect(download.suggestedFilename()).toMatch(/\.csv$/i);
-  const streamPath = await download.path();
-  expect(streamPath).toBeTruthy();
-  const fs = await import("node:fs");
-  const stats = fs.statSync(streamPath!);
-  expect(stats.size).toBeGreaterThan(0);
+  await assertRealCsv(download);
 
   await context.close();
 });

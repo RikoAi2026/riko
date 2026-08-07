@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { signIn, dismissWelcomeModal, clickNav } from "./helpers";
+import { signIn, dismissWelcomeModal, clickNav, assertRealPdf } from "./helpers";
 
 /* ═══════════════════════════════════════════════════════════════
    Day Book → click any voucher row → the real Tax-Invoice modal
@@ -32,9 +32,7 @@ test("Day Book voucher row opens the real invoice, Download produces a real PDF"
   ]);
 
   expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
-  const streamPath = await download.path();
-  const fs = await import("node:fs");
-  expect(fs.statSync(streamPath!).size).toBeGreaterThan(0);
+  await assertRealPdf(download);
 
   await page.getByLabel("Close").click();
   await expect(downloadBtn).not.toBeVisible();

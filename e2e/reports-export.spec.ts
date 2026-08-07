@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { signIn, dismissWelcomeModal, clickNav } from "./helpers";
+import { signIn, dismissWelcomeModal, clickNav, assertRealCsv, assertRealPdf } from "./helpers";
 
 /* ═══════════════════════════════════════════════════════════════
    Reports' own ExportMenu (src/components/reports/ExportMenu.tsx) — the
@@ -42,9 +42,7 @@ test("Reports Download → Excel produces a real file", async ({ page }) => {
   ]);
 
   expect(download.suggestedFilename()).toMatch(/\.csv$/i);
-  const streamPath = await download.path();
-  const fs = await import("node:fs");
-  expect(fs.statSync(streamPath!).size).toBeGreaterThan(0);
+  await assertRealCsv(download);
 });
 
 test("Reports Download → PDF produces a real file", async ({ page }) => {
@@ -55,9 +53,7 @@ test("Reports Download → PDF produces a real file", async ({ page }) => {
   ]);
 
   expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
-  const streamPath = await download.path();
-  const fs = await import("node:fs");
-  expect(fs.statSync(streamPath!).size).toBeGreaterThan(0);
+  await assertRealPdf(download);
 });
 
 test("Reports Share opens a real WhatsApp deep link, not a toast", async ({ page, context }) => {
