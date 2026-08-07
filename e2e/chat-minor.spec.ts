@@ -60,7 +60,7 @@ test("attaching a real file shows a real chip; Remove really drops it", async ({
 });
 
 test("ChatOutline 'Jump to' appears after 4 real user turns and jumps to the right one", async ({ page }) => {
-  test.setTimeout(240_000); // 4× (send → stop → revert) — the revert alone can take ~35s each (chat-stop.spec.ts)
+  test.setTimeout(280_000); // 4× (send → stop → revert) — the revert alone can take ~45s each (widened from chat-stop.spec.ts's single-turn 35s after a real run's 4th revert exceeded it under cumulative backend load)
 
   await signIn(page);
   await dismissWelcomeModal(page);
@@ -78,7 +78,10 @@ test("ChatOutline 'Jump to' appears after 4 real user turns and jumps to the rig
     await sendBtn.click();
     await expect(stopBtn).toBeVisible({ timeout: 10_000 });
     await stopBtn.click();
-    await expect(sendBtn).toBeVisible({ timeout: 35_000 });
+    // 45s not 35s (chat-stop.spec.ts's single-turn baseline): a real run's 4th revert
+    // in this loop exceeded 35s once, plausibly cumulative backend load from four
+    // Send→Stop cycles hitting the same riko-agent instance in quick succession.
+    await expect(sendBtn).toBeVisible({ timeout: 45_000 });
   }
 
   const jumpBtn = page.getByLabel("Jump to a question in this conversation");
