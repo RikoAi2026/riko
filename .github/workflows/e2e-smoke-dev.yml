@@ -187,12 +187,40 @@ jobs:
         with:
           path: site
 
-      # continue-on-error: Pages isn't enabled on this repo yet (Settings → Pages →
-      # Source: GitHub Actions, needs repo admin — private repos also need GitHub
-      # Pro/Team/Enterprise for Pages at all). Until that one-time setup happens this
-      # step 404s; that shouldn't read as a red X on the actual test results above it.
-      # Drop continue-on-error once Pages is confirmed enabled.
+      # continue-on-error: a Pages deploy can legitimately 404 here — GitHub only allows
+      # Pages on a PRIVATE repo for paid plans (Pro/Team/Enterprise), so on a private repo
+      # on the free plan this cannot succeed no matter what. That's a billing/visibility
+      # fact, not a broken test, and it shouldn't paint a red X over genuinely passing e2e
+      # results. But it must not read as a silent green either — the summary step below
+      # states plainly which of the two happened, so nobody has to dig through raw logs.
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
         continue-on-error: true
+
+      # Always writes to the run's Summary tab, so the outcome is visible at a glance
+      # instead of being buried in (or masked by) the step above's continue-on-error.
+      - name: Report where to find the results
+        if: always()
+        run: |
+          {
+            echo "## E2E report"
+            if [ "${{ steps.deployment.outcome }}" = "success" ]; then
+              echo ""
+              echo "📊 **Live report (with full trace viewer):** ${{ steps.deployment.outputs.page_url }}"
+            else
+              echo ""
+              echo "⚠️ **The hosted report did NOT publish.** GitHub Pages is not available for this"
+              echo "repository — Pages on a *private* repo requires a paid plan (Pro/Team/Enterprise)."
+              echo "The tests themselves are unaffected; only this one hosted link is."
+              echo ""
+              echo "**To view the traces anyway** — download the \`chat-e2e-report\` /"
+              echo "\`downloads-e2e-report\` artifact from this run, unzip it, then run:"
+              echo ""
+              echo '```'
+              echo "npx playwright show-report <unzipped-folder>"
+              echo '```'
+              echo ""
+              echo "To get the one-click link instead: make this repo public, or upgrade the plan."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
