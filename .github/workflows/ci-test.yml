@@ -1,0 +1,54 @@
+name: CI — app tests
+
+# WHAT THIS DOES
+#   Typechecks the app and runs its vitest unit suite (src/**/__tests__,
+#   currently 60 files / 1,319 tests) — pure-module tests, no network/DB.
+#
+# WHY IT'S A SEPARATE WORKFLOW
+#   deploy-dev.yml / deploy-prod.yml already gate ON PUSH to dev/master, but
+#   their own `test` job only typechecks the app and tests services/riko-agent
+#   — the app's own `npm test` has never run in CI. And because those gates
+#   are push-triggered, a pull request gets zero test signal before merge; by
+#   the time anything fails, the code is already on dev. This workflow runs
+#   the missing check, and runs it on the PR itself.
+#
+# WHAT THIS DELIBERATELY DOES NOT DO
+#   No build, no deploy, no infra, no e2e (Playwright boots a real dev server
+#   and needs env/DB — that stays an intentional local/manual check, per
+#   CLAUDE.md's "test the golden path in a browser" guidance, not a PR gate).
+#   Doesn't touch deploy-dev.yml/deploy-prod.yml's own gate.
+#
+# WHEN IT RUNS
+#   On every pull request targeting dev or master.
+
+on:
+  pull_request:
+    branches: [dev, master]
+  # Lets this be triggered by hand (gh workflow run / Actions tab) on any branch,
+  # not only via a PR into dev/master.
+  workflow_dispatch: {}
+
+# A newer push to the same PR supersedes an in-flight run.
+concurrency:
+  group: ci-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit tests (vitest)
+        run: npm test
